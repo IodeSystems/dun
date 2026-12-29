@@ -74,6 +74,13 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 	case "list":
 		rep.Sessions = append(s.Peers(from.owner, from.id), s.listenerRows(from.owner)...)
 	case "msg":
+		if out, ok, err := s.askNamed(from, req.To, req.Text); ok { // a reply naming ask:<id> answers it
+			if err != nil {
+				rep.Error = err.Error()
+			}
+			rep.Sent = out
+			break
+		}
 		d, err := s.PeerSend(from.owner, from.id, req.To, req.Text, req.Wake)
 		if err != nil {
 			rep.Error = err.Error()
@@ -100,7 +107,20 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 		if err != nil {
 			rep.Error = err.Error()
 		}
-		rep.ID = r.ID
+		rep.ID, rep.Asked = r.ID, r.Asked
+	case "ask_answer":
+		if req.Answer == nil {
+			rep.Error = "ask_answer: no answer"
+			break
+		}
+		out, err := s.askAnswer(from, *req.Answer)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.Sent = out
+	case "ask_record":
+		rec := s.askRecord(from)
+		rep.Asks = &rec
 	case "proposal_status":
 		if req.Proposal == nil {
 			rep.Error = "proposal_status: no proposal"

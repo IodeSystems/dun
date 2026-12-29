@@ -172,7 +172,8 @@ main agent writes one by hand.
   the node (A question's discussion, below).
 - Two cases still ask in the turn. One is a session with no dund to keep
   a node (no `PlanAskLink`): there is no one else to keep it. The other is
-  an ask step's owner, which asks the person itself and waits. A
+  an ask step's owner, which asks the person itself and waits. A plan
+  owner a session spawned asks that session (Owner first, below). A
   `--multi` ask at the root is refused, because a node takes one answer;
   ask one choice instead. An option with a comma in it is also refused,
   because `options:` is a comma list.
@@ -233,6 +234,76 @@ The rules:
   "Stale asks".
 - **The desk shows the chain** on the item, one quiet line, each link
   opening its chat: "held by sub-agent 4 · for step 3 of api · Write the parser".
+
+## Owner first (Carl 2026-12-28)
+
+Carl: "one agent that launches another is in charge of it, and limits its
+tools and is in charge of its approvals, asks and proposals"; "the parent
+should effectively have full control, so if the child needs something, it
+asks the parent". docs/notes/coordinators-and-asks.md, increment 4.
+
+- **A spawned owner's ask is a record, addressed to its spawner.** A
+  session spawned with `delegate: spawn` or `dunctl plan spawn` asks as
+  any session: `dunctl ask`, `dunctl propose`, a plan file's `ask:` each
+  make one `plansvc.Asks` record (peer op `plan_ask`), the one store with
+  the one answer path. dund sets its `To` (`proto.StepAsk.To`) to the
+  spawner, from the registry's `SpawnedBy` (dund askup.go). `To` empty is
+  the person.
+- **The spawner's notice names the ask's id** (`ask:pa7`;
+  `plansvc.AskNotice`): `<child> asks: step N: <question>` with its
+  options, or `<child> proposes: <use>` with the artifacts, then how to
+  answer it: `dunctl answer pa7 --choice/--note/--approve/--reject`, or
+  `--forward "<why>"`. A message whose text names `ask:pa7` answers it in
+  the message's words. Any other message is a message: it answers
+  nothing.
+- **Only `To` answers.** dund refuses an answer from any other session,
+  and from the person while `To` is a session (Waiting on you shows it,
+  `Waiting on <name>`, with no answer bar). The first answer takes the ask
+  (`Asks.Take`); a later one is refused, naming the ask. The answer is
+  typed as the person's is (`proto.PlanAnswer`: approve, reject, choice,
+  note): an approval answered done is `--approve`, what is missing
+  `--reject --note`. Its words name the spawner, not "you"; the paragraph
+  dun writes on the step says `Answer from <name> …` (display only).
+- **Forward changes `To`, nothing is copied.** `--forward` sends the ask
+  up the forwarder's own chain: its spawner, else the person. The record
+  stays the child's, so the person's approval binds it and moves the
+  child's step, and the child reads `dunctl propose --status` on its own
+  id.
+- **Only the person approves an irreversible act.** dund refuses a
+  session's approval of a proposal: it forwards it, or rejects it with
+  what to change. A chat's reading of the person's words (`interpret`) is
+  refused while the ask waits on a session.
+- **A hop is passed over on events only:** forgotten (`Forget`), paused at
+  its budget (`budgetTrip`), its engine did not start (`ensureRunning`).
+  The ask goes to the next hop up, the person at the top, its `ToWhy`
+  naming who was passed over and why (`<name> is gone (<why>)`). A hop
+  that is slow keeps the ask: Waiting on you lists it as waiting on that
+  session, so it is never unseen. The notice is the scheduler's waking
+  notice (`planHost.Tell`).
+- **A step whose ask waits on a session stays open.** The engine reads the
+  record to close a step (`plansvc.CloseRule`, peer op `ask_record`), not
+  its plan file: such a step cannot close, and unblocking it does not take
+  the ask back (`StillOpen`). A root closes on its approval in the record,
+  the spawner's or the person's (`RootRule`). A step asked of the person
+  may still close unanswered: its asker decides it (`AskDecided`).
+- **A sub-agent is unchanged in kind:** its `dunctl ask` and `dunctl
+  propose` go to its parent session as a notice (`plansvc.ParentAsk`,
+  `ParentPropose`; harness parentfirst.go), answered with `dunctl agent
+  tell`, forwarded with the parent's own ask or propose.
+- **The child's side.** The call prints at once, saying where it went.
+  The child blocks the steps that need the answer and goes on with the
+  rest (`plansvc.ParentProposed`, the owner's prompt). The answer arrives
+  as the person's does: the control that unblocks the step, then the
+  message. A failure to deliver it reaches both: the answerer in its
+  reply, the asker by a notice.
+- **Still to the person.** A plan owner the person spawned (`SpawnedBy`
+  `you`), a session no one spawned, and an ask step's owner: its spawner
+  forwarded the question when it delegated the step (Carl 2026-12-28,
+  "agreed.").
+- **The spawner's record is dund's registry only.** `.owner.json` keeps
+  the root, the ask flag and the words sent; `by` and `by_name` are read
+  in an old file and never written. The owner's prompt names no spawner.
+  The gateway names an ask owner's parent from `SpawnedBy` (`joinAsks`).
 
 ## Your questions and requests: the other direction (Carl 2026-12-18)
 

@@ -968,6 +968,15 @@ func (s *session) ensureRunning() error {
 	if s.host != nil {
 		return s.host.ensureRunning() // a sub-agent's engine is its parent's
 	}
+	err := s.start()
+	if err != nil {
+		s.svc.startFailed(s.id, err) // the asks that wait on it go up the chain (askup.go)
+	}
+	return err
+}
+
+// start is ensureRunning's start of this session's own engine.
+func (s *session) start() error {
 	s.mu.Lock()
 	running := s.running
 	s.mu.Unlock()

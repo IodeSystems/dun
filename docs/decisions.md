@@ -13879,3 +13879,52 @@ F18; docs/relay.md "Joining a device: who sends what", P8.
   D2 is not offered a Cancel that might be false.
 - **An older desk** (no `commit` in its hello) gets no `approving`: the
   race stays for it, and nothing breaks.
+
+## Owner first: an ask to a session is a record (Carl 2026-12-28)
+
+Increment 4 of docs/notes/coordinators-and-asks.md. Carl: "one agent that
+launches another is in charge of it, and limits its tools and is in charge
+of its approvals, asks and proposals"; "the parent should effectively have
+full control, so if the child needs something, it asks the parent". Built
+first as a notice plus prose paragraphs on the step; an architecture review
+found its state in five places, a reply matched by arrival order, and
+paragraph order deciding whether it was open. Rebuilt on the one ask store
+("One ask: four kinds, one store, one answer path"); the first build never
+landed.
+
+- **An ask to a session is a `plansvc.Asks` record with `To`**: the session
+  it waits on, "" the person. Every entry point makes one: `dunctl ask`,
+  `dunctl propose`, a plan file's `ask:` from a session-spawned owner (op
+  `plan_ask`). dund addresses it from the registry's `SpawnedBy`. No new
+  store; one answer path.
+- **Its notice names its id** (`ask:pa7`). Only an answer naming the id
+  answers it: `dunctl answer pa7 …` (op `ask_answer`), or a message whose
+  text names `ask:pa7`. Any other message is a message.
+- **An answer is typed** as `proto.PlanAnswer` is (approve, reject, choice,
+  note), and goes through `Asks.Take` (first wins; a later one is refused,
+  naming the ask), then `AnswerCommands`/`AnswerStepCtl`.
+- **Only `To` answers; only the person approves** an irreversible act.
+  dund refuses another session, the person while `To` is a session, and a
+  session's approval of a proposal.
+- **Forward changes `To`, with a reason; nothing is copied.** The record
+  stays the child's, so the person's approval binds it and moves its step.
+  The proposal-status walk up the chain is not needed.
+- **A hop is passed over on events only**: forgotten, paused at its
+  budget, its engine did not start. No time bound: a slow hop keeps the ask,
+  listed as waiting on it. Delivery is the scheduler's waking notice.
+- **The record decides, paragraphs display.** The engine reads it to close
+  (`plansvc.CloseRule`, op `ask_record`): a step whose ask waits on a
+  session cannot close, and unblocking does not take it back; a root
+  closes on its approval in the record. The person's answer paragraph
+  still counts for a root approved before the record kept approvals.
+- **Kept from the first build:** `SpawnedBy` the one spawner record (`by`,
+  `by_name` dropped from `.owner.json`, read in an old file); the owner's
+  prompt; the `ParentAsk`/`ParentPropose` wording; a sub-agent's propose
+  going to its parent (its in-process notice path is unchanged in kind).
+- **One wording for the child:** block the steps that need it and go on
+  (the owner's prompt), not "end your turn".
+- **Still to the person:** a person-spawned owner's asks, a session no one
+  spawned, an ask step's owner (handing it the step was the forward; Carl,
+  "agreed.").
+- **Cost:** Needs you counts an ask waiting on a session; its card says
+  whom it waits on and has no answer bar.

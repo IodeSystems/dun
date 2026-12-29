@@ -52,7 +52,7 @@ func TestAsk_AskOwnerAsksAndCloses(t *testing.T) {
 	if _, err := h.PlanImport(text, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetPlanOwnerAsk("20261217-090000", "dun:main", plansvc.DelegatedStep, true); err != nil {
+	if err := h.SetPlanOwnerAsk(plansvc.DelegatedStep, true); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(h.system(), "You own an ask") || !strings.Contains(h.system(), "dunctl ask (--tldr") {
@@ -65,13 +65,13 @@ func TestAsk_AskOwnerAsksAndCloses(t *testing.T) {
 		t.Fatalf("the owner asks: %q", out)
 	}
 	o := (*got)[0].extra.Owner
-	if o == nil || o.Step != "1" || o.Parent != "20261217-090000" || o.Plan == "" {
+	if o == nil || o.Step != "1" || o.Parent != "" || o.Plan == "" { // the parent is the host's to name, from dund's registry
 		t.Fatalf("owner %+v", o)
 	}
 	if b := (*got)[0].extra.Brief; b == nil || b.TLDR != "the cache needs a store" {
 		t.Fatalf("brief %+v", b)
 	}
-	if kb := plansvc.ReadBrief(h.sessionDir()); kb == nil || kb.Question != "Which db?" || kb.Brief == nil || kb.Owner == nil || kb.Owner.Parent != "20261217-090000" {
+	if kb := plansvc.ReadBrief(h.sessionDir()); kb == nil || kb.Question != "Which db?" || kb.Brief == nil || kb.Owner == nil || kb.Owner.Step != "1" {
 		t.Fatalf("the briefing kept beside the plan: %+v", kb)
 	}
 	if d := h.currentPlan().Get("1").Details; !strings.Contains(d, planfile.AnswerPrefix+`(asked "Which db?"): SQLite.`) {
@@ -89,7 +89,7 @@ func TestPropose_AskOwnerProposes(t *testing.T) {
 	if _, err := h.PlanImport("# Plan: reply\n\n## 1 [ ] Draft it\ndone when: drafted\n", "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetPlanOwnerAsk("20261217-090000", "", "", true); err != nil {
+	if err := h.SetPlanOwnerAsk("", true); err != nil {
 		t.Fatal(err)
 	}
 	p := map[string]any{"text": "Friday.", "use": "reply to Dana", "why": "she asked", "tldr": "a reply", "risks": "none"}

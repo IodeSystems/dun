@@ -770,7 +770,7 @@ func TestRootRule_DelegatedPlan(t *testing.T) {
 		t.Fatalf("not owned: %v", err)
 	}
 	// A done-when with a command: the rule leaves it to the check.
-	if RootRule(&taskgraph.Node{ID: "1", DoneWhen: "`true` passes"}) != nil {
+	if RootRule(&taskgraph.Node{ID: "1", DoneWhen: "`true` passes"}, false) != nil {
 		t.Fatal("a command's rule is the check")
 	}
 }
@@ -845,12 +845,12 @@ func TestOwnerPrompt_IsTheInstructions(t *testing.T) {
 	if !strings.HasPrefix(OwnerInstructions, Strategies) || !strings.HasSuffix(OwnerInstructions, OwnerStrategies) {
 		t.Fatal("instructions")
 	}
-	p := OwnerPrompt("s1", "dun:1", DelegatedStep)
-	if !strings.Contains(p, "# You own the step handed to you, step 1") || !strings.Contains(p, "Spawned by session dun:1 (s1).") ||
+	p := OwnerPrompt(DelegatedStep)
+	if !strings.Contains(p, "# You own the step handed to you, step 1") || strings.Contains(p, "Spawned by") ||
 		!strings.Contains(p, DunctlWords.Replace(OwnerInstructions)) || strings.Contains(p, "plan_close") || !strings.Contains(p, "$DUN_PLAN") {
 		t.Fatalf("%s", p)
 	}
-	if p := OwnerPrompt(proto.PlanOwnerOf, "", ""); !strings.Contains(p, "Spawned by the person.") || !strings.Contains(p, "# You own this session's plan") {
+	if p := OwnerPrompt(""); !strings.Contains(p, "# You own this session's plan") || !strings.Contains(p, "go to whoever spawned you first") {
 		t.Fatalf("%s", p)
 	}
 }

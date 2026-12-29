@@ -39,15 +39,44 @@ func askRoots(workspace, id string) []string {
 	return plansvc.Roots(workspace, planDirOf(workspace, id))
 }
 
-// planAsk keeps an engine's ask on a step of its session's plan.
+// planAsk keeps an engine's ask on a step of its session's plan,
+// addressed owner first (askup.go): to its spawner, past the hops that
+// are gone, else the person. A revision waits where its ask did; an ask
+// step's owner's (Owner set) asks the person: handing it the step was its
+// spawner's forward.
 func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, error) {
 	a, err := plansvc.Engine(ask, from.id, askRoots(from.workspace, from.id), time.Now())
 	if err != nil {
 		return proto.PeerReply{}, err
 	}
+	a.To, a.ToName, a.ToWhy = "", "", ""
+	if strings.TrimSpace(a.Revises) == "" && a.Owner == nil {
+		a.To, a.ToWhy = s.askHop(from.id)
+	}
 	got, err := s.asks.PutAsk(from.owner, a)
+	if err != nil {
+		return proto.PeerReply{}, err
+	}
+	if got.To != "" {
+		got.ToName = nameOr(s.sessionNames(from.owner)[got.To], got.To)
+		s.tellAsk(plansvc.Rec{Owner: from.owner, StepAsk: got})
+	}
 	s.modelNow(from.owner) // the question, in the model as it is kept (model.go)
-	return proto.PeerReply{ID: got.ID}, err
+	return proto.PeerReply{ID: got.ID, Asked: &got}, nil
+}
+
+// askRecord is op ask_record: from's asks as a close reads them. It
+// reads no plans (a close is frequent): the step being closed is open, so
+// an ask kept on it still waits.
+func (s *Service) askRecord(from *session) proto.AskRecord {
+	rec := s.asks.Record(from.id)
+	names := s.sessionNames(from.owner)
+	for i := range rec.Open {
+		if to := rec.Open[i].To; to != "" {
+			rec.Open[i].ToName = nameOr(names[to], to)
+		}
+	}
+	return rec
 }
 
 // queuedPlan is the plan waiting in an owner's queue (its plan-import,
@@ -139,6 +168,9 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 	src := &dundListing{s: s}
 	for _, r := range s.asks.All() {
 		if r.Owner == principal && plans[r.Session] != nil {
+			if r.To != "" { // waiting on a session: listed so, never unseen
+				r.ToName = nameOr(names[r.To], r.To)
+			}
 			src.asks = append(src.asks, r.StepAsk)
 		}
 	}
@@ -226,6 +258,9 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 	if r.Budget {
 		return s.budgetAnswer(principal, r, p)
 	}
+	if r.To != "" {
+		return proto.PlanAnswered{}, fmt.Errorf("ask:%s waits on %s, not on you: it answers it, or forwards it to you", r.ID, nameOr(s.sessionNames(principal)[r.To], r.To))
+	}
 	if _, err := s.Get(principal, r.Session); err != nil {
 		return proto.PlanAnswered{}, errNoAsk
 	}
@@ -311,6 +346,9 @@ func (s *Service) interpret(from *session, id string, in proto.Interpretation) (
 	principal := from.owner
 	if in.As == proto.InterpretApproved || in.As == proto.InterpretAnswered {
 		s.PlanList(principal) // the step must still wait on it
+		if r, ok := s.asks.Get(principal, id); ok && r.To != "" {
+			return "", fmt.Errorf("interpret: ask:%s waits on %s, not on the person: it answers it, or forwards it to them", r.ID, nameOr(s.sessionNames(principal)[r.To], r.To))
+		}
 	}
 	return s.asks.Interpret(principal, from.id, id, in, plansvc.AnswerTo{
 		Writer: planHost{s},

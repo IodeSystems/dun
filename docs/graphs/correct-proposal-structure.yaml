@@ -560,7 +560,7 @@ edges:
   - {from: cli, to: planEditVerb, kind: calls, status: added, phase: a}
   - {from: cli, to: propose, kind: calls, status: current, wire: [{file: internal/ctl/cli.go, text: '{Name: "propose", Method: "propose"'}, {file: internal/harness/propose.go, text: 'func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts)'}]}
   - {from: cli, to: planImport, kind: calls, status: current, wire: [{file: internal/ctl/cli.go, text: '{Group: "plan", Name: "import", Method: "plan.import"'}, {file: internal/harness/import.go, symbol: PlanImport}]}
-  - {from: reviseVerb, to: askStore, kind: calls, status: current, wire: [{file: internal/harness/revise.go, text: "_, err = link.AskPerson(ctx, ask)"}, {file: internal/dund/planasks.go, text: 's.asks.PutAsk(from.owner, a)'}]}
+  - {from: reviseVerb, to: askStore, kind: calls, status: current, wire: [{file: internal/harness/revise.go, text: "_, err = link.Ask(ctx, ask)"}, {file: internal/dund/planasks.go, text: 's.asks.PutAsk(from.owner, a)'}]}
   - {from: withdrawVerb, to: askStore, kind: calls, status: current, wire: [{file: internal/harness/revise.go, text: "link.WithdrawProposal(ctx, step, by, reason)"}, {file: cmd/dun/planask.go, symbol: WithdrawProposal}, {file: internal/dund/peer.go, text: "s.asks.Withdraw(from.id, req.Proposal.ID, req.Proposal.By, req.Proposal.Withdraw)"}]}
   - {from: planEditVerb, to: editEntry, kind: calls, status: added, phase: a}
   - {from: proposalGuard, to: propose, kind: uses, status: current, wire: [{file: internal/plansvc/edit.go, symbol: proposalGuard}, {file: internal/plansvc/propose.go, symbol: ProposalStep}]}

@@ -299,9 +299,25 @@ deletes; one that only adds does not land.
    ApplyText (twice), the reopen record and the verbs' edit; dund's own
    `spawnedBy == from` test in parentWithdraw and Your asks' own parent
    walk.
-4. **Owner first.** A plan owner's `propose` and `ask` go to its parent.
-   Deletes: the plan owner's direct `AskPerson` branch, and `By` from
-   `.owner.json`: the registry's `SpawnedBy` is the only spawner record.
+4. **Owner first** (landed 2026-12-28; docs/asks.md "Owner first"). A
+   plan owner a session spawned asks as any session: its `dunctl ask`,
+   `dunctl propose` and plan file `ask:` are records in the one ask store
+   (`plansvc.Asks`), with `To` its spawner from the registry. The
+   spawner's notice names the id; only `To` answers it (`dunctl answer`,
+   or a message naming `ask:<id>`), the first answer wins, or forwards it,
+   which changes `To`. Only the person approves an irreversible act. A
+   hop is passed over when forgotten, paused or its engine failed to
+   start; a slow one keeps the ask, listed as waiting on it. The engine
+   reads the record to close a step (`plansvc.CloseRule`). A sub-agent's
+   ask and propose go to its parent as a notice. Still to the person: a
+   person-spawned owner's, an ask step's owner's (the delegation was the
+   forward; Carl agreed). Deletes: `By` and `ByName` from `.owner.json`
+   (read in an old file, never written), the prompt's "Spawned by",
+   `errChildPropose` (a sub-agent's propose now goes to its parent),
+   `PlanOwnerOf`, the engine's `AskOwner.Parent` (the gateway fills it
+   from `SpawnedBy`). Rebuilt once: the first build was a notice and prose
+   paragraphs, its state in five places (decisions.md "Owner first: an
+   ask to a session is a record").
 5. **One message verb.** dund's delivery to a session by address
    (`PeerSend`, a name resolved as `resolveSession` does); `agent tell`
    becomes a case of it. Deletes: `agent tell`'s own route.
@@ -325,7 +341,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 1 (landed) | 2 | 4 | 5 | -5 (desk; +2 comment lines in proto) |
 | 2 (landed) | 2 | 4 | 4 (one address: session, step, ask) | +880, -207 (Go +654 -172, desk +226 -35; the estimate, ~+150 -100, left out `dunctl q`, ~+370 with its peer op, and the desk's parser mirror and links, ~+225) |
 | 3 (landed) | 2 | 4 | 4 | +180, -28 (Go; with comments: onedot.go +86, the ApplyText refusal +30, the gateway parent +6; the estimate, ~+100, left out naming each refused step and the comments) |
-| 4 | 2 | 3 (`.owner.json` keeps no spawner) | 4 | ~+150, -50 |
+| 4 (landed) | 2 | 3 (`.owner.json` keeps no spawner; asks to a session are `plansvc.Asks` records, no new store) | 4 (`ask:pa7` names them) | +962, -155 Go and +14, -2 desk, against origin/dev (dund askup.go +219: address, notice, answer, forward, pass-over; harness parentfirst.go +147: the sub-agent's path, `dunctl answer`, the close's record read; plansvc parentfirst.go +126: the notice words). The estimate, ~+150 -50, left out a session's answer path, the pass-over events, the close's record read, the sub-agent's propose and the comments |
 | 5 | 2 | 3 | 4 | ~+50, -100 |
 | 6 | 1 | 3 | 4 | ~+300, then -3.4k |
 | 7 | 1 | 2 | 3 (no `pag`) | ~+300, -2.1k |

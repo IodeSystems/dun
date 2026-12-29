@@ -137,6 +137,12 @@ func joinAsks(plans []proto.OpenPlan, asks []askRow, open func(id, name, cwd str
 			}
 			continue
 		}
+		if a.Owner != nil && a.Owner.Parent == "" {
+			// The engine names no parent: dund's registry does (SpawnedBy).
+			if p, ok := byPlan[owner]; ok && p.SpawnedBy != "" && p.SpawnedBy != proto.PlanOwnerOf {
+				a.Owner.Parent = p.SpawnedBy
+			}
+		}
 		if a.Owner != nil && a.Owner.Parent != "" {
 			// Its parent's plan or step is no longer open: nobody waits on it.
 			a.Plan = a.Owner.Parent

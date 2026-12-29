@@ -239,9 +239,13 @@ ACP agent's session), and `dunctl propose --status <id>` (the
 approved, rejected, or changed, when an artifact given with the query (the
 draft's version now, the text now) is not the one approved. The message
 that says approved can be imitated (a peer's message, a tool's output);
-the status cannot. A file edit cannot make or move a proposal; a sub-agent
-cannot propose (its report names what should be, and its parent proposes
-it); dund refuses an answer to a proposal from a process run inside a
+the status cannot. A file edit cannot make or move a proposal; a
+sub-agent's `propose` goes to its parent, which forwards it with its own
+`propose`; a plan owner's that a session spawned waits on that session
+(docs/asks.md "Owner first"), which forwards it (`dunctl answer <id>
+--forward`, the record staying the owner's) or rejects it, and never
+approves it;
+dund refuses an answer to a proposal from a process run inside a
 session (one with `DUN_SESSION_TOKEN` in its environment, or descended
 from one).
 
@@ -465,6 +469,13 @@ and none is held). Deeper steps close on their owner's account; a
 backticked command is the close's check at any depth. A session's own
 plan, which nobody handed it, has no root rule. (`plansvc.RootRule`; it
 was the task ratchet.)
+
+A session-spawned owner's ask goes to its spawner first (docs/asks.md
+"Owner first"). A step whose ask waits on a session cannot close until it
+answers, root or not; the ask store's record says so, not the step's
+body (`plansvc.CloseRule`). A root closes on its account's approval in
+that record: the spawner's `dunctl answer <id> --approve`, or the
+person's.
 
 ## Needs on other plans
 

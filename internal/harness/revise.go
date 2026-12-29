@@ -100,7 +100,7 @@ func (h *Harness) reviseProposal(ctx context.Context, step, by string, o plansvc
 	ask, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots())
 	if err == nil {
 		ask.Goal, ask.Revises, ask.RevisedBy = cur.Goal, step, by
-		_, err = link.AskPerson(ctx, ask)
+		_, err = link.Ask(ctx, ask)
 	}
 	if err != nil {
 		// The person still has the version they were shown: the step goes back to it.
@@ -147,7 +147,7 @@ func (h *Harness) reviseQuestion(ctx context.Context, step, by string, o plansvc
 	ask, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots())
 	if err == nil {
 		ask.Goal, ask.Revises, ask.RevisedBy = cur.Goal, step, by
-		_, err = link.AskPerson(ctx, ask)
+		_, err = link.Ask(ctx, ask)
 	}
 	if err != nil {
 		// The person still has the question they were shown: the step goes back to it.

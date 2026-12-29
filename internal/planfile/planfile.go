@@ -573,9 +573,26 @@ const NotePrefix = "Note from step "
 // from you (…): you chose B". Kept by Keep as a note is.
 const AnswerPrefix = "Answer from you "
 
+// answerFrom starts every answer's paragraph: the person's (AnswerPrefix),
+// or the session the ask waited on (owner first): "Answer from dun:main
+// (asked …): dun:main approved account.md." Display only: whether a step
+// waits, or was approved, is the ask store's record (plansvc.Asks.Record).
+const answerFrom = "Answer from "
+
+// AnswerFrom is the paragraph prefix for an answer by by ("" the person).
+func AnswerFrom(by string) string {
+	if by == "" {
+		return AnswerPrefix
+	}
+	return answerFrom + by + " "
+}
+
+// IsAnswer: paragraph p is dun's record of an answer, anyone's.
+func IsAnswer(p string) bool { return strings.HasPrefix(p, answerFrom) }
+
 // dunNote: paragraph p is one of dun's in a step's body.
 func dunNote(p string) bool {
-	return strings.HasPrefix(p, NotePrefix) || strings.HasPrefix(p, AnswerPrefix)
+	return strings.HasPrefix(p, NotePrefix) || IsAnswer(p)
 }
 
 // Keep puts back into next, by id, the dun-owned values a text left out

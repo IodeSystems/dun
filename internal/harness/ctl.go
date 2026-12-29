@@ -469,6 +469,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 		return out, nil
 	}))
 	h.askHandler(srv)        // dunctl ask (askctl.go)
+	h.answerHandler(srv)     // dunctl answer (parentfirst.go)
 	h.lsHandlers(srv)        // agent.ls, bash.* (ls.go)
 	h.skillHandlers(srv)     // skill.ls, skill.show (skill.go)
 	h.mCPHandlers(srv)       // mcp.* (mcpctl.go, docs/mcpx-protocol.md)

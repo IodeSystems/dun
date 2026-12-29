@@ -128,7 +128,8 @@ or running work is always visible.
     only: pending, approved, rejected, or changed when an artifact given
     with it is not the one approved (a link at another version, a text
     that differs). A file edit cannot make, change, close or answer a
-    proposal's step; a sub-agent cannot propose; dund refuses an answer to
+    proposal's step; a sub-agent's or a spawned owner's proposal goes to its
+    parent first, which never approves it; dund refuses an answer to
     a proposal from a process run inside a session or descended from one;
     and the approved message can be imitated, so the rule says to check
     the status before using an approval.

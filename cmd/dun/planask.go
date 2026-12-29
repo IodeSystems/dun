@@ -35,17 +35,52 @@ func (p *peerLink) InterpretProposal(ctx context.Context, id string, in proto.In
 	return rep.Name, nil
 }
 
-// AskPerson hands an ask on a step to dund, which keeps it for the person.
-func (p *peerLink) AskPerson(ctx context.Context, ask proto.StepAsk) (string, error) {
+// Ask hands an ask on a step to dund, which keeps it and addresses it:
+// to the person, or to the session that spawned this one (owner first).
+func (p *peerLink) Ask(ctx context.Context, ask proto.StepAsk) (proto.StepAsk, error) {
 	rep, err := p.call(ctx, proto.PeerRequest{Op: "plan_ask", Ask: &ask})
+	if err != nil {
+		return proto.StepAsk{}, err
+	}
+	if rep.ID == "" {
+		return proto.StepAsk{}, errors.New("dund answered without keeping the ask (an older dund? restart it: /upgrade)")
+	}
+	kept := ask
+	if rep.Asked != nil {
+		kept = *rep.Asked
+	}
+	kept.ID = rep.ID
+	to := "you"
+	if kept.To != "" {
+		to = kept.ToName
+	}
+	p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: step " + ask.Step + " asks " + to + ": " + ask.Question})
+	return kept, nil
+}
+
+// AnswerAsk is this session's answer to, or forward of, an ask that waits
+// on it (dunctl answer; op ask_answer): what dund sent.
+func (p *peerLink) AnswerAsk(ctx context.Context, a proto.PlanAnswer) (string, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "ask_answer", Answer: &a})
 	if err != nil {
 		return "", err
 	}
-	if rep.ID == "" {
-		return "", errors.New("dund answered without keeping the ask (an older dund? restart it: /upgrade)")
+	if rep.Sent == "" {
+		return "", errors.New("dund answered without taking the answer (an older dund? restart it: /upgrade)")
 	}
-	p.em.emit(&proto.Notification{Kind: "plan", Text: "plan: step " + ask.Step + " asks you: " + ask.Question})
-	return rep.ID, nil
+	return rep.Sent, nil
+}
+
+// AskRecord is this session's asks as dund keeps them (op ask_record).
+func (p *peerLink) AskRecord(ctx context.Context) (proto.AskRecord, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "ask_record"})
+	if err != nil {
+		return proto.AskRecord{}, err
+	}
+	if rep.Asks == nil {
+		return proto.AskRecord{}, errors.New("dund answered without the ask record (an older dund? restart it: /upgrade)")
+	}
+	return *rep.Asks, nil
 }
 
 // ProposalStatus asks dund for one of this session's proposals: its

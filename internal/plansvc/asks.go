@@ -65,8 +65,12 @@ type askFile struct {
 // ProposalDecision is a proposal the person answered: approved or rejected, their
 // note, and the artifacts as they were proposed (what the approval binds).
 type ProposalDecision struct {
-	ID        string           `json:"id"`
-	Session   string           `json:"session"`
+	ID      string `json:"id"`
+	Session string `json:"session"`
+	// Step is an approve ask's step; By who answered ("" the person, else
+	// the session the ask waited on: owner first).
+	Step      string           `json:"step,omitempty"`
+	By        string           `json:"by,omitempty"`
 	Owner     string           `json:"owner,omitempty"`
 	Status    string           `json:"status"`
 	Note      string           `json:"note,omitempty"`
@@ -279,6 +283,51 @@ func (a *Asks) All() []Rec {
 	return slices.Clone(a.asks)
 }
 
+// Readdress points ask id at to ("" the person), saying why: a hop passed
+// over, a forward. Nothing is copied: the ask stays its asker's.
+func (a *Asks) Readdress(id, to, why string) (Rec, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.asks {
+		if a.asks[i].ID == id {
+			a.asks[i].To, a.asks[i].ToName, a.asks[i].ToWhy = to, "", why
+			a.saveLocked()
+			return a.asks[i], true
+		}
+	}
+	return Rec{}, false
+}
+
+// WaitingOn is every open ask that waits on session id (StepAsk.To).
+func (a *Asks) WaitingOn(id string) []Rec {
+	var out []Rec
+	for _, r := range a.All() {
+		if r.To == id {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// Record is session's asks as a close reads them (proto.AskRecord): its
+// open asks, and the steps whose approve ask was approved, newest last.
+func (a *Asks) Record(session string) proto.AskRecord {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out proto.AskRecord
+	for _, r := range a.asks {
+		if r.Session == session {
+			out.Open = append(out.Open, r.StepAsk)
+		}
+	}
+	for _, d := range a.decided {
+		if d.Session == session && d.Step != "" && d.Status == proto.ProposalApproved {
+			out.Approved = append(out.Approved, d.Step)
+		}
+	}
+	return out
+}
+
 // Get is owner's ask id.
 func (a *Asks) Get(owner, id string) (Rec, bool) {
 	for _, r := range a.All() {
@@ -298,9 +347,10 @@ type PlanView struct {
 	Paused      string
 }
 
-// StillOpen is whether ask r still waits on the person, its session's
-// plan as v: its session known; a budget ask while its plan is paused for
-// it; any other while its step is blocked.
+// StillOpen is whether ask r still waits, its session's plan as v: its
+// session known; a budget ask while its plan is paused for it; one that
+// waits on a session (To) while its step is open; any other while its
+// step is blocked.
 func StillOpen(r Rec, v PlanView) bool {
 	switch {
 	case !v.Known:
@@ -321,6 +371,12 @@ func StillOpen(r Rec, v PlanView) bool {
 		// lives until the person answers it (Answered) or the root
 		// closes. A blocked step still waits, as before.
 		return true
+	}
+	if r.To != "" && n != nil {
+		// Waiting on a session (owner first): it lives until that session
+		// answers or the step is closed; unblocking the step does not
+		// take it back (a parent is not done while a child has work).
+		return n.Status != taskgraph.Done && n.Status != taskgraph.Dropped
 	}
 	return n != nil && n.Status == taskgraph.Blocked
 }
@@ -514,7 +570,7 @@ func AnswerCopy(a proto.StepAsk, planDir string, p proto.PlanAnswer) (where, ext
 // the host's Writer delivers it as a prompt to the asking session.
 func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Command {
 	hasStep := strings.TrimSpace(r.Step) != ""
-	c := proto.PlanAnswerCtl{Step: r.Step, Line: fmt.Sprintf("(asked %q): %s.", r.Question, what)}
+	c := proto.PlanAnswerCtl{Step: r.Step, Line: fmt.Sprintf("(asked %q): %s.", r.Question, what), By: r.ToName}
 	state := fmt.Sprintf("Step %s is unblocked ([ ] todo)", r.Step)
 	next := "carry on with it."
 	note := strings.TrimSpace(p.Note)
@@ -590,7 +646,7 @@ func AnswerCommands(r Rec, what, extra string, p proto.PlanAnswer) []proto.Comma
 	if !hasStep {
 		item = fmt.Sprintf("your ask (%q)", r.Question)
 	}
-	msg := Resolution{Item: item, Event: event,
+	msg := Resolution{Item: item, Event: event, By: r.ToName,
 		What: []string{what + "."}, Next: []string{state + ": " + next + extra}, Wake: true}.Notice().Text()
 	user := proto.NewCommand("", &proto.User{Content: msg})
 	if !hasStep {
@@ -609,6 +665,10 @@ type AnswerTo struct {
 	Writer  Writer
 	PlanDir func(session string) string
 	Name    func(session string) string
+	// By is who answers: "" the person; else the session the ask waits
+	// on (StepAsk.To), by its name, which the words name in place of
+	// "you" (owner first). The host sets it, never the answer.
+	By string
 }
 
 // Answer delivers the person's answer to their ask p.ID, whose record is
@@ -630,11 +690,15 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	if err != nil {
 		return proto.PlanAnswered{}, err
 	}
+	if to.By != "" { // every answer's words start "you …"
+		what = to.By + strings.TrimPrefix(what, "you")
+	}
 	what += cite
 	r, ok := a.Take(principal, p.ID)
 	if !ok {
 		return proto.PlanAnswered{}, ErrNoAsk // another answer took it
 	}
+	r.ToName = to.By // the answer's words and the step's paragraph name who answered ("" the person)
 	// An approval binds the version shown (revise.go): a revision since
 	// is told, and the ask stays for the person to read again.
 	if v := max(p.Version, 1); len(r.Artifacts) > 0 && !Rejected(p) && v != AskVersion(r.StepAsk) {
@@ -658,12 +722,13 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 		}
 		return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach session %s (kept, answer again): %w", name, err)
 	}
-	if len(r.Artifacts) > 0 {
+	if len(r.Artifacts) > 0 || r.Kind == proto.AskApprove { // an approve ask's answer is the record a close reads (Record)
 		st := proto.ProposalApproved
 		if Rejected(p) {
 			st = proto.ProposalRejected
 		}
-		a.decide(ProposalDecision{ID: r.ID, Session: r.Session, Owner: r.Owner, Status: st, Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts})
+		a.decide(ProposalDecision{ID: r.ID, Session: r.Session, Step: r.Step, By: to.By, Owner: r.Owner, Status: st,
+			Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts})
 	}
 	sent := what
 	if strings.TrimSpace(r.Step) != "" {

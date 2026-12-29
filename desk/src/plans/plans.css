@@ -23,6 +23,7 @@
 .plAsk { margin: var(--sp-4) 0 var(--sp-5); }
 .plAskHead { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .plQ { margin: 2px 0 var(--sp-2); font-size: var(--fs-body); }
+.plWaitOn { margin: 0; color: var(--muted); font-size: var(--fs-small, 13px); }
 .plSaid { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .plSaid.discErr { display: flex; gap: var(--sp-2); align-items: baseline; justify-content: space-between; } /* a failed start: why, Retry on the right */
 

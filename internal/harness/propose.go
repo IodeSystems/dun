@@ -26,8 +26,10 @@ import (
 // which keeps the person's answer, for the proposal's status: the
 // message can be imitated, dund's record cannot be written from here.
 //
-// A sub-agent cannot propose: what it would propose goes in its report,
-// and its parent proposes it. A discussion's propose (discuss.go) is
+// A sub-agent's propose, and a plan owner's that a session spawned, go to
+// that launcher first (owner first, parentfirst.go): it forwards the
+// proposal to the person with its own propose, sends it back, or refuses
+// it; it never approves it. A discussion's propose (discuss.go) is
 // refused for the item it discusses: it revises it in place (revise.go).
 
 // ProposalLink is a PeerLink that answers for a proposal's status from
@@ -74,15 +76,10 @@ func (p proposeParams) artifacts() ([]proto.Artifact, error) {
 	return out, nil
 }
 
-// errChildPropose is a sub-agent's propose.
-var errChildPropose = errors.New("a sub-agent cannot propose: put what should be approved in your report (the artifacts, their use and why); your parent proposes it")
-
-// propose keeps proposal o on the root's plan and with dund: its id and
-// pending.
+// propose keeps proposal o on the root's plan and with dund for the
+// person: its id and pending. A launcher's child goes through
+// proposeLauncher first.
 func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Proposed, error) {
-	if h.isChild() {
-		return proto.Proposed{}, errChildPropose
-	}
 	r := h.root()
 	if err := o.Check(); err != nil {
 		return proto.Proposed{}, err
@@ -108,10 +105,9 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 		return proto.Proposed{}, fmt.Errorf("propose: step %s went before it was kept", step)
 	}
 	ask, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots())
-	id := ""
 	if err == nil {
 		ask.Goal = cur.Goal
-		id, err = link.AskPerson(ctx, ask)
+		ask, err = link.Ask(ctx, ask)
 	}
 	if err != nil {
 		_ = r.planEdit(func(g *taskgraph.Graph) error {
@@ -120,8 +116,8 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 		r.settlePlan()
 		return proto.Proposed{}, fmt.Errorf("propose: the proposal was not kept (step %s dropped): %w", step, err)
 	}
-	r.proposals.Store(step, id)
-	return proto.Proposed{ID: id, Status: proto.ProposalPending, Step: step}, nil
+	r.proposals.Store(step, ask.ID)
+	return proto.Proposed{ID: ask.ID, Status: proto.ProposalPending, Step: step, To: ask.ToName}, nil
 }
 
 // proposalID is the id of the proposal on step, as this engine proposed
@@ -174,11 +170,21 @@ func (h *Harness) proposeHandler(srv *ctl.Server) {
 				return text(out), nil
 			}
 		}
-		got, err := ch.propose(ctx, plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks})
+		o := plansvc.ProposeOpts{Artifacts: as, Use: p.Use, Why: p.Why, TLDR: p.TLDR, Risks: p.Risks}
+		if out, ok, err := ch.proposeLauncher(o); ok {
+			if err != nil {
+				return nil, err
+			}
+			return text(out), nil
+		}
+		got, err := ch.propose(ctx, o)
 		if err != nil {
 			return nil, err
 		}
 		b, _ := json.Marshal(got)
-		return text(string(b) + "\n" + plansvc.NodeAdded(got.Step, "proposal") + " The person approves or rejects it. Before using it, check `dunctl propose --status " + got.ID + "`."), nil
+		if got.To != "" { // owner first: dund sent it to the spawner
+			return text(string(b) + "\n" + plansvc.ParentProposed(got.To)), nil
+		}
+		return text(string(b) + "\n" + plansvc.NodeAdded(got.Step, "proposal", proto.StepAsk{}) + " The person approves or rejects it. Before using it, check `dunctl propose --status " + got.ID + "`."), nil
 	})
 }

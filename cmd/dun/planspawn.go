@@ -58,13 +58,18 @@ func (p *peerLink) ReportOwner(ctx context.Context, text string) (string, error)
 }
 
 // planOwnerCmd is the control command plan-owner, dund's as it spawns
-// the session: {"by": "<session id|you>", "by_name": "<name>"}.
+// the session: {"by": "<session id|you>", "by_name": "<name>", "task":
+// "<root>", "ask": bool}. by is checked, not kept: dund's registry is the
+// spawner's record.
 func planOwnerCmd(h *harness.Harness, action string) string {
 	var p plansvc.OwnerControl
 	if err := json.Unmarshal([]byte(action), &p); err != nil {
 		return "plan-owner: the action is not JSON: " + err.Error()
 	}
-	if err := h.SetPlanOwnerAsk(p.By, p.ByName, p.Root, p.Ask); err != nil {
+	if strings.TrimSpace(p.By) == "" {
+		return "plan-owner: no originator"
+	}
+	if err := h.SetPlanOwnerAsk(p.Root, p.Ask); err != nil {
 		return err.Error()
 	}
 	who := p.ByName

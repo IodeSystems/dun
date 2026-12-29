@@ -36,7 +36,9 @@ import (
 //
 // A sub-agent's `dunctl ask` is a question to its parent, as ask_parent
 // was in the default set: a notice at the parent, the child ends its turn,
-// and `dunctl agent tell` is the answer.
+// and `dunctl agent tell` is the answer. A plan owner's goes to the
+// session that spawned it the same way (owner first, parentfirst.go):
+// dun_msg is the answer.
 
 // askParams are `dunctl ask`'s params (ctl.Verbs "ask").
 type askParams struct {
@@ -134,8 +136,9 @@ const askAutoRefused = "not available in this round: dun started it, not the use
 
 // askUser asks the user (root): the answer as dunctl prints it. The main
 // agent's ask, with dund to keep it, makes its node and returns at once
-// (askNode); an ask step's owner, and a session with no dund, ask in the
-// turn.
+// (askNode): dund addresses it, to a session-spawned owner's spawner
+// first (owner first). An ask step's owner, and a session with no dund,
+// ask in the turn.
 func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	ask := h.askFunc()
 	if ask == nil {
@@ -250,7 +253,7 @@ func (h *Harness) askNode(ctx context.Context, link PlanAskLink, q string, p ask
 				ask.Options[i].Detail = d
 			}
 		}
-		_, err = link.AskPerson(ctx, ask)
+		ask, err = link.Ask(ctx, ask)
 	}
 	if err != nil {
 		_ = r.planEdit(func(g *taskgraph.Graph) error {
@@ -259,12 +262,13 @@ func (h *Harness) askNode(ctx context.Context, link PlanAskLink, q string, p ask
 		r.settlePlan()
 		return "", fmt.Errorf("the question was not kept (step %s dropped): %w", step, err)
 	}
-	return plansvc.NodeAdded(step, "question"), nil
+	return plansvc.NodeAdded(step, "question", ask), nil
 }
 
 // askOwnerOf is who owns the ask this session asks now (an ask step's
-// owner: its session, plan file, root and parent), nil when it owns none.
-// The parent's step is the host's to find (the gateway's listing).
+// owner: its session, plan file and root), nil when it owns none. The
+// parent and its step are the host's to find: the gateway's listing, from
+// dund's registry (SpawnedBy).
 func (h *Harness) askOwnerOf() *proto.AskOwner {
 	r := h.root()
 	st := r.askOwner()
@@ -272,11 +276,7 @@ func (h *Harness) askOwnerOf() *proto.AskOwner {
 		return nil
 	}
 	step := plansvc.OwnedRoot(st.Root, r.currentPlan())
-	parent := st.By
-	if parent == proto.PlanOwnerOf {
-		parent = ""
-	}
-	return &proto.AskOwner{Session: r.SessionID(), Plan: r.planPath(), Step: step, Parent: parent}
+	return &proto.AskOwner{Session: r.SessionID(), Plan: r.planPath(), Step: step}
 }
 
 // recordAnswer writes the person's answer to an ask owner's question into
@@ -424,36 +424,11 @@ func (h *Harness) askHandler(srv *ctl.Server) {
 		case c.Role != ctl.RoleChild || ch.self == nil:
 			return nil, errors.New("dunctl ask is the model's question, from a session's bash")
 		}
-		q := strings.TrimSpace(p.Question)
-		if q == "" {
-			return nil, errors.New(`a question: dunctl ask "<question>"`)
+		out, _, err := ch.askLauncher(p)
+		if err != nil {
+			return nil, err
 		}
-		if len(p.Options) > 0 {
-			opts := slices.Clone(p.Options)
-			for i, d := range p.details() {
-				if i < len(opts) && d != "" {
-					opts[i] += " (" + d + ")"
-				}
-			}
-			q += "\nOptions: " + strings.Join(opts, " | ")
-			if len(p.Recommended) > 0 {
-				q += "\nRecommended: " + strings.Join(p.Recommended, ", ")
-			}
-		}
-		ch.self.asked()
-		if ch.cfg.Step == "" {
-			// A child on no step (a discussion, a brief): addressed by its
-			// number (Carl 2026-12-21: "children can ask parents for more
-			// context"; docs/asks.md).
-			what := "child"
-			if key, _ := ch.self.discussState(); key != "" {
-				what = "the discussion of " + key + ", child"
-			}
-			ch.self.notify(fmt.Sprintf("%s %d asks: %s\nAnswer it: dunctl agent tell --child %d \"…\"", what, ch.self.num, q, ch.self.num))
-		} else {
-			ch.self.notify(fmt.Sprintf("step %s: child %d asks: %s\nAnswer it: dunctl agent tell %s \"…\"", ch.cfg.Step, ch.self.num, q, ch.cfg.Step))
-		}
-		return text(askedParent + ": the answer arrives as your next message."), nil
+		return text(out), nil
 	})
 }
 

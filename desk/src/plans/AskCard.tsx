@@ -78,7 +78,11 @@ export function AskCard({ a, ask, chat, bare }: { a: PlanAsk; /** The chat's req
             {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} />}
           </>
         ))}
-      <AskAnswerBar a={a} pick={pick} items={items} onSent={setSaid} onDiscuss={discuss} />
+      {a.to ? (
+        <p className="plWaitOn">Waiting on {a.toName || a.to}{a.toWhy ? ": " + a.toWhy : ""}</p>
+      ) : (
+        <AskAnswerBar a={a} pick={pick} items={items} onSent={setSaid} onDiscuss={discuss} />
+      )}
     </section>
   );
 }

@@ -386,7 +386,7 @@ func answeredWords(c proto.PlanAnswerCtl) string {
 func (h *Harness) reviseToParent(o plansvc.ProposeOpts) (string, error) {
 	sa := h.self
 	if sa == nil || h.parent == nil {
-		return "", errChildPropose
+		return "", errors.New("propose: this discussion has no parent to revise with")
 	}
 	step, _ := sa.discussState()
 	if id := yoursOf(step); id != "" {

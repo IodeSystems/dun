@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // proposeLink is dund's side of propose for a test: a real ask store,
@@ -21,10 +23,17 @@ type proposeLink struct {
 	parentBy string // who the last withdrawal of another session's proposal was by
 }
 
-func (l *proposeLink) AskPerson(_ context.Context, a proto.StepAsk) (string, error) {
+func (l *proposeLink) Ask(_ context.Context, a proto.StepAsk) (proto.StepAsk, error) {
 	a.Session = "s1"
-	got, err := l.asks.PutAsk("alice", a)
-	return got.ID, err
+	return l.asks.PutAsk("alice", a)
+}
+
+func (l *proposeLink) AnswerAsk(context.Context, proto.PlanAnswer) (string, error) {
+	return "", errors.New("no ask waits on this session")
+}
+
+func (l *proposeLink) AskRecord(context.Context) (proto.AskRecord, error) {
+	return l.asks.Record("s1"), nil
 }
 
 func (l *proposeLink) WithdrawProposal(_ context.Context, id, by, reason string) (string, error) {
@@ -144,20 +153,31 @@ func TestPropose_AChangeToAPendingOneIsARevision(t *testing.T) {
 	}
 }
 
-// A sub-agent cannot propose: its parent does.
-func TestPropose_ChildRefused(t *testing.T) {
+// A sub-agent's proposal goes to its parent, not to the person (owner
+// first): the parent's notice names the child, the artifacts, and that
+// only the person approves; the parent forwards it with its own propose.
+func TestPropose_ChildToParent(t *testing.T) {
 	parallel(t)
 	h, link := proposeHarness(t)
 	child := spawnChild(t, h)
-	_, msg := proposeCall(t, child, child.control.token, map[string]any{"text": "hi", "use": "u", "why": "w"})
-	if !strings.Contains(msg, "a sub-agent cannot propose") {
-		t.Fatalf("%q", msg)
+	got, msg := proposeCall(t, child, child.control.token, map[string]any{"text": "hi", "use": "post to #general", "why": "w", "tldr": "a hello", "risks": "none"})
+	if msg != "" || !strings.Contains(got, "Sent to your parent, not to the person") || !strings.Contains(got, "only the person approves") {
+		t.Fatalf("%q %q", got, msg)
 	}
-	if strings.Contains(child.system(), "dunctl propose") || !strings.Contains(child.system(), "your parent proposes it") {
+	if !strings.Contains(child.system(), "it goes to your parent, which forwards it to the person") {
 		t.Fatalf("the child's prompt: %s", child.system())
 	}
 	if len(link.asks.All()) != 0 {
-		t.Fatal("an ask was kept")
+		t.Fatal("an ask was kept for the person")
+	}
+	var queued string
+	testwait.Until(t, "the parent's notice", 0, func() bool {
+		queued = queuedText(h)
+		return strings.Contains(queued, "step 1: child 1 proposes: post to #general")
+	})
+	if !strings.Contains(queued, "You cannot approve it: only the person approves") || !strings.Contains(queued, "dunctl agent tell 1") ||
+		!strings.Contains(queued, `--artifacts '[{"text":"hi"}]'`) {
+		t.Fatalf("notice:\n%s", queued)
 	}
 }
 

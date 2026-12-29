@@ -331,7 +331,7 @@ func guard(stored, next, parsed *taskgraph.Graph, heads map[string]int, o EditOp
 			if p := parsed.Get(n.ID); p != nil {
 				for _, para := range strings.Split(p.Details, "\n\n") {
 					para = strings.TrimSpace(para)
-					if strings.HasPrefix(para, planfile.AnswerPrefix) && (s == nil || !strings.Contains(s.Details, para)) {
+					if planfile.IsAnswer(para) && (s == nil || !strings.Contains(s.Details, para)) {
 						add(n.ID, "step %s: an answer (%q) is the person's to write: they answer the ask, and dun writes it here", n.ID, clip(para, 40))
 						break
 					}

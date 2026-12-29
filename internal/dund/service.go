@@ -958,6 +958,10 @@ func (s *Service) Forget(principal, id string) error {
 	if err != nil {
 		return err
 	}
+	name := nameOr(s.sessionNames(principal)[id], id)
+	ses.actMu.Lock()
+	up := ses.spawnedBy
+	ses.actMu.Unlock()
 	ses.stop()
 	ses.log.Close()
 	s.mu.Lock()
@@ -965,6 +969,7 @@ func (s *Service) Forget(principal, id string) error {
 	s.mu.Unlock()
 	s.sched.dropSession(id)
 	s.asks.DropSession(id)
+	s.passOverNamed(id, name, up, "deleted") // the asks that waited on it go up the chain
 	s.plans.Forget(id)
 	s.live.Drop(id)
 	s.planXSync(principal) // a plan that needed its steps hears it is gone

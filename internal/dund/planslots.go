@@ -371,6 +371,7 @@ func (s *Service) budgetTrip(ses *session) {
 		goal = g.Goal
 	}
 	s.asks.AskPerson(ses.owner, b.Ask(ses.id, goal, time.Now()))
+	s.passOver(ses.id, s.parentOf(ses.id), "paused at its budget") // the asks that waited on it go up the chain
 	if err := s.saveRegistry(); err != nil {
 		log.Printf("dund: registry: %v", err)
 	}

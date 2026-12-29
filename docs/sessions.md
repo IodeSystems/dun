@@ -110,8 +110,9 @@ what publishes as the person is proposed first (`dunctl propose`,
 docs/plan-format.md "Proposals"), the use naming where and in reply to
 what; before using an approval the agent checks `dunctl propose --status
 <id>`, and it publishes exactly what was approved, once. An owner gets one
-line more; a sub-agent gets one line: it cannot propose, so what should go
-out goes in its report. Off, no section.
+line more; a sub-agent gets one line: its proposal goes to its parent,
+which forwards it to the person (docs/asks.md "Owner first"). Off, no
+section.
 
 Nothing refuses a call (Carl 2026-12-17: no hard publish gate). What is
 protected is the approval: only the person gives it, and dund keeps it
@@ -490,7 +491,8 @@ dunctl sessions                  (the user's other live root sessions under dund
 dunctl q '<address>' [--json]    (what an address reaches: ?depth=N containment, &depsDepth=N needs; read only)
 dunctl memory search "<query>" | add "<note>" [--question "…"] [--kind memory|strategy|constraint] [--name …] [--tags a,b] [--scope session|project|global] | rm <id> --why "…" --source user|code
 dunctl search "<query>" [--in code,docs,memory,sessions] [--limit N] [--path <glob>]   (root and child; ranked hits: file:lines, symbol, score, 3 snippet lines)
-dunctl ask "<question>" --option A [--detail "<tradeoff>"] --option B [--detail …] --recommend A [--multi] [--closed] [--timeout 5m]   (root: the user; a child: its parent)
+dunctl ask "<question>" --option A [--detail "<tradeoff>"] --option B [--detail …] --recommend A [--multi] [--closed] [--timeout 5m]   (root: the user; a child, or a plan owner a session spawned: its parent)
+dunctl answer <pa7> --approve | --reject --note "…" | --choice "<option>" | --note "…" | --forward "<why>"   (an ask that waits on this session: owner first)
 dunctl recap [--summary "…"] [--from "<phrase>"] [--keep a,b] [--drop c] [< summary.md]
 ```
 
@@ -886,6 +888,14 @@ answer: the question timed out)") closes the question in every client.
 With no `--timeout` the client waits a week (`ctl.AskWait`). A
 non-interactive session has no one to ask: exit 1, decide yourself. A
 round dun added (`autoRound`) refuses it, as it refused ask_user.
+
+A plan owner a session spawned asks that session first (docs/asks.md
+"Owner first"): dund keeps the ask (`plan_ask`) addressed to the spawner,
+which is told `ask:<id>` and answers with `dunctl answer <id>` or
+forwards it; the call prints at once, saying so, and the owner blocks the
+steps that need the answer. A sub-agent's goes to its parent as a notice
+(`dunctl agent tell` answers). The person spawned it, or no one did: it
+asks the person, as above.
 
 A message the person sends while the turn waits on their question
 answers it (Carl 2026-12-18): the call prints "the person replied in the
@@ -1696,7 +1706,8 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--sandbox S] [--budget
   (default: the spawner's workspace), with no engine yet, and queues for
   it what a person would send (`plansvc.StartCommands`): the control
   `plan-owner` (who spawned it, and its root for a delegated step; the owner
-  keeps it in `<session>.owner.json`), `plan-import` (the plan), `until`
+  keeps its root, not the spawner, in `<session>.owner.json`: dund's
+  registry is the one spawner record), `plan-import` (the plan), `until`
   (`plan turns N`, N = 4 a step, 20 to 200) and a one-line kickoff
   (`[plan owner] Your plan is this session's ($DUN_PLAN): carry it out to
   completion.`). They go when it has a running slot (The queue, below).
@@ -1706,7 +1717,7 @@ dunctl plan spawn <plan.md|-> [--folder DIR] [--model M] [--sandbox S] [--budget
   compaction must not drop it). `plan-owner` gives the session a fixed
   section, set once at the spawn so the prompt's prefix stays
   cache-stable: `# You own this session's plan ($DUN_PLAN)` (or the step handed
-  to it), who spawned it, then `plansvc.OwnerInstructions` (the strategies and
+  to it), then `plansvc.OwnerInstructions` (the strategies and
   the owner's part, the MCP server's instructions) in dunctl's words.
 - **The originator** is recorded in dund's registry (`spawned_by`,
   `SessionSummary.SpawnedBy`): the spawning session's id, or `you` when

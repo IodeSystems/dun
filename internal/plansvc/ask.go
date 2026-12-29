@@ -372,7 +372,7 @@ func AnswerStep(id, line string, unblocked *bool) func(*taskgraph.Graph) error {
 // step, the record of what was approved.
 func AnswerStepCtl(c proto.PlanAnswerCtl, unblocked *bool) func(*taskgraph.Graph) error {
 	id := c.Step
-	para := planfile.AnswerPrefix + collapseBlank(c.Line)
+	para := planfile.AnswerFrom(c.By) + collapseBlank(c.Line)
 	return func(pl *taskgraph.Graph) error {
 		*unblocked = false
 		n := pl.Get(id)

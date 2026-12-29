@@ -3,11 +3,13 @@ package plansvc
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/proto"
 )
 
 // The root rule (Carl 2026-12-17, docs/notes/modes-plan-response.md (b);
@@ -118,11 +120,48 @@ func Answered(n *taskgraph.Node) bool {
 	return false
 }
 
+// WaitsOn is the open ask in rec on step that waits on a session (owner
+// first: StepAsk.To), nil none.
+func WaitsOn(rec proto.AskRecord, step string) *proto.StepAsk {
+	for i := range rec.Open {
+		if a := &rec.Open[i]; a.Step == step && a.To != "" {
+			return a
+		}
+	}
+	return nil
+}
+
+// CloseRule refuses closing step n of a plan whose asks are rec: a step
+// whose ask waits on a session cannot close until that session answers
+// (a parent is not done while a child has work: Carl 2026-12-28), and an
+// owned plan's root (root) is held to RootRule. A step asked of the person
+// may close unanswered: its asker decides it (proto.AskDecided).
+func CloseRule(n *taskgraph.Node, root bool, rec proto.AskRecord) error {
+	if n == nil {
+		return nil
+	}
+	if a := WaitsOn(rec, n.ID); a != nil {
+		to := a.ToName
+		if to == "" {
+			to = a.To
+		}
+		return fmt.Errorf("step %s stays open: its ask (ask:%s) waits on %s, which spawned you. "+
+			"Its answer arrives as a message and unblocks the step; go on with the rest meanwhile", n.ID, a.ID, to)
+	}
+	if root {
+		return RootRule(n, slices.Contains(rec.Approved, n.ID))
+	}
+	return nil
+}
+
 // RootRule refuses closing root step n while its done-when is not met: a
 // done-when with a command is the close check (nil here); one with none
-// needs the person's approval of the account first.
-func RootRule(n *taskgraph.Node) error {
-	if n == nil || planfile.CheckCommand(n.DoneWhen) != "" || Approved(n) {
+// needs its account approved first: approved, by the ask store's record
+// (the person, or the session the ask waited on), or by the person's
+// answer in the step's body, as dun wrote it before the record kept
+// approvals (and on a host that keeps none).
+func RootRule(n *taskgraph.Node, approved bool) error {
+	if n == nil || planfile.CheckCommand(n.DoneWhen) != "" || approved || Approved(n) {
 		return nil
 	}
 	if planfile.DecidedDoneWhen(n.DoneWhen) {
@@ -132,7 +171,7 @@ func RootRule(n *taskgraph.Node) error {
 		return fmt.Errorf("step %s is your plan's root, an ask: it closes once the person has answered your ask (dun writes the answer into the step). "+
 			"Ask them with your briefing first; then close it with account: the decision and why", n.ID)
 	}
-	return fmt.Errorf("step %s is your plan's root and stays open: its done when (%s) names no command, so the person judges it. "+
+	return fmt.Errorf("step %s is your plan's root and stays open: its done when (%s) names no command, so the person judges it (or the session that spawned you: your ask goes to it first). "+
 		"Write your account of what was done to a file in your plan dir, then ask them to approve it: "+
 		"on step %s in $DUN_PLAN, [!] with blocked by: you, ask: Is this done?, doc: <file>. The step is blocked on them meanwhile; "+
 		"once they approve, close it with that account. Deeper steps close on your own account", n.ID, n.DoneWhen, n.ID)
@@ -146,7 +185,7 @@ func Guard(root func(plan string) string) func(plan string, n *taskgraph.Node, t
 			return nil
 		}
 		if step := root(plan); step != "" && n.ID == step {
-			return RootRule(n)
+			return RootRule(n, false) // this host's asks never wait on a session
 		}
 		return nil
 	}

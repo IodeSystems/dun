@@ -143,10 +143,26 @@ func askNodeBody(o AskNodeOpts) string {
 
 // NodeAdded is the call's answer once its node is kept: the step, and
 // that the turn goes on. what is "question" or "proposal".
-func NodeAdded(step, what string) string {
-	return fmt.Sprintf("Added as step %s of your plan: your %s, [!] blocked by you, waiting in the person's queue. "+
+//
+// kept is the ask as the host kept it: To set (owner first), it waits on
+// that session, not in the person's queue, and the words say so.
+func NodeAdded(step, what string, kept proto.StepAsk) string {
+	where, who := "waiting in the person's queue", "the person's"
+	if kept.To != "" {
+		where, who = fmt.Sprintf("sent to %s, which spawned you, not to the person (ask:%s)", nameOrID(kept.ToName, kept.To), kept.ID), nameOrID(kept.ToName, kept.To)+"'s"
+	} else if kept.ToWhy != "" {
+		where += " (" + kept.ToWhy + ")"
+	}
+	return fmt.Sprintf("Added as step %s of your plan: your %s, [!] blocked by you, %s. "+
 		"Do not wait for it and do not ask it again: go on with what needs no answer, and give a step that needs it needs: %s. "+
-		"You will be told when it is resolved, with the person's answer and words.", step, what, step)
+		"You will be told when it is resolved, with %s answer and words.", step, what, where, step, who)
+}
+
+func nameOrID(name, id string) string {
+	if name != "" {
+		return name
+	}
+	return id
 }
 
 // AskOwnerStrategies is the part of an owner's instructions for an ask

@@ -88,6 +88,9 @@ type Proposed struct {
 	Status string `json:"status"`
 	// Step is the proposal's step in the session's plan.
 	Step string `json:"step,omitempty"`
+	// To is the name of the session it waits on ("" the person): owner
+	// first (StepAsk.To).
+	To string `json:"to,omitempty"`
 }
 
 // A proposal's status (ProposalStatus): pending until the person
@@ -357,6 +360,25 @@ type StepAsk struct {
 	// step, its session, the parent that delegated it): docs/asks.md.
 	Brief *Brief    `json:"brief,omitempty"`
 	Owner *AskOwner `json:"owner,omitempty"`
+
+	// To is the session the ask waits on ("" the person): owner first, a
+	// session-spawned owner's ask goes to its spawner (docs/asks.md "Owner
+	// first"). Only To answers it, or forwards it up (PlanAnswer.Forward),
+	// which changes To; an approval of a proposal is the person's only.
+	// ToName is To's name as listed; ToWhy says how it came to To: the
+	// hops passed over, a forward's reason.
+	To     string `json:"to,omitempty"`
+	ToName string `json:"to_name,omitempty"`
+	ToWhy  string `json:"to_why,omitempty"`
+}
+
+// AskRecord is a session's asks as its host keeps them (peer op
+// ask_record): the open ones, and the steps whose approve ask was
+// approved. The engine reads it to close a step (plansvc.CloseRule): the
+// record, not its plan file's words, says whether a step waits.
+type AskRecord struct {
+	Open     []StepAsk `json:"open,omitempty"`
+	Approved []string  `json:"approved,omitempty"`
 }
 
 // BudgetStep is the Step of a budget ask: no step of the plan, the plan
@@ -581,6 +603,10 @@ type PlanAnswer struct {
 	// (StepAsk.Version): an approval of another is refused, with what
 	// changed. 0, a surface from before versions, is taken as 1.
 	Version int `json:"version,omitempty"`
+	// Forward, from the session an ask waits on (StepAsk.To), is why it
+	// hands the ask up its chain unanswered: To becomes the next hop, the
+	// person at the top. Nothing is copied.
+	Forward string `json:"forward,omitempty"`
 }
 
 // ProposalWithdraw is the person's withdrawal of their pending proposal
@@ -611,6 +637,9 @@ type PlanAnswerCtl struct {
 	// Closes: the answer closes the step, "done" (a proposal approved) or
 	// "dropped" (rejected); "" unblocks it.
 	Closes string `json:"closes,omitempty"`
+	// By is who answered, for the paragraph's words ("" the person; a
+	// session's name: owner first).
+	By string `json:"by,omitempty"`
 }
 
 // PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's

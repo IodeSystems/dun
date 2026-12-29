@@ -330,6 +330,13 @@ describe("an ask's card", () => {
     act(() => root.render(<Cards />));
   };
 
+  it("waiting on a session (owner first): says whom and why, and has no answer bar: only that session answers it", () => {
+    show(askRow("answer", { options: [{ label: "Yes" }, { label: "No" }], to: "20261228-100000", toName: "dun:main", toWhy: "dun:old is gone (deleted)" }));
+    expect(card().querySelector(".plWaitOn")!.textContent).toBe("Waiting on dun:main: dun:old is gone (deleted)");
+    expect(card().querySelector(".plBar")).toBeNull();
+    expect([...card().querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Send");
+  });
+
   it("choose (an old answer ask): an option, marked recommended, sent as the choice", async () => {
     show(askRow("answer", { options: [{ label: "Yes", detail: "runs without asking" }, { label: "No" }], recommend: "Yes" }));
     expect(card().querySelector(".plAskHead")!.textContent).toBe("Launch the beta site · step 5 · choose");

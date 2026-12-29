@@ -538,8 +538,14 @@ func (r *Harness) planFileAsk(id string) string {
 		return fmt.Sprintf("[plan] step %s's ask was not kept: %v", id, err)
 	}
 	ask.Goal = cur.Goal
-	if _, err := link.AskPerson(context.Background(), ask); err != nil {
+	ask.Owner = r.askOwnerOf() // an ask step's owner asks the person (dund planAsk)
+	kept, err := link.Ask(context.Background(), ask)
+	if err != nil {
 		return fmt.Sprintf("[plan] step %s's ask was not kept (dund: %v): save the step again to retry", id, err)
+	}
+	if kept.To != "" { // owner first: dund sent it to the spawner (dund askup.go)
+		return fmt.Sprintf("[plan] step %s's ask went to %s, which spawned you, not to the person (ask:%s): its answer arrives as a message and unblocks the step",
+			id, kept.ToName, kept.ID)
 	}
 	return ""
 }

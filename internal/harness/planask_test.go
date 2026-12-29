@@ -25,15 +25,22 @@ type askLink struct {
 	err  error
 }
 
-func (l *askLink) AskPerson(_ context.Context, a proto.StepAsk) (string, error) {
+func (l *askLink) Ask(_ context.Context, a proto.StepAsk) (proto.StepAsk, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.err != nil {
-		return "", l.err
+		return proto.StepAsk{}, l.err
 	}
 	l.asks = append(l.asks, a)
-	return "pa1", nil
+	a.ID = "pa1"
+	return a, nil
 }
+
+func (l *askLink) AnswerAsk(context.Context, proto.PlanAnswer) (string, error) {
+	return "", errors.New("no ask waits on this session")
+}
+
+func (l *askLink) AskRecord(context.Context) (proto.AskRecord, error) { return proto.AskRecord{}, nil }
 
 func (l *askLink) got() []proto.StepAsk {
 	l.mu.Lock()

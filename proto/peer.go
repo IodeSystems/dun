@@ -49,6 +49,9 @@ type PeerRequest struct {
 	// Ask is the operation for Op "plan_ask": an ask on a step of the
 	// asking session's plan, for the person (planasks.go).
 	Ask *StepAsk `json:"ask,omitempty"`
+	// Answer is the operation for Op "ask_answer": the asking session's
+	// answer to, or forward of, an ask that waits on it (StepAsk.To).
+	Answer *PlanAnswer `json:"answer,omitempty"`
 	// Refs is the operation for Op "plan_refs": the asking session's plan,
 	// its needs on other plans' steps to resolve (PlanRefsReq).
 	Refs *PlanRefsReq `json:"refs,omitempty"`
@@ -121,6 +124,10 @@ type PeerReply struct {
 	Yours []YourAsk `json:"yours,omitempty"`
 	// Query is, for "query", what the address reached.
 	Query *QueryResult `json:"query,omitempty"`
+	// Asked is the ask plan_ask kept, as kept: its id and whom it waits
+	// on (StepAsk.To); Asks the record for Op "ask_record".
+	Asked *StepAsk   `json:"asked,omitempty"`
+	Asks  *AskRecord `json:"asks,omitempty"`
 }
 
 // McpShareReq asks dund's gateway for a shared server's endpoint: Request

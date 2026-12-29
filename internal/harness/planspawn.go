@@ -287,11 +287,14 @@ func spawnBox(spawner sandbox.Stamp, asked string) (sandbox.Stamp, error) {
 
 // ── the owner's side ────────────────────────────────────────────────────
 
-// planOwnerState is the owner's sidecar (<session>.owner.json): who
-// spawned it, and the words already sent, by key.
+// planOwnerState is the owner's sidecar (<session>.owner.json): that
+// this session owns its plan, its root, and the words already sent, by
+// key. Who spawned it is not here: dund's registry (SpawnedBy) is the one
+// spawner record: it addresses the owner's asks (dund planAsk) and
+// routes its reports (plan_report). A sidecar
+// written before 2026-12-28 has "by" and "by_name": read, ignored, and
+// gone at its next write.
 type planOwnerState struct {
-	By     string `json:"by"`
-	ByName string `json:"by_name,omitempty"`
 	// Root is its plan's root when it was handed one step
 	// (plansvc.DelegatedStep; "" a plan spawned whole, whose root is
 	// plansvc.RootStep's): its close is held to the root rule
@@ -322,7 +325,7 @@ func (h *Harness) ownerLocked() *planOwnerState {
 		if h.cfg.SessionFile != "" {
 			if b, err := os.ReadFile(planOwnerFile(h.cfg.SessionFile)); err == nil {
 				var st planOwnerState
-				if json.Unmarshal(b, &st) == nil && st.By != "" {
+				if json.Unmarshal(b, &st) == nil {
 					po.st = &st
 				}
 			}
@@ -344,31 +347,24 @@ func (h *Harness) ownerSaveLocked() {
 	}
 }
 
-// SetPlanOwner records that this session owns its plan for by (a session
-// id, or proto.PlanOwnerOf for the person), named byName, and its plan's
-// root when it was handed one step: dund's control plan-owner, sent once as it
-// spawns the session. The system prompt gets the owner's section then
-// (ownerSection), once: the same control again changes nothing.
-func (h *Harness) SetPlanOwner(by, byName, root string) error {
-	return h.SetPlanOwnerAsk(by, byName, root, false)
-}
+// SetPlanOwner records that this session owns its plan, and its plan's
+// root when it was handed one step: dund's control plan-owner, sent once
+// as it spawns the session. The system prompt gets the owner's section
+// then (ownerSection), once: the same control again changes nothing.
+func (h *Harness) SetPlanOwner(root string) error { return h.SetPlanOwnerAsk(root, false) }
 
 // SetPlanOwnerAsk is SetPlanOwner, ask true when its plan's root is an ask
 // step's (the control's ask: plansvc.OwnerControl.Ask).
-func (h *Harness) SetPlanOwnerAsk(by, byName, root string, ask bool) error {
-	by = strings.TrimSpace(by)
-	if by == "" {
-		return errors.New("plan-owner: no originator")
-	}
+func (h *Harness) SetPlanOwnerAsk(root string, ask bool) error {
 	r := h.root()
 	r.owner.mu.Lock()
 	st := r.ownerLocked()
-	changed := st == nil || st.By != by || st.ByName != byName || st.Root != root || st.Ask != ask
-	if st == nil || st.By != by {
-		st = &planOwnerState{By: by}
+	changed := st == nil || st.Root != root || st.Ask != ask
+	if st == nil {
+		st = &planOwnerState{}
 		r.owner.st = st
 	}
-	st.ByName, st.Root, st.Ask = byName, root, ask
+	st.Root, st.Ask = root, ask
 	r.ownerSaveLocked()
 	r.owner.mu.Unlock()
 	if changed {
@@ -390,7 +386,7 @@ func (h *Harness) ownerSection() string {
 	if st == nil {
 		return ""
 	}
-	return plansvc.OwnerPromptAsk(st.By, st.ByName, st.Root, st.Ask)
+	return plansvc.OwnerPromptAsk(st.Root, st.Ask)
 }
 
 // askOwner is this session's owner state when it owns an ask step (its
@@ -423,16 +419,12 @@ func (h *Harness) ownerRoot(g *taskgraph.Graph) string {
 	return plansvc.OwnedRoot(st.Root, g)
 }
 
-// PlanOwnerOf is who spawned this session to own its plan ("" none), and
-// that one's name.
-func (h *Harness) PlanOwnerOf() (by, name string) {
+// planOwned reports whether this session was spawned to own its plan.
+func (h *Harness) planOwned() bool {
 	r := h.root()
 	r.owner.mu.Lock()
 	defer r.owner.mu.Unlock()
-	if st := r.ownerLocked(); st != nil {
-		return st.By, st.ByName
-	}
-	return "", ""
+	return r.ownerLocked() != nil
 }
 
 // ownerWord is one thing to tell the originator, once by key.

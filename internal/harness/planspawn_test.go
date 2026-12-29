@@ -180,11 +180,11 @@ func TestPlanOwner_ReportsBlockedAndDone(t *testing.T) {
 		t.Fatalf("not an owner, yet: %q", reports)
 	}
 
-	if err := h.SetPlanOwner("20261216-110000", "dun:110000", ""); err != nil {
+	if err := h.SetPlanOwner(""); err != nil {
 		t.Fatal(err)
 	}
-	if by, name := h.PlanOwnerOf(); by != "20261216-110000" || name != "dun:110000" {
-		t.Fatalf("owner of: %q %q", by, name)
+	if !h.planOwned() {
+		t.Fatal("not an owner")
 	}
 	if _, msg := planDo(t, h, "plan.start", map[string]any{"id": "1"}); msg != "" {
 		t.Fatal(msg)
@@ -231,7 +231,7 @@ func TestPlanOwner_StoppedShort(t *testing.T) {
 	if _, err := h.PlanImport(spawnPlan, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetPlanOwner("you", "", ""); err != nil {
+	if err := h.SetPlanOwner(""); err != nil {
 		t.Fatal(err)
 	}
 	h.PlanOwnerStopped("interrupted (after until step 2 of 20)")
@@ -301,10 +301,10 @@ func TestDelegatedOwner_SpawnPromptAndRootRule(t *testing.T) {
 	if _, err := h.PlanImport(first.Text, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetPlanOwner("you", "", plansvc.DelegatedStep); err != nil {
+	if err := h.SetPlanOwner(plansvc.DelegatedStep); err != nil {
 		t.Fatal(err)
 	}
-	want := plansvc.OwnerPrompt("you", "", plansvc.DelegatedStep)
+	want := plansvc.OwnerPrompt(plansvc.DelegatedStep)
 	if !strings.Contains(h.system(), want) {
 		t.Fatalf("the owner's section is not in the prompt:\n%s", h.system())
 	}
@@ -401,7 +401,7 @@ func TestSpawnedOwner_RootRuleAtTheGoalStepOnly(t *testing.T) {
 	if _, err := h.PlanImport(text, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.SetPlanOwner("s9", "dun:9", ""); err != nil {
+	if err := h.SetPlanOwner(""); err != nil {
 		t.Fatal(err)
 	}
 	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "built"}); msg != "" {

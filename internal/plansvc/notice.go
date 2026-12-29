@@ -269,7 +269,7 @@ func reopenedNeeds(stored, next *taskgraph.Graph, n *taskgraph.Node) []string {
 func contract(n *taskgraph.Node) string {
 	var body []string
 	for _, p := range strings.Split(strings.TrimSpace(n.Details), "\n\n") {
-		if !strings.HasPrefix(p, planfile.NotePrefix) && !strings.HasPrefix(p, planfile.AnswerPrefix) {
+		if !strings.HasPrefix(p, planfile.NotePrefix) && !planfile.IsAnswer(p) {
 			body = append(body, p)
 		}
 	}
@@ -300,11 +300,16 @@ type Resolution struct {
 	Said  []string // the person's own words (each quoted here), told once
 	Next  []string // what follows for the owner
 	Wake  bool
+	By    string // who answered ("" you, the person)
 }
 
 // Notice is r as the notice its owner reads.
 func (r Resolution) Notice() Notice {
-	n := Notice{Event: strings.TrimSpace(r.Item + " " + r.Event), By: "you", Wake: r.Wake}
+	by := r.By
+	if by == "" {
+		by = "you"
+	}
+	n := Notice{Event: strings.TrimSpace(r.Item + " " + r.Event), By: by, Wake: r.Wake}
 	n.Body = append(n.Body, r.What...)
 	if l := SaidLine(r.Said); l != "" {
 		n.Body = append(n.Body, l)

@@ -358,7 +358,8 @@ var Verbs = []Verb{
 		"In a session with a plan, the main agent does not ask: it adds an ask step that a spawned owner briefs (the refusal says how). " +
 		"The user can always type something else (--closed: not for a closed set like yes/no) or skip. " +
 		"One question per call: ask the next after this answer. Run it alone as the bash command: then a dun restart while it waits asks it again. " +
-		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message.",
+		"From a sub-agent it is a question to the agent that started it (options and flags are sent with it): then end your turn, the answer is your next message. " +
+		"A plan owner a session spawned asks that session first, which answers it (dunctl answer) or forwards it up to the person.",
 		Params: Schema{
 			{Name: "question", Type: "string", Desc: "the question", Required: true, Pos: true, Show: `"<question>"`},
 			{Name: "options", Type: "array", Flag: "option", Repeat: true, Desc: "a choice; once per option, at least two", Show: `"<choice>"`},
@@ -392,7 +393,7 @@ var Verbs = []Verb{
 		"or texts (--text, or stdin; --name optional; --mime its type when it is not plain text and the name's extension does not say it: text/markdown, text/html), or several with --artifacts '[{\"link\":…,\"version\":…},{\"text\":…,\"name\":…,\"mime\":…}]'; --use says what will be done with them (where, in reply to what), --why why, --tldr what is proposed in two lines and --risks what could go wrong once approved. " +
 		"Prints {\"id\", \"status\": \"pending\"} at once and does not wait: the answer arrives as a message (approved, rejected with or without a reason, or the person talks it through with you). " +
 		"--status <id> prints the proposal's status from dun's record (pending, approved, rejected; changed when an artifact given with it is not the one approved): check it before using an approval. " +
-		"A sub-agent cannot propose: its parent does.",
+		"A sub-agent's proposal, and a plan owner's that a session spawned, goes to that parent first: it forwards it to the person, sends it back or refuses it; only the person approves.",
 		Params: Schema{
 			{Name: "link", Type: "string", Desc: "a draft's link", Show: "<url>"},
 			{Name: "version", Type: "string", Desc: "the draft's version there", Show: "<sha|version|hash>"},
@@ -407,6 +408,19 @@ var Verbs = []Verb{
 			{Name: "status", Type: "string", Desc: "the proposal whose status to print (with the artifacts as they are now, to check them)", Show: "<id>"},
 		}, Stdin: "text", StdinShow: "[< text]",
 		Example: `dunctl propose --link https://github.com/o/r/pull/12 --version 3f2a9c1 --use "mark it ready for review" --why "the fix is done" --tldr "PR 12 fixes the login redirect; CI is green." --risks "none: it is a draft until merged"`},
+	{Name: "answer", Method: "answer", Help: "Answer an ask that waits on you: a plan owner you spawned asked you first (owner first), and its notice names the ask's id (ask:pa7). " +
+		"Type the answer as the ask's kind takes it: --approve (done) or --reject --note \"what is missing\" for an approval, --choice <option> for a choice, --note \"…\" for words. " +
+		"Or --forward \"<why>\" hands it up your own chain, unanswered, to the person at the top. " +
+		"A proposal's approval is the person's only: forward it, or reject it with what to change. The first answer takes the ask; a later one is refused.",
+		Params: Schema{
+			{Name: "id", Type: "string", Desc: "the ask's id, as its notice names it", Required: true, Pos: true, Show: "<pa7>"},
+			{Name: "approve", Type: "boolean", Desc: "an approval's yes: done", Show: ""},
+			{Name: "reject", Type: "boolean", Desc: "an approval's no, or a proposal sent back: say what is missing with --note", Show: ""},
+			{Name: "choice", Type: "string", Desc: "the option chosen", Show: `"<option>"`},
+			{Name: "note", Type: "string", Desc: "the answer in words, or a rejection's reason", Show: `"<words>"`},
+			{Name: "forward", Type: "string", Desc: "why it goes up unanswered", Show: `"<why>"`},
+		},
+		Example: `dunctl answer pa7 --reject --note "the changelog is missing"`},
 	{Name: "revise", Method: "revise", Help: "Revise a pending proposal or question in place: the same item, the next version (never a second item beside it). " +
 		"Give the step (or the proposal's id) and the proposal as it should be now: its artifacts, --use, --why, --tldr and --risks, as dunctl propose takes them; " +
 		"a question: --question and/or --option, once per option. " +

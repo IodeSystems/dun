@@ -70,7 +70,8 @@ func (s *Service) yoursRecord(from *session, r *proto.YoursRecord) ([]proto.Your
 }
 
 // yoursShown is items as listed: each session's name as it is now, and
-// an item waiting on an open ask on one of its steps says so.
+// an item waiting on an open ask on one of its steps says so, and whom
+// the ask waits on when it is a session (owner first).
 func (s *Service) yoursShown(principal string, items []proto.YourAsk) []proto.YourAsk {
 	names := s.sessionNames(principal)
 	type key struct{ session, step string }
@@ -81,7 +82,11 @@ func (s *Service) yoursShown(principal string, items []proto.YourAsk) []proto.Yo
 			if q == "" {
 				q = r.StepTitle
 			}
-			waiting[key{r.Session, r.Step}] = "step " + r.Step + " asks: " + q
+			w := "step " + r.Step + " asks: " + q
+			if r.To != "" { // owner first: it waits on that session, not on you
+				w += " (waiting on " + nameOr(names[r.To], r.To) + ")"
+			}
+			waiting[key{r.Session, r.Step}] = w
 		}
 	}
 	for i := range items {

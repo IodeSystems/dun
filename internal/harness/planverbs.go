@@ -67,12 +67,15 @@ func (e *engineHost) Refuse(n *taskgraph.Node, to taskgraph.Status) error {
 	// The root rule: an owned plan's root closes only when its done-when
 	// passes, or, with no command in it, once the person approved
 	// (plansvc.RootRule). Deeper steps close on the owner's account.
+	// A step whose ask waits on a session stays open until it answers
+	// (plansvc.CloseRule): the ask store's record says so, not the file.
 	if to == taskgraph.Done && n != nil && !e.h.isChild() {
-		if t := e.h.ownerRoot(e.h.currentPlan()); t != "" && n.ID == t {
-			if err := plansvc.RootRule(n); err != nil {
-				return err
-			}
+		rec, err := e.h.askRecord()
+		if err != nil {
+			return fmt.Errorf("step %s stays open: dund did not say whether an ask waits on it (%v); close it again", n.ID, err)
 		}
+		t := e.h.ownerRoot(e.h.currentPlan())
+		return plansvc.CloseRule(n, t != "" && n.ID == t, rec)
 	}
 	return nil
 }

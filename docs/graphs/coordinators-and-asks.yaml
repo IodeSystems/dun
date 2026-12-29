@@ -42,25 +42,25 @@ nodes:
   - id: planOwner
     kind: service
     status: changed
-    phase: "4"
+    phase: "6"
     group: "Agents"
     title: "Spawned session (today: plan owner, delegate: spawn)"
-    summary: "dund starts it and records its spawner (SpawnedBy). Today it is a root to dund: its proposals and asks reach the person directly. Phase 4: they go to its parent. Phase 6: the one agent kind, with grants (tools a subset, sandbox no looser)."
+    summary: "dund starts it and records its spawner (SpawnedBy). Its asks and proposals are records in the one ask store addressed to its spawner first (StepAsk.To; increment 4; the person when the person spawned it). Phase 6: the one agent kind, with grants (tools a subset, sandbox no looser)."
     source:
       - {file: internal/dund/planowners.go, symbol: spawnOwner}
       - {file: internal/dund/service.go, text: "SpawnedBy string"}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#today-devf711ca47", title: "Today: a plan owner",
-         relevance: "the one child whose asks skip its owner", implies: "owner-first routing changes this path"}
+         relevance: "the child whose asks skipped its owner until increment 4", implies: "owner first: one path with the sub-agent's"}
   - id: ownerSidecar
     kind: store
-    status: changed
-    phase: "4"
+    status: current
     group: "Agents"
     title: "The owner's sidecar: <session>.owner.json"
-    summary: "Records the spawner a second time (By). Phase 4: By dropped; the registry's SpawnedBy is the one spawner record."
+    summary: "Its root, the ask flag, the words sent. No spawner (increment 4): by and by_name are read in an old file and never written; the registry's SpawnedBy is the one spawner record."
     source:
       - {file: internal/harness/planspawn.go, symbol: planOwnerFile}
+      - {file: internal/harness/planspawn.go, symbol: planOwnerState}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increments", title: "Increments: 4",
          relevance: "two records of one fact", implies: "one way per concept"}
@@ -192,23 +192,27 @@ nodes:
          relevance: "Carl: you cannot modify your neighbors, but your parent can modify their children", implies: "a sibling's change goes through the common owner; between coordinators, the person"}
   - id: ownerFirst
     kind: service
-    status: added
-    phase: "4"
+    status: current
     group: "The rule"
     title: "Owner first: a child's asks and proposals"
-    summary: "The owner answers, refuses, sends back to revise, or forwards. It never approves an irreversible act: that is forwarded to the person."
+    summary: "A session-spawned owner's ask is an Asks record with To its spawner; its notice names the id (AskNotice); only To answers it (dunctl answer, or a message naming ask:<id>), first answer wins, or forwards it, which changes To. A gone hop (forgotten, paused, engine failed) is passed over; a slow one keeps it. A sub-agent's goes to its parent as a notice (ParentAsk, ParentPropose). Only the person approves an irreversible act (increment 4)."
+    source:
+      - {file: internal/dund/askup.go, symbol: askAnswer}
+      - {file: internal/dund/askup.go, symbol: passOverNamed}
+      - {file: internal/plansvc/parentfirst.go, symbol: AskNotice}
+      - {file: internal/plansvc/root.go, symbol: CloseRule}
+      - {file: internal/harness/parentfirst.go, symbol: askLauncher}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#the-model", title: "The model: Agent and approvals",
          relevance: "the launcher is in charge of its approvals, asks and proposals", implies: "AGENTS.md: approvals are the person's"}
   - id: person
     kind: component
-    status: changed
-    phase: "4"
+    status: current
     group: "The rule"
     title: "What reaches the person"
-    summary: "Today: every root's and plan owner's asks and proposals, and every agent's tool approvals. Approved: what owners forward, their coordinators' own questions, every irreversible approval."
+    summary: "A root's asks and proposals, a person-spawned owner's, an ask step's owner's, what a spawner forwards (the child's own record, To the person), every agent's tool approvals. A session-spawned owner's wait on its spawner first, listed as waiting on it (increment 4)."
     source:
-      - {file: internal/harness/propose.go, text: "link.AskPerson(ctx, ask)"}
+      - {file: internal/harness/propose.go, text: "ask, err = link.Ask(ctx, ask)"}
     artifacts:
       - {type: doc, target: "docs/product.md#what-waits-on-the-person", title: "docs/product.md: What waits on the person",
          relevance: "sizes and blocking stay", implies: "fewer items: owners filter, never for irreversible acts"}
@@ -221,13 +225,12 @@ edges:
     wire:
       - {file: internal/dund/planneeds.go, text: "plansvc.ReadFile(harness.PlanFile(harness.SessionFile(ses.workspace, ses.id)))"}
   - from: planOwner
-    to: person
+    to: ownerFirst
     kind: calls
-    status: removed
-    phase: "4"
+    status: current
     wire:
       - {file: internal/dund/planowners.go, text: "func (s *Service) spawnOwner("}
-      - {file: internal/harness/propose.go, text: "link.AskPerson(ctx, ask)"}
+      - {file: internal/dund/planasks.go, text: "a.To, a.ToWhy = s.askHop(from.id)"}
   - from: tell
     to: subAgent
     kind: calls
@@ -253,8 +256,13 @@ edges:
     wire:
       - {file: internal/dund/planneeds.go, text: "s.yours.Get(from.owner, id)"}
   - {from: changeRule, to: sessionPlan, kind: reads, status: added, phase: "3"}
-  - {from: planOwner, to: ownerFirst, kind: calls, status: added, phase: "4"}
-  - {from: ownerFirst, to: person, kind: calls, status: added, phase: "4"}
+  - from: ownerFirst
+    to: person
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/dund/askup.go, text: "nr, ok := s.asks.Readdress(r.ID, to, w)"}
+      - {file: internal/dund/askup.go, text: "return \"\", strings.Join(passed, \"; \")"}
   - {from: tell, to: peerSend, kind: calls, status: added, phase: "5"}
   - {from: peerSend, to: address, kind: uses, status: added, phase: "5"}
   - {from: gwPlans, to: sessionPlan, kind: uses, status: added, phase: "7"}

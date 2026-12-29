@@ -171,6 +171,7 @@ func (a *Asks) PutAsk(owner string, ask proto.StepAsk) (proto.StepAsk, error) {
 		By: by, At: time.Now().UTC().Format(time.RFC3339), Before: &before, After: &after}
 	ask.Edits = append(slices.Clone(old.Edits), e)
 	ask.Revises, ask.RevisedBy = "", ""
+	ask.To, ask.ToName, ask.ToWhy = old.To, old.ToName, old.ToWhy // a revision waits where its ask did
 	a.asks[i] = Rec{Owner: owner, StepAsk: ask}
 	a.saveLocked()
 	edited := a.Edited

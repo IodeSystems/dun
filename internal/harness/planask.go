@@ -34,7 +34,16 @@ import (
 // PlanAskLink is a PeerLink that hands an ask to dund (cmd/dun's
 // peerLink). A link without it (no dund) has no plan asks.
 type PlanAskLink interface {
-	AskPerson(ctx context.Context, ask proto.StepAsk) (id string, err error)
+	// Ask hands ask to dund, which keeps it and addresses it (owner
+	// first): the ask as kept, its To the session it waits on ("" the
+	// person).
+	Ask(ctx context.Context, ask proto.StepAsk) (proto.StepAsk, error)
+	// AnswerAsk is this session's answer to, or forward of, an ask that
+	// waits on it (dunctl answer): what dund sent.
+	AnswerAsk(ctx context.Context, p proto.PlanAnswer) (string, error)
+	// AskRecord is this session's asks as dund keeps them (a close's
+	// check, plansvc.CloseRule).
+	AskRecord(ctx context.Context) (proto.AskRecord, error)
 }
 
 // planAskRoots are where an ask's files may be: the session's folder and
@@ -55,6 +64,9 @@ func (h *Harness) PlanAnswered(c proto.PlanAnswerCtl) (string, error) {
 	c.Step, c.Line = id, line
 	err := h.root().planEdit(plansvc.AnswerStepCtl(c, &unblocked))
 	if err != nil {
+		// The answer stands in dund's record; the model hears that its
+		// words did not reach the plan file, not only the log.
+		h.root().ServiceNoticeQuiet(fmt.Sprintf("[dun] step %s's answer was not written into your plan (%v): the answer stands; read it in the message that follows.", id, err))
 		return "", fmt.Errorf("plan-answer: %w", err)
 	}
 	h.root().settlePlan()

@@ -245,6 +245,10 @@ export interface PlanAsk extends PlanSession {
   decidesWhy?: string;
   /** What the ask answers: the original message, in the owner's words. */
   inReplyTo?: string;
+  /** The session the ask waits on, and its name ("" or absent: you); toWhy how it came there (owner first). Only that session answers it. */
+  to?: string;
+  toName?: string;
+  toWhy?: string;
   /** A live ask: the agent's request held open now (session/request_permission or elicitation/create), answered with its result. */
   live?: LiveRequest;
   /** The owner's briefing (docs/asks.md): tl;dr, options with pros, cons and risks, the recommendation and why, links and files. */
@@ -589,7 +593,7 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   if (r.docFormat === "markdown" || r.docFormat === "text") a.docFormat = r.docFormat;
   const o = toSession(r.origin);
   if (o) a.origin = o;
-  for (const k of ["decides", "decidesWhy", "inReplyTo"] as const) if (str(r[k])) a[k] = r[k];
+  for (const k of ["decides", "decidesWhy", "inReplyTo", "to", "toName", "toWhy"] as const) if (str(r[k])) a[k] = r[k];
   if (str(r.use)) a.use = r.use;
   if (typeof r.version === "number" && r.version > 0) a.version = r.version;
   const edits = (Array.isArray(r.edits) ? r.edits : []).map(toEdit).filter((e: ProposalEdit | undefined): e is ProposalEdit => !!e);
