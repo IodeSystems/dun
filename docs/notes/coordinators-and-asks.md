@@ -341,7 +341,7 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 1 (landed) | 2 | 4 | 5 | -5 (desk; +2 comment lines in proto) |
 | 2 (landed) | 2 | 4 | 4 (one address: session, step, ask) | +880, -207 (Go +654 -172, desk +226 -35; the estimate, ~+150 -100, left out `dunctl q`, ~+370 with its peer op, and the desk's parser mirror and links, ~+225) |
 | 3 (landed) | 2 | 4 | 4 | +180, -28 (Go; with comments: onedot.go +86, the ApplyText refusal +30, the gateway parent +6; the estimate, ~+100, left out naming each refused step and the comments) |
-| 4 (landed) | 2 | 3 (`.owner.json` keeps no spawner; asks to a session are `plansvc.Asks` records, no new store) | 4 (`ask:pa7` names them) | +962, -155 Go and +14, -2 desk, against origin/dev (dund askup.go +219: address, notice, answer, forward, pass-over; harness parentfirst.go +147: the sub-agent's path, `dunctl answer`, the close's record read; plansvc parentfirst.go +126: the notice words). The estimate, ~+150 -50, left out a session's answer path, the pass-over events, the close's record read, the sub-agent's propose and the comments |
+| 4 (landed) | 2 | 3 (`.owner.json` keeps no spawner; asks to a session are `plansvc.Asks` records, no new store) | 4 (`ask:pa7` names them) | +969, -158 Go and +48, -11 desk, against origin/dev (dund askup.go +219: address, notice, answer, forward, pass-over; harness parentfirst.go +147: the sub-agent's path, `dunctl answer`, the close's record read; plansvc parentfirst.go +126: the notice words). The estimate, ~+150 -50, left out a session's answer path, the pass-over events, the close's record read, the sub-agent's propose and the comments |
 | 5 | 2 | 3 | 4 | ~+50, -100 |
 | 6 | 1 | 3 | 4 | ~+300, then -3.4k |
 | 7 | 1 | 2 | 3 (no `pag`) | ~+300, -2.1k |

@@ -20,12 +20,15 @@ import { setFavoritesForTest } from "../nav/favorites";
 import { SessionTile } from "../tiles/SessionTile";
 import { resetChatAsksForTest, WaitingLink } from "./ChatAsks";
 import { PlansWin } from "./PlansWin";
+import { queueOf } from "./waitqueue";
+import { badgeCount } from "../notify";
+import { stepsOnYou } from "../nav/waitsteps";
 import { AskCard } from "./AskCard";
 import { ArtifactWin } from "../artifact/ArtifactWin";
 import { quoteBlock } from "./AskFullView";
 import { lineDiff, setDiff } from "../artifact/diff";
 import { changedLines, resetSeenForTest } from "./ProposalDoc";
-import { answerBody, asksFrom, kindOf, filePath, markOf, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, usePlans, type PlanStep } from "./plans";
+import { answerBody, asksFrom, kindOf, filePath, markOf, plansNow, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, usePlans, type PlanStep } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -220,10 +223,10 @@ afterEach(() => {
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 /** Every open ask's card, as the queue, a plan and a chat each draw one (AskCard.tsx); a proposal's only with only. */
 function Cards({ only }: { only?: "proposals" }) {
-  const { asks } = usePlans(store.useStore((s) => s));
+  const { asks, elsewhere } = usePlans(store.useStore((s) => s));
   return (
     <>
-      {asks.filter((a) => !only || a.kind === "approve").map((a) => (
+      {[...asks, ...elsewhere].filter((a) => !only || a.kind === "approve").map((a) => (
         <AskCard key={a.host + "\n" + a.id} a={a} />
       ))}
     </>
@@ -314,6 +317,26 @@ describe("the plan view", () => {
     setPlansForTest("hz", { plans: [{ ...planRow, spawnedBy: "you", origin: undefined }], asks: [] });
     act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
     expect(host.querySelector(".plMeta")!.textContent).toMatch(/· from you$/);
+  });
+
+  it("an ask that waits on a session is not the person's: not in Needs you or Waiting on you, only on its plan's card, Waiting on it", () => {
+    const tracked = [{ step: "5", title: "Landing hero image", move: "you", status: "blocked" }];
+    const onSession = askRow("clarify", { id: "pa7", to: "20261228-100000", toName: "dun:main" });
+    setPlansForTest("hz", { plans: [{ ...planRow, tracked }], asks: [onSession] });
+    const snap = plansNow();
+    expect(snap.asks).toEqual([]);
+    expect(snap.elsewhere.map((a) => a.id)).toEqual(["pa7"]);
+    expect(queueOf(snap.asks, snap.askSteps)).toEqual([]); // Waiting on you
+    expect(badgeCount(snap.asks, [])).toBe(0); // the badge, the notification
+    expect(stepsOnYou(snap.plans, [...snap.asks, ...snap.elsewhere], snap.askSteps)).toEqual([]); // Needs you: its step is asked, of the session
+    act(() => root.render(<PlansWin view={{ host: "hz", session: "d1" }} />));
+    expect([...host.querySelectorAll(".plSub")].map((e) => e.textContent)).not.toContain("Waiting on you");
+    expect([...host.querySelectorAll(".plSub")].map((e) => e.textContent)).toContain("Waiting on others");
+    expect(host.querySelector(".plAsk .plWaitOn")!.textContent).toBe("Waiting on dun:main");
+    // The person's own ask beside it still waits on them.
+    setPlansForTest("hz", { plans: [{ ...planRow, tracked }], asks: [onSession, askRow("answer")] });
+    expect(plansNow().asks.map((a) => a.id)).toEqual(["pa_answer"]);
+    expect(queueOf(plansNow().asks, plansNow().askSteps)).toHaveLength(1);
   });
 });
 

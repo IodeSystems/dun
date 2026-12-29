@@ -284,6 +284,20 @@ func TestADescendantWaitingMakesItsAskNeedThePerson(t *testing.T) {
 	}
 }
 
+// An ask that waits on a session (owner first: To set) is not the
+// person's: its tree does not need them, and its step is no need either.
+func TestAnAskWaitingOnASessionNeedsNoOne(t *testing.T) {
+	q := proto.StepAsk{ID: "q1", Session: "o1", Step: "1", Kind: proto.AskClarify, Question: "Which page?", To: "r1"}
+	p := plan("o1", site, []proto.OpenPlanStep{{ID: "1", Title: "Which page", Status: "blocked", BlockedBy: "you"}}, nil)
+	as := asks(t, Derive(dundIn(proto.ModelInput{
+		Sessions: []proto.ModelSession{row("r1", greet, func(r *proto.ModelSession) { r.Title = "Ship" }), row("o1", site, func(r *proto.ModelSession) { r.SpawnedBy = "r1" })},
+		Listing:  proto.PlanListing{Asks: []proto.StepAsk{q}, Plans: []proto.OpenPlan{p}},
+	}), Options{}))
+	if a, ok := as["Ship"]; !ok || a.Ask.State == proto.AskNeeds || len(a.Ask.Needs) != 0 {
+		t.Fatalf("%+v", as)
+	}
+}
+
 func TestTitlesAnAskByItsFirstWordsWhileItsTitleIsItsFolder(t *testing.T) {
 	as := asks(t, Derive(dundIn(proto.ModelInput{Sessions: []proto.ModelSession{
 		row("n1", greet, func(r *proto.ModelSession) { r.Title, r.Prompt = "greet", "which recipes are missing?" }),

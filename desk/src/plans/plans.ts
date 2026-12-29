@@ -800,7 +800,22 @@ let marks = 0; // answered's count: n orders them, and a read knows the marks ma
 let reading: Record<string, Promise<void>> = {};
 const settled = new Set<string>(); // the hosts a read of has ended, however it ended
 let again: Record<string, boolean> = {};
-let snap = { plans: [] as Plan[], asks: [] as PlanAsk[], askSteps: [] as AskStepItem[], answered: [] as PlanAsk[], closed: [] as PlanAsk[], finished: [] as Plan[] };
+/**
+ * What the hosts list. asks are the person's: what Needs you counts and
+ * Waiting on you queues. elsewhere are the open asks that wait on a
+ * session (owner first: to set), shown only on their plan's card and in
+ * Your asks, as "Waiting on X" (docs/asks.md "Owner first").
+ */
+export interface Snap {
+  plans: Plan[];
+  asks: PlanAsk[];
+  elsewhere: PlanAsk[];
+  askSteps: AskStepItem[];
+  answered: PlanAsk[];
+  closed: PlanAsk[];
+  finished: Plan[];
+}
+let snap: Snap = { plans: [], asks: [], elsewhere: [], askSteps: [], answered: [], closed: [], finished: [] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 
@@ -824,7 +839,8 @@ function emit() {
     if (listed.has(k) || closing(m.a, all, steps)) done.push(m.a);
     else delete answered[k];
   }
-  snap = { plans: all, asks: sortAsks(Object.values(asks).flat()), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat(), finished: Object.values(finished).flat() };
+  const open = sortAsks(Object.values(asks).flat());
+  snap = { plans: all, asks: open.filter((a) => !a.to), elsewhere: open.filter((a) => !!a.to), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat(), finished: Object.values(finished).flat() };
   for (const f of subs) f();
 }
 
@@ -905,7 +921,7 @@ function subscribe(f: () => void) {
 onModelChange((h) => void (fetched[h] && refreshPlans(h, true)));
 
 /** Every reachable host's plans and asks, read as needed and again when its model changes. */
-export function usePlans(st: Pick<State, "hosts">): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[]; finished: Plan[] } {
+export function usePlans(st: Pick<State, "hosts">): Snap {
   const v = useSyncExternalStore(subscribe, () => snap);
   const names = st.hosts.filter((h) => h.reachable).map((h) => h.name).join("\n");
   useEffect(() => {
@@ -939,7 +955,7 @@ export function askMissing(host: string, reachable: boolean): "gone" | "unread" 
 }
 
 /** What is known now, without reading again (a window that only shows it). */
-export function usePlansNow(): { plans: Plan[]; asks: PlanAsk[]; askSteps: AskStepItem[]; answered: PlanAsk[]; closed: PlanAsk[]; finished: Plan[] } {
+export function usePlansNow(): Snap {
   return useSyncExternalStore(subscribe, () => snap);
 }
 
@@ -1139,7 +1155,7 @@ setPlanTitle((host, session) => {
   const n = planName(p);
   return [n.folder, n.short].filter(Boolean).join(" ");
 }, (host, id) => {
-  const a = snap.asks.find((x) => x.host === host && x.id === id);
+  const a = [...snap.asks, ...snap.elsewhere].find((x) => x.host === host && x.id === id);
   return a ? (a.step ? `${folderName(a.cwd)} step ${a.step}` : folderName(a.cwd)) : undefined;
 });
 

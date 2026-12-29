@@ -13926,5 +13926,6 @@ landed.
 - **Still to the person:** a person-spawned owner's asks, a session no one
   spawned, an ask step's owner (handing it the step was the forward; Carl,
   "agreed.").
-- **Cost:** Needs you counts an ask waiting on a session; its card says
-  whom it waits on and has no answer bar.
+- **Not the person's until forwarded.** An ask waiting on a session is
+  not in Needs you, Waiting on you, the badge or a push; it shows in Your
+  asks and on its plan's card, `Waiting on <name>`, with no answer bar.

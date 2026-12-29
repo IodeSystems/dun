@@ -28,7 +28,7 @@ export const openPlanSession = openAsker;
 
 export function PlansWin({ view }: { view: store.PlansView }) {
   const st = store.useStore((s) => s);
-  const { plans, asks, finished } = usePlans(st);
+  const { plans, asks, elsewhere, finished } = usePlans(st);
   const models = useModels(st.hosts.filter((h) => h.reachable).map((h) => h.name));
   if ("queue" in view) return <QueueView at={view.queue || undefined} of={view.of} />;
   if ("ask" in view) return <AskFullView host={view.host} id={view.ask} />;
@@ -36,7 +36,7 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   if ("yourAsk" in view) return <AskItemView host={view.host} id={view.yourAsk} back={view.back} />;
   const p = planAt(plans, finished, view.host, view.session) ?? planInModel(view.host, models[view.host], view.session);
   if (!p) return <div className="pane plansWin muted">{noPlan(view.host, !!st.hosts.find((h) => h.name === view.host)?.reachable)}</div>;
-  return <PlanView p={p} asks={asksOf(asks, p)} at={view.step} />;
+  return <PlanView p={p} asks={asksOf(asks, p)} elsewhere={asksOf(elsewhere, p)} at={view.step} />;
 }
 
 /** Session's plan on host from GET /plans: an open one, else a finished one (served apart). */
@@ -72,7 +72,8 @@ function SessionLink({ host, s, label }: { host: string; s: PlanSession; label?:
 }
 
 /** One plan: at, a step to show (a tracked step nobody works, from the side bar): scrolled to and marked. */
-function PlanView({ p, asks, at }: { p: Plan; asks: PlanAsk[]; at?: string }) {
+/** A plan: its steps, artifacts, the asks waiting on you, then its asks waiting on a session (owner first: each card says on whom). */
+function PlanView({ p, asks, elsewhere = [], at }: { p: Plan; asks: PlanAsk[]; elsewhere?: PlanAsk[]; at?: string }) {
   const n = planName(p);
   const run = runText(p);
   const live = useLiving(p.host, p.session);
@@ -138,6 +139,14 @@ function PlanView({ p, asks, at }: { p: Plan; asks: PlanAsk[]; at?: string }) {
         <>
           <h3 className="plSub">Waiting on you</h3>
           {asks.map((a) => (
+            <AskCard key={a.id} a={a} />
+          ))}
+        </>
+      )}
+      {elsewhere.length > 0 && (
+        <>
+          <h3 className="plSub">Waiting on others</h3>
+          {elsewhere.map((a) => (
             <AskCard key={a.id} a={a} />
           ))}
         </>

@@ -83,7 +83,7 @@ export function useBar(inUse: boolean) {
     if (w) waitWord.set(n.key, shortGoal(w));
   }
   // Each tracked step that waits on the person with no ask (waitsteps.ts, dund's /plans), by its plan's session's row key.
-  const stepWaits = askSafe("side bar: the steps that wait on you", () => stepsOnYou(plans.plans, plans.asks, plans.askSteps), []);
+  const stepWaits = askSafe("side bar: the steps that wait on you", () => stepsOnYou(plans.plans, [...plans.asks, ...plans.elsewhere], plans.askSteps), []);
   const stepsBy = new Map<string, StepWait[]>();
   for (const w of stepWaits) stepsBy.set(w.skey, [...(stepsBy.get(w.skey) ?? []), w]);
   const tierOpts = { count, tiers, inUse, sort, seen: seenAt, now: Date.now() };

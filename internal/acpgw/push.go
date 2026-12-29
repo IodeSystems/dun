@@ -297,7 +297,8 @@ func (s *Server) pushSubscribe(on bool, body pushSubArgs) *opErr {
 
 // waitingItems is what waits on the person on this host: the open asks
 // (the gateway's and dund's, as /plans merges them; a budget ask is a
-// budget pause) and the sessions a permission or a form waits on.
+// budget pause) and the sessions a permission or a form waits on. An ask
+// that waits on a session (owner first: To set) is not the person's.
 func (s *Server) waitingItems(ctx context.Context) ([]waitItem, bool) {
 	var out []waitItem
 	complete := true
@@ -310,7 +311,7 @@ func (s *Server) waitingItems(ctx context.Context) ([]waitItem, bool) {
 	}
 	seen := map[string]bool{}
 	for _, a := range asks {
-		if seen[a.ID] {
+		if seen[a.ID] || a.To != "" {
 			continue
 		}
 		seen[a.ID] = true

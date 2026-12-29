@@ -628,7 +628,10 @@ func Derive(inputs map[string]proto.ModelInput, o Options) []proto.Record {
 		}
 		var needs []need
 		for i := range asks {
-			if ids[asks[i].Session] {
+			// An ask that waits on a session (owner first: To set) needs that
+			// session, not the person; it stays in asks, so its step is no
+			// need either.
+			if ids[asks[i].Session] && asks[i].To == "" {
 				nd := need{ask: &asks[i], node: nodes[asks[i].Session]}
 				needs = append(needs, nd)
 				ownNeeds[asks[i].Session] = append(ownNeeds[asks[i].Session], nd)

@@ -257,8 +257,7 @@ asks the parent". docs/notes/coordinators-and-asks.md, increment 4.
   the message's words. Any other message is a message: it answers
   nothing.
 - **Only `To` answers.** dund refuses an answer from any other session,
-  and from the person while `To` is a session (Waiting on you shows it,
-  `Waiting on <name>`, with no answer bar). The first answer takes the ask
+  and from the person while `To` is a session. The first answer takes the ask
   (`Asks.Take`); a later one is refused, naming the ask. The answer is
   typed as the person's is (`proto.PlanAnswer`: approve, reject, choice,
   note): an approval answered done is `--approve`, what is missing
@@ -277,9 +276,16 @@ asks the parent". docs/notes/coordinators-and-asks.md, increment 4.
   its budget (`budgetTrip`), its engine did not start (`ensureRunning`).
   The ask goes to the next hop up, the person at the top, its `ToWhy`
   naming who was passed over and why (`<name> is gone (<why>)`). A hop
-  that is slow keeps the ask: Waiting on you lists it as waiting on that
-  session, so it is never unseen. The notice is the scheduler's waking
-  notice (`planHost.Tell`).
+  that is slow keeps the ask, shown as waiting on it (below), so it is
+  never unseen. The notice is the scheduler's waking notice
+  (`planHost.Tell`).
+- **It is not the person's until it reaches them.** An ask with `To` a
+  session is not in Needs you, Waiting on you, the badge or a push
+  (host model `Derive`, desk `plansNow().elsewhere`, gateway
+  `waitingItems`). It shows in Your asks, `(waiting on <name>)`, and on
+  its plan's card under Waiting on others: `Waiting on <name>`, with
+  `ToWhy`, and no answer bar. Forwarded to the person, it joins their
+  queue.
 - **A step whose ask waits on a session stays open.** The engine reads the
   record to close a step (`plansvc.CloseRule`, peer op `ask_record`), not
   its plan file: such a step cannot close, and unblocking it does not take
