@@ -26,6 +26,8 @@ import (
 const (
 	fakeAgentEnv = "ACPGW_FAKE_AGENT"
 	fakeLoadEnv  = "ACPGW_FAKE_LOAD"
+	// fakeGateEnv is a FIFO the fake reads before it answers anything.
+	fakeGateEnv = "ACPGW_FAKE_GATE"
 	// fakeNoSteerEnv makes the fake refuse _session/steering (-32601).
 	fakeNoSteerEnv = "ACPGW_FAKE_NOSTEER"
 )
@@ -67,6 +69,9 @@ func TestMain(m *testing.M) {
 		}
 		if v == "die" {
 			os.Exit(2) // before answering initialize
+		}
+		if g := os.Getenv(fakeGateEnv); g != "" {
+			_, _ = os.ReadFile(g) // a FIFO: blocks until the test opens it; gone, at once
 		}
 		if v == "hang" {
 			_, _ = io.Copy(io.Discard, os.Stdin) // reads, never answers (detect_test.go)

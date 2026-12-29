@@ -5,12 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/dun/internal/update"
 	"github.com/iodesystems/dun/internal/update/updatetest"
+	"github.com/iodesystems/std/testwait"
 )
 
 // replaceAt puts body at p as an installer does: written beside it and
@@ -151,4 +154,59 @@ func TestUpdatesSeeAFileChange(t *testing.T) {
 	if _, ok := agentNamed(g.agents(t), id); ok {
 		t.Fatal("a removed dun is offered")
 	}
+}
+
+// A dun whose probe does not answer in time (a busy box) keeps its
+// /updates row, at the version its last answer said, with why; the next
+// background look probes it again and the row moves on
+// (TestReleaseInstallOverAnOldDun under load, i_1mb1vknw0fn6xc6st6j71s).
+// The gate: the new file's fake blocks on a FIFO until the test removes it.
+func TestUpdatesKeepAnInstallThatDidNotAnswer(t *testing.T) {
+	old := bridgeWatchEvery
+	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
+	t.Cleanup(func() { bridgeWatchEvery = old })
+	uh, home := t.TempDir(), t.TempDir()
+	startsFile := filepath.Join(t.TempDir(), "starts")
+	bin := filepath.Join(uh, ".local", "bin")
+	exe, _ := os.Executable()
+	dun := filepath.Join(bin, "dun")
+	_ = os.MkdirAll(bin, 0o755)
+	replaceAt(t, dun, []byte(fakeDunScript(exe, "v0.19.0", startsFile)))
+
+	srv, key := updatetest.NewServer(), updatetest.NewKey()
+	t.Cleanup(srv.Close)
+	plat := update.Platform(runtime.GOOS, runtime.GOARCH)
+	updatetest.Release{Version: "v0.20.3", Platform: plat, Binaries: map[string][]byte{"dun": []byte(fakeDunScript(exe, "v0.20.3", startsFile))}}.Publish(srv, key)
+	g := newDetGW(t, Config{}, home, uh, bin, nil, func(d *Detector) {
+		d.Timeout = time.Second // testlint:timer the gated probe's bound: it never answers within it
+	})
+	c := &update.Checker{ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub}, Home: home, Fetch: &update.Fetcher{AllowHTTP: true}}
+	g.s.EnableUpdates(&Updates{Checker: c, Platform: plat})
+	ans, code, raw := updatesOf(t, g, "POST", "/updates/check", "")
+	if u, ok := installAt(ans, dun); code != 200 || !ok || u.Current != "v0.19.0" {
+		t.Fatalf("before: %d %s", code, raw)
+	}
+
+	// Installed again; its probe does not answer.
+	gate := filepath.Join(t.TempDir(), "gate")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	replaceAt(t, dun, []byte("#!/bin/sh\n"+fakeGateEnv+"='"+gate+"' "+strings.TrimPrefix(fakeDunScript(exe, "v0.20.3", startsFile), "#!/bin/sh\n")))
+	ans, _, raw = updatesOf(t, g, "GET", "/updates", "")
+	u, ok := installAt(ans, dun)
+	if !ok || u.Current != "v0.19.0" || !strings.Contains(u.Note, "did not answer initialize within 1s") {
+		t.Fatalf("the install that did not answer: %s", raw)
+	}
+
+	// It answers again: the background look's probe moves the row on.
+	if err := os.Remove(gate); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the row at the version it answers", 0, func() bool {
+		g.s.watchLook()
+		ans, _, _ := updatesOf(t, g, "GET", "/updates", "")
+		u, ok := installAt(ans, dun)
+		return ok && u.Current == "v0.20.3" && u.State == "current" && !strings.Contains(u.Note, "Not answering")
+	})
 }

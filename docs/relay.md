@@ -1887,7 +1887,9 @@ release's `dun-acp`, whether the update timer is installed (and its
 interval), the last line of `update.log` and the last error in
 `update.json`; and each dun detection found (docs/dun-acp.md "Agents on a
 host"), its origin read from the file's Go build info without running it
-(`update.OfFile`), and its version against the release's `dun`:
+(`update.OfFile`), and its version against the release's `dun` (one whose
+probe did not answer in time: its last known version, the note says so;
+after dun-acp's own install, the installed build):
 
 | Origin | How it is told | State | What the desk offers |
 |---|---|---|---|

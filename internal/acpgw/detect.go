@@ -111,6 +111,10 @@ type Detected struct {
 	// transient: its failure is not its file's verdict
 	// (probeResult.Transient); the next background look probes it again.
 	transient bool
+	// last is the version its last answer said, for a row whose probe
+	// failed transiently (probeResult.Last): /updates keeps such a dun's
+	// row at it.
+	last string
 	// script: a dun whose file is not a binary (isBinary): its state does
 	// not say what it runs, and each background look probes it again.
 	script bool
@@ -148,6 +152,23 @@ type Detector struct {
 	mu     sync.Mutex
 	cache  map[string]probeResult
 	loaded bool
+	// installed is what the gateway's own installs put in place, by real
+	// path: the file's state after the install and the build its install
+	// record names (Installed).
+	installed map[string][2]string
+}
+
+// Installed records that the gateway put the build version at real, the
+// file as it is now (fileState). A probe of that state that fails
+// transiently says version as the last known one (probeResult.Last), not
+// the answer of the file the install replaced.
+func (d *Detector) Installed(real, version string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.installed == nil {
+		d.installed = map[string][2]string{}
+	}
+	d.installed[real] = [2]string{fileState(real), version}
 }
 
 // DefaultProbeTimeout bounds an agent's answer to the probe's initialize.
@@ -391,6 +412,9 @@ type probeResult struct {
 	// look's ctx ended. Never the file's verdict: each LookBackground
 	// probes it again; LookAnswer reuses it (verify).
 	Transient bool `json:"transient,omitempty"`
+	// Last, on a transient failure, is the version the file's last answer
+	// said (this state's or the one before), "" when none answered.
+	Last string `json:"last,omitempty"`
 }
 
 // fileState is the file at path as it is now: its size, modification time
@@ -558,6 +582,26 @@ func (d *Detector) verify(ctx context.Context, c candidate, look Look) Detected 
 		res, r.file = prev, c.real+"\x00"+prevState
 	default:
 		res = d.probe(ctx, c)
+		if res.Err != "" && res.Transient {
+			// What answered before carries over: this file's earlier
+			// probe, or the one before it changed.
+			before, was := cached, hit
+			if !was {
+				before, was = prev, had
+			}
+			if was {
+				res.Last = before.Version
+				if before.Err != "" {
+					res.Last = before.Last
+				}
+			}
+			// The gateway's own install of this state knows better.
+			d.mu.Lock()
+			if in, put := d.installed[c.real]; put && in[0] == state {
+				res.Last = in[1]
+			}
+			d.mu.Unlock()
+		}
 		if ok {
 			d.mu.Lock()
 			// One entry per file: a file that changed leaves its old key.
@@ -572,6 +616,9 @@ func (d *Detector) verify(ctx context.Context, c candidate, look Look) Detected 
 	}
 	r.Name, r.Title, r.Version, r.Caps, r.Error = res.Name, res.Title, res.Version, res.Caps, res.Err
 	r.transient = res.Transient
+	if res.Err != "" {
+		r.last = res.Last
+	}
 	switch {
 	case res.SrcDir != "":
 		r.Build = "source build"

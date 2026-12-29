@@ -8,7 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/dun/internal/update"
@@ -108,6 +110,11 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 	if testing.Short() {
 		t.Skip("installs real releases, 74 MB each (3-8 s): not in -short")
 	}
+	// The watcher's tick probes again an install whose probe did not
+	// answer in time (a busy box): the row after the install is waited for.
+	oldEvery := bridgeWatchEvery
+	bridgeWatchEvery = 20 * time.Millisecond
+	t.Cleanup(func() { bridgeWatchEvery = oldEvery })
 	uh, home := t.TempDir(), t.TempDir()
 	f := newRelFixture(t, home)
 	bin, links, other, ro, srcDir := filepath.Join(uh, "bin"), filepath.Join(uh, "links"), filepath.Join(uh, "other"), filepath.Join(uh, "ro"), filepath.Join(uh, "src")
@@ -206,8 +213,12 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 		t.Fatalf("dund asked: %v", asked)
 	}
 	mu.Unlock()
-	ans, _, raw = updatesOf(t, g, "GET", "/updates", "")
-	if u, ok = installAt(ans, dun); !ok || u.Current != "v0.20.3" || u.State != "current" || u.Run == nil || u.Run.State != "done" || u.Run.Prev != dun+".prev" {
+	testwait.Until(t, "the installed dun's row, current", 0, func() bool {
+		ans, _, raw = updatesOf(t, g, "GET", "/updates", "")
+		u, ok = installAt(ans, dun)
+		return ok && u.Current == "v0.20.3" && u.State == "current"
+	})
+	if u.Run == nil || u.Run.State != "done" || u.Run.Prev != dun+".prev" {
 		t.Fatalf("after: %s", raw)
 	}
 	if l, _ := os.ReadFile(filepath.Join(home, "update.log")); !strings.Contains(string(l), "release install "+u.ID) {
@@ -296,5 +307,60 @@ func TestAutoUpdatesInstallOverAnOldDun(t *testing.T) {
 	// Now the newest: nothing runs.
 	if ran := a.Do(context.Background()); len(ran) != 0 {
 		t.Fatalf("again: %v", ran)
+	}
+}
+
+// The gateway's own install shows the row at what it installed (its
+// install record's build) when the new file's probe does not answer in
+// time: not the replaced file's version as "available" beside a finished
+// run. The gate: the new file's fake blocks on a FIFO.
+func TestReleaseInstallShowsWhatItInstalled(t *testing.T) {
+	old := bridgeWatchEvery
+	bridgeWatchEvery = time.Hour // testlint:timer no tick: the probe stays blocked until the test looks
+	t.Cleanup(func() { bridgeWatchEvery = old })
+	uh, home := t.TempDir(), t.TempDir()
+	self, _ := os.Executable()
+	gate := filepath.Join(t.TempDir(), "gate")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A release dun from before dun update, and a release whose dun's
+	// probe blocks on the gate; both with a release build's information.
+	script := func(v, env string) []byte {
+		return []byte("#!/bin/sh\n# a fake release dun\n" + env + fakeDunEnvVar + "='" + v + "' " + fakeDunExeEnv + "=\"$0\" exec '" + self + "' \"$@\"\n")
+	}
+	rel := fakeDunKinds["rel"].build
+	bin := filepath.Join(uh, "bin")
+	dun := updatetest.FakeBuild(t, filepath.Join(bin, "dun"), script("v0.19.0", ""), rel)
+	gated := script("v0.20.3", fakeGateEnv+"='"+gate+"' ")
+	updatetest.FakeBuild(t, filepath.Join(t.TempDir(), "dun"), gated, rel)
+
+	srv, key := updatetest.NewServer(), updatetest.NewKey()
+	t.Cleanup(srv.Close)
+	plat := update.Platform(runtime.GOOS, runtime.GOARCH)
+	updatetest.Release{Version: "v0.20.3", Platform: plat, Binaries: map[string][]byte{"dun": gated}}.Publish(srv, key)
+	m := &Managed{Dir: filepath.Join(home, "agents"), Home: home, ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub},
+		Fetch: &update.Fetcher{AllowHTTP: true}, Platform: plat}
+	g := newDetGW(t, Config{}, home, uh, bin, m, func(d *Detector) {
+		d.Timeout = time.Second // testlint:timer the gated probe's bound: it never answers within it
+	})
+	ran := make(chan SelfUpdateRun, 1)
+	c := &update.Checker{ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub}, Home: home, Fetch: &update.Fetcher{AllowHTTP: true}}
+	g.s.EnableUpdates(&Updates{Checker: c, Platform: plat, ran: func(_ string, r SelfUpdateRun) { ran <- r }})
+
+	ans, code, raw := updatesOf(t, g, "POST", "/updates/check", "")
+	u, ok := installAt(ans, dun)
+	if code != 200 || !ok || u.Current != "v0.19.0" || u.Action != ActionReleaseInstall {
+		t.Fatalf("before: %d %s", code, raw)
+	}
+	if _, code, raw := updatesOf(t, g, "POST", "/updates/run", `{"id":"`+u.ID+`"}`); code != 200 {
+		t.Fatalf("press: %d %s", code, raw)
+	}
+	if r := testwait.Recv(t, "the install's end", 0, ran); r.State != "done" || r.To != "v0.20.3" {
+		t.Fatalf("run: %+v", r)
+	}
+	ans, _, raw = updatesOf(t, g, "GET", "/updates", "")
+	if u, ok = installAt(ans, dun); !ok || u.Current != "v0.20.3" || u.State != "current" || !strings.Contains(u.Note, "Not answering") {
+		t.Fatalf("after the install, its probe blocked: %s", raw)
 	}
 }

@@ -557,6 +557,15 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 	managed := s.managed
 	s.dmu.Unlock()
 	rows, _, _ := s.detected(ctx)
+	// A dun whose probe failed transiently (it did not answer in time on a
+	// busy box) keeps its row, at the version its last answer said; the
+	// next background look probes it again.
+	rows = slices.Clone(rows)
+	for i, r := range rows {
+		if unanswered(r) {
+			rows[i].Version = r.last
+		}
+	}
 	selfCh := s.selfChannel()
 	channels := make([]string, len(rows))
 	for i, r := range rows {
@@ -583,7 +592,7 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 	settings := loadUpdateSettings(s.Home)
 	hidden := HiddenAgents(s.Home)
 	for i, r := range rows {
-		if r.Kind != "dun" || r.Path == "" || (!r.OK() && r.Source != SourceManaged) {
+		if r.Kind != "dun" || r.Path == "" || (!r.OK() && r.Source != SourceManaged && !unanswered(r)) {
 			continue
 		}
 		if hidden[r.ID] {
@@ -597,6 +606,9 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 			latest = unstableDun
 		}
 		u := installUpdate(r, ch, latest, settings.Auto, s.managed.canInstallRelease())
+		if unanswered(r) {
+			u.Note = "Not answering (" + r.Error + "): " + r.last + " is its last known version. " + u.Note
+		}
 		g.mu.Lock()
 		if run := g.runs[r.ID]; run != nil {
 			c := *run
@@ -635,6 +647,10 @@ func (s *Server) updatesAnswer(ctx context.Context) (UpdatesAnswer, bool) {
 	}
 	return ans, true
 }
+
+// unanswered reports whether r is a row whose probe failed transiently
+// after an earlier answer: its row stays, at that answer's version.
+func unanswered(r Detected) bool { return !r.OK() && r.transient && r.last != "" }
 
 // artifactVersion is m's version of name for plat, "" when it has none.
 func artifactVersion(m *update.Manifest, name, plat string) string {
@@ -1009,6 +1025,17 @@ func (s *Server) startReleaseInstall(u InstallUpdate) error {
 			g.mu.Unlock()
 		}
 		res, err := s.managed.ReplaceRelease(ctx, r.Found, u.Current, progress)
+		if err == nil && res.Staged {
+			// What it put there is known: a probe that does not answer
+			// in time shows the row at it, not at the old file's version.
+			if rec, ok := update.ReadInstalled(r.Path); ok {
+				s.dmu.Lock()
+				if s.det != nil {
+					s.det.d.Installed(r.Path, rec.Build)
+				}
+				s.dmu.Unlock()
+			}
+		}
 		run := releaseRun(res, err, u.Current)
 		run.At, run.Channel = time.Now().UTC(), update.ChannelRelease
 		if run.State == "done" && g.cfg.AskDund != nil && g.cfg.AskDund(u.Path, run.To) {

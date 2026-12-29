@@ -7555,7 +7555,13 @@ them.
   the desk's reads, a `dun-acp agents` command) reuses the failure and
   does not wait on that probe (`LookAnswer`); Refresh probes every failure
   (`LookRetry`). The first probe of a changed file is the request's, as
-  above. Every failure is logged (`dun-acp: detect: <file> (pid N): <why>`, no pid for
+  above. A dun that answered before and fails so keeps its `/updates`
+  row, at its last known version, its note starting "Not answering
+  (<why>)", until a probe answers (`Detected.last`). The last known
+  version is the last answer's; after the gateway's own release install,
+  the build its install record names, while the file is as the install
+  left it (`Detector.Installed`). Every
+  failure is logged (`dun-acp: detect: <file> (pid N): <why>`, no pid for
   one that did not start).
 - **A file that changed is seen without Refresh.** Each `/agents` and
   `/updates` stats every row's file (its symlinks resolved again): one
