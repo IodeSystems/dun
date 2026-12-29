@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -99,12 +100,38 @@ func (s *Service) passOverNamed(id, name, up, why string) {
 			passed = append(passed, r.ToWhy)
 		}
 		to, w := s.hopFrom(up, append(passed, name+" is gone ("+why+")"))
-		if nr, ok := s.asks.Readdress(r.ID, to, w); ok {
+		if _, ok := s.moveAsk(r, to, w); ok {
 			log.Printf("dund: ask %s passes over %s (%s): now waits on %s", r.ID, id, why, nameOr(to, "the person"))
-			s.tellAsk(nr)
-			s.modelNow(r.Owner)
 		}
 	}
+}
+
+// moveAsk readdresses ask r to to ("" the person), why the words of the
+// move, and makes it so everywhere: the asking engine re-blocks the step
+// on who has it now (control plan-block, sent off the caller: the asker
+// may be starting), that one is told, and the model changes. ok false:
+// the ask is gone.
+func (s *Service) moveAsk(r plansvc.Rec, to, why string) (plansvc.Rec, bool) {
+	name := ""
+	if to != "" {
+		name = nameOr(s.sessionNames(r.Owner)[to], to)
+	}
+	nr, ok := s.asks.Readdress(r.ID, to, name, why)
+	if !ok {
+		return nr, false
+	}
+	if nr.Step != "" {
+		by := nameOr(name, proto.PlanOwnerOf)
+		b, _ := json.Marshal(proto.PlanBlockCtl{Step: nr.Step, By: by})
+		s.bg.Go(func() {
+			if err := (planHost{s}).WriteCommands(nr.Session, proto.NewCommand("", &proto.ControlCmd{ID: "plan-block", Action: string(b)})); err != nil {
+				log.Printf("dund: ask %s: step %s of %s not re-blocked on %s: %v", nr.ID, nr.Step, nr.Session, by, err)
+			}
+		})
+	}
+	s.tellAsk(nr)
+	s.modelNow(r.Owner)
+	return nr, true
 }
 
 // startFailed is an engine of session id that did not start: the asks
@@ -149,12 +176,9 @@ func (s *Service) askAnswer(from *session, p proto.PlanAnswer) (string, error) {
 			passed = append(passed, r.ToWhy)
 		}
 		to, w := s.hopFrom(s.parentOf(from.id), append(passed, "forwarded by "+me+": "+why))
-		nr, ok := s.asks.Readdress(r.ID, to, w)
-		if !ok {
+		if _, ok := s.moveAsk(r, to, w); !ok {
 			return "", fmt.Errorf("ask:%s: %w", p.ID, errNoAsk)
 		}
-		s.tellAsk(nr)
-		s.modelNow(principal)
 		return "ask:" + r.ID + " forwarded to " + nameOr(names[to], nameOr(to, "the person")) + ".", nil
 	}
 	if len(r.Artifacts) > 0 && !plansvc.Rejected(p) {

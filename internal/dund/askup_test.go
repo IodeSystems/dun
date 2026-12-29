@@ -118,8 +118,9 @@ func TestAskUp_EachAnsweredByItsID(t *testing.T) {
 }
 
 // A proposal waits on the spawner, which cannot approve it: it forwards
-// it, which changes To and copies nothing. The person approves the
-// child's own record, and the child's step moves.
+// it, which changes To and copies nothing, and the child's step is
+// blocked by the person now. The person approves the child's own record,
+// and the child's step moves.
 func TestAskUp_ForwardedProposalThePersonApproves(t *testing.T) {
 	svc, sp, coord, _, owner := ownerOf(t)
 	prop := proto.StepAsk{Step: "2", Kind: proto.AskApprove, Question: "post to #team", Use: "post to #team",
@@ -131,6 +132,10 @@ func TestAskUp_ForwardedProposalThePersonApproves(t *testing.T) {
 	}
 	if r := svc.peerOp(coord, nil, proto.PeerRequest{Op: "ask_answer", Answer: &proto.PlanAnswer{ID: id, Forward: "it posts to the team"}}); r.Error != "" || !strings.Contains(r.Sent, "forwarded to the person") {
 		t.Fatalf("the forward: %+v", r)
+	}
+	// The child's step is blocked by who has the ask now: the person.
+	if blk := waitRecord(t, sp, "control "+owner.id+": plan-block"); !strings.Contains(blk, `"step":"2"`) || !strings.Contains(blk, `"by":"you"`) {
+		t.Fatalf("the child's step re-blocked: %q", blk)
 	}
 	l := svc.PlanList(alice)
 	if len(l.Asks) != 1 || l.Asks[0].ID != id || l.Asks[0].Session != owner.id || l.Asks[0].To != "" || !strings.Contains(l.Asks[0].ToWhy, "forwarded by") {

@@ -117,6 +117,7 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 		return proto.Proposed{}, fmt.Errorf("propose: the proposal was not kept (step %s dropped): %w", step, err)
 	}
 	r.proposals.Store(step, ask.ID)
+	r.blockOnAsked(step, ask)
 	return proto.Proposed{ID: ask.ID, Status: proto.ProposalPending, Step: step, To: ask.ToName}, nil
 }
 

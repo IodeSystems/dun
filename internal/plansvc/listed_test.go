@@ -67,6 +67,26 @@ func TestListing(t *testing.T) {
 	}
 }
 
+// An ask that waits on a session (owner first) is listed, but its step is
+// not the person's: no ask kind on it, no ask counted, and its step reads
+// blocked by that session, as the engine re-blocked it.
+func TestListing_AskWaitingOnASession(t *testing.T) {
+	g, probs := planfile.Parse("# Plan: Site\n\n## 1 [!] Pick the db\nblocked by: dun:main\nreason: waiting on dun:main's answer\ndone when: x\n")
+	if len(probs) > 0 {
+		t.Fatal(probs)
+	}
+	p := ListedPlan{Graph: *g}
+	p.Session = "o1"
+	l := Listing(fakeListing{plans: []ListedPlan{p},
+		asks: []proto.StepAsk{{ID: "pa1", Session: "o1", Step: "1", Kind: proto.AskChoose, To: "s1", ToName: "dun:main"}}})
+	if len(l.Asks) != 1 || len(l.Plans) != 1 {
+		t.Fatalf("%+v", l)
+	}
+	if o := l.Plans[0]; o.Asks != 0 || o.Steps[0].Ask != "" || o.Steps[0].BlockedBy != "dun:main" {
+		t.Fatalf("the step: %+v", o)
+	}
+}
+
 // A running step's clock reaches the listing (planfile box.go): its start
 // and its box's end, so a reader needs no default.
 func TestListing_StepClock(t *testing.T) {

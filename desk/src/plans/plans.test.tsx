@@ -322,7 +322,9 @@ describe("the plan view", () => {
   it("an ask that waits on a session is not the person's: not in Needs you or Waiting on you, only on its plan's card, Waiting on it", () => {
     const tracked = [{ step: "5", title: "Landing hero image", move: "you", status: "blocked" }];
     const onSession = askRow("clarify", { id: "pa7", to: "20261228-100000", toName: "dun:main" });
-    setPlansForTest("hz", { plans: [{ ...planRow, tracked }], asks: [onSession] });
+    // Its step is blocked by the session that has the ask, by name (the engine re-blocks it; dund lists no ask kind on it).
+    const steps = planRow.steps.map((x) => (x.id === "5" ? { id: "5", title: "Landing hero image", status: "blocked", blockedBy: "dun:main" } : x));
+    setPlansForTest("hz", { plans: [{ ...planRow, steps, tracked }], asks: [onSession] });
     const snap = plansNow();
     expect(snap.asks).toEqual([]);
     expect(snap.elsewhere.map((a) => a.id)).toEqual(["pa7"]);
@@ -333,8 +335,10 @@ describe("the plan view", () => {
     expect([...host.querySelectorAll(".plSub")].map((e) => e.textContent)).not.toContain("Waiting on you");
     expect([...host.querySelectorAll(".plSub")].map((e) => e.textContent)).toContain("Waiting on others");
     expect(host.querySelector(".plAsk .plWaitOn")!.textContent).toBe("Waiting on dun:main");
+    expect([...host.querySelectorAll(".plStep .plState")].map((e) => e.textContent)).toContain("waiting on dun:main");
+    expect([...host.querySelectorAll(".plStep .plState")].map((e) => e.textContent)).not.toContain("waiting on you");
     // The person's own ask beside it still waits on them.
-    setPlansForTest("hz", { plans: [{ ...planRow, tracked }], asks: [onSession, askRow("answer")] });
+    setPlansForTest("hz", { plans: [{ ...planRow, steps, tracked }], asks: [onSession, askRow("answer")] });
     expect(plansNow().asks.map((a) => a.id)).toEqual(["pa_answer"]);
     expect(queueOf(plansNow().asks, plansNow().askSteps)).toHaveLength(1);
   });

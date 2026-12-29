@@ -544,6 +544,7 @@ func (r *Harness) planFileAsk(id string) string {
 		return fmt.Sprintf("[plan] step %s's ask was not kept (dund: %v): save the step again to retry", id, err)
 	}
 	if kept.To != "" { // owner first: dund sent it to the spawner (dund askup.go)
+		r.blockOnAsked(id, kept)
 		return fmt.Sprintf("[plan] step %s's ask went to %s, which spawned you, not to the person (ask:%s): its answer arrives as a message and unblocks the step",
 			id, kept.ToName, kept.ID)
 	}

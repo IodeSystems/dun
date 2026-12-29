@@ -642,6 +642,17 @@ type PlanAnswerCtl struct {
 	By string `json:"by,omitempty"`
 }
 
+// PlanBlockCtl is the control "plan-block" dund sends the asking engine
+// when its ask moves (owner first: forwarded, or a gone hop passed over):
+// the step stays blocked, now by who has the ask. The engine reads that
+// from the ask record (op ask_record), so two moves delivered out of order
+// end the same; By ("you" the person, else a session's name) is used only
+// when the record cannot be read.
+type PlanBlockCtl struct {
+	Step string `json:"step"`
+	By   string `json:"by"`
+}
+
 // PlanXNeedCtl is the control "plan-xneed" the task layer sends a plan's
 // engine when another plan's step its step needs moved (plansvc.XNeeds):
 // the step, the need ("<session>#<step>"), and the need's state now (met,

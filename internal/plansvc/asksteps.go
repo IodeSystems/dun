@@ -147,15 +147,16 @@ func askNodeBody(o AskNodeOpts) string {
 // kept is the ask as the host kept it: To set (owner first), it waits on
 // that session, not in the person's queue, and the words say so.
 func NodeAdded(step, what string, kept proto.StepAsk) string {
-	where, who := "waiting in the person's queue", "the person's"
+	where, who, by := "waiting in the person's queue", "the person's", "you"
 	if kept.To != "" {
+		by = nameOrID(kept.ToName, kept.To)
 		where, who = fmt.Sprintf("sent to %s, which spawned you, not to the person (ask:%s)", nameOrID(kept.ToName, kept.To), kept.ID), nameOrID(kept.ToName, kept.To)+"'s"
 	} else if kept.ToWhy != "" {
 		where += " (" + kept.ToWhy + ")"
 	}
-	return fmt.Sprintf("Added as step %s of your plan: your %s, [!] blocked by you, %s. "+
+	return fmt.Sprintf("Added as step %s of your plan: your %s, [!] blocked by %s, %s. "+
 		"Do not wait for it and do not ask it again: go on with what needs no answer, and give a step that needs it needs: %s. "+
-		"You will be told when it is resolved, with %s answer and words.", step, what, where, step, who)
+		"You will be told when it is resolved, with %s answer and words.", step, what, by, where, step, who)
 }
 
 func nameOrID(name, id string) string {

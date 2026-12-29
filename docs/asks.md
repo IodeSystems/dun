@@ -279,6 +279,13 @@ asks the parent". docs/notes/coordinators-and-asks.md, increment 4.
   that is slow keeps the ask, shown as waiting on it (below), so it is
   never unseen. The notice is the scheduler's waking notice
   (`planHost.Tell`).
+- **The step's `blocked by` names who has the ask.** Sent to the
+  spawner, the engine re-blocks the step on it by name (`plansvc.BlockOn`):
+  `blocked by: dun:main`, the row reads `waiting on dun:main`. Each move
+  (forward, pass-over) sends the engine the control `plan-block`; it reads
+  who has the ask from the record (`ask_record`) and re-blocks on them,
+  `you` for the person. dund lists no ask kind on a step whose ask waits
+  on a session (`plansvc.Listing`).
 - **It is not the person's until it reaches them.** An ask with `To` a
   session is not in Needs you, Waiting on you, the badge or a push
   (host model `Derive`, desk `plansNow().elsewhere`, gateway

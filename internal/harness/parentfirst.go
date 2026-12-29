@@ -145,3 +145,54 @@ func (p askParams) withOptions(q string) string {
 	}
 	return q
 }
+
+// blockOnAsked blocks step on who has its ask, as dund kept it: the
+// spawner by name when it went there (owner first), so the step's blocked
+// by names it and the plan's row reads "waiting on <name>". An ask for the
+// person leaves the step as it was made, blocked by you.
+func (r *Harness) blockOnAsked(step string, ask proto.StepAsk) {
+	if ask.To == "" {
+		return
+	}
+	if err := r.planEdit(plansvc.BlockOn(step, nameOr(ask.ToName, ask.To))); err != nil {
+		r.ServiceNoticeQuiet(fmt.Sprintf("[dun] step %s was not re-blocked on %s, which has its ask (%v): it still reads blocked by you", step, nameOr(ask.ToName, ask.To), err))
+		return
+	}
+	r.settlePlan()
+}
+
+// PlanBlockCmd is the control plan-block's action (proto.PlanBlockCtl as
+// JSON): dund moved the step's ask (forwarded, or a gone hop passed over),
+// and the step is now blocked by whoever has it, as the ask record says
+// (c.By when it cannot be read). No open ask on the step: nothing moves.
+func (h *Harness) PlanBlockCmd(action string) string {
+	var c proto.PlanBlockCtl
+	if err := json.Unmarshal([]byte(action), &c); err != nil {
+		return "plan-block: the action is not JSON: " + err.Error()
+	}
+	id := strings.TrimSpace(c.Step)
+	if id == "" {
+		return "plan-block: a step"
+	}
+	if rec, err := h.askRecord(); err == nil {
+		i := slices.IndexFunc(rec.Open, func(a proto.StepAsk) bool { return a.Step == id })
+		if i < 0 {
+			return "plan-block: step " + id + " has no open ask"
+		}
+		c.By = nameOr(rec.Open[i].ToName, nameOr(rec.Open[i].To, proto.PlanOwnerOf))
+	}
+	r := h.root()
+	if err := r.planEdit(plansvc.BlockOn(id, c.By)); err != nil {
+		return "plan-block: " + err.Error()
+	}
+	r.settlePlan()
+	return "plan-block: step " + id + " blocked by " + nameOr(strings.TrimSpace(c.By), proto.PlanOwnerOf)
+}
+
+// nameOr is name, or id when it has none.
+func nameOr(name, id string) string {
+	if name != "" {
+		return name
+	}
+	return id
+}

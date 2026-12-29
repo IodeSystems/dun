@@ -363,6 +363,33 @@ func AnswerStep(id, line string, unblocked *bool) func(*taskgraph.Graph) error {
 	return AnswerStepCtl(proto.PlanAnswerCtl{Step: id, Line: line}, unblocked)
 }
 
+// BlockOn re-blocks step id on by, who has its ask now (owner first,
+// docs/asks.md): a session's name, or the person ("" or "you"). The step's
+// blocked by then names who has the ask, and the plan's row reads
+// "waiting on <by>". A step no longer blocked is left as it is.
+func BlockOn(id, by string) func(*taskgraph.Graph) error {
+	by = strings.TrimSpace(by)
+	return func(pl *taskgraph.Graph) error {
+		n := pl.Get(id)
+		if n == nil {
+			return fmt.Errorf("no step %s", id)
+		}
+		if n.Status != taskgraph.Blocked {
+			return nil
+		}
+		if by == "" || planfile.OnPerson(by) {
+			planfile.SetMeta(n, planfile.MetaBlockedBy, proto.PlanOwnerOf)
+			planfile.SetMeta(n, planfile.MetaReadyWhen, AskReadyWhen)
+			n.Why = planfile.AskNodeWhy
+			return nil
+		}
+		planfile.SetMeta(n, planfile.MetaBlockedBy, by)
+		planfile.SetMeta(n, planfile.MetaReadyWhen, by+" answers the ask")
+		n.Why = "waiting on " + by + "'s answer"
+		return nil
+	}
+}
+
 // AnswerStepCtl is AnswerStep for the control plan-answer c: with
 // c.BlockedBy (a clarify asked of someone), the step stays blocked, now by
 // them, its ready when c.ReadyWhen; with c.Closes (a proposal's), the

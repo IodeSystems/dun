@@ -285,12 +285,12 @@ func (a *Asks) All() []Rec {
 
 // Readdress points ask id at to ("" the person), saying why: a hop passed
 // over, a forward. Nothing is copied: the ask stays its asker's.
-func (a *Asks) Readdress(id, to, why string) (Rec, bool) {
+func (a *Asks) Readdress(id, to, name, why string) (Rec, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for i := range a.asks {
 		if a.asks[i].ID == id {
-			a.asks[i].To, a.asks[i].ToName, a.asks[i].ToWhy = to, "", why
+			a.asks[i].To, a.asks[i].ToName, a.asks[i].ToWhy = to, name, why
 			a.saveLocked()
 			return a.asks[i], true
 		}

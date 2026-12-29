@@ -655,6 +655,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return h.YoursClosed(action) // the person archived one of their asks: its discussion ends (harness/discussyours.go)
 	case "plan-answer":
 		return h.PlanAnswerCmd(action) // the person answered an ask on a step (harness/planask.go)
+	case "plan-block":
+		return h.PlanBlockCmd(action) // dund moved a step's ask: blocked by who has it now (harness/parentfirst.go)
 	case "plan-xneed":
 		return h.PlanXNeedCmd(action) // another plan's step a step needs moved (harness/xneeds.go)
 	case "plan-raise":

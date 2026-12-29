@@ -58,13 +58,16 @@ type ListingSource interface {
 // parent's own marks are bookkeeping).
 func Listing(src ListingSource) proto.PlanListing {
 	out := proto.PlanListing{Plans: []proto.OpenPlan{}, Asks: []proto.StepAsk{}}
-	byStep := map[string]map[string]string{} // session -> step -> kind
+	byStep := map[string]map[string]string{} // session -> step -> kind, the person's asks only
 	for _, a := range src.ListedAsks() {
+		out.Asks = append(out.Asks, a)
+		if a.To != "" {
+			continue // waiting on a session (owner first): its step is blocked by it, not on you
+		}
 		if byStep[a.Session] == nil {
 			byStep[a.Session] = map[string]string{}
 		}
 		byStep[a.Session][a.Step] = a.Kind
-		out.Asks = append(out.Asks, a)
 	}
 	type lowOf struct {
 		at   string

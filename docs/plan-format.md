@@ -473,7 +473,9 @@ was the task ratchet.)
 A session-spawned owner's ask goes to its spawner first (docs/asks.md
 "Owner first"). A step whose ask waits on a session cannot close until it
 answers, root or not; the ask store's record says so, not the step's
-body (`plansvc.CloseRule`). A root closes on its account's approval in
+body (`plansvc.CloseRule`). Its `blocked by:` names who has the ask (the
+spawner's name, `you` once forwarded to the person); dun rewrites it when
+the ask moves. A root closes on its account's approval in
 that record: the spawner's `dunctl answer <id> --approve`, or the
 person's.
 

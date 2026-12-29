@@ -262,6 +262,7 @@ func (h *Harness) askNode(ctx context.Context, link PlanAskLink, q string, p ask
 		r.settlePlan()
 		return "", fmt.Errorf("the question was not kept (step %s dropped): %w", step, err)
 	}
+	r.blockOnAsked(step, ask)
 	return plansvc.NodeAdded(step, "question", ask), nil
 }
 

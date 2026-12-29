@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
@@ -74,8 +75,32 @@ func TestOwnerFirst_AskGoesToTheSpawner(t *testing.T) {
 	if len(all) != 1 || all[0].To != "20261228-100000" {
 		t.Fatalf("kept: %+v (%q)", all, out)
 	}
-	if !strings.Contains(out, "sent to dun:110000, which spawned you, not to the person (ask:"+all[0].ID+")") {
+	if !strings.Contains(out, "sent to dun:110000, which spawned you, not to the person (ask:"+all[0].ID+")") || !strings.Contains(out, "blocked by dun:110000") {
 		t.Fatalf("the owner's answer: %q", out)
+	}
+	// The step is blocked by who has the ask: the spawner, by name.
+	blockedBy := func() (string, string) {
+		t.Helper()
+		n := h.currentPlan().Get(all[0].Step)
+		if n == nil {
+			t.Fatalf("no step %s", all[0].Step)
+		}
+		return planfile.BlockedBy(n), n.Why
+	}
+	if by, why := blockedBy(); by != "dun:110000" || why != "waiting on dun:110000's answer" {
+		t.Fatalf("blocked by %q (%q)", by, why)
+	}
+	// Forwarded to the person (dund readdresses it, and sends plan-block):
+	// the step is blocked by the person again, as the record says, whatever
+	// the control's By.
+	if _, ok := link.asks.Readdress(all[0].ID, "", "", "forwarded by dun:110000: theirs"); !ok {
+		t.Fatal("not open")
+	}
+	if got := h.PlanBlockCmd(`{"step":"` + all[0].Step + `","by":"dun:stale"}`); !strings.Contains(got, "blocked by you") {
+		t.Fatalf("plan-block: %q", got)
+	}
+	if by, why := blockedBy(); by != "you" || why != planfile.AskNodeWhy {
+		t.Fatalf("after the forward: blocked by %q (%q)", by, why)
 	}
 }
 

@@ -261,7 +261,7 @@ edges:
     kind: calls
     status: current
     wire:
-      - {file: internal/dund/askup.go, text: "nr, ok := s.asks.Readdress(r.ID, to, w)"}
+      - {file: internal/dund/askup.go, text: "nr, ok := s.asks.Readdress(r.ID, to, name, why)"}
       - {file: internal/dund/askup.go, text: "return \"\", strings.Join(passed, \"; \")"}
   - {from: tell, to: peerSend, kind: calls, status: added, phase: "5"}
   - {from: peerSend, to: address, kind: uses, status: added, phase: "5"}
