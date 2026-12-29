@@ -316,6 +316,7 @@ func main() {
 	subjectFlag := flag.String("subject", "", "set by dund for a discussion or an artifact chat: <spawner>#<key>, what it is of as its spawner keys it")
 	briefFile := flag.String("brief-file", "", "set by dund for a discussion: the file its brief is in, its system prompt's")
 	stepOf := flag.String("step-of", "", "set by dund for a step's child: its spawner's step, <session>#<step>; it counts its own run and its turn's end carries it")
+	stepFiles := flag.String("step-files", "", "set by dund for a step's child: its spawner's plan's files: entries, comma-separated; it stamps them around each bash call, so a bash write into one is a file it changed")
 	workspaceRules := flag.String("workspace-rules", "", "set by dund for a brief's child: off leaves the workspace's rules files out of the prompt (its brief names them); unset: DUN_WORKSPACE_RULES, else on")
 	mcpServers := flag.String("mcp-servers", "", "set by dund: the MCP server ids this session's grant names, comma-separated; it runs no other (unset: every server)")
 	sandboxFlag := flag.String("sandbox", "", "the session's sandbox, one of agentkit's: open, loose, balanced, secure, paranoid (name@revision pins one: secure@v0.51), or none; kept for the session, its sub-agents at it or stricter")
@@ -1089,6 +1090,7 @@ func main() {
 	// The workspace's rules files likewise: DUN_WORKSPACE_RULES=0, not.
 	cfg.NoWorkspaceRules = os.Getenv("DUN_WORKSPACE_RULES") == "0" || strings.EqualFold(*workspaceRules, "off")
 	cfg.StepOf = strings.TrimSpace(*stepOf)       // a step's child (harness stepchild.go)
+	cfg.StepFiles = splitList(*stepFiles)         // its bash writes into the plan's files: (harness stepwatch.go)
 	cfg.Subject = strings.TrimSpace(*subjectFlag) // a discussion's or an artifact chat's (harness subject.go)
 	if f := strings.TrimSpace(*briefFile); f != "" {
 		b, err := os.ReadFile(f)

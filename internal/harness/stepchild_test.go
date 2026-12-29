@@ -293,3 +293,103 @@ func TestStepChild_NeedsDund(t *testing.T) {
 		t.Errorf("a refused start left step 1 %v", n.Status)
 	}
 }
+
+// A bash write into another busy step's files: is seen (the write tool's
+// was, a bash one was not): the child stamps the plan's files: around each
+// bash call (stepwatch.go), so its run's Written names it; the parent's
+// report gives the deviation for both and the re-read message. A change
+// between two calls is no one's.
+func TestStepChild_BashWriteIsAFileChanged(t *testing.T) {
+	parallel(t)
+	rec := &stepRec{}
+	h, ws, link := stepHarness(t, rec.opt, func(c *Config) { c.NoPlanAdvance = true })
+	plan := "# Plan: x\n\n## 1 [ ] a\nagent: sub\nfiles: a.txt\ndone when: `true`\n\n## 2 [ ] b\nagent: sub\nfiles: b.txt\ndone when: `true`\n"
+	if _, err := h.PlanImport(plan, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": id}); msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	var files []string
+	for _, a := range link.got()[1].Args {
+		if v, ok := strings.CutPrefix(a, "--step-files="); ok {
+			files = strings.Split(v, ",")
+		}
+	}
+	if strings.Join(files, ",") != "a.txt,b.txt" {
+		t.Fatalf("step 2's spawn: %v", link.got()[1].Args)
+	}
+	// Step 2's child, in the same tree.
+	kid, _ := harness(t, func(c *Config) {
+		c.Workspace, c.Exec = ws, &HostShell{Dir: ws}
+		c.StepOf, c.StepFiles, c.NoPlanAdvance = "20261228-100000#2", files, true
+		c.SessionFile = testSessionFile(t, t.TempDir())
+	})
+	if err := os.WriteFile(filepath.Join(ws, "a.txt"), []byte("by step 1\n"), 0o644); err != nil { // before its call: no one's
+		t.Fatal(err)
+	}
+	callTool(t, kid, "exec", map[string]any{"command": "echo ok > b.txt; echo two >> a.txt"})
+	callTool(t, kid, "exec", map[string]any{"command": "true"})
+	run := kid.StepRun()
+	if strings.Join(run.Written, ",") != filepath.Join(ws, "a.txt")+","+filepath.Join(ws, "b.txt") {
+		t.Fatalf("the child's writes: %v", run.Written)
+	}
+	reportStep(t, h, "2", "did b", run)
+	if told := link.sentTo("kid1"); len(told) != 1 || !strings.Contains(told[0], "re-read a.txt: step 2 wrote it") {
+		t.Fatalf("step 1's child was told %q", told)
+	}
+	d2, _ := rec.last(stepDone)
+	if d2.Step != "2" || !strings.Contains(strings.Join(d2.Deviations, ";"), "changed a.txt, in step 1's files") {
+		t.Errorf("step 2's deviations: %+v", d2.Deviations)
+	}
+	reportStep(t, h, "1", "did a", &proto.StepRun{Rounds: 1})
+	if d1, _ := rec.last(stepDone); d1.Step != "1" || !strings.Contains(strings.Join(d1.Deviations, ";"), "step 2's child changed a.txt") {
+		t.Errorf("step 1's deviations: %+v", d1.Deviations)
+	}
+}
+
+// The watch: a file the call made is new, one it removed is gone, one
+// touched to the same content is not changed, and a glob's or a dir's
+// files are watched.
+func TestStepWatch_Stamp(t *testing.T) {
+	parallel(t)
+	ws := t.TempDir()
+	write := func(rel, s string) {
+		t.Helper()
+		p := filepath.Join(ws, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a.txt", "a")
+	write("api/x.go", "x")
+	write("cmd/dun/main.go", "m")
+	w := newStepWatch(ws, []string{"a.txt", "api/", "cmd/*/main.go", "new.txt"})
+	if c := w.stamp(); len(c) != 0 {
+		t.Fatalf("nothing changed: %v", c)
+	}
+	write("a.txt", "a") // same content, a new mtime
+	write("api/y.go", "y")
+	write("cmd/dun/main.go", "m2")
+	write("new.txt", "n")
+	write("other.txt", "o") // in no entry
+	if err := os.Remove(filepath.Join(ws, "api/x.go")); err != nil {
+		t.Fatal(err)
+	}
+	got := w.stamp()
+	want := []string{filepath.Join(ws, "api/x.go"), filepath.Join(ws, "api/y.go"), filepath.Join(ws, "cmd/dun/main.go"), filepath.Join(ws, "new.txt")}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("changed: %v, want %v", got, want)
+	}
+	if newStepWatch(ws, nil) != nil {
+		t.Error("no entries: a watch")
+	}
+}

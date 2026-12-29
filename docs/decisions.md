@@ -14594,3 +14594,23 @@ todo step: such a step waited forever.
   run --step N` takes a main step too. Without conduct, only `agent: sub`
   steps go to a sub-agent (plan go, a loop's firing, agent run).
 - **A delegated step is not dispatched**: its owner works it.
+
+## A step's child sees its bash writes into the plan's files: (2026-12-29)
+
+A trial's step 2 child ran `echo two >> a.txt`, a.txt in busy step 1's
+`files:`. The join said "It conforms": files changed came from the write
+tool's calls only.
+
+- **The child stamps every step's `files:` around each bash call**
+  (`--step-files`, `stepwatch.go`): size and mtime, sha256 when those
+  moved. A file whose content differs after the call is one it changed:
+  its run's `Written`. The join and `crossWrite` are unchanged.
+- **Around each call, not from the child's start to its report.** In the
+  shared tree a sibling writes its own files meanwhile; a whole-run window
+  put those on the reporter (a deviation for both and a false re-read).
+  Per call, only a long call that overlaps a sibling's write still does.
+- **Not a worktree diff:** conduct's worktree and copy isolation are
+  refused until their merge is built, so the shared tree is the case to
+  see. The stamps run in the child's workspace, a worktree's too.
+- **Not seen:** a background job's writes after its handoff; a bash write
+  outside every step's `files:` (a conformance problem dun cannot see).

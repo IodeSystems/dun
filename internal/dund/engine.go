@@ -148,11 +148,15 @@ var allowedFlags = map[string]bool{
 	// --deadline: a plan's time budget (internal/budget; harness
 	// planspawn.go), the owner's wall time from its start.
 	"--deadline": true,
+	// --step-files: a step's child's watch of its spawner's plan's files:
+	// (harness stepwatch.go).
+	"--step-files": true,
 }
 
 // takesValue are the allowed flags whose value may be the next argument.
 var takesValue = map[string]bool{"--model": true, "--url": true, "--docker": true, "--settle-delay": true,
-	"--profile": true, "--sandbox": true, "--plan": true, "--data": true, "--outbox": true, "--deadline": true}
+	"--profile": true, "--sandbox": true, "--plan": true, "--data": true, "--outbox": true, "--deadline": true,
+	"--step-files": true}
 
 // minSettleDelay: a worker's settle self-prompt is a paid turn; a client may
 // turn it off or leave it at least this long, not make it frequent.

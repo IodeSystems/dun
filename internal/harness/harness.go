@@ -433,6 +433,10 @@ type Config struct {
 	// --step-of for a step's child): it counts its run (stepTrack) and its
 	// turn's end carries it (StepRun). "" for any other session.
 	StepOf string
+	// StepFiles are the files: entries of its spawner's plan's steps
+	// (dund's --step-files for a step's child): it stamps them around each
+	// bash call, so a bash write into one is a file it changed (stepwatch.go).
+	StepFiles []string
 	// Subject is what a discussion or an artifact chat is of, `S#<key>`
 	// (6e; dund's --subject; subject.go): S its spawner, key as S keyed it.
 	// "" for any other session.
@@ -572,6 +576,7 @@ type Harness struct {
 	rounds     roundStats
 	repairs    repairState   // this Turn's repairs, for their outcomes (repairs.go)
 	stepTrack  *track        // a step's child's own run (Config.StepOf; stepchild.go); nil else
+	stepWatch  *stepWatch    // a step's child's stamps of the plan's files: (Config.StepFiles; stepwatch.go); nil else
 	item       itemWatch     // an item discussion's look at its file (discussitem.go)
 	subjects   subjectNotes  // this session's item discussions' accounts (subject.go)
 	turnRounds turnRounds    // this turn's tool-call rounds, for the turn limit
@@ -1040,7 +1045,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		procs: &procstat.Sampler{}}
 	store.onToolResult = h.deliverLifted
 	if cfg.StepOf != "" {
-		h.stepTrack = &track{} // a step's child counts its own run (stepchild.go)
+		h.stepTrack = &track{}                                   // a step's child counts its own run (stepchild.go)
+		h.stepWatch = newStepWatch(h.Workspace(), cfg.StepFiles) // and its bash writes into the plan's files: (stepwatch.go)
 	}
 	h.itemLook() // an item discussion's file, as it starts (discussitem.go)
 	h.control.listChanged.delay = cfg.Waits.ListChanged

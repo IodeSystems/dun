@@ -591,8 +591,9 @@ A step's sub-agent ends its turn with its report, which ends with:
 
 A deviation is what differs from the step's contract: a file changed
 outside `files`, an interface changed, done when changed or not met. dun
-adds the files the sub-agent wrote with `write` to `files_changed` (a bash
-edit it knows only from the block).
+adds the files the sub-agent wrote with `write` to `files_changed`, and
+each file in a step's `files` that a bash call changed (stamped before and
+after the call); another bash edit it knows only from the block.
 
 ## Result file
 

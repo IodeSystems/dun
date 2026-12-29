@@ -456,9 +456,19 @@ func (h *Harness) markStepClosed(id string) {
 }
 
 // withTrack counts a step's child's own reads and writes (its stepTrack),
-// and notes every session's in the root's touched set (ragboost.go).
+// and notes every session's in the root's touched set (ragboost.go). A
+// bash call's writes into the plan's files: are its stepWatch's stamps
+// around the call (stepwatch.go).
 func withTrack(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
+		if w, t := h.stepWatch, h.stepTrack; w != nil && t != nil && tc.Function.Name == "exec" && !byHand(ctx) {
+			w.stamp() // a change before the call is no one's
+			out, err := inner(ctx, tc)
+			for _, abs := range w.stamp() {
+				t.noteWrite(abs)
+			}
+			return out, err
+		}
 		out, err := inner(ctx, tc)
 		t := h.stepTrack
 		if err != nil || byHand(ctx) || strings.HasPrefix(out.Text, "ERROR") {

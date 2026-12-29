@@ -168,6 +168,11 @@ func (h *Harness) stepStart(id string, d stepDispatch) (string, error) {
 	if mode == IsoWorktree {
 		req.Args = append(req.Args, "--worktree")
 	}
+	// The plan's files: entries: the child stamps them around each bash
+	// call, so its bash writes into them are files it changed (stepwatch.go).
+	if fs := planFiles(pl); len(fs) > 0 {
+		req.Args = append(req.Args, "--step-files="+strings.Join(fs, ","))
+	}
 	got, err := link.SpawnOwner(ctx, req)
 	if err != nil {
 		h.stepUnstart(id, prior, priorWhy)
@@ -216,6 +221,19 @@ func (h *Harness) stepStart(id string, d stepDispatch) (string, error) {
 	return fmt.Sprintf("Started child %s (%s) on step %s%s: a session of its own. Its report arrives as a notice; then check it and close the step "+
 		"([x] with account: on step %s in $DUN_PLAN). Reach it with dunctl msg %s. Meanwhile do other work, or end your turn: its report wakes you.%s",
 		got.Name, got.ID, id, eff, id, got.ID, note), nil
+}
+
+// planFiles are the files: entries of pl's steps, each once, in plan order.
+func planFiles(pl *taskgraph.Graph) []string {
+	var out []string
+	for _, n := range pl.Nodes {
+		for _, f := range planfile.Files(n) {
+			if !slices.Contains(out, f) {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }
 
 // childWho is what a step's child runs on: asked, the model and provider

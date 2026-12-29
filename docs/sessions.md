@@ -1772,7 +1772,16 @@ not frozen). Its engine counts its own run (`--step-of`)
 and its turn's end carries it (`proto.Done.Step`); dund sends it to the
 parent with the child's last reply (`proto.StepReport`). The stats are the
 report's: tokens, rounds, reads and rereads, files changed (the files it
-wrote, and its JSON block's), cost. A brief's told file read while still
+wrote with `write`, the plan's `files:` it changed through bash, and its
+JSON block's), cost. The bash ones: the child is given every step's
+`files:` (`--step-files`) and stamps those files (size, mtime, sha256)
+before and after each bash call; one whose content differs after the call
+is a file it changed. Around each call, not from its start to its report:
+in a shared tree a sibling child writes its own files meanwhile, and a
+whole-run window would put those writes on this child. A long bash call
+that overlaps a sibling's write of its own file still names that file.
+Not seen: a background job's writes after its handoff, and a bash write
+outside every step's `files:`. A brief's told file read while still
 at its hash is a reread, counted at the report. Lost against the
 in-process child: the live mid-run figures (a running child's reread
 count, cost and rounds in `agent ls` and the result file); they arrive
