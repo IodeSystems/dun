@@ -86,7 +86,7 @@ func TestSubject_ArtifactChatRefusedAtAgentsMax(t *testing.T) {
 	r := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow"})
 	testwait.Until(t, "a child's start", 0, func() bool { return briefStarted(sp, r.ID, "slow") })
 	rep := subjectSpawnReq(svc, root, proto.PlanSpawnReq{Brief: "about doc.md", Subject: proto.ArtifactSubject + "/w/doc.md"})
-	if !strings.Contains(rep.Error, "1 children running (agents.max 1)") {
+	if !strings.Contains(rep.Error, "1 child running (agents.max 1)") {
 		t.Fatalf("at the cap: %+v", rep)
 	}
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/numfmt"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
@@ -123,10 +124,10 @@ func (s *Service) subjectSpawn(from *session, req *proto.PlanSpawnReq, spawn fun
 			return proto.PeerReply{}, errors.New("plan_spawn: a discussion needs its first message (say)")
 		}
 		if n, lim := s.openDiscussions(from.id), discussionsMax(); n >= lim {
-			return proto.PeerReply{}, fmt.Errorf("plan_spawn: this session has %d discussions open (agents.discussions %d): one ends when the person answers or closes its item", n, lim)
+			return proto.PeerReply{}, fmt.Errorf("plan_spawn: this session has %s open (agents.discussions %d): one ends when the person answers or closes its item", numfmt.Plural(n, "discussion", "discussions"), lim)
 		}
 	} else if n, lim := s.runningChildren(from.id), agentsMax(); lim > 0 && n >= lim {
-		return proto.PeerReply{}, fmt.Errorf("plan_spawn: this session has %d children running (agents.max %d): open the chat again when one finishes", n, lim)
+		return proto.PeerReply{}, fmt.Errorf("plan_spawn: this session has %s running (agents.max %d): open the chat again when one finishes", numfmt.Plural(n, "child", "children"), lim)
 	}
 	rep, err := spawn()
 	rep.Started = err == nil

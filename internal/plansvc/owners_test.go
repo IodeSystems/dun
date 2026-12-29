@@ -949,3 +949,17 @@ func TestQueue_PerSpawnerCap(t *testing.T) {
 		t.Fatalf("c5 did not start: %s", q)
 	}
 }
+
+// The cap answers count in the right number: one child, one session.
+func TestQueue_CapWordsCount(t *testing.T) {
+	for _, c := range []struct{ got, want string }{
+		{spawnerWhy(1, 1), "its spawner has 1 child running (agents.max 1)"},
+		{spawnerWhy(4, 4), "its spawner has 4 children running (agents.max 4)"},
+		{capWhy(1, 1), "1 spawned session is running (plans.running 1)"},
+		{capWhy(2, 2), "2 spawned sessions are running (plans.running 2)"},
+	} {
+		if !strings.HasPrefix(c.got, c.want) {
+			t.Errorf("%q, want %q…", c.got, c.want)
+		}
+	}
+}

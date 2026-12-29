@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/bgwork"
+	"github.com/iodesystems/dun/internal/numfmt"
 )
 
 // The running queue (docs/sessions.md "The queue"; Carl 2026-12-16:
@@ -257,11 +258,11 @@ func (q *Queue) WaitNote(id, folder string) string {
 }
 
 func capWhy(n, r int) string {
-	return fmt.Sprintf("%d spawned sessions are running (plans.running %d); it starts when one gives its slot back", n, r)
+	return fmt.Sprintf("%s (plans.running %d); it starts when one gives its slot back", numfmt.Plural(n, "spawned session is running", "spawned sessions are running"), r)
 }
 
 func spawnerWhy(n, lim int) string {
-	return fmt.Sprintf("its spawner has %d children running (agents.max %d); it starts when one finishes", n, lim)
+	return fmt.Sprintf("its spawner has %s running (agents.max %d); it starts when one finishes", numfmt.Plural(n, "child", "children"), lim)
 }
 
 func folderWhy(folder string) string {
