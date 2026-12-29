@@ -2,9 +2,14 @@ package harness
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/iodesystems/std/testwait"
 )
 
 // The Terminal-Bench case: job #1 runs, and the model waits beside it in exec
@@ -116,5 +121,34 @@ func TestNotifyEnded_ReleasesTheWait(t *testing.T) {
 	}
 	if n := h.notes(); len(n) != 1 || n[0] != "agent #1 is idle" {
 		t.Fatalf("the report is queued once: %q", n)
+	}
+}
+
+// An end that cuts the wait while the command is itself ending (its plan
+// edit closed the last step: the conductor's "every step is closed") gives
+// it handoverWait to end: it answers inline, not as a job. A trial's 0.1 s
+// sed came back as "still running after 0s … background job 1".
+func TestExec_CutWaitsForAnEndingCommand(t *testing.T) {
+	parallel(t)
+	h := testHarness(t)
+	h.cfg.Waits.Handover = time.Hour // bounded by the test's deadline; the command's end ends it
+	d := withLiftedQueue(execDispatcher(t, h), h)
+	dir := t.TempDir()
+	started, gate := filepath.Join(dir, "started"), filepath.Join(dir, "gate")
+	cmd := fmt.Sprintf(`touch %q; until [ -e %q ]; do sleep 0.05; done; echo ended-inline`, started, gate) // the command's own poll of the gate the test writes
+	go func() {
+		testwait.Until(t, "the command started", 0, func() bool { _, err := os.Stat(started); return err == nil })
+		h.notifyEnded("[conduct] every step is closed.")
+		_ = os.WriteFile(gate, nil, 0o644)
+	}()
+	out, err := d(context.Background(), execCall(fmt.Sprintf(`{"command":%q,"timeout":600}`, cmd)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Text, "ended-inline") || strings.Contains(out.Text, "background job") {
+		t.Fatalf("want the command's output inline: %q", out.Text)
+	}
+	if !strings.Contains(out.Text, "every step is closed") {
+		t.Errorf("the notice rides the result: %q", out.Text)
 	}
 }

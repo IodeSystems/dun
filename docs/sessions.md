@@ -1174,7 +1174,10 @@ The session reads it at its boundaries only: after the next tool result of
 a running turn (dun's notices inside that result; the person's words as a
 user message right after it, docs/acp.md "When dun delivers"), and at the
 start of its next turn. A tool that waits (exec's grace, an agent wait)
-returns early when a notice arrives or the person's message waits.
+returns early when a notice arrives or the person's message waits. exec
+first gives its command 250 ms more (`handoverWait`): a command that ends
+in it answers inline, so one whose own plan edit raised the notice (the
+conductor's "every step is closed") does not become a background job.
 
 dun's notices that the model has not read are one message: a new one joins
 it, one identical to the last is left out. It wakes an idle session only

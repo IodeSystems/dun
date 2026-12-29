@@ -20,6 +20,9 @@ type Waits struct {
 	// ListChanged is how long a server's tools/list_changed waits for more
 	// (listChangedDelay).
 	ListChanged time.Duration
+	// Handover is how long an exec whose wait a message or another end cut
+	// short still waits for its command (handoverWait).
+	Handover time.Duration
 }
 
 // orDefault is d, or def when d is zero.
@@ -28,6 +31,19 @@ func orDefault(d, def time.Duration) time.Duration {
 		return d
 	}
 	return def
+}
+
+// handoverWait: a wait cut short by a message or another end still gives
+// its command this long to end, so a quick command whose own work raised
+// the notice (a plan edit that closes the last step under conduct) answers
+// inline, not as a job.
+const handoverWait = 250 * time.Millisecond
+
+func (h *Harness) handoverWait() time.Duration {
+	if h == nil {
+		return handoverWait
+	}
+	return orDefault(h.cfg.Waits.Handover, handoverWait)
 }
 
 func (h *Harness) serverGrace() time.Duration {

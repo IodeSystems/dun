@@ -1172,6 +1172,18 @@ func withExec(inner agent.ToolDispatcher, backend ExecBackend, onCall func(strin
 			case <-time.After(jobKillWait):
 			}
 		}
+		if woken || cut {
+			// The wake may be the command's own doing (its plan edit closed
+			// the last step: the conductor's notice): a short wait keeps a
+			// command that is ending from becoming a job.
+			t := time.NewTimer(j.h.handoverWait()) // a bound, not a poll: the command's end ends it
+			select {
+			case <-j.doneCh:
+			case <-t.C:
+			case <-ctx.Done():
+			}
+			t.Stop()
+		}
 		// jobs.max (agentlimits.go): at the limit the command stays here.
 		held, running, limit := j.holdForJobSlot(ctx)
 		res, done := j.settle()
