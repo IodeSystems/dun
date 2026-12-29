@@ -85,6 +85,34 @@ func TestBriefChild_IsASpawnedSessionAndReportsItsFinish(t *testing.T) {
 	}
 }
 
+// dunctl q's run word: a child that reported and whose engine then ended
+// is done, one waiting with no engine is idle, and stopped is the
+// person's Stop (and Stop all's, stoptree_test). Until 2026-12-29 every
+// session with no engine read stopped.
+func TestBriefChild_RunWords(t *testing.T) {
+	briefCaps(t, 16, 4)
+	svc, sp, root := planSvc(t)
+	facts := func(id string) string { return (sessionTree{svc, alice}).Facts(id).Run }
+	done := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "fix it"})
+	waitRecord(t, sp, "peer "+root.id+": ")
+	ds, _ := svc.Get(alice, done.ID)
+	ds.stop() // its engine ends on its own (a yield, the reaper)
+	testwait.Until(t, "done", 0, func() bool { return facts(done.ID) == "done" })
+
+	waiting := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow"})
+	testwait.Until(t, "its start", 0, func() bool { return briefStarted(sp, waiting.ID, "slow") })
+	ws, _ := svc.Get(alice, waiting.ID)
+	ws.stop()
+	testwait.Until(t, "idle", 0, func() bool { return facts(waiting.ID) == proto.SessionIdle })
+
+	stopped := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow"})
+	testwait.Until(t, "its start", 0, func() bool { return briefStarted(sp, stopped.ID, "slow") })
+	if err := svc.StopEngine(alice, stopped.ID); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "stopped", 0, func() bool { return facts(stopped.ID) == "stopped" })
+}
+
 // One queue: agents.max caps one spawner's children running at once. Five
 // at a cap of 4 in one folder: four start (a brief's child is not held by
 // the folder lock), the fifth waits, says so in its spawn's answer and in

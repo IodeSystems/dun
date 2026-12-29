@@ -200,11 +200,13 @@ func (t sessionTree) Facts(id string) proto.SessionFacts {
 // session as it is now; nothing is stored for it.
 func (s *Service) sessionFacts(ses *session) proto.SessionFacts {
 	ses.mu.Lock()
-	running := ses.running
+	running, personStopped := ses.running, ses.personStopped
 	ses.mu.Unlock()
 	var f proto.SessionFacts
 	ses.actMu.Lock()
 	child, asking, inTurn := ses.child, ses.asking, ses.inTurn
+	stopped := personStopped || ses.spend.Paused == plansvc.PausedStopped
+	reported := ses.lastReport != ""
 	if ses.spend.Spent != nil {
 		v := *ses.spend.Spent
 		f.Spent = &v
@@ -227,8 +229,12 @@ func (s *Service) sessionFacts(ses *session) proto.SessionFacts {
 		f.Run = "done"
 	case !running && s.planQueued(ses.id):
 		f.Run = proto.StateQueued
-	case !running:
+	case !running && stopped: // the person's Stop, or Stop all's mark
 		f.Run = "stopped"
+	case !running && reported && child != nil: // it finished and gave its slot back
+		f.Run = "done"
+	case !running: // waiting: its next message starts it
+		f.Run = proto.SessionIdle
 	case asking:
 		f.Run = proto.SessionAsking
 	case inTurn:

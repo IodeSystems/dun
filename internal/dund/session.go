@@ -72,15 +72,20 @@ type session struct {
 	// while the session's locks are held too long to take a new one.
 	sum sessionSum
 
-	mu           sync.Mutex
-	persist      bool // keeps running when its last client leaves, and past the idle stop
-	eng          Engine
-	engDone      chan struct{} // closed when eng has exited
-	running      bool
-	stopping     bool // a stop was asked for; do not restart
-	gaveUp       bool
-	restarts     int
-	restartStart time.Time
+	mu       sync.Mutex
+	persist  bool // keeps running when its last client leaves, and past the idle stop
+	eng      Engine
+	engDone  chan struct{} // closed when eng has exited
+	running  bool
+	stopping bool // a stop was asked for; do not restart
+	// personStopped: the person's Stop (`dun session <id> stop`,
+	// StopEngine) stopped its engine; the next start clears it. dunctl q
+	// says "stopped" for it and for Stop all's mark, "done" or "idle" for
+	// an engine that ended otherwise (sessionFacts).
+	personStopped bool
+	gaveUp        bool
+	restarts      int
+	restartStart  time.Time
 	// logPartial: this log does not hold the conversation from its start
 	// (the engine was adopted after a dund restart, so its history went to
 	// the dund before; or a restored question was shown before any engine
@@ -1116,7 +1121,7 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner, seen *cfgSeen) {
 	s.actMu.Lock()
 	s.cfgSeen = seen
 	s.actMu.Unlock()
-	s.running, s.stopping, s.gaveUp = true, false, false
+	s.running, s.stopping, s.gaveUp, s.personStopped = true, false, false, false
 	s.svc.planHeld(s, true) // a plan owner's engine holds a running slot
 	s.setEngBuild(eng)
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))

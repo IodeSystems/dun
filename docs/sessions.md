@@ -805,8 +805,11 @@ different than agents here". Read only (`sessionctl.go`):
     report: <first line of its last report>
   ```
 
-  run: `queued` (waiting for a slot), `busy`, `asking`, `idle` (engine up,
-  no turn), `done` (a child whose work ended), `stopped` (no engine).
+  run: `queued` (waiting for a slot), `busy`, `asking`, `idle` (no turn:
+  its engine is up, or has none and its next message starts it), `done` (a
+  child whose work ended, or that reported and gave its slot back),
+  `stopped` (the person's Stop or Stop all stopped it; until 2026-12-29 any
+  session with no engine read `stopped`).
   work: `step <S>#<N>`, `subject <key>`, `brief`; none for a root. asks:
   the open asks it raised. spent: what its engine last reported. report:
   its last settle report to its spawner, first line, 200 runes; dund keeps

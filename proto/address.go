@@ -261,9 +261,10 @@ type QueryNode struct {
 }
 
 // SessionFacts are a session's facts as dund knows them now (6f): Run is
-// queued (waiting for a slot), busy, asking, idle (its engine runs, no
-// turn), done (a child whose step, discussion or chat ended), or stopped
-// (no engine). Work is what it was spawned to do: "step <S>#<N>",
+// queued (waiting for a slot), busy, asking, idle (no turn: its engine
+// runs, or has none and its next message starts it), done (a child whose
+// step, discussion or chat ended, or that reported and gave its slot
+// back), or stopped (the person's Stop or Stop all stopped it). Work is what it was spawned to do: "step <S>#<N>",
 // "subject <key>", "brief"; "" a root. Asks are the open asks it raised,
 // "ask:<id> <question>". Spent is the spend its engine last reported (nil:
 // none). Report is the first line of its last report to its spawner.
