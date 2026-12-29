@@ -873,9 +873,11 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   stays stopped, as after the budget's Stop.
 - `dun sessions stop <sel>`: those engines. `--idle`: every engine nothing
   needs (`session.needs`: a client following it, a turn, question, job or
-  sub-agent, an /until run, a scheduled message, a plan it owns, persist),
-  every folder unless `--here`; dund decides, looking again at each
-  (`proto.PruneEngines`). `--here` or `--all` alone: every engine there,
+  sub-agent, an /until run, a scheduled message, persist), every folder
+  unless `--here`; dund decides, looking again at each
+  (`proto.PruneEngines`). A spawned session idle counts: owning its plan
+  keeps its engine for the queue, not for the person's `--idle`; its next
+  message (a report, a tell) starts it again. `--here` or `--all` alone: every engine there,
   busy and asking ones kept unless named. With no selection it refuses:
   it never stops the machine by accident. `--prune` or `--archive` then
   takes the same sessions.
@@ -883,8 +885,10 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   and dund's forget take the sessions under the selected one by SpawnedBy,
   every level, each before its parent; the y/N and the desk's Close…
   list them (`[started by <id>]`; "Close “A” and the 2 sessions it started
-  (B, C) because…"). A child kept (its engine runs, or work is open in it
-  and it is not named) keeps its parent. An interrupt does not cascade:
+  (B, C) because…"). An engine running in a named tree is stopped after
+  the y/N: dund's `stop-tree` on the named session, then its own engine;
+  the y/N says how many it stops. A child kept (its engine runs and it is
+  not named, or work is open in it and it is not named) keeps its parent. An interrupt does not cascade:
   the parent's turn stops, its children's do not; nor does `dun session
   <id> stop`. Stop all does (`stop-tree`, above). A step's child is
   dismissed when its step is closed or dropped (Held children). An engine

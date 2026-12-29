@@ -14635,3 +14635,23 @@ detached and did not wedge.
 - **Guard:** `peerLink.callFor` refuses a call made on the reader at once
   (cmd/dun/onreader.go, by goroutine id), and says so on stderr. A command
   missed here fails in its reply; it no longer wedges the engine.
+
+## Archive stops the tree; --idle counts spawned sessions (2026-12-29)
+
+A trial archived a coordinator whose children's engines ran: `dun sessions
+archive <root>` and `stop <root> --archive` printed "kept <child>: its
+engine runs … nothing to archive". `stop --idle --all`, which the list's
+footer recommends, left the idle children running.
+
+- **Archive and prune of a named tree stop it first,** after the y/N,
+  which says how many engines it stops: dund's `stop-tree` on the named
+  session, then its own engine. A running session not named (a prune by
+  age) is kept, and keeps its parent, as before. The gateway's archive
+  (the desk's Close…) runs `stop-tree` before its cascade.
+- **`--idle` counts a spawned session idle** (`session.idleForPerson`):
+  owning its plan keeps the engine for the queue and its moves
+  (`session.needs`, unchanged), not against the person's stop. Its next
+  message starts it again.
+- **A selected child comes before its parent** in the cascade
+  (`withChildren`): in a prune by age it came after, so a kept child did
+  not keep its parent, and dund's forget of the parent would take it.

@@ -229,3 +229,46 @@ func TestStopAllSpawnedTree(t *testing.T) {
 		t.Errorf("ran dun %q", ran)
 	}
 }
+
+// Close… of a coordinator whose children's engines run: dund stops them
+// first (`stop-tree`, as Stop all), then each is archived with it. Before
+// 2026-12-29 the archive marked them and left their engines running.
+func TestArchiveStopsTheTreeFirst(t *testing.T) {
+	dundTTL = 0
+	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	rowsFile, argsFile := filepath.Join(dir, "rows.json"), filepath.Join(dir, "args")
+	yes := true
+	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Dun: &yes,
+		Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile, fakeDunArgsEnv: argsFile, fakeDunTreeEnv: `{"agents":["c1","g1"]}`}}}}, "tok", t.Logf)
+	s.Home = t.TempDir()
+	hs := httptest.NewServer(s)
+	t.Cleanup(func() { hs.Close(); s.Close() })
+	d := dial(t, hs)
+	d.init()
+	ws := filepath.Join(t.TempDir(), "owner")
+	sid := d.newSessionIn(ws)
+	now := time.Now().UTC().Format(time.RFC3339)
+	writeRows(t, rowsFile, dundRowsT{
+		{"id": sid, "workspace": ws, "status": "running", "last_active": now, "state": "idle"},
+		{"id": "c1", "workspace": ws, "status": "running", "last_active": now, "spawned_by": sid, "state": "idle"},
+		{"id": "g1", "workspace": ws, "status": "running", "last_active": now, "spawned_by": "c1", "state": "busy"},
+	})
+	id := d.request(methodArchive, map[string]any{"sessionId": sid, "reason": "done"})
+	if g, _ := d.until(methodArchive, isResponse(id)); g.Error != nil {
+		t.Fatalf("archive: %s", g.Error)
+	}
+	b, _ := os.ReadFile(argsFile)
+	if ran := strings.Split(strings.TrimSpace(string(b)), "\n"); !slices.Contains(ran, "session "+sid+" stop-tree --json") {
+		t.Errorf("ran dun %q, want stop-tree on %s", ran, sid)
+	}
+	for _, c := range []string{"c1", "g1", sid} {
+		if s.marks.archived("fake", c) == nil {
+			t.Errorf("%s not archived", c)
+		}
+	}
+}

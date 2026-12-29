@@ -186,13 +186,21 @@ func TestReapStopsAnIdleEngineNobodyFollows(t *testing.T) {
 	}
 }
 
-// stop --idle (PruneEngines): an idle engine nobody follows is stopped; a
-// busy one, a followed one, a persisted one are not. A dry run stops
-// nothing. A folder limits it.
+// stop --idle (PruneEngines): an idle engine nobody follows is stopped,
+// a spawned one too (until 2026-12-29 owning its plan kept it); a busy
+// one, a followed one, a persisted one are not. A dry run stops nothing.
+// A folder limits it.
 func TestPruneEngines(t *testing.T) {
 	svc, _, _ := newSvc(t)
 	ws := t.TempDir()
 	idle, _ := svc.Create(alice, ws, nil, "")
+	child, _ := svc.Create(alice, ws, nil, "")
+	cs, _ := svc.Get(alice, child)
+	cs.actMu.Lock()
+	cs.spawnedBy = idle
+	cs.actMu.Unlock()
+	_ = svc.Send(alice, child, proto.NewCommand("", &proto.User{Content: "hi"})) // its engine runs, then idles
+	waitFor(t, func() bool { return running(t, svc, child) && cs.idleForPerson() })
 	other, _ := svc.Create(alice, t.TempDir(), nil, "")
 	busy, _ := svc.Create(alice, t.TempDir(), nil, "")
 	watched, _ := svc.Create(alice, t.TempDir(), nil, "")
@@ -216,7 +224,7 @@ func TestPruneEngines(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	want := []string{idle, other}
+	want := []string{idle, child, other}
 	slices.Sort(want)
 	if got := ids(svc.PruneEngines(alice, "", nil, true)); !slices.Equal(got, want) {
 		t.Fatalf("dry run %v, want %v", got, want)
@@ -224,10 +232,12 @@ func TestPruneEngines(t *testing.T) {
 	if !running(t, svc, idle) {
 		t.Fatal("a dry run stopped an engine")
 	}
-	if got := ids(svc.PruneEngines(alice, ws, nil, false)); !slices.Equal(got, []string{idle}) {
+	here := []string{idle, child}
+	slices.Sort(here)
+	if got := ids(svc.PruneEngines(alice, ws, nil, false)); !slices.Equal(got, here) {
 		t.Fatalf("here: %v", got)
 	}
-	if running(t, svc, idle) || !running(t, svc, other) {
+	if running(t, svc, idle) || running(t, svc, child) || !running(t, svc, other) {
 		t.Fatal("the folder limit was not kept")
 	}
 	if got := ids(svc.PruneEngines(alice, "", nil, false)); !slices.Equal(got, []string{other}) {

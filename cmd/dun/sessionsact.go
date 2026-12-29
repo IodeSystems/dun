@@ -460,9 +460,13 @@ func withChildren(sel []picked, rows []sesslist.Row) []picked {
 			kids[r.SpawnedBy] = append(kids[r.SpawnedBy], r)
 		}
 	}
+	// A selected child is walked from its parent, so it comes before it
+	// (until 2026-12-29 it came after, and a kept child did not keep its
+	// parent in a prune by age); named stays the person's.
 	seen := map[string]bool{}
+	isNamed := map[string]bool{}
 	for _, p := range sel {
-		seen[p.ID] = true
+		isNamed[p.ID] = p.named
 	}
 	var out []picked
 	var walk func(id string, named bool, depth int)
@@ -473,12 +477,17 @@ func withChildren(sel []picked, rows []sesslist.Row) []picked {
 		for _, r := range kids[id] {
 			if !seen[r.ID] {
 				seen[r.ID] = true
-				walk(r.ID, named, depth+1)
-				out = append(out, picked{Row: r, named: named})
+				n := named || isNamed[r.ID]
+				walk(r.ID, n, depth+1)
+				out = append(out, picked{Row: r, named: n})
 			}
 		}
 	}
 	for _, p := range sel {
+		if seen[p.ID] {
+			continue
+		}
+		seen[p.ID] = true
 		walk(p.ID, p.named, 0)
 		out = append(out, p)
 	}
@@ -558,13 +567,16 @@ func (e *actEnv) stop(o actOpts, sel []picked, up bool, stopped map[string]bool,
 // removal is one session a prune or an archive takes, and what it says.
 type removal struct {
 	picked
+	stop     bool     // its engine runs: stopped after the y/N (named only)
 	open     []string // what is open in it (named only)
 	worktree string   // its own worktree, to remove after (clean, merged)
 	keepWT   string   // its worktree kept, and why
 }
 
 // remove deletes (mode prune) or archives the selected sessions that have
-// no engine (or that stop stopped), after a y/N.
+// no engine (or that stop stopped), after a y/N. A named session's engine
+// that runs, and one in the tree under it, is stopped after the y/N:
+// dund's stop-tree on each named root, then its own engine.
 func (e *actEnv) remove(o actOpts, sel []picked, stopped map[string]bool, mode string, up bool, name string) int {
 	var take []removal
 	kept := map[string]bool{} // a kept child keeps its parent: dund's forget cascades
@@ -586,12 +598,15 @@ func (e *actEnv) remove(o actOpts, sel []picked, stopped map[string]bool, mode s
 			keep(p)
 			continue
 		}
-		if p.Status == "running" && !stopped[p.ID] {
-			fmt.Fprintf(e.out, "kept %s: its engine runs (dun sessions stop %s --%s)\n", p.ID, p.ID, mode)
-			keep(p)
-			continue
-		}
 		rm := removal{picked: p}
+		if p.Status == "running" && !stopped[p.ID] {
+			if !p.named || !up {
+				fmt.Fprintf(e.out, "kept %s: its engine runs (dun sessions stop %s --%s)\n", p.ID, p.ID, mode)
+				keep(p)
+				continue
+			}
+			rm.stop = true
+		}
 		if open := harness.SessionOpenWork(p.Workspace, p.ID); len(open) > 0 {
 			if !p.named {
 				fmt.Fprintf(e.out, "kept %s: %s (name it to %s it)\n", p.ID, strings.Join(open, "; "), mode)
@@ -621,20 +636,39 @@ func (e *actEnv) remove(o actOpts, sel []picked, stopped map[string]bool, mode s
 		}
 	}
 	what := textfmt.Plural(len(take), "session")
-	question := "deletes " + what + "; this cannot be undone. Delete them?"
+	running := 0
+	for _, rm := range take {
+		if rm.stop {
+			running++
+		}
+	}
+	stops := ""
+	if running > 0 {
+		stops = "stops " + textfmt.Plural(running, "running engine") + " first, then "
+	}
+	question := stops + "deletes " + what + "; this cannot be undone. Delete them?"
 	if mode == "archive" {
-		question = "archives " + what + " to " + e.archive() + " (dun sessions restore <id> brings one back). Archive them?"
+		question = stops + "archives " + what + " to " + e.archive() + " (dun sessions restore <id> brings one back). Archive them?"
 	}
 	if o.dry {
 		verb := "delete"
 		if mode == "archive" {
 			verb = "archive"
 		}
+		if running > 0 {
+			verb = "stop " + textfmt.Plural(running, "running engine") + ", then " + verb
+		}
 		fmt.Fprintf(e.out, "dry run: would %s %s\n", verb, what)
 		return 0
 	}
 	if !e.confirm(o, question, name) {
 		return 1
+	}
+	if running > 0 {
+		if !e.stopTrees(take, name) {
+			return 1
+		}
+		fmt.Fprintf(e.out, "stopped %s\n", textfmt.Plural(running, "running engine"))
 	}
 	n := 0
 	for _, rm := range take {
@@ -665,6 +699,53 @@ func (e *actEnv) remove(o actOpts, sel []picked, stopped map[string]bool, mode s
 		fmt.Fprintf(e.out, "deleted %s\n", textfmt.Plural(n, "session"))
 	}
 	return 0
+}
+
+// stopTrees stops the engines take runs: dund's stop-tree on each root of
+// take (a session whose spawner take does not hold) with one running under
+// it, then each running root's own engine. false: one did not stop (said
+// to errw), and nothing is removed.
+func (e *actEnv) stopTrees(take []removal, name string) bool {
+	in := map[string]bool{}
+	for _, rm := range take {
+		in[rm.ID] = true
+	}
+	rootOf := func(rm removal) string {
+		id := rm.ID
+		for depth := 0; depth < 32; depth++ {
+			i := slices.IndexFunc(take, func(x removal) bool { return x.ID == id })
+			if i < 0 || !in[take[i].SpawnedBy] {
+				return id
+			}
+			id = take[i].SpawnedBy
+		}
+		return id
+	}
+	treeOf := map[string]bool{} // roots with a running session under them
+	for _, rm := range take {
+		if r := rootOf(rm); rm.stop && r != rm.ID {
+			treeOf[r] = true
+		}
+	}
+	ok := true
+	for _, rm := range take {
+		if !treeOf[rm.ID] {
+			continue
+		}
+		if _, err := e.call(rm.ID, &proto.StopTree{}); err != nil {
+			fmt.Fprintf(e.errw, "%s: the sessions under %s: %v\n", name, rm.ID, err)
+			ok = false
+		}
+	}
+	for _, rm := range take {
+		if rm.stop && rootOf(rm) == rm.ID {
+			if _, err := e.call(rm.ID, &proto.StopEngine{}); err != nil {
+				fmt.Fprintf(e.errw, "%s: %s: %v\n", name, rm.ID, err)
+				ok = false
+			}
+		}
+	}
+	return ok
 }
 
 // ownWorktree is a session's own worktree to remove with it (clean, its

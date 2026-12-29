@@ -883,8 +883,9 @@ func (s *Service) StopEngine(principal, id string) error {
 
 // PruneEngines stops every engine of principal's sessions that nothing
 // needs running (session.needs: no client following it, no turn, question,
-// job or sub-agent, no /until run, no scheduled message, no plan it owns,
-// not persist), and returns them; dry: only returns them. workspace, when
+// job or sub-agent, no /until run, no scheduled message, not persist; a
+// spawned session's plan does not keep it: idleForPerson), and returns
+// them; dry: only returns them. workspace, when
 // set, limits it to that folder's sessions, ids (when any) to those. A
 // busy session is never touched (`dun sessions stop --idle`).
 func (s *Service) PruneEngines(principal, workspace string, ids []string, dry bool) []proto.PrunedEngine {
@@ -902,7 +903,7 @@ func (s *Service) PruneEngines(principal, workspace string, ids []string, dry bo
 		ses.mu.Lock()
 		running := ses.running
 		ses.mu.Unlock()
-		if !running || !ses.unneeded() {
+		if !running || !ses.idleForPerson() {
 			continue
 		}
 		ses.actMu.Lock()
@@ -918,7 +919,7 @@ func (s *Service) PruneEngines(principal, workspace string, ids []string, dry bo
 	for _, p := range out {
 		ses, err := s.Get(principal, p.ID)
 		// Looked at again: a client may have come, or a turn begun, since.
-		if err != nil || !ses.unneeded() {
+		if err != nil || !ses.idleForPerson() {
 			continue
 		}
 		ses.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: "pruned: idle, and no client follows it"}))

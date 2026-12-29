@@ -4896,9 +4896,10 @@ them (the grouping is its own change); the gateway gives what it needs:
   the switcher's "Close this session…" (the focused window's) opens a
   minimal dialog with the same prompt.
 - **The cascade** (6c; docs/sessions.md "The cascade"). A dun session's
-  children by SpawnedBy, every level, close with it: the gateway archives
-  each first (`treeUnder` over dund's rows), for the same reason, no
-  review, the note "closed with <id>". The prompt names them: "Close
+  children by SpawnedBy, every level, close with it: the gateway has dund
+  stop their engines first (`stop-tree`, as Stop all does), then archives
+  each (`treeUnder` over dund's rows), for the same reason, no review, the
+  note "closed with <id>". The prompt names them: "Close
   “A” and the 2 sessions it started (B, C) because…" (the host's model,
   `model/chain.ts` descendantsOf).
 - **The prompt** is a choice list (Asking the person: one choice list,

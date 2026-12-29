@@ -122,6 +122,18 @@ func (s *session) checkStale() {
 // unneeded: nothing needs the session's engine running (needs).
 func (s *session) unneeded() bool { return len(s.needs()) == 0 }
 
+// idleForPerson: nothing but owning a plan needs the engine. The person's
+// `dun sessions stop --idle` (PruneEngines) stops such a spawned session:
+// ownership keeps an engine for the queue and its moves, and its next
+// message (a report, a tell) starts it again.
+func (s *session) idleForPerson() bool {
+	n := s.needs()
+	return len(n) == 0 || len(n) == 1 && n[0] == ownsPlanNeed
+}
+
+// ownsPlanNeed is needs' word for a spawned session.
+const ownsPlanNeed = "it owns a plan"
+
 // needs names what needs the session's engine running now: a client
 // following it, its persist setting, a plan it owns (dund keeps a plan
 // owner's engine: planslots.go), an /until run, a scheduled message, or
@@ -141,7 +153,7 @@ func (s *session) needs() []string {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
 	if s.spawnedBy != "" {
-		out = append(out, "it owns a plan")
+		out = append(out, ownsPlanNeed)
 	}
 	if s.act.UntilOn {
 		out = append(out, "an /until run")

@@ -297,10 +297,17 @@ type archiveArgs struct {
 // host's model before it answers. It cascades (docs/sessions.md "The
 // cascade"): a dun session's children by SpawnedBy, every level, are
 // archived first, for the same reason and with no review; the desk's
-// Close… listed them.
+// Close… listed them. Their engines are stopped first (dund's stop-tree,
+// as Stop all's): an archive leaves no child running.
 func (s *Server) archiveDo(a *Agent, sid string, p archiveArgs) (archiveAnswer, *opErr) {
 	ctx := context.Background()
-	for _, c := range s.treeUnder(ctx, a, sid) {
+	kids := s.treeUnder(ctx, a, sid)
+	if len(kids) > 0 {
+		if _, err := s.stopTree(ctx, a, a.dundIDOf(sid)); err != nil {
+			s.Logf("dun-acp: %s: archive of %s: its children's engines: %v", a.Name, sid, err)
+		}
+	}
+	for _, c := range kids {
 		if _, err := s.archiveSession(ctx, a, c, p.Reason, "closed with "+sid, false, "", ""); err != nil {
 			return archiveAnswer{}, &opErr{http.StatusBadRequest, fmt.Sprintf("its child %s: %v", c, err)}
 		}

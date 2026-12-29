@@ -190,8 +190,10 @@ func TestSessionsPrune(t *testing.T) {
 
 // The cascade: a prune or an archive of a session takes the sessions it
 // started (SpawnedBy, every level), each before its parent, and the y/N
-// lists them. A child kept (its engine runs) keeps its parent: dund's
-// forget of the parent would take it.
+// lists them. A named tree's running engines are stopped after the y/N
+// (stop-tree on the named one, then its own engine; until 2026-12-29 they
+// were kept and nothing was archived). A child kept (its engine runs, not
+// named) keeps its parent: dund's forget of the parent would take it.
 func TestSessionsPrune_TakesItsChildren(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
 	root, kid, grand, other := "20261001-100000", "20261001-110000", "20261001-120000", "20261001-130000"
@@ -213,14 +215,35 @@ func TestSessionsPrune_TakesItsChildren(t *testing.T) {
 		t.Fatalf("sent %v, want %v (children first)", f.sent, want)
 	}
 
+	ws, rows = actWorkspace(t, root, kid, grand)
+	rows[0].Status, rows[0].State = "running", proto.SessionIdle
+	rows[1].SpawnedBy, rows[1].Status, rows[1].State = root, "running", proto.SessionIdle
+	rows[2].SpawnedBy, rows[2].Status, rows[2].State = kid, "running", proto.SessionBusy
+	f = newFakeAct(t, ws, rows)
+	if rc := sessionsActCmd("archive", []string{root, "--dry-run"}, f.actEnv); rc != 0 || len(f.sent) != 0 ||
+		!strings.Contains(f.ob.String(), "would stop 3 running engines, then archive 3 sessions") {
+		t.Fatalf("dry run: rc %d sent %v\n%s", rc, f.sent, f.ob.String())
+	}
+	f = newFakeAct(t, ws, rows)
+	if rc := sessionsActCmd("archive", []string{root, "--yes"}, f.actEnv); rc != 0 {
+		t.Fatalf("rc %d: %s", rc, f.eb.String())
+	}
+	if !gone(root) || !gone(kid) || !gone(grand) || !strings.Contains(f.ob.String(), "stopped 3 running engines") {
+		t.Fatalf("running children:\n%s", f.ob.String())
+	}
+	if want := []string{"stop_tree " + root, "stop_engine " + root, "forget " + grand, "forget " + kid, "forget " + root}; !slices.Equal(f.sent, want) {
+		t.Fatalf("sent %v, want %v (the tree stopped first)", f.sent, want)
+	}
+
+	// Not named (a prune by age): a running child is kept, and keeps its parent.
 	ws, rows = actWorkspace(t, root, kid)
 	rows[1].SpawnedBy, rows[1].Status = root, "running"
 	f = newFakeAct(t, ws, rows)
-	if rc := sessionsActCmd("prune", []string{root, "--yes"}, f.actEnv); rc != 0 {
+	if rc := sessionsActCmd("prune", []string{"--yes"}, f.actEnv); rc != 0 {
 		t.Fatalf("rc %d: %s", rc, f.eb.String())
 	}
 	if gone(root) || gone(kid) || !strings.Contains(f.ob.String(), "kept "+root+": a session it started is kept") {
-		t.Fatalf("a running child:\n%s", f.ob.String())
+		t.Fatalf("a running child not named:\n%s", f.ob.String())
 	}
 }
 
