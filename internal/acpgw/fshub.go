@@ -37,6 +37,15 @@ var bufferWait = 3 * time.Second
 // file, so a burst of events is read once.
 var settle = 60 * time.Millisecond
 
+// emptyWait bounds how long an empty read waits for the next disk event
+// before it is told. A truncate-then-write (os.WriteFile, an editor's
+// save in place) sends an event at the truncate and another when its
+// content lands; fsnotify exposes no close-of-write, so the end of that
+// burst is the next event, and only a file truly left empty waits out
+// this bound. Long, because a loaded box stalls the writer between its
+// two steps for longer than a settle.
+var emptyWait = 2 * time.Second
+
 type fileHub struct {
 	roots func() []string
 	logf  func(string, ...any)
@@ -61,6 +70,10 @@ type fileHub struct {
 	// stable, when set, runs when recheck's reads agree, before it tells
 	// (a test's window for a write landing there).
 	stable func()
+	// emptyWait is recheck's bound on waiting for the next event after an
+	// empty read; a test sets it past its deadline so only an event ends
+	// the wait.
+	emptyWait time.Duration
 }
 
 type openFile struct {
@@ -69,6 +82,10 @@ type openFile struct {
 	dirty   map[*conn]int64  // desks with unsaved changes, by when they said so
 	version string           // the last version the desks were told of
 	timer   *time.Timer
+	// event is closed, and replaced, at each disk event for the file: a
+	// recheck that sees it closed was overtaken by a newer event, whose
+	// own recheck tells.
+	event chan struct{}
 }
 
 // changeBy says who changed a file, for the desk to show.
@@ -80,7 +97,7 @@ type changeBy struct {
 
 func newFileHub(roots func() []string, logf func(string, ...any)) *fileHub {
 	return &fileHub{roots: roots, logf: logf, files: map[string]*openFile{}, desks: map[*conn]bool{},
-		asks: map[string]chan msg{}, dirs: map[string]int{}, settleWait: func() { time.Sleep(settle) }}
+		asks: map[string]chan msg{}, dirs: map[string]int{}, settleWait: func() { time.Sleep(settle) }, emptyWait: emptyWait}
 }
 
 func (h *fileHub) close() {
@@ -189,7 +206,7 @@ func (h *fileHub) open(c *conn, real, path, v string) {
 	defer h.mu.Unlock()
 	f := h.files[real]
 	if f == nil {
-		f = &openFile{real: real, paths: map[*conn]string{}, dirty: map[*conn]int64{}, version: v}
+		f = &openFile{real: real, paths: map[*conn]string{}, dirty: map[*conn]int64{}, version: v, event: make(chan struct{})}
 		h.files[real] = f
 		h.watchLocked(filepath.Dir(real))
 		if v != "" {
@@ -264,6 +281,8 @@ func (h *fileHub) watch(w *fsnotify.Watcher) {
 			}
 			h.mu.Lock()
 			if f := h.files[ev.Name]; f != nil {
+				close(f.event)
+				f.event = make(chan struct{})
 				if f.timer != nil {
 					f.timer.Stop()
 				}
@@ -285,9 +304,24 @@ func (h *fileHub) watch(w *fsnotify.Watcher) {
 // event before the content lands, and under load the watch loop can
 // miss the next event until after the settle timer fires, so a single
 // read can see the truncated (empty) file. Read again after a settle
-// and retry while the two reads disagree, so a mid-write snapshot is
-// never reported as the file's new content.
+// and retry while the two reads disagree, so a mid-write snapshot that
+// moves within the settle is not told.
+//
+// A recheck an event overtook (one that arrived after it began) tells
+// nothing: that event's recheck reads the file after it. An existing
+// empty file is told only when no event follows within emptyWait: it is
+// the middle of a truncate-then-write until the write's event says
+// otherwise, which two reads a settle apart cannot tell on a loaded box.
 func (h *fileHub) recheck(real string) {
+	h.mu.Lock()
+	var next <-chan struct{}
+	if f := h.files[real]; f != nil {
+		next = f.event
+	}
+	h.mu.Unlock()
+	if next == nil {
+		return
+	}
 	var content, v string
 	var exists bool
 	for attempt := 0; attempt < 5; attempt++ {
@@ -318,14 +352,30 @@ stable:
 	if h.stable != nil {
 		h.stable()
 	}
+	h.mu.Lock()
+	f := h.files[real]
+	emptied := exists && content == "" && f != nil && f.version != v
+	h.mu.Unlock()
+	if emptied {
+		select {
+		case <-next:
+			return
+		case <-time.After(h.emptyWait):
+		}
+	}
 	h.writeMu.Lock()
 	defer h.writeMu.Unlock()
 	if _, v3, err := readText(real); (err == nil) != exists || exists && v3 != v {
 		return
 	}
 	h.mu.Lock()
-	f := h.files[real]
+	f = h.files[real]
 	same := f == nil || f.version == v
+	select {
+	case <-next:
+		same = true // overtaken: the newer event's recheck tells
+	default:
+	}
 	h.mu.Unlock()
 	if same {
 		return

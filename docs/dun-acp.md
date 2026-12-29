@@ -853,7 +853,11 @@ in Terminals as built, below.
     exists, content, by: agent|desk|disk, agent?, sessionId?}`) for an
     agent's write, a desk's save, or a change from outside seen with
     fsnotify on the open files' directories, and asks `buffer` (`{path}` →
-    `{content, dirty}`).
+    `{content, dirty}`). A disk change is told when two reads a settle
+    (60 ms) apart agree and no newer event for the file arrived; a newer
+    event's own read tells. A file read empty is told only when no event
+    follows within 2 s: a truncate-then-write sends its second event when
+    the content lands, and fsnotify gives no close-of-write.
 - **`fs/read_text_file`**, within the session's `cwd`: when a desk has the
   file open with unsaved changes (the one that said so last), its
   CodeMirror text, else the disk; `line` (1-based) and `limit` are
