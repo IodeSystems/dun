@@ -455,7 +455,9 @@ func TestUntil_Persists(t *testing.T) {
 	}
 }
 
-// The continue note says the turn, the goal's verdict and the plan.
+// The continue note says the turn, the goal's verdict and the plan, and
+// how a step is closed: in $DUN_PLAN (until 2026-12-29 it named a
+// plan_close tool the model does not have).
 func TestUntil_Note(t *testing.T) {
 	testHome(t)
 	h := startUntil(t, &untilRunner{}, t.TempDir(), nil)
@@ -465,7 +467,7 @@ func TestUntil_Note(t *testing.T) {
 	h.untilTurnBegin()
 	h.until.goalNote = "not shipped"
 	n := h.untilNote(context.Background())
-	for _, want := range []string{"[until]", "turn 2 of at most 20", "Goal: ship it.", "Not met yet: not shipped.", "1 node(s) open, 1 ready"} {
+	for _, want := range []string{"[until]", "turn 2 of at most 20", "Goal: ship it.", "Not met yet: not shipped.", "1 node(s) open, 1 ready", "close each in $DUN_PLAN: `[x]` with `account:`"} {
 		if !strings.Contains(n, want) {
 			t.Errorf("note lacks %q: %s", want, n)
 		}

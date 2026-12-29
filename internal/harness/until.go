@@ -553,7 +553,7 @@ func (h *Harness) untilNote(ctx context.Context) string {
 	}
 	if untilHas(conds, UntilPlan) != nil {
 		open, ready := h.untilPlanCounts(ctx)
-		fmt.Fprintf(&b, " Plan: %d node(s) open, %d ready; work them and close each with plan_close.", open, ready)
+		fmt.Fprintf(&b, " Plan: %d node(s) open, %d ready; work them, and close each in $DUN_PLAN: `[x]` with `account:` (how it was done), `[-]` with `reason:` to drop it.", open, ready)
 	}
 	b.WriteString(" When the work is done, say so in one or two sentences; when you need the user's decision, ask it.")
 	return b.String()
