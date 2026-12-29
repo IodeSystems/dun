@@ -148,3 +148,77 @@ func TestInputStreamStrayAnswerDoesNotBlock(t *testing.T) {
 		t.Fatalf("messages = %q, want [hi]", got)
 	}
 }
+
+// A user message no one takes yet does not stop the reader: the peer_reply
+// after it reaches replyFn while the message waits in the queue. Until
+// 2026-12-28 the reader sent on users itself, so the reply behind a first
+// message waited until harness.Start returned (the server grace, 5 s).
+func TestInputStreamReplyPassesAQueuedMessage(t *testing.T) {
+	pr, pw := io.Pipe()
+	s := newInputStreamFrom(pr)
+	replied := make(chan string, 1)
+	s.setReplyFn(func(line []byte) { replied <- string(line) })
+	go func() {
+		_, _ = io.WriteString(pw, `{"type":"user","content":"first"}`+"\n"+`{"type":"peer_reply","rid":"r1"}`+"\n")
+	}()
+	select {
+	case l := <-replied:
+		if !strings.Contains(l, `"r1"`) {
+			t.Fatalf("reply %q", l)
+		}
+	case <-testwait.After(t):
+		t.Fatal("the peer_reply behind an untaken message was not read")
+	}
+	_ = pw.Close()
+	if got := drain(t, s); len(got) != 1 || got[0] != "first" {
+		t.Fatalf("messages = %q, want [first]", got)
+	}
+}
+
+// User messages reach users in the order read. One read while another is
+// queued joins the queue: it is not offered to the running turn
+// (midTurn) or to an open question (replyAsk) ahead of the earlier one.
+func TestInputStreamUserOrder(t *testing.T) {
+	pr, pw := io.Pipe()
+	s := newInputStreamFrom(pr)
+	replied := make(chan struct{}, 4)
+	s.setReplyFn(func([]byte) { replied <- struct{}{} })
+	write := func(l string) {
+		t.Helper()
+		if _, err := io.WriteString(pw, l+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A peer_reply after each line proves the reader got past it.
+	read := func() {
+		t.Helper()
+		write(`{"type":"peer_reply"}`)
+		select {
+		case <-replied:
+		case <-testwait.After(t):
+			t.Fatal("the reader stopped")
+		}
+	}
+	write(`{"type":"user","content":"a"}`)
+	read()
+	took := 0
+	s.setMidTurn(func(userMsg) bool { took++; return true })
+	done := s.asking("q1")
+	defer done()
+	for _, c := range []string{"b", "c", "d"} {
+		write(`{"type":"user","content":"` + c + `"}`)
+		read()
+	}
+	_ = pw.Close()
+	if got := strings.Join(drain(t, s), ","); got != "a,b,c,d" {
+		t.Fatalf("messages = %q, want a,b,c,d", got)
+	}
+	if took != 0 {
+		t.Fatalf("the turn took %d messages read behind a queued one", took)
+	}
+	select {
+	case a := <-s.answers:
+		t.Fatalf("a message behind a queued one answered the question: %+v", a)
+	default:
+	}
+}

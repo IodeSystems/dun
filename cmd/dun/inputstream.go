@@ -22,10 +22,30 @@ import (
 // quit distinguishes the two ways users closes: an explicit stop/quit event
 // closes it too, plain EOF does not. runProgrammatic drains background jobs on
 // EOF but not on an explicit stop.
+//
+// The scanner never blocks on users. A user message goes to the queue uq;
+// pumpUsers hands the queue's head to users when the turn loop takes it.
+// Until 2026-12-28 the scanner sent on users itself: dund writes a
+// session's first message before it answers the engine's mcp_share, and
+// nothing reads users until harness.Start returns, so the scanner stopped
+// on the message and the share's peer_reply behind it was read only once
+// the server grace ran out (5 s on every start with a shared server).
 type inputStream struct {
 	users   chan userMsg
 	answers chan proto.Answer
 	quit    chan struct{}
+
+	// uq is the user messages read and not yet taken from users, in the
+	// order read; its head is the one pumpUsers offers. Unbounded: each is a
+	// line a client wrote, and a bound would block the scanner again. While
+	// it is not empty a new message joins it, never the turn or a question
+	// (user), so no message passes one read before it. uend: the scanner is
+	// done; ustop: by a stop or quit. Guarded by mu; ukick (cap 1) wakes
+	// pumpUsers.
+	uq    []userMsg
+	uend  bool
+	ustop bool
+	ukick chan struct{}
 
 	// mid routes a user message that arrived while a turn was in flight. The turn
 	// loop is not selecting on users then, so without this the scanner blocks —
@@ -370,7 +390,7 @@ type userMsg struct {
 }
 
 // stopped reports whether users closed because of an explicit stop/quit event
-// rather than EOF. Safe to call only after users is closed: the scanner closes
+// rather than EOF. Safe to call only after users is closed: pumpUsers closes
 // quit first, so the happens-before is via that close.
 func (s *inputStream) stopped() bool {
 	select {
@@ -409,12 +429,81 @@ func (s *inputStream) answer(a proto.Answer) {
 	}
 }
 
+// user routes a user message off the input: the answer to the question
+// the turn waits on, into the running turn, or onto uq for the turn loop.
+// Behind a queued message it joins uq, so order holds.
+func (s *inputStream) user(msg userMsg) {
+	s.mu.Lock()
+	behind := len(s.uq) > 0
+	s.mu.Unlock()
+	if !behind {
+		if s.replyAsk(msg) {
+			return // the answer to the question the turn waits on
+		}
+		if s.midTurn(msg) {
+			return // buffered into the running turn, or held for the next
+		}
+	}
+	s.mu.Lock()
+	s.uq = append(s.uq, msg) // only the scanner appends: behind is still true
+	s.mu.Unlock()
+	s.kick()
+}
+
+// endUsers records that the scanner is done (stop: by a stop or quit).
+func (s *inputStream) endUsers(stop bool) {
+	s.mu.Lock()
+	s.uend, s.ustop = true, stop
+	s.mu.Unlock()
+	s.kick()
+}
+
+func (s *inputStream) kick() {
+	select {
+	case s.ukick <- struct{}{}:
+	default:
+	}
+}
+
+// pumpUsers hands uq to users in order, one when the turn loop takes it.
+// The head leaves uq only once taken, so user sees it queued meanwhile.
+// When the scanner is done and uq is empty it closes quit (on a stop) and
+// then users, so stopped() is visible to the reader. As before the queue,
+// a stop takes effect after the messages read before it.
+func (s *inputStream) pumpUsers() {
+	for {
+		s.mu.Lock()
+		if len(s.uq) == 0 {
+			end, stop := s.uend, s.ustop
+			s.mu.Unlock()
+			if end {
+				if stop {
+					close(s.quit)
+				}
+				close(s.users)
+				return
+			}
+			<-s.ukick
+			continue
+		}
+		m := s.uq[0]
+		s.mu.Unlock()
+		s.users <- m
+		s.mu.Lock()
+		s.uq[0] = userMsg{}
+		s.uq = s.uq[1:]
+		s.mu.Unlock()
+	}
+}
+
 func newInputStream() *inputStream { return newInputStreamFrom(os.Stdin) }
 
 // newInputStreamFrom is newInputStream over an arbitrary reader, so a test can
 // drive the event parsing and the EOF-vs-stop distinction without a real stdin.
 func newInputStreamFrom(r io.Reader) *inputStream {
-	s := &inputStream{users: make(chan userMsg), answers: make(chan proto.Answer, keptAnswers), quit: make(chan struct{})}
+	s := &inputStream{users: make(chan userMsg), answers: make(chan proto.Answer, keptAnswers), quit: make(chan struct{}),
+		ukick: make(chan struct{}, 1)}
+	go s.pumpUsers()
 	go func() {
 		sc := bufio.NewScanner(r)
 		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
@@ -477,14 +566,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 					s.loopFireCmd(lf)
 				}
 			case "user":
-				msg := userMsg{content: ev.Content, images: ev.Images}
-				if s.replyAsk(msg) {
-					continue // the answer to the question the turn waits on
-				}
-				if s.midTurn(msg) {
-					continue // buffered into the running turn, or held for the next
-				}
-				s.users <- msg
+				s.user(userMsg{content: ev.Content, images: ev.Images}) // never blocks (inputStream.uq)
 			case "answer":
 				s.answer(proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip})
 			case "peer", "peer_reply", "servers", "service_notice", "upgrade_hold", "mcp_notify":
@@ -510,12 +592,11 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 					cb()
 				}
 			case "stop", "quit":
-				close(s.quit) // before users, so stopped() is visible to the reader
-				close(s.users)
+				s.endUsers(true) // pumpUsers closes quit, then users
 				return
 			}
 		}
-		close(s.users) // EOF: runProgrammatic drains background jobs before exiting
+		s.endUsers(false) // EOF: runProgrammatic drains background jobs before exiting
 	}()
 	return s
 }

@@ -24,6 +24,24 @@ import (
 // (5 s) and the ready event listed the server starting.
 func TestEngine_SharedServerAnswersWithinTheGrace(t *testing.T) {
 	t.Parallel() // runs dun (testDun): its own process and env
+	sharedStartReady(t, false)
+}
+
+// dund writes a session's first message before it answers the engine's
+// mcp_share. Until 2026-12-28 the engine's input reader stopped on that
+// message (nothing takes one before harness.Start returns), and the reply
+// behind it was read once the grace ran out: the ready event listed the
+// server starting. The message waits in the input's queue now.
+func TestEngine_SharedServerAnswersBehindAFirstMessage(t *testing.T) {
+	t.Parallel() // runs dun (testDun): its own process and env
+	sharedStartReady(t, true)
+}
+
+// sharedStartReady starts an engine under a fake dund (the test) with one
+// shared server and checks the server is running at ready. first: the fake
+// dund writes a user message before anything else.
+func sharedStartReady(t *testing.T, first bool) {
+	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var msg struct {
 			ID     json.RawMessage `json:"id"`
@@ -75,6 +93,11 @@ func TestEngine_SharedServerAnswersWithinTheGrace(t *testing.T) {
 		_ = cmd.Process.Kill() // this test's own engine, by its handle
 		_ = cmd.Wait()
 	}()
+	if first {
+		if _, err := io.WriteString(stdin, `{"type":"user","content":"hi"}`+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	events := make(chan proto.Event, 256)
 	go func() {
 		defer close(events)

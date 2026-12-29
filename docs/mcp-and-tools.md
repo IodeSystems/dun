@@ -239,7 +239,11 @@ replies from the moment its peer link exists, before `harness.Start`: a
 shared server starts inside Start's server grace and waits on that reply.
 Until 2026-12-27 replies waited behind the handler for dund's other peer
 frames, installed after Start, so a shared server never answered within
-the grace and every start under dund waited all 5 s of it. dund counts each client
+the grace and every start under dund waited all 5 s of it. Nor does a
+user message stop the reader: dund writes a session's first message before
+it answers `mcp_share`, and nothing takes a message before Start returns,
+so the message waits in the input's queue (`inputStream.uq`) and the reply
+behind it is read at once (2026-12-28). dund counts each client
 against its session; a client's `DELETE` (the manager's close) and the
 engine's exit release it. The upstream stops a grace period after its last
 client is released, so a server switched off and on, or a session resumed,

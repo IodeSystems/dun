@@ -6651,6 +6651,23 @@ Opening a chat on Carl's box took 6-11 s, nearly all the engine's start:
   it is then (483b6e93, 2026-11-30); a server that misses it is listed
   "(starting)" and announced later as an aside. A user server that does
   not answer still costs the 5 s.
+- **A first message does not stop the reader (2026-12-28).** dund writes a
+  session's first message before it answers the engine's `mcp_share`. The
+  reader sent the message on `users`, unbuffered, which the turn loop reads
+  only after Start: the reply behind it was read once the grace ran out.
+  78ba0ff9 fixed the handler, not this order. A spike at 436fcdf5, dund
+  with one shared server: every start logged "built-in servers" 5.00 s; a
+  spawned child's first model request came at 6.18 s against 1.2 s with no
+  server, and its parent paid the same. Now the reader appends user
+  messages to a queue (`inputStream.uq`, in order, unbounded: a bound would
+  block the reader again) and `pumpUsers` hands its head to `users`. A
+  message read while one is queued joins the queue, not the running turn
+  or an open question, so order holds. A stop closes `users` after the
+  queue drains, as before. Engine under a fake dund that writes a message
+  first, 5 runs: 5.28 s → 0.30-0.34 s to ready; "built-in servers"
+  5003 ms → 12-18 ms (`TestEngine_SharedServerAnswersBehindAFirstMessage`).
+  No other frame blocks the reader: every other kind queues until its
+  handler is installed, and no installed handler waits on another frame.
 - **Start does not wait for the window or the replay decision.** The first
   prompt build waits for them (`awaitProbes`); nothing before it needs
   them. No window is guessed. Until the answer `/context` says none; when
