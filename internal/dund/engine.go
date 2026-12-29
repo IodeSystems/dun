@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,11 +65,46 @@ func (s ExecSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	if linkable(s.EnginesDir) && flagOf(args, "--docker") == "" {
 		return s.spawnLinked(workspace, args)
 	}
-	cmd := exec.Command(s.Bin, append([]string{"--engine", "--workspace", workspace}, args...)...)
+	return s.spawnStdio(s.Bin, os.Environ(), workspace, args)
+}
+
+// ClientEngine is how a client-run session's engine starts (proto.Create's
+// Exe and Env, clientrun.go): Exe "" is the spawner's binary, Env nil
+// dund's own environment. Never written to disk, never logged.
+type ClientEngine struct {
+	Exe string
+	Env []string
+}
+
+// ClientSpawner starts an engine as a client asked (ClientEngine). Its
+// engine is on stdio, never on the engine link: a client-owned session
+// ends with its client, so no next dund adopts it.
+type ClientSpawner interface {
+	SpawnClient(workspace string, args []string, ce ClientEngine) (Engine, error)
+}
+
+// SpawnClient runs `<ce.Exe> --engine --workspace <ws> <args…>` over
+// stdio, in ce.Env.
+func (s ExecSpawner) SpawnClient(workspace string, args []string, ce ClientEngine) (Engine, error) {
+	bin, env := s.Bin, os.Environ()
+	if ce.Exe != "" {
+		bin = ce.Exe
+	} else if err := s.binThere(); err != nil {
+		return nil, err
+	}
+	if ce.Env != nil {
+		env = ce.Env
+	}
+	return s.spawnStdio(bin, env, workspace, args)
+}
+
+// spawnStdio runs bin as an engine on stdio, in env.
+func (s ExecSpawner) spawnStdio(bin string, env []string, workspace string, args []string) (Engine, error) {
+	cmd := exec.Command(bin, append([]string{"--engine", "--workspace", workspace}, args...)...)
 	// A spawned engine never rebuilds itself; the service owns freshness.
 	// DUN_DUND tells it dund is on the other end of its stdio, so it offers
 	// dun_list and dun_msg (proto/peer.go).
-	cmd.Env = append(append(os.Environ(), "DUN_CHILD=1", "DUN_DUND=1"), s.Env...)
+	cmd.Env = append(append(slices.Clone(env), "DUN_CHILD=1", "DUN_DUND=1"), s.Env...)
 	// dund's own stderr (dund.log under launchd, the journal under
 	// systemd): each line says which engine and when, so a panic there
 	// is attributable.
@@ -83,7 +119,7 @@ func (s ExecSpawner) Spawn(workspace string, args []string) (Engine, error) {
 		return nil, fmt.Errorf("spawn: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("spawn %s: %w", s.Bin, err)
+		return nil, fmt.Errorf("spawn %s: %w", bin, err)
 	}
 	return &execEngine{cmd: cmd, stdin: stdin, stdout: stdout}, nil
 }

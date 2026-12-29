@@ -99,6 +99,68 @@ after `/model` (different engine args) plain `dun` makes a new session, and a
 served web terminal also takes idle sessions. Suggestions are not generated
 before the first user message and do not carry across /clear, /new and /resume.
 
+## Client-run sessions (Carl 2026-12-29, `dun -p` shape A')
+
+dund's half of `dun -p` as a dund client (docs/notes/coordinators-and-asks.md,
+"`dun -p` and dund", increment 2). Code: `internal/dund/clientrun.go`. No
+client uses it yet.
+
+- **Capability.** Hello's reply lists `client_run` in `caps`. A client checks
+  it, not the version: an older dund lists none, and ignores the fields below.
+- **The client's engine.** `Create{env, exe}`: dund starts the session's engine
+  as `exe` (an absolute, executable, regular file of dund's user or root) in
+  `env`, plus `DUN_CHILD=1` and `DUN_DUND=1`. dund drops the client's own
+  session markers from `env` (`DUN_SESSION_TOKEN`, `DUN_CTL`, `DUN_SESSION`,
+  `DUN_SESSION_ID`). Taken only from a local peer of dund's own uid, by the
+  socket's peer credentials; from any other the Create is refused, and the
+  refusal names no value. `env` and `exe` stay in dund's memory: never in the
+  registry, never logged. The engine runs on stdio, not the engine link.
+- **Client-owned.** `Create{client_owned}`: the session lives as long as the
+  connection that created it. When that connection closes, dund runs Stop all
+  on it (StopTree: every session under it, running or queued), sends its own
+  engine the stop-all control, stops it, and drops the session. From then on
+  nothing starts it: a delivery to it fails, a spawn by it is refused.
+  - No persist (`/persist on` is refused), no registry record (so no resume
+    after a dund restart), no move to another engine. An upgrade waits for it
+    while its client is connected ("client" in the wait list): the restart
+    would drop the connection and end it.
+  - **In the desk:** a row like any session's while it runs. After its client
+    goes it leaves the list; its transcript stays in its workspace, as a
+    standalone `dun -p`'s does, and `dun --resume <id>` opens it. Its
+    children stay rows, stopped as after Stop all.
+- **Tree settled.** dund sends `tree_settled` on a client-owned session when
+  one check turns true: its engine runs, and it and every session under it
+  has nothing left to do by itself (the queue's idle rule,
+  `plansvc.Activity.Idle`: no turn, question or job; no message written and
+  unread; nothing queued or being sent; no `/until` run), none waits for a
+  slot, and no child's settle report is on its way. The check runs under one
+  lock, off the event readers, after each state event of a session in the
+  tree and when a report is written; no timer. A waking peer message (a
+  settle report) is unread until a turn reads it, as a user message is. It
+  is sent once each time the check turns true after work was written to the
+  session's engine (a message, a waking report). A session paused at its budget or by
+  Stop all waits on the person: what it has queued does not hold the tree.
+  It replaces `dun -p`'s 30 s quiet end (`bareQuietJobEnd`) once the client
+  uses it (increment 3); the standalone one stays. A running job holds it:
+  the quiet end ended with jobs still running.
+- **From inside a session.** A Create from a process that runs for one of this
+  dund's sessions is that session's spawn: SpawnedBy it, the grant its Args
+  ask clamped to the session's (`grant.Clamp`), an id dund makes, in the one
+  queue (agents.max, plans.running). No engine starts at the Create; the
+  client's first message waits for a slot. Refused: a spawn the session's
+  grant or budget withholds, an id of the client's, a resume of a
+  conversation dund does not run. Never a root with the person's grant.
+  - Which session: the one whose engine is an ancestor of the peer's pid
+    (`/proc`); else the one an ancestor's environment names (`DUN_SESSION`,
+    which the engine gives its commands: a double fork keeps it). Best effort,
+    as the proposal check: a process that leaves the tree and drops its
+    environment reads as the person's.
+  - A process of another dund's or dun-acp's session is outside this dund's
+    sessions: it has no grant here to widen, and its Create makes a root as
+    before.
+  - A session's process's message to a spawn in the queue goes through the
+    queue (it waits for a slot), not past it as the person's word does.
+
 ## Coordinated upgrade
 
 Goal (USER, 2026-10-24): "Why make the user do that themselves?" A new dund

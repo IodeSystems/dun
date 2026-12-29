@@ -163,17 +163,25 @@ func (ses *session) noteSettle(d *proto.Done) {
 			return
 		}
 		ses.child.Ending, ses.child.Ended = false, true
-		ses.svc.bg.Go(func() {
+		ses.reporting++
+		if !ses.svc.bg.Go(func() {
 			ses.svc.settleReport(ses, to, reply, nil)
 			ses.svc.subjectEnded(ses, "its discussion ended")
-		})
+		}) {
+			ses.reporting--
+		}
 		return
 	}
 	var rep *proto.StepReport
 	if a, err := proto.ParseAddress(ses.child.Step); err == nil && a.Step != "" {
 		rep = &proto.StepReport{Step: a.Step, Reply: strings.TrimSpace(reply), Run: d.Step}
 	}
-	ses.svc.bg.Go(func() { ses.svc.settleReport(ses, to, reply, rep) })
+	// On its way from here until written to its spawner: a tree with a
+	// report in flight is not settled (clientrun.go).
+	ses.reporting++
+	if !ses.svc.bg.Go(func() { ses.svc.settleReport(ses, to, reply, rep) }) {
+		ses.reporting--
+	}
 }
 
 // settleReport sends a brief's child's last reply to its spawner by the
@@ -191,6 +199,13 @@ func (s *Service) settleReport(ses *session, to, reply string, rep *proto.StepRe
 	if _, err := s.deliver(ses.owner, m); err != nil {
 		log.Printf("dund: %s's report to %s: %v", ses.id, to, err)
 	}
+	// Written to the spawner's engine (its unread message now, write) or
+	// queued for it (its queued commands), or lost and logged: no longer
+	// in flight.
+	ses.actMu.Lock()
+	ses.reporting--
+	ses.actMu.Unlock()
+	s.treeChanged(ses)
 }
 
 // stepChildSync stops each step's child of spawner whose step has left

@@ -238,6 +238,8 @@ func (s *Server) Serve(ln net.Listener) error {
 		}
 		cn := &conn{srv: s, nc: c, who: who, pid: connPID(c), out: make(chan proto.Event, connBuffer),
 			subs: map[string]*proto.Subscription{}, done: make(chan struct{})}
+		uid, ok := connUID(c)
+		cn.sameUser = ok && uid == dundUID // Create's Env and Exe (clientrun.go)
 		s.mu.Lock()
 		s.conns[cn] = struct{}{}
 		s.mu.Unlock()
@@ -254,13 +256,16 @@ func (s *Server) Serve(ln net.Listener) error {
 // conn is one client connection. It may follow several sessions at once;
 // every event names its session.
 type conn struct {
-	srv  *Server
-	nc   net.Conn
-	who  string
-	pid  int // the peer's, from the kernel (0: not known)
-	out  chan proto.Event
-	done chan struct{}
-	once sync.Once
+	srv *Server
+	nc  net.Conn
+	who string
+	pid int // the peer's, from the kernel (0: not known)
+	// sameUser: the peer is a local process of dund's own uid, from the
+	// kernel: its Create may carry its Env and Exe (clientrun.go).
+	sameUser bool
+	out      chan proto.Event
+	done     chan struct{}
+	once     sync.Once
 
 	mu    sync.Mutex
 	subs  map[string]*proto.Subscription // by session id
@@ -273,6 +278,40 @@ type conn struct {
 	// told are the sessions this connection sent a client_state for: each
 	// forgets it when the connection detaches, leaves or closes.
 	told map[string]bool
+	// owned are the client-owned sessions this connection created: each
+	// ends when it closes (clientrun.go endClientOwned).
+	owned []string
+	// inside is whether the peer runs for a session of this dund (callerSession),
+	// read once (insideOnce): its word to a queued session waits for a
+	// slot as a spawn's does.
+	insideOnce sync.Once
+	inside     bool
+}
+
+// insideSession: the peer runs for a session (its process tree).
+func (c *conn) insideSession() bool {
+	c.insideOnce.Do(func() {
+		c.inside = c.srv.svc.callerSession(c.pid) != nil
+	})
+	return c.inside
+}
+
+// own makes session id end with this connection; one that closed already
+// ends it now.
+func (c *conn) own(id string) {
+	c.mu.Lock()
+	closed := false
+	select {
+	case <-c.done:
+		closed = true
+	default:
+		c.owned = append(c.owned, id)
+	}
+	c.mu.Unlock()
+	if closed {
+		svc := c.srv.svc
+		svc.bg.Go(func() { svc.endClientOwned(c.who, id) })
+	}
 }
 
 // helloBuild is the build the client said in its hello; "" for none.
@@ -309,7 +348,13 @@ func (c *conn) close() {
 		c.told = nil
 		views := c.views
 		c.views = nil
+		owned := c.owned
+		c.owned = nil
 		c.mu.Unlock()
+		svc := c.srv.svc
+		for _, id := range owned {
+			svc.bg.Go(func() { svc.endClientOwned(c.who, id) })
+		}
 		for ses := range views {
 			c.leaveViews(ses, views[ses])
 		}
@@ -534,23 +579,18 @@ func (c *conn) handle(cmd proto.Command) {
 	case *proto.Create:
 		// A handshake with a new engine takes seconds; the connection keeps
 		// reading meanwhile.
+		// Its Env and Exe only from a local peer of dund's uid; from inside
+		// a session's process tree, that session's spawn (clientrun.go).
 		go func() {
-			if p.ReuseIdle && p.Resume == "" {
-				id, reused, err := svc.CreateOrReuse(c.who, p.Workspace, p.Args)
-				if err != nil || !reused {
-					c.ack(cmd, id, err)
-					return
-				}
-				c.reply(cmd, id, &proto.Ack{Reused: true})
-				return
+			id, reused, err := svc.CreateClient(c.who, caller{pid: c.pid, sameUser: c.sameUser}, *p)
+			if err == nil && p.ClientOwned {
+				c.own(id) // before the ack: a close after it ends the session
 			}
-			if p.ID != "" && p.Resume == "" {
-				id, err := svc.CreateNamed(c.who, p.Workspace, p.Args, p.ID) // a device-made id (proto/sessionid.go)
+			if err != nil || !reused {
 				c.ack(cmd, id, err)
 				return
 			}
-			id, err := svc.Create(c.who, p.Workspace, p.Args, p.Resume)
-			c.ack(cmd, id, err)
+			c.reply(cmd, id, &proto.Ack{Reused: true})
 		}()
 	case *proto.Subscribe:
 		c.subscribe(cmd, p.After, p.Epoch)
@@ -640,7 +680,7 @@ func (c *conn) handle(cmd proto.Command) {
 		c.mu.Unlock()
 		c.reply(cmd, "", &proto.HelloReply{Version: c.srv.version, Exe: c.srv.exe, Upgradable: c.srv.upgrade != nil,
 			NoUpgrade: c.srv.noUpgrade, Busy: svc.HelloBusy(), Coordinated: true, Upgrade: svc.UpgradeStatus(),
-			Commands: CommandSpecs(), PID: os.Getpid(), Started: started})
+			Commands: CommandSpecs(), PID: os.Getpid(), Started: started, Caps: []string{proto.CapClientRun}})
 	case *proto.Upgrade:
 		if p.Exe == "" && p.Now {
 			c.ack(cmd, "", svc.UpgradeNow())
@@ -770,8 +810,11 @@ func (c *conn) handle(cmd proto.Command) {
 				return
 			}
 			ses.personEnded(cmd)
-			if u, ok := cmd.Payload.(*proto.User); ok && automatic(u) {
-				err = ses.send(cmd) // a program's: a plan owner may queue it
+			if u, ok := cmd.Payload.(*proto.User); ok && (automatic(u) || ses.queuedSpawn() && c.insideSession()) {
+				// A program's, or a session's process's to a spawn in the
+				// queue (a `dun -p` run inside a session, clientrun.go):
+				// it may queue for a slot.
+				err = ses.send(cmd)
 			} else {
 				cmd = ses.personTicket(c.pid, cmd) // a /plan spawn from outside any session is the person's (grants.go)
 				said := svc.personSaidOf(ses, cmd)

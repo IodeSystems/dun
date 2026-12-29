@@ -14482,3 +14482,35 @@ the turn run).
 - **The lock file is the session's:** SessionPaths' `<id>.*` takes it to
   the archive with the rest.
 - **Not seen:** an engine older than this build takes no lock.
+
+## `dun -p` as a dund client, increment 2: dund's side (Carl 2026-12-29)
+
+Carl approved shape A': `dun -p` becomes a dund client, in four increments
+(docs/notes/coordinators-and-asks.md). Increment 2 is dund's side, additive;
+no client uses it yet. docs/sessions-and-dund.md "Client-run sessions" has the
+rules.
+
+- **The client's env and dun, from its own user only.** `Create{env, exe}`
+  starts the engine as the client's dun in its environment: the key and the
+  flags `dun -p` was run with reach the engine as they do today. Taken only
+  from a local peer of dund's uid (peer credentials). Memory only: a registry
+  record would put a key on disk. Engine on stdio: a client-owned session ends
+  with its client, so no next dund adopts it.
+- **Client-owned ends with the connection.** Stop all, then its own engine,
+  then out of dund's list. Not "forgotten" (the transcript stays, as a
+  standalone `dun -p`'s does) and not a stopped row (a row anything could
+  start again). No persist, resume or move: each would outlive the client.
+  An upgrade waits for it while its client is connected.
+- **Tree settled is dund's one check**, the queue's idle rule over the tree,
+  plus no settle report in flight and no slot waited for. A waking peer
+  message now counts as unread until a turn reads it (`Activity.Wrote`), for
+  the queue's idle rule too: an owner sent a report keeps its slot until it
+  reads it. No timer. A running job holds it, where the quiet end did not.
+- **Create from inside a session is its spawn.** Which session: an engine
+  among the peer's ancestors, else `DUN_SESSION` in an ancestor's
+  environment. A process of no session of this dund (another dund's, a
+  dun-acp agent's) still makes a root: it has no grant here to widen, and
+  dun's own tests run from an agent's shell start dunds of their own.
+- **Capability, not version:** hello's `caps` lists `client_run`.
+- **The test binary has no /proc by default** (`procRoot`): run from an
+  agent's shell, every Create would read as that session's.

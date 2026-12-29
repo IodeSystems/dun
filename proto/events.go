@@ -48,6 +48,7 @@ func init() {
 	event[AgentTold]("agent_told")
 	event[Suggestions]("suggestions")
 	event[Exit]("exit")
+	event[TreeSettled]("tree_settled")
 	event[UserEcho]("user")
 	event[Delivered]("delivered")
 	event[Withdrawn]("withdrawn")
@@ -1154,6 +1155,13 @@ type Exit struct {
 	Reason string `json:"reason"`
 	End    string `json:"end,omitempty"`
 }
+
+// TreeSettled is dund's word on a client-owned session (proto.Create's
+// ClientOwned): its turn is over, no session under it runs or waits for a
+// slot, and no child's settle report is on its way. Sent once each time
+// that turns true after work was written to its engine, never on a timer.
+// A client run through dund ends at it, as a standalone one ends at Exit.
+type TreeSettled struct{}
 
 // --- what one client did, for every other ---
 

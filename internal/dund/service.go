@@ -144,6 +144,12 @@ type Service struct {
 	// subj is the subject map's single flight and its subject-edit
 	// answers (subject.go).
 	subj subjects
+	// settle is the tree-settled check's lock, and n the client-owned
+	// sessions it watches (clientrun.go).
+	settle struct {
+		mu sync.Mutex
+		n  atomic.Int32
+	}
 }
 
 // New opens the registry in dir, loading the sessions it lists. Their engines
@@ -310,7 +316,7 @@ func (s *Service) isClosing() bool {
 // resume, when set, adopts that existing conversation; if the service already
 // has it, its id comes back (to a member) and nothing is spawned.
 func (s *Service) Create(principal, workspace string, args []string, resume string) (string, error) {
-	return s.create(principal, workspace, args, resume, false)
+	return s.create(principal, workspace, args, resume, false, nil)
 }
 
 // ErrSessionTaken refuses a CreateNamed whose id is taken.
@@ -323,6 +329,12 @@ var ErrSessionTaken = errors.New(proto.ErrSessionTaken)
 // Create is starting or resuming (waited for first, so a client that asks
 // again then loads it), or a transcript in the workspace.
 func (s *Service) CreateNamed(principal, workspace string, args []string, id string) (string, error) {
+	return s.createNamed(principal, workspace, args, id, nil)
+}
+
+// createNamed is CreateNamed; co, a client-run session's settings
+// (clientrun.go).
+func (s *Service) createNamed(principal, workspace string, args []string, id string, co *clientOpts) (string, error) {
 	if !proto.ValidDeviceSessionID(id) {
 		return "", fmt.Errorf("session id %q is not a device-made id (YYYYMMDD-HHMMSS-xxxxxxxx)", id)
 	}
@@ -363,13 +375,14 @@ func (s *Service) CreateNamed(principal, workspace string, args []string, id str
 	if _, err := os.Stat(harness.SessionFile(ws, id)); err == nil {
 		return "", ErrSessionTaken
 	}
-	return s.spawnNamed(principal, ws, args, id)
+	return s.spawnSession(principal, ws, args, "", id, false, co)
 }
 
 // create is Create; claimed hands the new session out as taken (claim), set
 // before it is in s.sessions where CreateOrReuse looks: claimed after, a
-// second client asking in between got the same session.
-func (s *Service) create(principal, workspace string, args []string, resume string, claimed bool) (string, error) {
+// second client asking in between got the same session. co is a client-run
+// session's settings (clientrun.go), nil for any other.
+func (s *Service) create(principal, workspace string, args []string, resume string, claimed bool, co *clientOpts) (string, error) {
 	if err := checkArgs(args); err != nil {
 		return "", err
 	}
@@ -406,25 +419,21 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 			case <-time.After(createTimeout + 10*time.Second):
 				return "", fmt.Errorf("session %s is being resumed by another client", resume)
 			}
-			return s.create(principal, workspace, args, resume, claimed)
+			return s.create(principal, workspace, args, resume, claimed, co)
 		}
 	}
 	workspace, err := NormalizeWorkspace(workspace)
 	if err != nil {
 		return "", err
 	}
-	return s.spawnSession(principal, workspace, args, resume, "", claimed)
-}
-
-// spawnNamed starts the engine of a new session under the client's id.
-func (s *Service) spawnNamed(principal, workspace string, args []string, id string) (string, error) {
-	return s.spawnSession(principal, workspace, args, "", id, false)
+	return s.spawnSession(principal, workspace, args, resume, "", claimed, co)
 }
 
 // spawnSession starts an engine in workspace and registers the session it
 // names: resume, an existing conversation; want, a new one under that id
-// (CreateNamed); neither, a new one the engine names.
-func (s *Service) spawnSession(principal, workspace string, args []string, resume, want string, claimed bool) (string, error) {
+// (CreateNamed); neither, a new one the engine names. co: a client-run
+// session's engine start and lifetime (clientrun.go), nil for any other.
+func (s *Service) spawnSession(principal, workspace string, args []string, resume, want string, claimed bool, co *clientOpts) (string, error) {
 	if s.isClosing() {
 		return "", errors.New("service is shutting down")
 	}
@@ -447,7 +456,11 @@ func (s *Service) spawnSession(principal, workspace string, args []string, resum
 	}
 	defer release()
 	seen := s.cfgWatch().seen(workspace) // before the spawn: the engine reads it after
-	eng, err := s.spawner.Spawn(workspace, spawnArgs)
+	var ce *ClientEngine
+	if co != nil {
+		ce = co.eng
+	}
+	eng, err := s.spawnEngine(workspace, spawnArgs, ce)
 	if err != nil {
 		return "", err
 	}
@@ -500,6 +513,9 @@ func (s *Service) spawnSession(principal, workspace string, args []string, resum
 	}
 	ses := &session{svc: s, id: n.id, workspace: workspace, owner: principal,
 		members: []string{principal}, args: slices.Clone(args), log: s.newLog(n.id)}
+	if co != nil {
+		ses.clientEng, ses.clientOwned = co.eng, co.owned
+	}
 	ses.mu.Lock()
 	for _, ev := range n.early {
 		ses.log.Append(ev)
@@ -516,6 +532,9 @@ func (s *Service) spawnSession(principal, workspace string, args []string, resum
 	s.mu.Lock()
 	s.sessions[n.id] = ses
 	s.mu.Unlock()
+	if ses.clientOwned {
+		s.watchSettled(ses)
+	}
 	return n.id, s.saveRegistry()
 }
 
@@ -558,7 +577,7 @@ func (s *Service) CreateOrReuse(principal, workspace string, args []string) (id 
 		return pick.id, true, nil
 	}
 	// A new session is taken too, until its creator subscribes.
-	id, err = s.create(principal, workspace, args, "", true)
+	id, err = s.create(principal, workspace, args, "", true, nil)
 	return id, false, err
 }
 
@@ -920,6 +939,9 @@ func (s *Service) MoveEngine(principal, id string, force bool) error {
 	if err != nil {
 		return err
 	}
+	if ses.clientOwned {
+		return errors.New("move: this session ends with its client (a client-owned session): its engine does not move")
+	}
 	const why = "restarting it into dund's build (asked)"
 	ses.actMu.Lock()
 	if ses.moving {
@@ -1212,6 +1234,9 @@ func (s *Service) SetPersist(principal, id, mode string) (on, changed bool, err 
 	if err != nil {
 		return false, false, err
 	}
+	if ses.clientOwned && mode != "status" && mode != "off" {
+		return false, false, errors.New("persist: this session ends with its client (a client-owned session, `dun -p`'s): it cannot persist")
+	}
 	ses.mu.Lock()
 	was := ses.persist
 	switch mode {
@@ -1500,6 +1525,9 @@ func (s *Service) saveRegistry() error {
 	s.mu.Lock()
 	recs := make([]record, 0, len(s.sessions))
 	for _, ses := range s.sessions {
+		if ses.clientOwned {
+			continue // it ends with its client: no record (clientrun.go)
+		}
 		r := record{ID: ses.id, Workspace: ses.workspace, Owner: ses.owner,
 			Members: ses.members, Args: ses.args, Persist: ses.persist}
 		ses.actMu.Lock()

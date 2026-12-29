@@ -44,6 +44,9 @@ func (s *Service) planSpawnNew(from *session, req *proto.PlanSpawnReq) (proto.Pe
 	if err := plansvc.CheckSpawn(req); err != nil {
 		return proto.PeerReply{}, err
 	}
+	if err := spawnEnded(from); err != nil {
+		return proto.PeerReply{}, err
+	}
 	by := from.id
 	if from.takePersonTicket(req.Ticket) {
 		by = plansvc.Person

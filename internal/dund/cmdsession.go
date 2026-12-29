@@ -42,7 +42,7 @@ func runNew(c cmdCall, _ []string) (string, error) {
 	ses.mu.Lock()
 	args := slices.Clone(ses.args)
 	ses.mu.Unlock()
-	id, err := c.svc.create(c.who, ses.workspace, args, "", true)
+	id, err := c.svc.create(c.who, ses.workspace, args, "", true, nil)
 	if err != nil {
 		return "new: no session was started: " + err.Error(), nil
 	}

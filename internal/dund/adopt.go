@@ -41,7 +41,13 @@ func (s *session) waitsUpgrade() []proto.UpgradeWait {
 	if s.adoptable() {
 		return nil
 	}
-	return s.waiting()
+	out := s.waiting()
+	if s.clientOwned && !s.ended.Load() {
+		// A restart drops its client's connection, and that ends it
+		// (clientrun.go): the upgrade waits for the client to finish.
+		out = append(out, proto.UpgradeWait{Session: s.id, What: "client", Hint: "its client (dun -p) ends it"})
+	}
+	return out
 }
 
 // recordFallback writes what recordStop would, into fallback instead of

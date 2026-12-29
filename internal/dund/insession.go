@@ -81,3 +81,19 @@ func parentPID(pid int) int {
 	p, _ := strconv.Atoi(f[1])
 	return p
 }
+
+// procEnv is name's value in pid's environment, from /proc ("" when unset
+// or unread).
+func procEnv(pid int, name string) string {
+	env, err := os.ReadFile(procRoot + "/" + strconv.Itoa(pid) + "/environ")
+	if err != nil {
+		return ""
+	}
+	k := []byte(name + "=")
+	for _, kv := range bytes.Split(env, []byte{0}) {
+		if bytes.HasPrefix(kv, k) {
+			return string(kv[len(k):])
+		}
+	}
+	return ""
+}

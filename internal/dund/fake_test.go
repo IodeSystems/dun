@@ -49,6 +49,30 @@ type fakeSpawner struct {
 	// written, with gate, is closed as dund starts writing a user
 	// message to a held engine's input.
 	written chan struct{}
+	// pidBase, when set, gives each engine a process id (pider): the n-th
+	// engine's is pidBase+n.
+	pidBase int
+	// peerTurns: a waking peer message runs a turn (Turn, a reply, Done),
+	// as the engine's wake does; peerGate, when set, holds that turn's
+	// start until it is closed.
+	peerTurns atomic.Bool
+	peerGate  chan struct{}
+	// clients are the client engines asked (SpawnClient), in order.
+	clients []ClientEngine
+}
+
+// SpawnClient is Spawn, recording how the client asked its engine to start.
+func (f *fakeSpawner) SpawnClient(workspace string, args []string, ce ClientEngine) (Engine, error) {
+	f.mu.Lock()
+	f.clients = append(f.clients, ce)
+	f.mu.Unlock()
+	return f.Spawn(workspace, args)
+}
+
+func (f *fakeSpawner) clientEngines() []ClientEngine {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.clients)
 }
 
 // signalWriter closes ch once a Write carries a user message, then
@@ -94,7 +118,8 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	id := fmt.Sprintf("s%d", f.n.Add(1))
+	n := f.n.Add(1)
+	id := fmt.Sprintf("s%d", n)
 	resumed := false
 	if i := slices.Index(args, "--resume"); i >= 0 {
 		// A device-made id with no conversation yet (CreateNamed) is a new
@@ -109,6 +134,9 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	gate, written := f.gate, f.written
 	f.mu.Unlock()
 	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed, gate: gate}
+	if f.pidBase > 0 {
+		e.pid = f.pidBase + int(n)
+	}
 	if resumed {
 		n := f.live.Add(1)
 		for m := f.most.Load(); n > m && !f.most.CompareAndSwap(m, n); m = f.most.Load() {
@@ -165,7 +193,10 @@ type fakeEngine struct {
 	ready   string // its ready event's Version
 	counted bool   // in sp.live
 	gate    chan struct{}
+	pid     int // its process id (pider); 0 none
 }
+
+func (e *fakeEngine) PID() int { return e.pid }
 
 func (e *fakeEngine) emit(enc *json.Encoder, p any) {
 	ev := proto.NewEvent(p)
@@ -382,8 +413,24 @@ func (e *fakeEngine) run(id string) {
 			if p.Human {
 				e.sp.record("human peer " + id + ": " + p.Text)
 			}
+			if p.Wake && e.sp.peerTurns.Load() {
+				e.sp.mu.Lock()
+				g := e.sp.peerGate
+				e.sp.mu.Unlock()
+				if g != nil {
+					<-g
+				}
+				e.emit(enc, &proto.Turn{Kind: "continue"})
+				e.emit(enc, &proto.Message{Role: "assistant", Content: "read: " + p.Text})
+				e.emit(enc, &proto.Done{})
+			}
 		case *proto.ControlCmd:
 			e.sp.record("control " + id + ": " + p.ID + " " + p.Action)
+			if p.ID == "finish" && slow { // a slow turn's end with no message of the person's (Activity sees none written)
+				slow = false
+				e.emit(enc, &proto.Message{Role: "assistant", Content: "finished"})
+				e.emit(enc, &proto.Done{})
+			}
 			if p.ID == "until" && e.sp.untilRuns.Load() { // a run under way, as /until plan starts one
 				e.emit(enc, &proto.Until{Running: p.Action != "off"})
 			}

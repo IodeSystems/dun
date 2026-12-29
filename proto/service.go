@@ -179,7 +179,26 @@ type Create struct {
 	// the workspace), is refused (ErrSessionTaken's text). None: the
 	// engine names the session, as ever.
 	ID string `json:"id,omitempty"`
+	// Env and Exe are the client's environment and its dun binary: dund
+	// starts this session's engine as Exe with Env (and dund's DUN_CHILD,
+	// DUN_DUND), not with its own. Taken only from a local client of
+	// dund's own uid (the socket's peer credentials); refused from any
+	// other. Kept in dund's memory, never written: values may hold keys.
+	// Needs CapClientRun in the hello (an older dund ignores them).
+	Env []string `json:"env,omitempty"`
+	Exe string   `json:"exe,omitempty"`
+	// ClientOwned: the session lives as long as the connection that
+	// created it. When that connection closes, dund stops every session
+	// under it (StopTree), stops its engine and drops it from its
+	// registry; its transcript stays. No persist, no resume after a
+	// restart, no move to another engine. `dun -p` creates one.
+	ClientOwned bool `json:"client_owned,omitempty"`
 }
+
+// CapClientRun is the hello capability (HelloReply.Caps) of a dund that
+// takes Create's Env, Exe and ClientOwned, sends TreeSettled, and makes
+// a Create from inside a session's process tree that session's spawn.
+const CapClientRun = "client_run"
 
 // ErrSessionTaken is the text dund refuses a Create whose ID is taken
 // with; a client matches it (the bridge's -32053, the desk's "taken").
@@ -369,6 +388,10 @@ type HelloReply struct {
 	// client names the process it reached. An older dund leaves them unset.
 	PID     int    `json:"pid,omitempty"`
 	Started string `json:"started,omitempty"`
+	// Caps are what this dund does that an older one does not
+	// (CapClientRun): a newer client falls back by capability, not by
+	// version. An older dund lists none.
+	Caps []string `json:"caps,omitempty"`
 }
 
 // Upgrade asks dund to restart into Exe (engines too), as soon as nothing is

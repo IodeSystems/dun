@@ -604,9 +604,14 @@ makes the event printer the only one first, then moves its feed.
    tool_result's (with what a wrapper appends, a plan notice); the drain
    runs a continue for news left pending, as `--engine` does; `-p` reads
    file calls' edits and keeps the edits sidecar, as `--engine` does.
-2. **dund's side** (a parallel brief): Create carries the env and the
-   binary; client-owned sessions; a tree-settled event; a create from a
-   session is a spawn.
+2. **dund's side** (landed 2026-12-29; additive, no client uses it
+   yet; docs/sessions-and-dund.md "Client-run sessions"). Create carries
+   the client's env and dun, from a local peer of dund's uid only; a
+   client-owned session ends with its connection (StopTree, its engine,
+   out of the list); one tree-settled check and its `tree_settled` event,
+   no timer; a Create from inside a session is its spawn; hello's
+   `caps: [client_run]`. The one starter is in dundcli (dundcli.Dial),
+   waiting on readiness, not a poll.
 3. and 4. **The feed moves to dund**: `dun -p` starts dund with the one
    starter, follows the session's events through mcpserve's follower
    (shared, not a third), and feeds the same printer; what A lists moves

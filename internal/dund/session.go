@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/dun/internal/grant"
@@ -259,6 +260,23 @@ type session struct {
 	// adopted after an upgrade's restart: the resume record a stop would
 	// have written (registry).
 	fallback *fallbackRec
+
+	// A client-run session (clientrun.go). clientEng is how its engine
+	// starts (the client's Exe and Env; nil: the spawner's way), and
+	// clientOwned that it ends with the connection that created it; both
+	// set at creation, never in the registry. ended: its client left, and
+	// nothing starts it again (atomic: s.mu's holders read it). reporting
+	// counts its settle reports on their way to its spawner (under actMu).
+	// settleWatched is the tree-settled check's (under the Service's
+	// settle.mu); settleArmed: work was written to its engine since the
+	// last tree_settled (write); settlePoke: a look for it is queued
+	// (treeChanged).
+	clientEng               *ClientEngine
+	clientOwned             bool
+	ended                   atomic.Bool
+	reporting               int
+	settleWatched           bool
+	settleArmed, settlePoke atomic.Bool
 }
 
 // track notes what an event says the engine is doing.
@@ -870,6 +888,9 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 			cont := s.isContinued()
 			s.track(ev)
 			s.log.Append(ev)
+			if settleEvent(ev) {
+				s.svc.treeChanged(s) // a client-owned tree's settled check (clientrun.go)
+			}
 			s.checkStale()
 			s.checkConfig() // a config change waiting for its idle (configwatch.go)
 			switch ev.Payload.(type) {
@@ -900,6 +921,7 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 	// An engine gone mid-turn (stopped by /exit, crashed) never sends that
 	// turn's done: for a self-paced loop waiting on it, this is its end.
 	s.svc.loopTurnEnded(s)
+	s.svc.treeChanged(s)
 	close(done)
 }
 
@@ -1017,6 +1039,9 @@ func (s *session) start(gate func() error) error {
 	if s.deleting {
 		return errDeleted
 	}
+	if s.ended.Load() {
+		return errClientEnded
+	}
 	if s.svc.isClosing() {
 		return errors.New("service is shutting down")
 	}
@@ -1034,7 +1059,7 @@ func (s *session) start(gate func() error) error {
 	if st, err := os.Stat(s.workspace); err != nil || !st.IsDir() {
 		return fmt.Errorf("the workspace %s no longer exists: this session cannot start there", s.workspace)
 	}
-	eng, err := s.svc.spawner.Spawn(s.workspace, s.spawnArgs(spawner, clamp))
+	eng, err := s.svc.spawnEngine(s.workspace, s.spawnArgs(spawner, clamp), s.clientEng)
 	if err != nil {
 		return err
 	}
@@ -1254,17 +1279,32 @@ func (s *session) write(c proto.Command) error {
 		return err
 	}
 	_, user := c.Payload.(*proto.User)
-	if user {
+	// A waking peer message (a child's settle report) starts a turn as a
+	// user message does: unread until a turn reads it (plansvc.Activity),
+	// so neither the queue's idle rule nor the tree-settled check takes
+	// the session for idle meanwhile.
+	pending := user
+	if m, ok := c.Payload.(*proto.PeerMsg); ok && m.Wake {
+		pending = true
+	}
+	armed := false
+	if pending {
 		// Before the write: the engine's turn may begin before it returns.
 		s.actMu.Lock()
 		s.act.Wrote(true)
 		s.actMu.Unlock()
+		if s.clientOwned {
+			armed = s.settleArmed.Swap(true) // a tree_settled is owed after this work (clientrun.go)
+		}
 	}
 	if _, err := s.eng.Stdin().Write(append(b, '\n')); err != nil {
-		if user {
+		if pending {
 			s.actMu.Lock()
 			s.act.Wrote(false)
 			s.actMu.Unlock()
+			if s.clientOwned && !armed {
+				s.settleArmed.Store(false)
+			}
 		}
 		return fmt.Errorf("send to engine: %w", err)
 	}

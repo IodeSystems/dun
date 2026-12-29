@@ -275,6 +275,15 @@ func (s *Service) spawnStoppedLocked(by string) error {
 	return nil
 }
 
+// spawnEnded refuses a spawn by from once its client left (clientrun.go):
+// it is out of s.sessions then, where spawnStoppedLocked looks.
+func spawnEnded(from *session) error {
+	if from.ended.Load() {
+		return fmt.Errorf("plan_spawn: session %s ended with its client (a client-owned session): no new session starts under it", from.id)
+	}
+	return nil
+}
+
 // errStopped refuses a spawn under a session stopped by the person
 // (Stop all, or its budget's Stop).
 func errStopped(id string) error {
