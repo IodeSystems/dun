@@ -224,6 +224,9 @@ type session struct {
 	pull     bool
 	next     *proto.Next
 	nextDone int64
+	// pullReadyOwed: an engine on stdio taken to pull until its Ready
+	// says whether it can (pullReady). Under actMu.
+	pullReadyOwed bool
 	// heldWake: the engine, held (proto.UpgradeHold), kept news that would
 	// have started a turn (proto.WakeHeld); the session is woken for it
 	// after the restart.
@@ -890,6 +893,9 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 				s.svc.treeStopDone(*ce)
 				continue
 			}
+			if r, ok := ev.Payload.(*proto.Ready); ok {
+				s.pullReady(eng, r.Caps) // and on to the clients
+			}
 			if n, ok := ev.Payload.(*proto.Next); ok { // dund's, not the clients' (pull.go)
 				s.nextIn(*n)
 				continue
@@ -1121,9 +1127,6 @@ func (s *session) spawnArgs(spawner grant.Grant, clamp bool) []string {
 	args = append(args, s.child.flags(s.spawnedBy)...) // a brief's child's start settings (briefchild.go)
 	s.actMu.Unlock()
 	args = append(args, "--resume", s.id)
-	if s.wantsPull() {
-		args = append(args, pullArg)
-	}
 	if s.persist {
 		args = append(args, "--persist")
 	}
@@ -1315,7 +1318,7 @@ func (s *session) write(c proto.Command) error {
 	c.CID, c.Session = "", "" // the engine's own frames carry neither
 	s.actMu.Lock()
 	if !s.pull {
-		c.WorkItem = "" // a push engine reads commands, not items
+		c.WorkItem = "" // a push engine reads commands, not items. Remove after v0.27.x (with planGate's push ids)
 	}
 	s.actMu.Unlock()
 	b, err := json.Marshal(c)

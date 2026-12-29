@@ -1097,7 +1097,7 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		}
 		// A message with images held during the last turn starts the next.
 		if msg, ok := h.Gate().TakeHeld(); ok {
-			turn(ctx, h, em, msg.Text, protoImages(msg.Images))
+			turn(harness.WithItem(ctx, msg.Item), h, em, msg.Text, protoImages(msg.Images))
 			autoContinue = true
 			continue
 		}
@@ -1118,11 +1118,6 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		// Nothing to run: a stopped /until run that has settled with its plan
 		// done drops its conditions (until.go).
 		untilSettledStep(ctx, h, em)
-		// pull: a work item that starts no turn is committed now, and
-		// the engine asks for its next work (pull.go).
-		if enginePull.inFlight() {
-			h.QuietItems()
-		}
 		if users == nil { // input is done; finish the background work, then leave
 			if more, why := drainStep(ctx, h, em); !more {
 				ex := &proto.Exit{Reason: why}
@@ -1431,6 +1426,10 @@ func holdWakes(h *harness.Harness, em *emitter) {
 // succeeded — NOT whether the engine should stop. A failed turn never ends the
 // session: the conversation is on disk and the next message picks up from it.
 func turn(ctx context.Context, h *harness.Harness, em *emitter, task string, imgs []proto.Image) bool {
+	// pull: the turn's own item is done when the turn is, written or not
+	// (images refused, a vision path that writes no entry, a failure):
+	// committed then unless something still carries it (harness items.go).
+	defer h.CommitLoose(harness.ItemOf(ctx))
 	// Known to be refused (no vision, nothing to describe the images): the
 	// message goes back to the user before it is shown as sent.
 	if len(imgs) > 0 {

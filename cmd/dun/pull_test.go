@@ -15,6 +15,7 @@ import (
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // pullRig is an engine on pull over pipes, on the session file in home:
@@ -240,4 +241,88 @@ func TestPull_AQuietItemIsCommittedAtOnce(t *testing.T) {
 	if ids, _ := recordItems(home); calls != 0 || fmt.Sprint(ids) != "[w3]" {
 		t.Fatalf("model calls %d, ledger %v: want none, [w3]", calls, ids)
 	}
+}
+
+// pullerRig is a puller on its own: its Nexts on a channel, no harness.
+func pullerRig(t *testing.T) (*puller, <-chan proto.Next) {
+	t.Helper()
+	p := newPuller()
+	ch := make(chan proto.Next, 16)
+	p.emit = func(v any) {
+		if n, ok := v.(*proto.Next); ok {
+			ch <- *n
+		}
+	}
+	p.on.Store(true)
+	return p, ch
+}
+
+func nextOf(t *testing.T, ch <-chan proto.Next, what string) proto.Next {
+	t.Helper()
+	select {
+	case n := <-ch:
+		return n
+	case <-testwait.After(t):
+		t.Fatalf("no Next: %s", what)
+		return proto.Next{}
+	}
+}
+
+// A turn that took item X and then waits on a question gives its slot
+// back (Next wait) though X is not written yet: the slot another session
+// needs to answer the question is free. When the wait ends without the
+// person (a timeout), it asks for its slot (own_wake); dund hands X again
+// as its head, and that is the slot, not a second X.
+func TestPuller_AQuestionsWaitGivesTheSlotBack(t *testing.T) {
+	p, ch := pullerRig(t)
+	p.at(true)
+	nextOf(t, ch, "the idle one")
+	p.at(false)
+	if !p.take("X") {
+		t.Fatal("X dropped")
+	}
+	p.turnRuns(true)
+	done := p.waitsOnQuestion(context.Background())
+	if n := nextOf(t, ch, "the wait's"); !n.Wait || n.OwnWake || n.Mid {
+		t.Fatalf("the wait's Next: %+v", n)
+	}
+	back := make(chan struct{})
+	go func() { done(); close(back) }()
+	if n := nextOf(t, ch, "for its slot after the wait"); !n.OwnWake || n.Wait {
+		t.Fatalf("after the wait: %+v", n)
+	}
+	if p.take("X") {
+		t.Fatal("X handed again ran again")
+	}
+	select {
+	case <-back:
+	case <-testwait.After(t):
+		t.Fatal("the turn did not get its slot back")
+	}
+}
+
+// An item committed inside a turn asks for the next one (Mid): one queued
+// after dund's answer and before dund saw the turn running got no due.
+func TestPuller_ACommitInATurnAsksMid(t *testing.T) {
+	p, ch := pullerRig(t)
+	p.at(true)
+	nextOf(t, ch, "the idle one")
+	p.at(false)
+	p.take("X")
+	p.turnRuns(true)
+	p.committed([]string{"X"})
+	if n := nextOf(t, ch, "the Mid one"); !n.Mid || n.Last != "X" {
+		t.Fatalf("after the commit: %+v", n)
+	}
+}
+
+// An item whose turn writes no entry (an image that cannot be read) is
+// committed at the turn's end: it does not stay in flight, holding the
+// slot and every later Next.
+func TestPull_AnItemWhoseTurnWritesNothingIsCommitted(t *testing.T) {
+	home := t.TempDir()
+	g := newPullRig(t, home, &recordingRunner{})
+	g.next("the first Next", anyNext)
+	g.item("w5", &proto.User{Content: "see this", Images: []proto.Image{{Path: filepath.Join(home, "none.png"), Label: "a"}}})
+	g.next("the Next naming w5", func(n map[string]any) bool { return n["last"] == "w5" })
 }

@@ -7,7 +7,8 @@ package harness
 // The transcript is the model's context: a fold, a recap, a drop or an edit
 // in place rewrites it. The record is what entered the store, in the order
 // it entered: one line per entry, the transcript's bytes for it
-// (encodeLocked), appended when the entry enters (enterLocked) and never
+// (encodeLocked), appended when the entry enters (enterLocked,
+// enterAppendLocked: after the transcript's line) and never
 // rewritten. An edit in place (rehead, clip, setText) does not touch it: it
 // keeps what the person saw live. Mark lines say what is not an entry:
 //
@@ -272,24 +273,52 @@ func (r *sessionRecord) rotate() {
 	}
 }
 
-// enterLocked is the one way an entry enters the store's files: its line
+// enterLocked is the one way an entry enters the record: its line
 // (encodeLocked) is appended to the record, and returned for the
-// transcript's append. Every path that adds to entries calls it: Append,
-// publish, appendSilent, recap, Compact (its marker), reRoot (its marker).
-// nil for a store with no file. Caller holds mu.
+// transcript's rewrite. recap, Compact (its marker) and reRoot (its
+// marker) call it; Append, publish and appendSilent call
+// enterAppendLocked. nil for a store with no file. Caller holds mu.
 func (s *sessionStore) enterLocked(e agent.Entry, items ...string) []byte {
+	line := s.lineLocked(e)
+	s.recordLocked(line, items)
+	return line
+}
+
+// enterAppendLocked is enterLocked for an entry appended to the end
+// (Append, publish, appendSilent): the transcript's line first, then the
+// record's with its work items, so a crash between the two writes runs an
+// item again rather than losing it (items.go). Caller holds mu.
+func (s *sessionStore) enterAppendLocked(e agent.Entry, items ...string) {
+	line := s.lineLocked(e)
+	s.appendLocked(line)
+	if betweenWrites != nil {
+		betweenWrites()
+	}
+	s.recordLocked(line, items)
+}
+
+// betweenWrites, set by a test, runs between an entry's transcript line
+// and its record line: where a crash is the worst.
+var betweenWrites func()
+
+// lineLocked is e's line as the files hold it; nil for a store with no
+// file. Caller holds mu.
+func (s *sessionStore) lineLocked(e agent.Entry) []byte {
 	if s.path == "" {
-		s.noteItemsLocked(items)
 		return nil
 	}
 	var b bytes.Buffer
 	s.encodeLocked(json.NewEncoder(&b), e)
-	line := b.Bytes()
-	if s.rec != nil {
+	return b.Bytes()
+}
+
+// recordLocked appends line to the record with items, and notes them in
+// the ledger. Caller holds mu.
+func (s *sessionStore) recordLocked(line []byte, items []string) {
+	if line != nil && s.rec != nil {
 		s.rec.write(withItems(bytes.TrimSuffix(line, []byte("\n")), items))
 	}
 	s.noteItemsLocked(items)
-	return line
 }
 
 // markLocked appends a mark to the record. Caller holds mu.

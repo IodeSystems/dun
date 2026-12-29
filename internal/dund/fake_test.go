@@ -32,8 +32,8 @@ type fakeSpawner struct {
 	// oldTmp: its engines' ready lists no proto.CapPrivateTmp, as an
 	// engine before v0.27 (gatejobs.go).
 	oldTmp atomic.Bool
-	// pull: its engines pull when started to (pullArg), as cmd/dun's do;
-	// off, they are older ones, on the push path. busy counts the ones
+	// pull: its engines list proto.CapPull and pull once dund says
+	// NextOn, as cmd/dun's do; off, they are older ones, on the push path. busy counts the ones
 	// working now (from an answer to their next Next), mostBusy the most.
 	pull atomic.Bool
 	// crashAfterCommit: a pulling engine exits right after it commits an
@@ -149,7 +149,7 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	gate, written := f.gate, f.written
 	f.mu.Unlock()
 	e := &fakeEngine{done: make(chan struct{}), sp: f, resumed: resumed, ready: ready, counted: resumed, gate: gate, oldTmp: f.oldTmp.Load(),
-		pull: slices.Contains(args, pullArg) && f.pull.Load()}
+		canPull: f.pull.Load()}
 	if f.pidBase > 0 {
 		e.pid = f.pidBase + int(n)
 	}
@@ -246,17 +246,22 @@ type fakeEngine struct {
 	gate    chan struct{}
 	pid     int        // its process id (pider); 0 none
 	emitMu  sync.Mutex // a held peer turn emits off the input loop
-	// pull: it pulls its work, as cmd/dun pull.go does (pullIn,
-	// pullAfter): a Next when idle, an item committed into its
-	// spawner's ledger for the session (the record), Last the newest.
-	pull    bool
-	pmu     sync.Mutex
-	seq     int64
-	read    int64
-	asked   bool
-	own     bool        // a turn of its own waits for the grant
-	flight  string      // an item taken, not committed
-	working atomic.Bool // counted in sp.busy
+	// canPull: its Ready lists proto.CapPull. pull: dund said NextOn; it
+	// pulls its work, as cmd/dun pull.go does (pullIn, pullAfter): a
+	// Next when idle, a Wait one on a question, an item committed into
+	// its spawner's ledger for the session (the record), Last the newest.
+	// An item taken mid-turn is committed at the turn's end (a tool
+	// result carries it). Input loop only, but for pmu's.
+	canPull, pull bool
+	pmu           sync.Mutex
+	seq           int64
+	read          int64
+	asked         bool
+	own           bool        // a turn of its own waits for the grant
+	flight        string      // an item taken, not committed
+	inTurn        bool        // a turn ran when the command came (pullIn)
+	turnItems     []string    // taken mid-turn: committed at its end
+	working       atomic.Bool // counted in sp.busy
 }
 
 // work notes it working (an answer read) or not (its Next sent).
@@ -273,10 +278,11 @@ func (e *fakeEngine) work(on bool) {
 	}
 }
 
-// next sends a Next (mid: for the running turn); none while an item is
-// in flight. pmu held.
-func (e *fakeEngine) next(enc *json.Encoder, id string, mid bool) {
-	if e.flight != "" {
+// next sends a Next (mid: for the running turn; wait: its turn waits on
+// a question); none while an item is in flight, but a Wait. pmu held.
+func (e *fakeEngine) next(enc *json.Encoder, id string, mid bool, wait ...bool) {
+	w := len(wait) > 0 && wait[0]
+	if e.flight != "" && !w {
 		return
 	}
 	e.seq++
@@ -284,7 +290,7 @@ func (e *fakeEngine) next(enc *json.Encoder, id string, mid bool) {
 		e.asked = true
 		e.work(false)
 	}
-	e.emit(enc, &proto.Next{Seq: e.seq, Prev: e.read, Last: e.sp.lastItem(id), Mid: mid, OwnWake: e.own && !mid})
+	e.emit(enc, &proto.Next{Seq: e.seq, Prev: e.read, Last: e.sp.lastItem(id), Mid: mid, OwnWake: e.own && !mid && !w, Wait: w})
 }
 
 // answered: dund's answer read (pmu held).
@@ -292,12 +298,26 @@ func (e *fakeEngine) answered() { e.read, e.asked = e.seq, false }
 
 // pullIn reads c's pull side before it is handled: handled true for
 // dund's Next answer that is no item, or an item its ledger has.
-func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow bool) bool {
+func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow, asking bool) bool {
+	if ctl, ok := c.Payload.(*proto.ControlCmd); ok && ctl.ID == proto.NextCtl && ctl.Action == proto.NextOn && e.canPull {
+		e.pmu.Lock()
+		defer e.pmu.Unlock()
+		e.pull = true
+		e.sp.record("pull on " + id)
+		switch {
+		case asking:
+			e.next(enc, id, false, true)
+		case !slow:
+			e.next(enc, id, false)
+		}
+		return true
+	}
 	if !e.pull {
 		return false
 	}
 	e.pmu.Lock()
 	defer e.pmu.Unlock()
+	e.inTurn = slow
 	if ctl, ok := c.Payload.(*proto.ControlCmd); ok && ctl.ID == proto.NextCtl {
 		switch ctl.Action {
 		case proto.NextDue:
@@ -315,6 +335,9 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow 
 			e.next(enc, id, false)
 		case proto.NextNone:
 			e.answered()
+			if asking { // the answer to a Mid Next sent before its Wait
+				e.next(enc, id, false, true)
+			}
 		}
 		return true
 	}
@@ -340,6 +363,9 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow 
 			}
 			return true
 		}
+		if e.flight == c.WorkItem { // in flight across a question: the slot back
+			return true
+		}
 		e.flight = c.WorkItem
 	}
 	return false
@@ -354,12 +380,20 @@ func (e *fakeEngine) pullAfter(enc *json.Encoder, id string, c proto.Command, bu
 	}
 	e.pmu.Lock()
 	defer e.pmu.Unlock()
-	if c.WorkItem != "" && !later {
+	if c.WorkItem != "" && !later && e.inTurn && busy {
+		e.turnItems = append(e.turnItems, c.WorkItem) // the turn's: written as it goes on
+	} else if c.WorkItem != "" && !later {
 		e.sp.commit(id, c.WorkItem)
 		e.flight = ""
 		if e.sp.crashAfterCommit.Load() {
 			return true
 		}
+	}
+	if !busy && len(e.turnItems) > 0 { // the turn ended: what it took is written
+		for _, it := range e.turnItems {
+			e.sp.commit(id, it)
+		}
+		e.turnItems, e.flight = nil, ""
 	}
 	if own && !e.working.Load() {
 		e.own = true
@@ -370,7 +404,10 @@ func (e *fakeEngine) pullAfter(enc *json.Encoder, id string, c proto.Command, bu
 		e.emit(enc, &proto.Message{Role: "assistant", Content: "own turn"})
 		e.emit(enc, &proto.Done{})
 	}
-	if (!busy || asking) && !e.asked {
+	switch {
+	case asking && (!e.asked || c.WorkItem != ""):
+		e.next(enc, id, false, true)
+	case !busy && !e.asked:
 		e.next(enc, id, false)
 	}
 	return false
@@ -388,9 +425,6 @@ func (e *fakeEngine) commitLater(enc *json.Encoder, id, item string) {
 }
 
 func (e *fakeEngine) PID() int { return e.pid }
-
-// Pull: it pulls (dund's enginePulls).
-func (e *fakeEngine) Pull() bool { return e.pull }
 
 func (e *fakeEngine) emit(enc *json.Encoder, p any) {
 	ev := proto.NewEvent(p)
@@ -411,7 +445,7 @@ func (e *fakeEngine) run(id string) {
 	if !e.oldTmp {
 		caps = []string{proto.CapPrivateTmp}
 	}
-	if e.pull {
+	if e.canPull {
 		caps = append(caps, proto.CapPull)
 	}
 	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, Caps: caps})
@@ -429,17 +463,12 @@ func (e *fakeEngine) run(id string) {
 		e.emit(enc, &proto.Ask{AskID: a, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 		slow, asking, replayAsk = true, true, a
 	}
-	if e.pull && !slow {
-		e.pmu.Lock()
-		e.next(enc, id, false)
-		e.pmu.Unlock()
-	}
 	for sc.Scan() {
 		var c proto.Command
 		if json.Unmarshal(sc.Bytes(), &c) != nil {
 			continue
 		}
-		if e.pullIn(enc, id, c, slow) {
+		if e.pullIn(enc, id, c, slow, asking) {
 			continue
 		}
 		later, own := false, false
@@ -671,6 +700,10 @@ func (e *fakeEngine) run(id string) {
 				slow = false
 				e.emit(enc, &proto.Message{Role: "assistant", Content: "finished"})
 				e.emit(enc, &proto.Done{})
+			}
+			if p.ID == "askup" && slow && !asking { // the running turn calls ask_user
+				e.emit(enc, &proto.Ask{Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
+				asking = true
 			}
 			if p.ID == "until" && e.sp.untilRuns.Load() { // a run under way, as /until plan starts one
 				e.emit(enc, &proto.Until{Running: p.Action != "off"})

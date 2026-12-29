@@ -19,28 +19,13 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
-// pullArg is the engine flag that turns pull on (cmd/dun pull.go).
-const pullArg = "--pull"
-
-// wantsPull: this session's engine is started on pull: a spawned session
-// whose engine dund runs (not a client's). Called with mu held.
+// wantsPull: this session's engine is to pull: a spawned session whose
+// engine dund runs (not a client's). Called with mu held.
 func (s *session) wantsPull() bool {
 	s.actMu.Lock()
 	spawned := s.spawnedBy != ""
 	s.actMu.Unlock()
 	return spawned && s.clientEng == nil
-}
-
-// pullEngine is an engine that says whether its pull is on (a linked
-// one: its hello's caps and the resume). Another is on pull as started.
-type pullEngine interface{ Pull() bool }
-
-// enginePulls is whether eng pulls; asked: it was started with pullArg.
-func enginePulls(eng Engine, asked bool) bool {
-	if p, ok := eng.(pullEngine); ok {
-		return p.Pull()
-	}
-	return asked
 }
 
 // pulls: this session's engine pulls, or (none running) would.
@@ -106,7 +91,7 @@ func (s *Service) pullOffer(ses *session) {
 	}
 	ses.mu.Unlock()
 	if pending {
-		s.answerNext(ses, false)
+		s.answerNext(ses)
 	}
 }
 
@@ -129,15 +114,15 @@ func (ses *session) nextIn(n proto.Next) {
 		}
 	}
 	if !stale {
-		s.answerNext(ses, true)
+		s.answerNext(ses)
 	}
 }
 
 // answerNext answers ses's pending Next when it can: Mid at once; else
 // with a slot (the queue's, or none outside the queue) and work (an item,
-// or own_wake's grant), not paused. fromNext: the Next just came; one not
-// answered now ends the slot it rode.
-func (s *Service) answerNext(ses *session, fromNext bool) {
+// or own_wake's grant), not paused. A Wait (a turn on a question) gets
+// nothing. One not answered now ends the slot it rode, if it holds one.
+func (s *Service) answerNext(ses *session) {
 	s.pullIDs(ses)
 	ses.mu.Lock()
 	holds := s.plans.Holds(ses.id) // the queue's before actMu (planslots.go)
@@ -150,7 +135,8 @@ func (s *Service) answerNext(ses *session, fromNext bool) {
 	}
 	paused := ses.spend.Paused != ""
 	inQ := ses.inQueue()
-	want := (len(ses.queued) > 0 || n.OwnWake) && !paused // paused: it waits on the person, not a slot
+	// paused: it waits on the person, not a slot; a Wait: on a question.
+	want := (len(ses.queued) > 0 || n.OwnWake) && !paused && !n.Wait
 	held := inQ && holds
 	var c *proto.Command
 	switch {
@@ -180,8 +166,11 @@ func (s *Service) answerNext(ses *session, fromNext bool) {
 	if c != nil || n.Mid || !inQ {
 		return
 	}
-	if held && fromNext {
-		s.plans.Held(ses.id, false, want) // its slot goes back; with work owed it waits again
+	if held {
+		// Its slot goes back; with work owed it waits again. Not only for
+		// a Next just come: the queue's choice that this answers nothing
+		// (it was paused meanwhile) leaves no slot held.
+		s.plans.Held(ses.id, false, want)
 		return
 	}
 	if want && !held {
@@ -236,15 +225,28 @@ func (ses *session) pullPerson(c proto.Command) {
 	}
 }
 
-// pullAnswerSoon runs pullAnswerAll off the caller, one pass per burst of
-// asks: an ask while a pass waits to start joins it.
+// pullAnswerSoon runs pullAnswerAll off the caller, one pass at a time:
+// asks while a pass runs make one more pass after it, however many.
 func (s *Service) pullAnswerSoon() {
-	if s.pullAsked.Swap(true) {
+	s.pullMu.Lock()
+	if s.pullRunning {
+		s.pullAgain = true
+		s.pullMu.Unlock()
 		return
 	}
+	s.pullRunning = true
+	s.pullMu.Unlock()
 	s.bg.Go(func() {
-		for s.pullAsked.Swap(false) {
+		for {
 			s.pullAnswerAll()
+			s.pullMu.Lock()
+			if !s.pullAgain {
+				s.pullRunning = false
+				s.pullMu.Unlock()
+				return
+			}
+			s.pullAgain = false
+			s.pullMu.Unlock()
 		}
 	})
 }
@@ -257,7 +259,7 @@ func (s *Service) pullAnswerAll() {
 		pending := ses.pull && ses.next != nil
 		ses.actMu.Unlock()
 		if pending {
-			s.answerNext(ses, false)
+			s.answerNext(ses)
 		}
 	}
 }
@@ -271,13 +273,57 @@ func (ses *session) pullSettled() bool {
 	return len(ses.queued) == 0 || ses.spend.Paused != ""
 }
 
-// setPull notes whether eng, this session's engine now, pulls; its Next
-// state starts over (mu held).
+// setPull decides pull for eng, this session's engine now; its Next
+// state starts over (mu held). Pull is negotiated by caps, never a flag
+// (an older engine refuses an unknown flag and exits): one on the link
+// says CapPull in its hello, and dund turns it on now (NextOn); one on
+// stdio says it in its Ready, read later (pullReady), and is taken to
+// pull until then, so nothing is pushed to it meanwhile.
 func (s *session) setPull(eng Engine) {
-	on := enginePulls(eng, s.wantsPull())
+	want := s.wantsPull()
+	le, linked := eng.(*linkEngine)
+	on := want && (!linked || proto.HasCap(le.hello.Caps, proto.CapPull))
 	s.actMu.Lock()
 	s.pull, s.next, s.nextDone = on, nil, 0
+	s.pullReadyOwed = on && !linked
 	s.actMu.Unlock()
+	if on && linked {
+		s.pullOn()
+	}
+}
+
+// pullOn tells the engine to pull (mu held).
+func (s *session) pullOn() {
+	if err := s.write(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn})); err != nil {
+		log.Printf("dund: session %s: pull on: %v", s.id, err)
+	}
+}
+
+// pullReady is an engine on stdio's Ready: with CapPull it is told to
+// pull; without, it is an older engine, on push, and what waited for its
+// Next is pushed. On the event reader: it takes no mu (a write under mu
+// waits on the engine, which waits on this reader); the word goes off it.
+func (s *session) pullReady(eng Engine, caps []string) {
+	s.actMu.Lock()
+	owed := s.pullReadyOwed
+	s.pullReadyOwed = false
+	on := owed && proto.HasCap(caps, proto.CapPull)
+	if owed && !on {
+		s.pull, s.next = false, nil
+	}
+	s.actMu.Unlock()
+	switch {
+	case on:
+		s.svc.bg.Go(func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.eng == eng {
+				s.pullOn()
+			}
+		})
+	case owed:
+		s.svc.bg.Go(s.flushQueued) // Remove after v0.27.x: an engine with no CapPull
+	}
 }
 
 // discussionStart sends a discussion's first commands: its engine starts
@@ -287,8 +333,5 @@ func (s *Service) discussionStart(ses *session) {
 		s.pullOffer(ses)
 		return
 	}
-	ses.flushQueued()
+	ses.flushQueued() // Remove after v0.27.x: an engine with no CapPull
 }
-
-// Pull: the resume turned the engine's pull on (its hello listed it).
-func (e *linkEngine) Pull() bool { return e.pull }

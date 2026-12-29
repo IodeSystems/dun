@@ -303,6 +303,9 @@ func (l *fakeLink) serve(c net.Conn) {
 	first := max(l.first, l.acked+1)
 	h := proto.LinkHello{Type: proto.LinkHelloType, Link: proto.LinkVersion, Proto: l.proto, Version: l.version,
 		Pid: l.pid, Session: l.session, Seq: seq, Acked: l.acked, First: first, Shared: l.shared}
+	if l.eng.canPull {
+		h.Caps = []string{proto.CapPull}
+	}
 	l.mu.Unlock()
 	b, _ := json.Marshal(h)
 	if _, err := c.Write(append(b, '\n')); err != nil {

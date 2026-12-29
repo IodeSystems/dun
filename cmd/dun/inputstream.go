@@ -511,7 +511,7 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 				continue
 			}
 			if !enginePull.on.Load() {
-				ev.WorkItem = "" // push: an item is a command
+				ev.WorkItem = "" // push: an item is a command. Remove after v0.27.x: a dund that never says NextOn
 			}
 			if ev.WorkItem != "" {
 				if !enginePull.take(ev.WorkItem) {

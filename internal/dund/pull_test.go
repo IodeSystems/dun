@@ -616,3 +616,121 @@ func TestSubject_ADiscussionOpensNoDiscussion(t *testing.T) {
 		t.Fatalf("a discussion's discussion: %+v", r)
 	}
 }
+
+// One slot, root → P → C. C's turn waits on a question (Next wait): its
+// slot goes back and dund hands it nothing, not X queued for it, so P
+// runs (P answers C's question in the real flow). X goes to C after.
+func TestPull_AQuestionsWaitGivesTheSlotToItsParent(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	p := idle(t, svc, sp, root, "parent")[0]
+	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "ask"}).ID
+	testwait.Until(t, "C asks", 0, func() bool { return briefStarted(sp, c, "ask") })
+	testwait.Until(t, "C's slot back", 0, func() bool { return !svc.plans.Holds(c) })
+	reportTo(t, svc, c, "x for c")
+	reportTo(t, svc, p.id, "your child asks")
+	testwait.Until(t, "P runs", 0, func() bool { return reads(t, svc, p.id, "your child asks") == 1 })
+	if reads(t, svc, c, "x for c") != 0 {
+		t.Fatal("C was handed X while it waited on its question")
+	}
+	cs, _ := svc.Get(alice, c)
+	if err := cs.sendPerson(proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "C reads X", 0, func() bool { return reads(t, svc, c, "x for c") == 1 })
+}
+
+// The same, with X taken mid-turn before the question (its Mid Next):
+// the Wait goes with X in flight, P runs, and X is committed once, when
+// C's turn goes on.
+func TestPull_AQuestionsWaitWithAnItemInFlight(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	sp.peerTurns.Store(false) // X rides C's turn
+	p := idle(t, svc, sp, root, "parent")[0]
+	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "slow"}).ID
+	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "slow") })
+	reportTo(t, svc, c, "x for c")
+	waitRecord(t, sp, "peer "+c+": from ") // taken mid-turn
+	cs, _ := svc.Get(alice, c)
+	if err := cs.sendIfRunning(proto.NewCommand("", &proto.ControlCmd{ID: "askup"})); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "C's slot back", 0, func() bool { return !svc.plans.Holds(c) })
+	sp.peerTurns.Store(true)
+	reportTo(t, svc, p.id, "your child asks")
+	testwait.Until(t, "P runs", 0, func() bool { return reads(t, svc, p.id, "your child asks") == 1 })
+	if err := cs.sendPerson(proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "X committed", 0, func() bool { return len(sp.items(c)) == 2 })
+	testwait.Never(t, "X handed again", 100*time.Millisecond, func() bool { return countRec(sp, "peer "+c+": from ") > 1 })
+}
+
+// The queue chooses A, and A is paused before its answer: answerNext
+// answers nothing, and the slot goes back (no held mark stays).
+func TestPull_AChoiceForAPausedOwnerLeavesNoSlot(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	a := idle(t, svc, sp, root, "one")[0]
+	reportTo(t, svc, a.id, "for later") // queued for a; a's Next waits
+	testwait.Until(t, "the report handed", 0, func() bool { return reads(t, svc, a.id, "for later") == 1 })
+	testwait.Until(t, "a idle", 0, func() bool { return !svc.plans.Holds(a.id) })
+	svc.plans.Take(a.id) // the queue's choice
+	a.actMu.Lock()
+	a.spend.Paused = plansvc.PausedBudget
+	a.actMu.Unlock()
+	if err := (planHost{svc}).StartOwner(a.id); err != nil {
+		t.Fatal(err)
+	}
+	if svc.plans.Holds(a.id) {
+		t.Fatalf("a paused owner kept the slot: %s", svc.plans)
+	}
+}
+
+// An upgrade's restart adopts owner A mid-turn: A holds its slot (Held
+// at the adoption), so B, which waited, starts only once A's turn is over
+// and its Next gives the slot back.
+func TestPull_AnAdoptedWorkingOwnerHoldsItsSlot(t *testing.T) {
+	fastUpgrade(t)
+	briefCaps(t, 1, 0)
+	dir := t.TempDir()
+	sp := newLinkSpawner(t, engDir(t))
+	sp.pull.Store(true)
+	sp.peerTurns.Store(true)
+	svc, err := New(dir, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	rid, _ := svc.Create(alice, t.TempDir(), nil, "")
+	root, _ := svc.Get(alice, rid)
+	a := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow"}).ID
+	testwait.Until(t, "A's turn", 0, func() bool { return briefStarted(sp.fakeSpawner, a, "slow") })
+	b := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"}).ID
+	if !svc.plans.Queued(b) {
+		t.Fatalf("B does not wait: %s", svc.plans)
+	}
+	if err := svc.RequestUpgrade("/x/dun", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-svc.UpgradeReady():
+	case <-testwait.After(t):
+		t.Fatalf("the upgrade waits for %v", svc.Waiting())
+	}
+	svc.Detach()
+	sp2 := sp.next() // B's engine starts on it
+	sp2.pull.Store(true)
+	sp2.peerTurns.Store(true)
+	svc2, err := New(dir, sp2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc2.Close)
+	if !svc2.plans.Holds(a) {
+		t.Fatalf("the adopted owner holds no slot: %s", svc2.plans)
+	}
+	testwait.Never(t, "B started beside A", 100*time.Millisecond, func() bool {
+		return briefStarted(sp2.fakeSpawner, b, "two")
+	})
+	finish(t, svc2, a)
+	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp2.fakeSpawner, b, "two") })
+}

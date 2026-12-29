@@ -15042,8 +15042,14 @@ numbers: test-times.md "The smoke's time".
 - **The ledger is the conversation.** An item's id rides the record line
   of the entry it became, in the same write. dund drops the item when a
   Next names it. At least once across a crash, once after a commit.
-- **Push stays for an older engine.** Negotiated per attach
-  (`proto.CapPull`, `LinkResume.Pull`); dev's push path is unchanged.
+- **Push stays for an older engine.** Negotiated per attach by caps:
+  `proto.CapPull` in the hello or Ready, then dund's control `next on`.
+  Never a flag: an older engine refuses one and exits. dev's push path is
+  unchanged.
+- **A rollback to an older dund runs an item twice, at most one a
+  session:** the item a pull engine committed and whose Next the newer
+  dund never read is still in the registry's queue, and the older dund
+  pushes it.
 - Note: docs/notes/work-queue-pull.md. Graph: docs/graphs/work-queue.yaml.
 - **A quiet item commits when the engine queues it.** It runs no turn, so
   its slot ends at the next Next; it waits in the harness queue for a

@@ -31,7 +31,7 @@ nodes:
     status: added
     group: "The engine"
     title: "askNext: the one call site of Next"
-    summary: "At the loop's select point with nothing to run and no item in flight: Next{own_wake, last}. On dund's next-due hint mid-turn: Next{mid, last}. Sent again on a resume that turns pull on."
+    summary: "At the loop's select point with nothing to run and no item in flight: Next{own_wake, last}. On dund's next-due hint or a commit inside a turn: Next{mid, last}. A turn blocked on a question: Next{wait}, its items in flight. Sent again when dund says next on (an attach)."
     artifacts:
       - {type: code, target: "cmd/dun/pull.go#ask", title: "ask: the one Next call site",
          relevance: "one call site keeps the engine's state in one place", implies: "no second sender of Next; a sweep for one is a bug"}
@@ -172,10 +172,10 @@ nodes:
     status: changed
     group: "dund"
     title: "Adopt and the link: pull per attach"
-    summary: "The hello lists the pull cap; dund's resume says pull; an older dund says nothing, and the engine runs its own wakes."
+    summary: "The hello (link) or Ready (stdio) lists the pull cap; dund says next on at the attach, and an adopted owner holds its slot (Held); an older dund says nothing, and the engine runs its own wakes. Never a flag."
     artifacts:
-      - {type: code, target: "internal/dund/enginelink.go#Accept", title: "Accept: pull negotiated per attach",
-         relevance: "an adopted or linked engine says its caps", implies: "a mixed fleet runs; each attach decides"}
+      - {type: code, target: "internal/dund/pull.go#setPull", title: "setPull: pull negotiated per attach, by caps",
+         relevance: "an adopted or new engine says its caps", implies: "a mixed fleet runs; each attach decides; an older binary is never handed a flag it refuses"}
     source:
       - {file: internal/dund/adopt.go, symbol: adopt}
 edges:

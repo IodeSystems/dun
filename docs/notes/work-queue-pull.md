@@ -8,11 +8,20 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
 
 ## The protocol
 
-- **Next** (`proto.Next{own_wake, mid, last}`, engine to dund), from one
-  call site: the loop's select point with nothing to run and no item in
-  flight; a turn blocked on a question (its slot ends there); dund's
-  `next-due` hint mid-turn (`mid`). `last` is the last item id committed:
-  dund pops the head when it is named. A Next not `mid` ends the slot.
+- **Next** (`proto.Next{own_wake, mid, wait, last}`, engine to dund),
+  from one call site: the loop's select point with nothing to run and no
+  item in flight; dund's `next-due` hint mid-turn, and each commit inside
+  a turn (`mid`); a turn blocked on a question (`wait`). `last` is the
+  last item id committed: dund pops the head when it is named. A Next not
+  `mid` ends the slot.
+- **A question's wait** (`wait`): dund answers it with nothing, not even
+  an item for it, and the session does not wait for a slot. Items the
+  turn took before the question stay in flight: written into the
+  conversation now they would sit between the question's call and its
+  result, the order a provider refuses. When the wait ends the turn asks
+  for its slot (`own_wake`, items in flight allowed); dund hands its head
+  item, which the engine has in flight: that is the slot, not a second
+  run. The person's answer takes a slot past the cap (Take).
 - **The answer**: one item (`work_item`) with a slot; the grant (control
   `grant`) for `own_wake`; or later, when the queue admits the owner. A
   session outside the queue (a root, a discussion) is answered at once.
@@ -20,8 +29,9 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   answer rides the turn. A hint, not a poll: exec's wait is still freed.
 - **The person's message and answer** go straight in, answer a pending
   Next, and take a slot past the cap (Take). A session's answer (an ask
-  readdressed up, askup.go) is an item: plans.running 1 with a child
-  asking its parent does not deadlock.
+  readdressed up, askup.go) is an item; a turn blocked on a question
+  holds no slot (`wait`), so plans.running 1 with a child asking its
+  parent does not deadlock.
 - **The ledger is the conversation.** The id rides the record line of the
   entry the content became (`dunItems`), in the same write; a mark line
   when it became none (a step's report sent back, a critic's verdict). The
@@ -29,19 +39,31 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
 - **Exactly once**: dund keeps the item first until a Next or a resume
   names it. A crash before the commit hands it again; after, the next
   engine's first Next names it.
-- **Slot state is Queue.held only.** decide sets it; StartOwner answers a
-  pending Next under the session's lock only while Holds; a Next ends it.
+- **Slot state is Queue.held only.** decide, Take or an attach sets it
+  (an engine adopted mid-turn holds its slot; planLoad does not queue it
+  again); StartOwner answers a pending Next under the session's lock only
+  while Holds; a Next ends it, and so does an answer of nothing to a held
+  session (paused since the queue chose it).
+- **A turn's own item is done with the turn**: committed at its end if
+  nothing carries it (an image refused, a vision path or an error that
+  writes no entry).
 - **tree_settled**: each session in the tree in Next, not own_wake, with
   nothing queued for it.
 
 ## Compatibility
 | engine \ dund | dund with pull | older dund |
 | --- | --- | --- |
-| pull cap | pull (`--pull`, the link resume's `pull`) | push; runs its own wakes |
+| pull cap | pull (control `next on`) | push; runs its own wakes |
 | no pull cap | dev's push path, unchanged | dev's push path |
 
-Per attach: Ready and the hello list `pull`; a resume with pull resends
-the pending Next. No third mode.
+Per attach: the hello (link) or Ready (stdio) lists `pull`; dund says
+`next on` (a link attach turns pull off until it does), and the engine
+resends its pending Next. Never a flag: an older engine refuses an
+unknown flag and exits, and dund can start a dun of another build: its
+engine binary is a flag's, the dun beside it or the one on PATH, probed
+for its version (dundcli engineSpawner, ProbeVersion); a client's engine
+is Create's Exe; an adopted engine may be of another build. No third
+mode.
 
 ## Round 3's hangs, gone
 Idle before ItemRead: neither exists. Re-ask racing a grant: no worker
@@ -74,3 +96,30 @@ Ready.Items, LinkHello.Items, LinkResume.WorkerHold, --worker-hold.
   (trial s2d): the reply rule had made it quiet.
 - pullAnswerAll runs one pass per burst (pullAnswerSoon): an unanswered
   Next that poked the queue started another pass, without bound.
+
+## Windows
+
+- **1, record and transcript:** the transcript's line first, then the
+  record's: a crash between them hands the item again (a duplicate the
+  next Next drops once committed), never a loss.
+- **2, a step's report committed after the join; 3, a control's item
+  committed at its handler's end:** accepted.
+- **Rollback to an older dund:** an item committed whose Next the newer
+  dund never read is pushed again, at most one a session (decisions.md).
+
+## Push only: Remove after v0.27.x
+
+Each is marked in the code. Pull's mixed-version paths, for an engine
+with no CapPull or a dund that never says `next on`:
+
+- dund planHeld: a non-owner's flush at an older engine's start; an
+  owner's flush when started another way.
+- dund planGate's push path (from its work id on); StartOwner's flush.
+- dund session.write's strip of WorkItem for a push engine.
+- dund discussionStart's flush; pullReady's flush for no CapPull.
+- plansvc decide's yield rule (push owners only) and OwnerNow.Pull.
+- dun inputstream's strip of WorkItem with pull off; pull.go mayRun with
+  pull off.
+
+Roots and client engines stay on push (not wantsPull): flushQueued,
+queueIfUpgrading and failUpgrade's push branches serve them and stay.

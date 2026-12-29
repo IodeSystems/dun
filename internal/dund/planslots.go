@@ -141,8 +141,8 @@ func (s *Service) planHeld(ses *session, on bool) {
 	}
 	ses.actMu.Unlock()
 	if !owner {
-		if on && !pull && again {
-			s.bg.Go(ses.flushQueued) // an older engine: what waited for its pull is pushed
+		if on && !pull && again { // Remove after v0.27.x: an engine with no CapPull
+			s.bg.Go(ses.flushQueued) // what waited for its pull is pushed
 		}
 		if pull && !on && again {
 			s.bg.Go(func() { s.pullOffer(ses) }) // outside the queue: what waits starts it again
@@ -150,10 +150,16 @@ func (s *Service) planHeld(ses *session, on bool) {
 		return
 	}
 	if on && pull {
-		return // its first Next asks for work; the queue's held mark is the slot
+		// The queue's held mark is the slot. Started by the queue it holds
+		// one already; adopted mid-turn after a restart it holds one now
+		// (its Next gives it back once idle), so the owners planLoad finds
+		// waiting do not start beside it past the cap.
+		s.plans.Held(ses.id, true, false)
+		return
 	}
 	if on && again {
 		// Started some other way (the person opened it): what waited goes.
+		// Remove after v0.27.x: a push owner (an engine with no CapPull).
 		s.bg.Go(ses.flushQueued)
 	}
 	if !on && !again && !paused {
@@ -175,6 +181,7 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 	if ses.pulls() {
 		return true, s.pullGate(ses, c)
 	}
+	// Remove after v0.27.x, to the end: the push path (an engine with no CapPull).
 	c.WorkItem = newWorkItem() // its own on the push path: the failed save below drops this one
 	ses.actMu.Lock()
 	if !ses.inQueue() {
@@ -296,7 +303,7 @@ func (h planHost) StartOwner(id string) error {
 		return nil
 	}
 	if ses.loaded() && ses.pulls() {
-		h.s.answerNext(ses, false) // its pending Next, if any; else its next one ends the slot
+		h.s.answerNext(ses) // its pending Next, if any; else its next one ends the slot
 		return nil
 	}
 	if err := ses.start(paused); errors.Is(err, errOwnerPaused) {
@@ -308,10 +315,10 @@ func (h planHost) StartOwner(id string) error {
 		return err
 	}
 	if ses.pulls() {
-		h.s.answerNext(ses, false) // its first Next may have come already
+		h.s.answerNext(ses) // its first Next may have come already
 		return nil
 	}
-	ses.flushQueued()
+	ses.flushQueued() // Remove after v0.27.x: a push owner
 	return nil
 }
 

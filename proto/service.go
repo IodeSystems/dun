@@ -102,6 +102,10 @@ type Next struct {
 	// Mid: a turn runs and asks for the next item dund said is due; it
 	// keeps the turn's slot.
 	Mid bool `json:"mid,omitempty"`
+	// Wait: a turn waits on a question. Its slot ends, and dund answers
+	// it with nothing: the engine sends a Next with OwnWake when the wait
+	// ends. Items it took may be in flight (not committed) meanwhile.
+	Wait bool `json:"wait,omitempty"`
 }
 
 // The answers to a Next that are no item (ControlCmd ID NextCtl).
@@ -110,6 +114,10 @@ const (
 	NextGrant = "grant" // a slot for the engine's own wake
 	NextNone  = "none"  // a Mid Next: nothing is queued
 	NextDue   = "due"   // dund has an item for the running turn: send a Mid Next
+	// NextOn turns pull on for an engine whose hello (the link) or Ready
+	// (stdio) listed CapPull; a link attach turns it off until then.
+	// Never a flag: an older engine refuses an unknown flag and exits.
+	NextOn = "on"
 )
 
 // MoveRequest is an engine asking dund to restart it on the same flags and

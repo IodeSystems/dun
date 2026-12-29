@@ -353,7 +353,7 @@ func (l *engineLink) serve(c net.Conn) {
 	l.sent = upto
 	l.cond.Broadcast()
 	l.mu.Unlock()
-	enginePull.resume(res.Pull) // after the replay: its Next follows what dund has read
+	enginePull.resume(false) // a dund's attach: push until it says pull (NextOn), after the replay
 	if onAttach != nil {
 		go onAttach()
 	}

@@ -6,14 +6,16 @@ package harness
 // write ("dunItems"), or on a mark line when it became none (CommitItems).
 // The engine drops an id the ledger has, and names the newest in its Next.
 // One write per commit: a crash before it hands the item again, after it
-// the next engine's first Next names it. The record is written before the
-// transcript, no fsync, as every entry.
+// the next engine's first Next names it. The transcript is written before
+// the record (enterAppendLocked), no fsync: a crash between them leaves
+// the entry without its id, so the item is handed and run again (a
+// duplicate), never lost.
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"time"
+	"slices"
 
 	"github.com/iodesystems/agentkit/agent"
 )
@@ -162,6 +164,18 @@ func (s *sessionStore) carryOnCall(call string, items []string) {
 	s.mu.Unlock()
 }
 
+// carries: a tool call's result to come carries work item id.
+func (s *sessionStore) carries(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ids := range s.callItems {
+		if slices.Contains(ids, id) {
+			return true
+		}
+	}
+	return false
+}
+
 // itemList is item as a list ("" none).
 func itemList(item string) []string {
 	if item == "" {
@@ -170,17 +184,25 @@ func itemList(item string) []string {
 	return []string{item}
 }
 
-// QuietItems writes the buffered news that is a work item and starts no
-// turn (a quiet notice) into the conversation now, as flushSilent does:
-// an idle pull engine commits it before it asks for more (the next turn
-// reads it, as it would have). Returns how many.
-func (h *Harness) QuietItems() int {
-	items := h.drain(func(q queued) bool { return len(q.items) > 0 && !q.policy().causesTurn })
-	for _, q := range items {
-		h.store.appendSilent(agent.Entry{
-			ID: NewMessageID(), Kind: q.policy().entryKind,
-			Tag: q.tag, Content: q.text, CreatedAt: time.Now().UnixNano(),
-		}, q.items...)
+// CommitLoose commits work item id ("" none) unless it is committed or
+// something carries it still: a queued message, or a tool call's result
+// to come. A turn's own item, at the turn's end.
+func (h *Harness) CommitLoose(id string) {
+	if id == "" || h.ItemCommitted(id) || h.itemCarried(id) {
+		return
 	}
-	return len(items)
+	h.CommitItems(id)
+}
+
+// itemCarried: a queued message or a call's result to come carries id.
+func (h *Harness) itemCarried(id string) bool {
+	h.noteMu.Lock()
+	for _, q := range h.queue {
+		if slices.Contains(q.items, id) {
+			h.noteMu.Unlock()
+			return true
+		}
+	}
+	h.noteMu.Unlock()
+	return h.store.carries(id)
 }

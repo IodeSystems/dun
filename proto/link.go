@@ -42,8 +42,10 @@ const CapPrivateTmp = "private-tmp"
 // CapPull is the capability of an engine that pulls its work (Next;
 // docs/sessions.md "The queue"): its own turns wait for dund's grant, and
 // it dedups dund's work items against its record. dund turns it on per
-// attach (--pull, LinkResume.Pull); without it the engine is on the push
-// path, as an older one.
+// attach by ControlCmd NextCtl NextOn, read from the hello's caps (the
+// link) or the Ready's (stdio); never a flag, which an older engine
+// refuses. Without it, or on a dund that never says NextOn, the engine is
+// on the push path, as an older one.
 const CapPull = "pull"
 
 // HasCap: caps lists c.
@@ -58,10 +60,6 @@ type LinkResume struct {
 	// Token is EngineInfo.Token: without it the engine closes the
 	// connection, and the link stays free.
 	Token string `json:"token"`
-	// Pull turns the engine's pull on for this connection (CapPull): it
-	// sends its pending Next again. An older dund never sets it: the
-	// engine runs its own wakes.
-	Pull bool `json:"pull,omitempty"`
 }
 
 // LinkAck says dund took every event to Seq: the engine drops them.

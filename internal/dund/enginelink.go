@@ -92,7 +92,6 @@ var adoptProc = func(pid int) proc { return pidProc{pid} }
 // linkEngine is an Engine over the link: commands go out on the socket,
 // events come in seq-numbered and are handed on as plain lines (Stdout).
 type linkEngine struct {
-	pull  bool // the resume turned its pull on (pull.go)
 	pid   int
 	proc  proc
 	conn  net.Conn
@@ -123,9 +122,8 @@ func (e *linkEngine) PID() int { return e.pid }
 // reading once the engine took it: errLinkBusy when another dund is
 // attached.
 func newLinkEngine(conn net.Conn, sc *bufio.Scanner, hello proto.LinkHello, p proc, res proto.LinkResume) (*linkEngine, error) {
-	res.Pull = res.Pull && proto.HasCap(hello.Caps, proto.CapPull) // an older engine is on push
 	e := &linkEngine{pid: hello.Pid, proc: p, conn: conn, hello: hello, readDone: make(chan struct{}),
-		acked: res.After, delivered: res.After, pull: res.Pull}
+		acked: res.After, delivered: res.After}
 	e.out, e.outW = io.Pipe()
 	res.Type = proto.LinkResumeType
 	if err := e.writeJSON(res); err != nil {
@@ -322,7 +320,7 @@ func dialLink(sock string, timeout time.Duration) (net.Conn, *bufio.Scanner, pro
 
 // connectNew dials a new engine's socket until it listens or exits; the
 // token is in <pid>.json beside the socket, written before it listens.
-func connectNew(sock string, p *cmdProc, logPath string, pull bool) (*linkEngine, error) {
+func connectNew(sock string, p *cmdProc, logPath string) (*linkEngine, error) {
 	deadline := time.Now().Add(linkDialWait)
 	delay := 5 * time.Millisecond
 	for {
@@ -339,7 +337,7 @@ func connectNew(sock string, p *cmdProc, logPath string, pull bool) (*linkEngine
 				p.kill()
 				return nil, fmt.Errorf("engine link: %w", ierr)
 			}
-			e, err := newLinkEngine(c, sc, h, p, proto.LinkResume{After: 0, Token: info.Token, Pull: pull})
+			e, err := newLinkEngine(c, sc, h, p, proto.LinkResume{After: 0, Token: info.Token})
 			if err != nil {
 				c.Close()
 				p.kill()
@@ -396,7 +394,7 @@ func (s ExecSpawner) spawnLinked(workspace string, args []string) (Engine, error
 	if os.Rename(logf.Name(), logPath) != nil {
 		logPath = logf.Name()
 	}
-	return connectNew(filepath.Join(dir, strconv.Itoa(pid)+".sock"), startProc(cmd), logPath, slices.Contains(args, pullArg))
+	return connectNew(filepath.Join(dir, strconv.Itoa(pid)+".sock"), startProc(cmd), logPath)
 }
 
 // linkedCommand is the command a linked engine starts with: dun --engine
@@ -466,11 +464,11 @@ type Adoption struct {
 // first. "Busy" right after a restart is usually the last dund's
 // connection, which the engine has not seen close yet (an in-place exec is
 // quick): it is dialed again for adoptDial.
-func (a *Adoption) Accept(pull bool) (Engine, error) {
+func (a *Adoption) Accept() (Engine, error) {
 	deadline := time.Now().Add(adoptDial)
 	for {
 		e, err := newLinkEngine(a.conn, a.sc, a.Hello, adoptProc(a.Hello.Pid),
-			proto.LinkResume{After: a.Hello.Acked, State: true, Token: a.Info.Token, Pull: pull})
+			proto.LinkResume{After: a.Hello.Acked, State: true, Token: a.Info.Token})
 		if err == nil {
 			e.logPath = filepath.Join(a.dir, strconv.Itoa(a.Hello.Pid)+".log")
 			return e, nil

@@ -52,10 +52,12 @@ type Service struct {
 	// registryWriter replaces the registry's write (a test's; nil: the
 	// atomic write).
 	registryWriter atomic.Pointer[func(path string, b []byte) error]
-	// pullAsked: a pullAnswerAll pass is asked for and not begun (pull.go).
-	pullAsked atomic.Bool
-	dir       string // registry and UI state live here
-	spawner   Spawner
+	// pullRunning: a pullAnswerAll pass runs; pullAgain: one more is asked
+	// for after it (pullAnswerSoon). Under pullMu.
+	pullMu                 sync.Mutex
+	pullRunning, pullAgain bool
+	dir                    string // registry and UI state live here
+	spawner                Spawner
 
 	// bg is the work run off its caller's goroutine that writes (the
 	// registry, a session's log, a plan's state): Close waits for it.

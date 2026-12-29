@@ -369,7 +369,7 @@ func (s *sessionStore) Append(_ context.Context, _ string, e agent.Entry) error 
 	if e.Kind == agent.KindToolCall {
 		s.toolCalls++
 	}
-	s.appendLocked(s.enterLocked(e, s.itemsForCallLocked(e)...))
+	s.enterAppendLocked(e, s.itemsForCallLocked(e)...)
 	cb := s.onNotify
 	mn := s.onMetaNote
 	s.seq++
@@ -732,7 +732,7 @@ func (s *sessionStore) publish(e agent.Entry, items ...string) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
 	s.unclaimed++
-	s.appendLocked(s.enterLocked(e, append(items, s.itemsForCallLocked(e)...)...))
+	s.enterAppendLocked(e, append(items, s.itemsForCallLocked(e)...)...)
 	s.seq++
 	seq, onEntry, onResult := s.seq, s.onEntry, s.onToolResult
 	s.mu.Unlock()
@@ -753,7 +753,7 @@ func (s *sessionStore) publish(e agent.Entry, items ...string) {
 func (s *sessionStore) appendSilent(e agent.Entry, items ...string) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
-	s.appendLocked(s.enterLocked(e, append(items, s.itemsForCallLocked(e)...)...))
+	s.enterAppendLocked(e, append(items, s.itemsForCallLocked(e)...)...)
 	s.seq++
 	seq, onEntry := s.seq, s.onEntry
 	s.mu.Unlock()

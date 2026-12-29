@@ -190,14 +190,17 @@ func (q *Queue) Take(id string) {
 // behind its back.
 func (q *Queue) Stop() { q.starts.Close() }
 
-// Load marks the owners a restart found waiting, in order (oldest first).
+// Load marks the owners a restart found waiting, in order (oldest first);
+// not one that holds a slot (an engine adopted mid-turn).
 func (q *Queue) Load(ids []string) {
 	now := time.Now()
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.init()
 	for i, id := range ids {
-		q.wait[id] = now.Add(time.Duration(i))
+		if !q.held[id] {
+			q.wait[id] = now.Add(time.Duration(i))
+		}
 	}
 }
 
@@ -419,7 +422,8 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 		d.Start = append(d.Start, w.id)
 	}
 	// The yield rule: an idle owner gives its slot back when one waits; a
-	// paused one always does.
+	// paused one always does. A push owner's only (a pull owner's Next
+	// gives it back): Remove after v0.27.x, with OwnerNow.Pull.
 	idle := q.yieldIdle()
 	for id := range q.held {
 		o := owners[id]

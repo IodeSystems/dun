@@ -404,3 +404,38 @@ func TestRecord_AnOldEngineIgnoresIt(t *testing.T) {
 		}
 	}
 }
+
+// A crash between an entry's two writes leaves it in the transcript, its
+// work item not in the ledger: the item is handed again and runs twice,
+// never lost (items.go). The transcript is written first.
+func TestRecord_ACrashBetweenTheWritesKeepsTheEntry(t *testing.T) {
+	dir := t.TempDir()
+	path := testSessionFile(t, dir)
+	s := engineStore(t, path)
+	crashed := t.TempDir()
+	var snap string
+	betweenWrites = func() {
+		snap = testSessionFile(t, crashed)
+		for _, f := range []string{path, recordPath(path)} {
+			b, _ := os.ReadFile(f)
+			to := snap
+			if f != path {
+				to = recordPath(snap)
+			}
+			if err := os.WriteFile(to, b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Cleanup(func() { betweenWrites = nil })
+	s.publish(agent.Entry{ID: "u1", Kind: agent.KindUser, Content: "the item's words", CreatedAt: 1}, "w1")
+	betweenWrites = nil
+	tr, _ := os.ReadFile(snap)
+	if !strings.Contains(string(tr), "the item's words") {
+		t.Fatal("at the crash the transcript lacks the entry: the item would be lost")
+	}
+	s2 := engineStore(t, snap)
+	if s2.ledger["w1"] {
+		t.Fatal("the ledger has the item at the crash: its entry is not in the record")
+	}
+}

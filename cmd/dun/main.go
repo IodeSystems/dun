@@ -265,7 +265,6 @@ func main() {
 	// engine's own in that directory, so it outlives dund's restart
 	// (enginelink.go, docs/engine-adoption.md).
 	listen := flag.String("listen", "", "with --engine, set by dund: talk over <dir>/<pid>.sock instead of stdin/stdout")
-	pullFlag := flag.Bool("pull", false, "with --engine, set by dund: this engine asks dund for its work and for a slot before a turn of its own (docs/sessions.md \"The queue\"); the link's resume says it again")
 	asideEscalateMS := flag.Int("aside-escalate-ms", 0, "how long a heartbeat about a silent background job or child waits for a turn to carry it before it wakes the agent (0 is off: heartbeats stay asides; unset: DUN_ASIDE_ESCALATE_MS, else 5000; at most 3 wakes per job or child)")
 	deadlineFlag := flag.String("deadline", "", "wall-time budget for the session: an RFC3339 time, or a duration counted from start (unset: DUN_DEADLINE; 0 is off); the model is told it, warned at 50/75/90%, and stops at it")
 	turnLimit := flag.Int("tool-call-turn-limit", 0, "the most tool-call rounds one turn may make (0: DUN_MAX_TURNS, else none with --non-interactive and --timeout, 2000 with --non-interactive alone, 400 otherwise); the model is told it, and warned at 80%")
@@ -345,7 +344,6 @@ func main() {
 			defer managedrun.Hold(exe)()
 		}
 	}
-	enginePull.on.Store(*prog && *pullFlag)
 	if *prog && *listen != "" {
 		home := harness.DunHome()
 		l, err := listenLink(*listen, func() bool { _, up := dundcli.Running(home); return up })

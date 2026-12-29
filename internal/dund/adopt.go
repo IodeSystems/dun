@@ -306,10 +306,7 @@ func (s *Service) adoptAll(ad Adopter) map[string]bool {
 			why = "its session has another engine"
 		}
 		if why == "" {
-			ses.mu.Lock()
-			pull := ses.wantsPull()
-			ses.mu.Unlock()
-			eng, err := a.Accept(pull)
+			eng, err := a.Accept()
 			if err == nil {
 				ses.adopt(eng, a.Hello, ad.EngineBuild())
 				adopted[ses.id], skip[ses.id] = true, true
