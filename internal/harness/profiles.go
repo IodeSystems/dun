@@ -178,9 +178,6 @@ const (
 		"dun's join of it (the check of done when, the files changed, deviations): close the step (`[x]` with `account:` in $DUN_PLAN) " +
 		"or send it back (`[ ]` with `reason:`). While sub-agents work, end your turn: their reports wake you. " +
 		"When every step is closed, verify the goal."
-	systemChild = "You are a dun sub-agent: you work one step of another agent's plan. Be terse in thinking and in " +
-		"messages: no restating, no filler. Do only that step: work you find beyond it goes in your report as proposed steps, not into your step. End your turn with your report against its done when: " +
-		"what you did and how you checked it. To ask your parent, run `dunctl ask \"<question>\"` and end your turn."
 	// The recap clause (i_1m99g3s3m9qw91121yv5f0, improvement 1, approved
 	// 2026-12-07): a session that never got a [session] note did not know
 	// `dunctl recap` existed, and one that did got it only after the window
@@ -209,7 +206,7 @@ const (
 // watchLines are systemThinkHeads and, while title_for_user is offered,
 // systemTitleForUser; "" for a session no person watches.
 func (h *Harness) watchLines() string {
-	if h.isChild() || h.cfg.NonInteractive || h.cfg.Worker {
+	if h.cfg.NonInteractive || h.cfg.Worker {
 		return ""
 	}
 	s := systemThinkHeads
@@ -223,21 +220,16 @@ func (h *Harness) watchLines() string {
 func (h *Harness) system() string {
 	var sys string
 	switch {
-	case h.isChild():
-		sys = h.core(systemChild, true)
 	case h.cfg.NonInteractive:
-		sys = h.core(systemHead+flowAlone+systemTail, false)
+		sys = h.core(systemHead + flowAlone + systemTail)
 	default:
-		sys = h.core(systemHead+flowAsk+systemTail, false)
+		sys = h.core(systemHead + flowAsk + systemTail)
 	}
 	sys += h.briefSection() // a discussion's brief (discuss.go): fixed from its spawn
 	sys += h.watchLines()
 	// The work-style profile's section (internal/workstyle): fixed for the
-	// session, so the prefix stays cache-stable. A sub-agent's prompt is
-	// its step's, without it.
-	if !h.isChild() {
-		sys += workstyle.Section(h.cfg.Profile)
-	}
+	// session, so the prefix stays cache-stable.
+	sys += workstyle.Section(h.cfg.Profile)
 	// The outbox's section while it is on (outbox.go): fixed for the
 	// session, as the profile is.
 	sys += h.outboxSection()
@@ -249,7 +241,7 @@ func (h *Harness) system() string {
 	sys += h.ownerSection()
 	// Where a person oversees: a --non-interactive or worker run's prompt,
 	// measured as it is, is left as it was.
-	if !h.isChild() && !h.cfg.NonInteractive && !h.cfg.Worker {
+	if !h.cfg.NonInteractive && !h.cfg.Worker {
 		sys += systemBox
 	}
 	if h.conductOn() {
@@ -263,7 +255,7 @@ func (h *Harness) system() string {
 	sys += h.searchLine() // search.go
 	sys += h.systemDeadline()
 	sys += h.mCPSection() // the MCP servers, as they are now (mcpctl.go)
-	if h.cfg.NonInteractive && !h.isChild() {
+	if h.cfg.NonInteractive {
 		sys += systemAlone
 	}
 	sys += h.cfg.SystemNote

@@ -72,7 +72,7 @@ func childOwner(id string) string { return "child " + id }
 // kidOn is the child recorded on step id, nil none. Caller does not hold
 // control.mu.
 func (h *Harness) kidOn(id string) *stepKid {
-	r := h.root()
+	r := h
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
 	return r.control.steps[id]
@@ -80,7 +80,7 @@ func (h *Harness) kidOn(id string) *stepKid {
 
 // kidsRunning is how many step children have not reported.
 func (h *Harness) kidsRunning() int {
-	r := h.root()
+	r := h
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
 	n := 0
@@ -256,7 +256,7 @@ func (h *Harness) childModel(ctx context.Context, stepEffort string, d stepDispa
 // child once the line names it no more (stepChildSync). Its session
 // stays: dunctl msg reaches it.
 func (h *Harness) stepEnded(id string) *stepKid {
-	r := h.root()
+	r := h
 	r.control.mu.Lock()
 	k := r.control.steps[id]
 	delete(r.control.steps, id)
@@ -297,7 +297,7 @@ func (h *Harness) stepStop(id string) (string, error) {
 // msgChild sends a step's child words by the one message verb, waking
 // it; false when it could not be sent (said as an aside).
 func (h *Harness) msgChild(k *stepKid, words string) bool {
-	r := h.root()
+	r := h
 	if r.cfg.Peers == nil {
 		return false
 	}
@@ -315,7 +315,7 @@ func (h *Harness) msgChild(k *stepKid, words string) bool {
 // (it was stopped, or the step sent back) reaches the model as a plain
 // message. Off the caller's goroutine: the check runs a command.
 func (h *Harness) StepReported(from, fromName string, rep proto.StepReport) {
-	r := h.root()
+	r := h
 	r.control.mu.Lock()
 	k := r.control.steps[rep.Step]
 	if k != nil && k.id == from {

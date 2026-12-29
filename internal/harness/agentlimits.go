@@ -26,19 +26,9 @@ import (
 //   - agents.max (default 4; Carl 2026-12-28): sub-agents running at once.
 //     dund caps a session's spawned children by it (a step's, a brief's:
 //     dund briefchild.go; past it they wait in dund's queue), discussions
-//     not counted. Here it bounds the in-process children left (an artifact
-//     chat's, a discussion's): one past it is refused, not queued (6d). A
-//     live child is a running one or one starting; an idle (finished) one
-//     is not. A tell that gives an idle child more work is not a spawn.
-//   - Held children (agents.max again): a session holds at most
-//     2 × agents.max children: running, starting, idle (finished, holding
-//     its harness for the parent's review) and queued. A spawn at it is
-//     refused, not queued (heldRefusal): the parent frees one by closing or
-//     dropping a step, whose child is then dismissed (stepRelease), or
-//     by stopping a child. Without it idle children accumulated with no
-//     bound (docs/decisions.md "A cap on held sub-agents").
-//   - agents.notice_chars (default 4000): the sub-agent report notices a
-//     parent turn reads; the rest fold into one line (queue.go).
+//     not counted. Here it bounds the step children plan go and the
+//     conductor start; an artifact chat past it is refused. A tell that
+//     gives an idle child more work is not a spawn.
 //   - agents.budget (default 0, none): sub-agent tokens a session spends
 //     before a new spawn is refused; running children are not stopped.
 //   - jobs.max (default 8): background jobs per session; a command past its
@@ -53,7 +43,6 @@ const (
 	// defaultDiscussionsMax: a session's open discussions (dund subject.go),
 	// apart from agents.max (Carl 2026-12-28).
 	defaultDiscussionsMax = 4
-	defaultNoticeChars    = 4000
 	defaultJobsMax        = 8
 	// defaultPlansRunning: plan owners (planspawn.go) dund runs at once.
 	// Open plans have no cap (Carl 2026-12-16: "collect my obligations on
@@ -109,7 +98,6 @@ func (l *sessionLimits) unset(key string) {
 
 // The limits in force for h's session.
 func (h *Harness) agentsMax() int    { return max(h.nudgeKnob(nudgeAgents, "max"), 1) }
-func (h *Harness) noticeChars() int  { return h.nudgeKnob(nudgeAgents, "notice_chars") }
 func (h *Harness) agentsBudget() int { return h.nudgeKnob(nudgeAgents, "budget") }
 func (h *Harness) jobsMax() int      { return max(h.nudgeKnob(nudgeJobs, "max"), 1) }
 
@@ -117,7 +105,7 @@ func (h *Harness) jobsMax() int      { return max(h.nudgeKnob(nudgeJobs, "max"),
 // their reports said.
 func (h *Harness) childTokens() int {
 	n := 0
-	r := h.root()
+	r := h
 	r.control.mu.Lock()
 	for _, st := range r.control.stats {
 		for _, run := range st.runs {
@@ -147,7 +135,6 @@ func (h *Harness) budgetCheck() error {
 var limitKeys = []struct{ word, key, desc string }{
 	{"agents", nudgeAgents + ".max", "sub-agents running at once"},
 	{"jobs", nudgeJobs + ".max", "background jobs at once"},
-	{"notice", nudgeAgents + ".notice_chars", "sub-agent notice chars a turn reads"},
 	{"budget", nudgeAgents + ".budget", "sub-agent tokens a session spends (0: none)"},
 	{"box", nudgeBox + ".default", "a step's time box in minutes when it gives no time:, and a job's"},
 }
@@ -155,7 +142,7 @@ var limitKeys = []struct{ word, key, desc string }{
 // LimitsCmd is /limits: alone, every limit in force and its source;
 // "<word> <n>" sets one for this session; "<word> default" drops that.
 func (h *Harness) LimitsCmd(action string) (string, error) {
-	r := h.root()
+	r := h
 	f := strings.Fields(strings.ToLower(action))
 	if len(f) == 0 {
 		return r.limitsShow(), nil
@@ -164,7 +151,7 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 		return h.DeadlineCmd(f[1])
 	}
 	if len(f) != 2 {
-		return "", errors.New("usage: /limits [agents|jobs|notice|budget|box <n>|default] | deadline <45m|RFC3339|off|default>")
+		return "", errors.New("usage: /limits [agents|jobs|budget|box <n>|default] | deadline <45m|RFC3339|off|default>")
 	}
 	i := -1
 	for j, k := range limitKeys {
@@ -173,7 +160,7 @@ func (h *Harness) LimitsCmd(action string) (string, error) {
 		}
 	}
 	if i < 0 {
-		return "", fmt.Errorf("no limit %q: agents, jobs, notice, budget, box or deadline", f[0])
+		return "", fmt.Errorf("no limit %q: agents, jobs, budget, box or deadline", f[0])
 	}
 	k := limitKeys[i]
 	if f[1] == "default" || f[1] == "reset" {
@@ -218,7 +205,7 @@ func (h *Harness) limitsShow() string {
 	if bud := h.agentsBudget(); bud > 0 {
 		fmt.Fprintf(&b, "; sub-agent tokens %s of %s", tokenCount(h.childTokens()), tokenCount(bud))
 	}
-	b.WriteString("\n/limits <agents|jobs|notice|budget|box> <n> or /limits deadline <45m|off> sets one for this session; <name> default reverts. " +
+	b.WriteString("\n/limits <agents|jobs|budget|box> <n> or /limits deadline <45m|off> sets one for this session; <name> default reverts. " +
 		"dun nudges set agents.max 4 saves it to config.json.")
 	return b.String()
 }

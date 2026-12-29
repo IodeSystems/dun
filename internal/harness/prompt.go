@@ -14,9 +14,8 @@ import (
 // (USER 2026-12-05: "the system prompt should be editable or overridable
 // without compiling, something like an environment or a .dun dir override").
 //
-// The core is the persona, the request line and the finish line for the root
-// (systemHead + flow* + systemTail), and systemChild for a
-// sub-agent. A file replaces it whole; what dun adds at run time (the exec
+// The core is the persona, the request line and the finish line
+// (systemHead + flow* + systemTail). A file replaces it whole; what dun adds at run time (the exec
 // dir, the clip rule, memory, search, the deadline, MCP servers, rules, the
 // standing notes, conductor mode) is still added after it, so an override
 // edits the words, not the session's facts.
@@ -27,30 +26,26 @@ import (
 // to the next request; it changes the prompt's prefix, so the provider's cache
 // starts over once.
 
+// The in-process child's own core (child-prompt.md, DUN_CHILD_PROMPT) went
+// in 6g: a spawned child is a session and reads the session's.
 const (
-	promptFile      = "prompt.md"
-	childPromptFile = "child-prompt.md"
-	promptEnv       = "DUN_PROMPT"
-	childPromptEnv  = "DUN_CHILD_PROMPT"
+	promptFile = "prompt.md"
+	promptEnv  = "DUN_PROMPT"
 )
 
 // The names before 2026-12-10, still read: an override written under them
 // keeps working. The new name wins where both are set.
 var oldPromptNames = map[string]string{
-	promptFile: "lean-prompt.md", childPromptFile: "lean-child-prompt.md",
-	promptEnv: "DUN_LEAN_PROMPT", childPromptEnv: "DUN_LEAN_CHILD_PROMPT",
+	promptFile: "lean-prompt.md",
+	promptEnv:  "DUN_LEAN_PROMPT",
 }
 
 // promptSaid keeps the log to one line per source and outcome.
 var promptSaid sync.Map
 
-// core is the core text: an override's, or builtin. child picks the
-// sub-agent's file and variable.
-func (h *Harness) core(builtin string, child bool) string {
+// core is the core text: an override's, or builtin.
+func (h *Harness) core(builtin string) string {
 	name, env := promptFile, promptEnv
-	if child {
-		name, env = childPromptFile, childPromptEnv
-	}
 	if os.Getenv(env) == "" && os.Getenv(oldPromptNames[env]) != "" {
 		env = oldPromptNames[env]
 	}

@@ -174,7 +174,7 @@ func (h *Harness) raglitAuth(ctx context.Context, s mcpserver.Server) ([]string,
 // raglitEnv is the env the docs server's CLI runs with: the session key once
 // one is minted, else none.
 func (h *Harness) raglitEnv() []string {
-	r := h.ragRoot()
+	r := h
 	r.ragMu.Lock()
 	defer r.ragMu.Unlock()
 	if r.ragKey == "" {
@@ -183,18 +183,10 @@ func (h *Harness) raglitEnv() []string {
 	return []string{"RAGLIT_TOKEN=" + r.ragKey}
 }
 
-// ragRoot is the harness whose session a child's keys and branch belong to.
-func (h *Harness) ragRoot() *Harness {
-	for h.parent != nil {
-		h = h.parent
-	}
-	return h
-}
-
 // raglitSession is the session id raglit knows this session by: the root's
 // session file's name, which a resume keeps.
 func (h *Harness) raglitSession() string {
-	r := h.ragRoot()
+	r := h
 	r.ragMu.Lock()
 	defer r.ragMu.Unlock()
 	if r.ragSession == "" {
@@ -209,7 +201,7 @@ func (h *Harness) raglitSession() string {
 // raglitSessionKey mints the session's key from dun's token, once.
 func (h *Harness) raglitSessionKey(ctx context.Context, command string) (string, error) {
 	session := h.raglitSession()
-	r := h.ragRoot()
+	r := h
 	r.ragMu.Lock()
 	defer r.ragMu.Unlock()
 	if r.ragKey != "" {
@@ -277,7 +269,7 @@ func (h *Harness) raglitLogin(ctx context.Context, s mcpserver.Server) (string, 
 		_ = os.WriteFile(raglitKeyIDFile(), []byte(minted.Key.ID+"\n"), 0o600)
 	}
 	// The next start mints a session key from the new token.
-	r := h.ragRoot()
+	r := h
 	r.ragMu.Lock()
 	r.ragKey = ""
 	r.ragMu.Unlock()
@@ -305,7 +297,7 @@ func (h *Harness) raglitLogout(ctx context.Context, s mcpserver.Server) (string,
 	}
 	_ = os.Remove(RaglitTokenFile())
 	_ = os.Remove(raglitKeyIDFile())
-	r := h.ragRoot()
+	r := h
 	r.ragMu.Lock()
 	r.ragKey = ""
 	r.ragMu.Unlock()

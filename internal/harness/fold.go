@@ -388,10 +388,8 @@ func (h *Harness) askNow() foldAsk {
 // notices and the settle prompts are notifications, so they never read as the
 // ask. A delivered message is never folded (Context leaves it out), so History
 // still has it.
-//
-// A child has no ask of its own to protect: its brief is pinned (harness.go).
 func (h *Harness) noteAsk(ctx context.Context) foldAsk {
-	if h.isChild() || h.store == nil {
+	if h.store == nil {
 		return foldAsk{}
 	}
 	entries := h.store.History()

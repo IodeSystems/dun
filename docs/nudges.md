@@ -71,7 +71,7 @@ knobs are the setting; `dun nudges` shows `limit` in the on column.
 internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
 
 ```json
-{"nudges": {"agents": {"max": 4, "notice_chars": 6000, "budget": 2000000}, "jobs": {"max": 12}}}
+{"nudges": {"agents": {"max": 4, "budget": 2000000}, "jobs": {"max": 12}}}
 ```
 
 - `agents.max` (4, `DUN_AGENTS_MAX`): a session's spawned children
@@ -89,8 +89,6 @@ internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
   discussions, read by dund (docs/sessions.md "Discussions and artifact
   chats"). In no queue: a fifth is refused, naming the cap. Not counted
   against agents.max or plans.running.
-- `agents.notice_chars` (4000, `DUN_AGENTS_NOTICE_CHARS`): sub-agent report
-  notices a parent turn reads; the rest fold into one line. 0: no fold.
 - `agents.budget` (0 = none, `DUN_AGENTS_BUDGET`): sub-agent tokens a
   session spends before a spawn is refused (a step's child's as its
   reports said).
@@ -101,8 +99,10 @@ internal/harness/agentlimits.go; docs/sessions.md "One level, and limits".
   clamped with a warning in `dun nudges`; `dun nudges set` refuses it). A
   job's own wins: bash `heartbeat: "10m"`, `dunctl bash monitor N
   --heartbeat 10m` (a duration or whole minutes, clamped with a note).
-- `agents.heartbeat` (5, `DUN_AGENTS_HEARTBEAT`): the same for a quiet
-  sub-agent's reminder.
+- Deleted in 6g: `agents.notice_chars` (the fold of an in-process child's
+  reports) and `agents.heartbeat` (its quiet reminder). A spawned child's
+  report is a message, and its row says how it runs. A config.json that
+  still names one loads; `dun nudges` lists it as an unknown knob.
 - `plans.running` (3, `DUN_PLANS_RUNNING`, 0 read as 1): plan owners dund
   runs at once, over every originator. A delivery to an owner past it (its
   kickoff, an answered ask, a scheduled message) waits in dund's queue, and
@@ -233,7 +233,7 @@ On: the default. Fixed: a notice, always on, no knobs. Limit: always in force, s
 | `reply-deliberation` | on | dun stopped your last reply after N tokens of working-out with no thinking and no tool call; it stays in context: act on it now (the round is stopped and run again with this) | a round streams pct of its output cap as reply text with no reasoning and no tool call | `pct` 50 percent (`DUN_REPLY_DELIBERATION_PCT`; 0 off) | deliberation.go |
 | `plan-advance` | off | [plan] step N is now yours: <title> · effort; a hand-off recommendation for a low or medium step | a plan change leaves the parent with no [>] step and one is ready | `handoff` 1 (`DUN_PLAN_HANDOFF`; 0 drops the hand-off sentence) (`DUN_PLAN_ADVANCE=0` off) | advance.go |
 | `conduct` | off | [conduct] a step's report with dun's join of it (check, files, deviations) and how to close or reopen; every step closed: verify the goal | --conduct or DUN_CONDUCT=1: every ready step goes to a sub-agent; a child's run ends | `max` 1 agents (`DUN_CONDUCT_MAX`; clamped to `agents.max`; in a shared tree only steps whose `files:` do not overlap run at once) (`DUN_CONDUCT=1` on) | conduct.go |
-| `agents` | limit | agents.max: N running (limit M), the start refused; K more sub-agents finished: dunctl agent ls; the budget refusal | a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices | `max` 4 agents (`DUN_AGENTS_MAX`), `discussions` 4 chats (`DUN_AGENTS_DISCUSSIONS`), `notice_chars` 4000 chars (`DUN_AGENTS_NOTICE_CHARS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`), `heartbeat` 5 minutes (`DUN_AGENTS_HEARTBEAT`, 1 to 60) | agentlimits.go, childmon.go |
+| `agents` | limit | agents.max: N running (limit M): a step's child waits in dund's queue, an artifact chat is refused; the budget refusal | a sub-agent spawn (dunctl agent run, the conductor) | `max` 4 agents (`DUN_AGENTS_MAX`), `discussions` 4 chats (`DUN_AGENTS_DISCUSSIONS`), `budget` 0 tokens (`DUN_AGENTS_BUDGET`) | agentlimits.go |
 | `plans` | limit | (no model text) a plan owner past `running`, or in a folder another owner works in, is queued (the desk's plan row: queued) and starts when a slot frees; a plan whose spend reaches its budget pauses and asks you | a plan owner's first message, an answered ask, a scheduled message; its reported spend reaching its budget | `running` 3 sessions (`DUN_PLANS_RUNNING`, 0 read as 1), `budget` 200 cents (`DUN_PLANS_BUDGET`, 0 none) | plansvc (queue.go, budget.go), dund planslots.go, planspawn.go |
 | `jobs` | limit | [jobs] it stayed in the foreground past its wait: N background jobs were running | a command outlives its wait at the limit | `max` 8 jobs (`DUN_JOBS_MAX`), `heartbeat` 5 minutes (`DUN_JOBS_HEARTBEAT`, 1 to 60) | agentlimits.go, childmon.go |
 | `box` | limit | [box] step N has run X, past its D box: check in (done, left, how much longer), then more time (`dunctl plan box N 20m`), narrow it or stop it; ask the person when you cannot tell. A running sub-agent: check in with your parent (`dunctl ask`). A job: check it is not hung (`dunctl bash monitor N --box`, `dunctl bash kill N`); also a system prompt line (estimate each step with `time:`) | a running step's box (its `time:`, else default) or a background job's passes: at the next round boundary of any agent of the session, or the box's timer; once a box | `default` 30 minutes (`DUN_BOX_DEFAULT`, 1 to 1440) | box.go |

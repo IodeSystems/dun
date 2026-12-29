@@ -19,6 +19,11 @@ import (
 // No registry record is written for one, so a rollback to an older dund
 // still finds it as that dund did. An older engine's events tagged with a
 // child's id are dropped (readEvents): no log of a child is fed.
+//
+// Two reads, two lifetimes (6g). The busy list of an adopted engine of
+// v0.26.x (session.go track, proto.Agents) goes after v0.27.x: by then no
+// such engine runs. The read-only open of an S.n transcript stays while
+// such transcripts are on disk: it is the history, not a rollback.
 
 // errLegacyChild refuses a command for an older engine's in-process child.
 func errLegacyChild(c *session) error {

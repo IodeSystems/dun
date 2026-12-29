@@ -58,9 +58,9 @@ func (h *Harness) FollowServersIfIdle(ctx context.Context) bool {
 // (waiting for it when wait), a change to what the shell hosts restarts the
 // shell, and a changed tool switch rebuilds the tool set. restart names
 // servers to bounce though their state did not change (a replaced
-// definition). A child shares its parent's servers and does none of this.
+// definition).
 func (h *Harness) reloadServers(ctx context.Context, wait bool, restart map[string]bool) error {
-	if h.parent != nil || h.mgr == nil {
+	if h.mgr == nil {
 		return nil
 	}
 	h.reloads.Add(1)

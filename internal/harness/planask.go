@@ -62,15 +62,15 @@ func (h *Harness) PlanAnswered(c proto.PlanAnswerCtl) (string, error) {
 	}
 	unblocked := false
 	c.Step, c.Line = id, line
-	err := h.root().planEdit(plansvc.AnswerStepCtl(c, &unblocked))
+	err := h.planEdit(plansvc.AnswerStepCtl(c, &unblocked))
 	if err != nil {
 		// The answer stands in dund's record; the model hears that its
 		// words did not reach the plan file, not only the log.
-		h.root().ServiceNoticeQuiet(fmt.Sprintf("[dun] step %s's answer was not written into your plan (%v): the answer stands; read it in the message that follows.", id, err))
+		h.ServiceNoticeQuiet(fmt.Sprintf("[dun] step %s's answer was not written into your plan (%v): the answer stands; read it in the message that follows.", id, err))
 		return "", fmt.Errorf("plan-answer: %w", err)
 	}
-	h.root().settlePlan()
-	h.root().endDiscussions(id, answeredWords(c)) // its discussion reports and ends (discuss.go)
+	h.settlePlan()
+	h.endDiscussions(id, answeredWords(c)) // its discussion reports and ends (discuss.go)
 	if unblocked {
 		return "plan-answer: step " + id + " answered and unblocked", nil
 	}

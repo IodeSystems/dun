@@ -580,7 +580,7 @@ func (j *bgJob) finish(res ExecResult) {
 	if !bg {
 		return
 	}
-	j.h.ragRoot().ledgerJobEnd(j.h, j.id, j.command, res, j.ended.Sub(j.started)) // the turn ledger (ledger.go)
+	j.h.ledgerJobEnd(j.id, j.command, res, j.ended.Sub(j.started)) // the turn ledger (ledger.go)
 	j.h.bgMu.Lock()
 	j.h.bgRun--
 	j.h.bgMu.Unlock()
@@ -765,15 +765,13 @@ func (h *Harness) notifyAndWake(text string) {
 // (liftQueued), and that is the only delivery. The note is drained there, so
 // flushQueued never publishes it a second time; the leftover wake runs a
 // Continue with nothing pending, which is a no-op.
-func (h *Harness) notifyEnded(text string) { h.notifyEndedOf(0, text) }
-
-func (h *Harness) notifyEndedOf(child int, text string) {
+func (h *Harness) notifyEnded(text string) {
 	quiet := h.stopQuiet.Load() > 0 // Stop all's own ends start no turn (stopall.go)
 	kind := queuedNotification
 	if quiet {
 		kind = queuedAside
 	}
-	q := queued{kind: kind, text: text, child: child}
+	q := queued{kind: kind, text: text}
 	h.noteMu.Lock()
 	h.queue = append(h.queue, q)
 	h.noteMu.Unlock()
@@ -1099,12 +1097,6 @@ type JobInfo struct {
 	// PGID is the process group the command runs in, for inspecting it
 	// (internal/procstat); 0 unknown.
 	PGID int `json:"pgid,omitempty"`
-	// Agent is the child whose job it is, in AgentJobs; 0 in Jobs (the
-	// session's own). Step is the plan step that child works: "" since 6d
-	// (an in-process child works no step), kept on the wire for older
-	// readers until 6g.
-	Agent int    `json:"agent,omitempty"`
-	Step  string `json:"step,omitempty"`
 }
 
 // info snapshots a job under its lock.

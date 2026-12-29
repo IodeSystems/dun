@@ -6,7 +6,6 @@ import (
 	"log"
 	"maps"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/iodesystems/agentkit/mcpmgr"
@@ -42,8 +41,6 @@ func (h *Harness) sharedInstance(s mcpserver.Server) bool {
 	switch s.Instance {
 	case mcpserver.InstanceShared, mcpserver.InstanceTree:
 		return !mcpserver.IsBuiltin(s.ID)
-	case mcpserver.InstanceAgent:
-		return !mcpserver.IsBuiltin(s.ID) && h.parent != nil
 	}
 	return false
 }
@@ -80,9 +77,6 @@ func ShareRequestFor(s mcpserver.Server, command string) ShareRequest {
 // shareStart asks the gateway for s's endpoint and points mcfg at it.
 func (h *Harness) shareStart(ctx context.Context, s mcpserver.Server, mcfg *mcpmgr.MCPConfig, timeout time.Duration) error {
 	req := ShareRequest{Spec: shareSpec(s, mcfg.Command, mcfg.Args, mcfg.Env, timeout), Instance: s.Instance}
-	if s.Instance == mcpserver.InstanceAgent {
-		req.Agent = h.agentPath()
-	}
 	g, err := h.cfg.Gateway.Share(ctx, req)
 	if err != nil {
 		return err
@@ -134,38 +128,6 @@ func (h *Harness) GatewayNotify(key, method string, params map[string]any) {
 	}
 }
 
-// agentPath is this harness's place among its session's sub-agents: "" for
-// the session, "2" for its second child, "2.1" for that one's first.
-func (h *Harness) agentPath() string {
-	if h.parent == nil {
-		return ""
-	}
-	if p := h.parent.agentPath(); p != "" {
-		return p + "." + strconv.Itoa(h.cfg.AgentID)
-	}
-	return strconv.Itoa(h.cfg.AgentID)
-}
-
-// mcpTools is every tool this harness's servers discovered: a child's own
-// instances' in place of its parent's for the same ids.
-func (h *Harness) mcpTools() []mcpmgr.MCPTool {
-	all := h.mgr.GetTools()
-	if h.ownMgr == nil {
-		return all
-	}
-	out := slices.DeleteFunc(all, func(t mcpmgr.MCPTool) bool { return h.own[t.ServerID] })
-	return append(out, h.ownMgr.GetTools()...)
-}
-
-// mgrFor is the manager server id runs in: a child's own instance in its
-// own, everything else in mgr (a child's is its parent's).
-func (h *Harness) mgrFor(id string) *mcpmgr.Manager {
-	if h.ownMgr != nil && h.own[id] {
-		return h.ownMgr
-	}
-	return h.mgr
-}
-
 // regainShared answers a call that failed because the gateway has no such
 // server (its upstream exited, or dund dropped this client): the endpoint
 // is asked for again and the server restarted, once. It reports whether
@@ -180,7 +142,7 @@ func (h *Harness) regainShared(ctx context.Context, id string, err error) bool {
 		return false
 	}
 	h.noteServer(id, "the gateway no longer had it: asking again")
-	h.mgrFor(id).StopServer(id)
+	h.mgr.StopServer(id)
 	h.unshare(id, false)
 	return h.startServer(ctx, s) == nil
 }

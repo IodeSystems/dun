@@ -510,10 +510,70 @@ rollback proven at each. Estimates are non-test lines.
   sessions dund's StopTree stopped (decisions.md "Stop all reaches the
   spawned tree"). Estimated ~+150-300, -900; landed
   (below).
-- **6g delete the in-process path.** isChild, Config.Parent, AgentID,
-  the 87 delete sites, the legacy `S.n` loader's last readers, the wire
-  fields 6f left unread. ~+50, -1.2k (subagent.go, childhost.go and
-  hosted.go went in 6f).
+- **6g delete the in-process path** (landed 2026-12-29; decisions.md "6g:
+  the in-process path deleted; the rollback window kept"). Deleted:
+  isChild(), Config.Parent, Config.AgentID and their sites
+  (inc6-ischild.md "6g"); `agents.notice_chars` (`/limits notice`) with
+  foldChildNotices and the held reports of a cleared conversation;
+  `agents.heartbeat`; Config.Persist; `dun ps`'s sub-agent trees
+  (ProcSession.agents, ProcAgent); the child prompt (systemChild,
+  `child-prompt.md`, `DUN_CHILD_PROMPT`); Nudge's `agent`. A config.json naming a deleted knob
+  loads; `dun nudges` lists it as unknown. Wire fields deleted where the
+  deletion changes no bytes (written by nothing since 6f, read by nothing
+  here): SessionSummary `parent`, Ready `hosts_agents`, the
+  `agent_history` and `agent_entry` events, Nudge `agent`. The rest stay (below,
+  "6g-deferred"). Not built: `dun -p` starting dund (below, "dun -p and
+  dund: proposed"). Estimated ~+50, -1.2k; landed (below).
+
+**6g-deferred: the rollback window.** v0.26.x is cut (v0.26.0-rc.2); the
+next release is v0.27.0. Each field below is marked in the code with the
+release after which it goes: v0.27.x.
+
+| field | written by | read by (the older one) |
+|---|---|---|
+| sesslist Row `parent` (`dun sessions --json`) | this build, on an `S.n` row only | dun-acp v0.26.x (dundsessions.go dunSessionRow) |
+| proto.Chat `spawned` | hostmodel, every child chat | desk v0.26.x (model/asks.ts rowOf) |
+| SessionSummary `agent`, `title`, `agent_state`; LoadChildRow | dund v0.26.x (a hosted child's row) | this build's sesslist and hostmodel beside a v0.26.x dund |
+| proto.Agents, AgentInfo, AgentWaitingJob, AgentBusy | engine v0.26.x | this dund: the busy list holds an upgrade or a move (session.go track, legacychild.go) |
+| proto.AgentJobs, JobInfo `agent`, `step` | engine v0.26.x | this build's ACP bridge (internal/acp jobs.go) |
+| proto.AgentCmd, AgentTold | a v0.26.x client or dund (AgentCmd); this engine (AgentTold, the refusal) | this engine; a v0.26.x TUI |
+| the registry's args copy of the confinement (grant.LegacyFlags) | this dund | dund v0.26.x after a downgrade (reads no Grant) |
+| dund's `--persist` to the engine | this dund | engine v0.26.x (restarts its in-process children by it) |
+
+The read-only open of an `S.n` transcript (legacychild.go getHosted) has
+no end: the transcript is history on disk, not a rollback.
+
+**`dun -p` and dund: proposed, not built** (Carl's decision 2 below).
+Today `dun -p` runs its engine in its own process (cmd/dun human.go
+runHuman) with no PeerLink, so `agent run --brief`, `--step`, conduct and
+discuss refuse ("needs dund"). Starting dund is not enough: a spawned
+child's spawner must be a dund session. dund keeps its SpawnedBy, its
+grant chain and its queue slot, and delivers its settle report to the
+spawner's engine by PeerSend over the engine's link. A process outside
+dund has no link. Two shapes:
+
+- **A. `dun -p` is a dund client**, as the TUI and `dun mcp`'s dun_start
+  are. Start dund with the one starter (tui dialDund: the TUI's, and
+  `dund wake --start`'s, which dun-acp runs); create the session with the
+  engine flags; send the task; follow its events; print the reply on
+  stdout and the work on stderr; end when the session is idle and no
+  descendant runs (dunctl q's facts); stop its engine. dund cannot start:
+  today's standalone run, and each spawn refusal names dund's start
+  error. Moves: the headless printer, the exit codes (headless_exit.go),
+  `--media`, the `--worktree` diff report and `--docker`'s re-run onto
+  events. Every test that runs `dun -p` starts a dund (each needs its
+  stop by PID). ~+400-700.
+- **B. The headless engine links to dund**: a new client command has
+  dund adopt a running engine it did not start (its link socket and
+  token); the printer stays in-process. A second way an engine joins dund
+  (One way per concept: against), and dund's idle stop and persist must
+  learn an engine it may not stop. ~+300-500.
+
+Recommend A: "as the TUI does" is Carl's word, and it keeps one way an
+engine runs under dund. Risk: `dun -p`'s output and exit codes are a
+scripting contract; A changes how they are made. Confidence: medium.
+Needs the up-front architecture review (AGENTS.md: a new seam) and
+Carl's veto on the output changes before code.
 
 **Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
 only parent link. A legacy `S.n` is read by one loader. No registry record
@@ -563,7 +623,8 @@ Decided 2026-12-28.
    the other child. Lost: only the live mid-run reread count.
 2. **The standalone engine:** "dun -p starts it if not started". `dun -p`
    starts dund as the TUI does; spawning is refused only when dund cannot
-   start (6g).
+   start (6g). Not built in 6g: it is a new seam; the shapes and a
+   recommendation are under "`dun -p` and dund: proposed, not built".
 3. **`agents.max` defaults to 4** (6c). Discussions do not count against
    it.
 4. **Opaque ids for new children:** "Sure opaque IDs are ok, but we do
@@ -594,11 +655,14 @@ nothing deleted. LOC are non-test lines; after today, estimates.
 | 6d (landed) | 2 | 3 | 4 (a step's child an opaque id; in-process children still `S.n` until 6e) | +1139, -1266 Go non-test against 6c's commit (harness stepchild.go +618: the start, the stop, the report's join, the cross-write; dund briefchild.go +109 -5: `--step-of`, the step report, the stop on a plan event; proto +49 -6; harness conduct.go -281, agents.go -224, agentlimits.go -218, subagent.go -149, childmon.go -120: the in-process step start, the engine's queue, the idle-open monitor). The estimate, ~+200-500 -400, left out the stats the report carries and the parent's check before the join, which moved from the child; the deletes were larger: the queue and the in-process step start went whole |
 | 6e (landed) | 2 (nothing starts an in-process one) | 3 | 4 (no code path mints `S.n`; a legacy row is read by the one loader) | +1183, -2310 Go non-test against 21fe5bfd (dund subject.go +289: the subject map, the edit round trip, the end; harness subject.go +216: the spawner's side; harness subagent.go +8 -885, agentlimits.go +8 -365, subisolation.go +1 -247, discuss.go +94 -190: the in-process start, the engine's queue, the isolation builder); desk +28 -22 (the discussion's session id). The estimate, ~+200-400 -250, left out the item's edits, which moved from the discussion's engine to its spawner's through dund, and the deletes were larger: the in-process start went whole, with what only it used |
 | 6f (landed) | 1 (a child is a session row; an older engine's in-process child is read, never run) | 3 | 4 | +637, -4787 non-test against 80780a0b (Go +605 -4495, desk +32 -292; harness subagent.go +13 -1137, childid.go -153, plan.go +14 -167, sessionctl.go +93 -78: the rows; tui activity.go +45 -503; cmd/dun childhost.go -336; dund hosted.go -275, legacychild.go +97: the two legacy reads; acp childview.go -204; plansvc query.go +26, dund planneeds.go +66: the summary). The estimate, ~+150-300 -900, left the subAgent type and its readers to 6g; the brief moved them here |
-| 6g | 1 | 3 | 4 | ~+50, -1.2k |
+| 6g (landed) | 1 (no code reads an in-process child but the legacy reads) | 3 | 4 (`S.n` read only, never minted) | +473, -1266 Go non-test against 14372ed5 (harness harness.go +73 -175, planfile.go +53 -125: the multi-writer check, ctl.go +29 -51, queue.go +3 -69 and clearwork.go -63: the fold and held reports; procps.go +4 -63: dun ps's trees; about 105 of the + are `h.root()` become `h`). The estimate, ~+50 -1.2k, held. `dun -p` starting dund is not in it (proposed above) |
+| increment 6, 6a-6g | 2 → 1 | 3 → 3 | 4 → 4 | +6247, -10445 non-test (Go and desk), the steps and their fixes summed (bf3fd386 to this, without 21fe5bfd poly-lsp-mcp and 9dc1badd CI); net -4198. Against ed9015d8 at once, less those two: +5811, -10009, the same net (code a step added and a later one deleted counts once). The estimate: +1.5-3k, -4.5k; the adds ran higher (the grant, the settle report, the subject map, the hierarchy lookup, the rollback reads), the net is near it |
 | 7 | 1 | 2 | 3 (no `pag`) | ~+300, -2.1k |
 
 Net, estimated: increment 6 about +1.5-3k, -4.5k; with 7, about -4k LOC
-from here: one agent kind, two stores, one address grammar.
+from here: one agent kind, two stores, one address grammar. Landed,
+increment 6: net -4.2k non-test lines; agent kinds 2 → 1, stores 3,
+id schemes 4 (concepts before increment 6: 2, 3, 4; after: 1, 3, 4).
 
 ## Open questions for Carl
 

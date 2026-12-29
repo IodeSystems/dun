@@ -274,8 +274,6 @@ func (h *Harness) delegateSpawn(ctx context.Context, o plansvc.DelegateOpts) (st
 	if forStep != "" {
 		n := h.currentPlan().Get(forStep)
 		switch {
-		case h.isChild():
-			return "", errors.New("delegate: the plan is your parent's; ask it to delegate the step")
 		case h.noSpawn():
 			return "", errors.New("delegate: " + h.noSpawnWords("plan owners", "the delegate: line"))
 		case n == nil:
@@ -372,7 +370,7 @@ func (h *Harness) SetPlanOwner(root string) error { return h.SetPlanOwnerAsk(roo
 // SetPlanOwnerAsk is SetPlanOwner, ask true when its plan's root is an ask
 // step's (the control's ask: plansvc.OwnerControl.Ask).
 func (h *Harness) SetPlanOwnerAsk(root string, ask bool) error {
-	r := h.root()
+	r := h
 	r.owner.mu.Lock()
 	st := r.ownerLocked()
 	changed := st == nil || st.Root != root || st.Ask != ask
@@ -393,9 +391,6 @@ func (h *Harness) SetPlanOwnerAsk(root string, ask bool) error {
 // plan, whole or one step of another (plansvc.OwnerPrompt: the MCP instructions' text), ""
 // for any other. Root only.
 func (h *Harness) ownerSection() string {
-	if h.isChild() {
-		return ""
-	}
 	h.owner.mu.Lock()
 	defer h.owner.mu.Unlock()
 	st := h.ownerLocked()
@@ -408,9 +403,6 @@ func (h *Harness) ownerSection() string {
 // askOwner is this session's owner state when it owns an ask step (its
 // root is the person's decision), nil else. Root only.
 func (h *Harness) askOwner() *planOwnerState {
-	if h.isChild() {
-		return nil
-	}
 	h.owner.mu.Lock()
 	defer h.owner.mu.Unlock()
 	st := h.ownerLocked()
@@ -425,7 +417,7 @@ func (h *Harness) askOwner() *planOwnerState {
 // handed it ("" not an owner, or no one goal step): the step it was handed,
 // else plansvc.RootStep of g.
 func (h *Harness) ownerRoot(g *taskgraph.Graph) string {
-	r := h.root()
+	r := h
 	r.owner.mu.Lock()
 	st := r.ownerLocked()
 	r.owner.mu.Unlock()
@@ -443,9 +435,6 @@ type ownerWord struct{ key, text string }
 // run off the caller's goroutine (a plan change holds no lock here, but a
 // link waits on dund).
 func (h *Harness) planOwnerCheck() {
-	if h.isChild() {
-		return
-	}
 	h.owner.mu.Lock()
 	st := h.ownerLocked()
 	h.owner.mu.Unlock()
@@ -467,7 +456,7 @@ func (h *Harness) planOwnerCheck() {
 // originator hears that it stopped short. An interrupt is the person's, who
 // is here: nothing is sent.
 func (h *Harness) PlanOwnerStopped(why string) {
-	if h.isChild() || strings.HasPrefix(why, "interrupted") {
+	if strings.HasPrefix(why, "interrupted") {
 		return
 	}
 	h.owner.mu.Lock()

@@ -446,7 +446,7 @@ func (h *Harness) spec(id string) (mcpserver.Server, bool) {
 func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	t0 := time.Now()
 	h.churn.starts.Add(1)
-	mgr := h.mgrFor(s.ID) // a child's own instance is in its own manager
+	mgr := h.mgr // a child's own instance is in its own manager
 	gen := h.markStarting(s.ID)
 	// A start can be stopped (cancelStart): switched off while it starts,
 	// it does not hold anything up for the rest of its timeout.
@@ -636,7 +636,7 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	}
 	// Skills and prompts are read once, at start, so the tool rebuild below
 	// can list them. Only for an added server: the built-ins serve neither.
-	if err == nil && !isBuiltin && h.parent == nil { // a child's catalog is its parent's
+	if err == nil && !isBuiltin { // a child's catalog is its parent's
 		h.discoverCatalog(ctx, s.ID)
 	}
 	if why := context.Cause(ctx); err != nil && parent.Err() == nil && why != nil && why != context.Canceled {

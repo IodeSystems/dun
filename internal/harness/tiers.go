@@ -185,9 +185,6 @@ func (r tierRetry) retry(ctx context.Context, why string, msgs []llm.Message, to
 	// it costs more (modelgate.go; a no lasts the session, as nothing else
 	// would choose another model).
 	who := "The " + r.kind + " side call"
-	if r.h.isChild() {
-		who = "Sub-agent " + r.h.agentPath() + "'s " + r.kind + " side call"
-	}
 	if err := r.h.approveMove(ctx, moveReq{who: who, what: "a retry", why: "tier " + r.name + " (" + r.model + ") failed: " + oneLine(why, 120),
 		fromProvider: r.provider, fromModel: r.model, keepDeny: true,
 		instead: "The side call was not retried on the session's model."}); err != nil {

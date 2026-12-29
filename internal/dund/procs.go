@@ -23,8 +23,7 @@ func (e *execEngine) PID() int {
 type pider interface{ PID() int }
 
 // Procs answers dun ps: principal's running sessions, each with its
-// engine's pid, the trees it and its sub-agents work in, and its jobs'
-// process groups. The client reads the process table itself
+// engine's pid, the tree it works in, and its jobs' process groups. The client reads the process table itself
 // (internal/procps).
 func (s *Service) Procs(principal string) *proto.ProcsList {
 	s.mu.Lock()

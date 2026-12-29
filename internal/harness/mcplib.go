@@ -140,7 +140,7 @@ var nodeProbe = func(ctx context.Context, d DockerExec) string {
 // --import: probed once a session (the root's) for each image. A probe
 // that fails counts as no node.
 func (h *Harness) containerNode(d DockerExec) (hasNode, takesImport bool) {
-	r := h.root()
+	r := h
 	r.control.mu.Lock()
 	v, ok := r.control.nodeVersions[d.Image]
 	r.control.mu.Unlock()

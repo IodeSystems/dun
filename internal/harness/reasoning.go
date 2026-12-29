@@ -93,7 +93,7 @@ func (t *reasoningTee) ChatStream(ctx context.Context, msgs []llm.Message, tools
 	// interrupt's partial capture must see.
 	var call *traceCall
 	if t.trace != nil {
-		opts, call = t.trace.open(t.trace.mainRole(), opts)
+		opts, call = t.trace.open(mainRole, opts)
 	}
 	// The deliberation guard stops a round by cancelling its request: the
 	// server stops generating when the stream closes. Its own context, so

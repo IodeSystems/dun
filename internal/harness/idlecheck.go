@@ -149,7 +149,7 @@ func (h *Harness) idleNote(rounds int) (string, planRev) {
 		note = idleChecklist
 	}
 	var rev planRev
-	if idlePlanPush && !h.isChild() {
+	if idlePlanPush {
 		p := h.planNow()
 		rev = planRev{p.store, p.store.Rev()}
 		if rev != h.idle.lastPlan() {

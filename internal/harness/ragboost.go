@@ -53,7 +53,7 @@ type BoostStats struct {
 
 // touchTurn is the root's current turn, at least 1.
 func (h *Harness) touchTurn() int {
-	r := h.ragRoot()
+	r := h
 	r.ledger.mu.Lock()
 	defer r.ledger.mu.Unlock()
 	return max(r.ledger.count, 1)
@@ -63,7 +63,7 @@ func (h *Harness) touchTurn() int {
 // and for children alike.
 func (h *Harness) noteTouch(abs string, write bool) {
 	turn := h.touchTurn()
-	t := &h.ragRoot().touched
+	t := &h.touched
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.files == nil {
@@ -103,7 +103,7 @@ func decayed(base float64, age int) float64 {
 
 // BoostStats is the session's search boost figures.
 func (h *Harness) BoostStats() BoostStats {
-	t := &h.ragRoot().touched
+	t := &h.touched
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.stats
@@ -152,7 +152,7 @@ func (h *Harness) boostSearch(ctx context.Context, l *codeLink, q proto.RagSearc
 	if err != nil {
 		return nil, err
 	}
-	root := h.ragRoot()
+	root := h
 	t := &root.touched
 	now := h.touchTurn()
 	t.mu.Lock()
@@ -185,7 +185,7 @@ func (h *Harness) probeOutside(ctx context.Context, l *codeLink, q proto.RagSear
 	for _, hit := range pool {
 		in[trimFile(hit.Path)] = true
 	}
-	t := &h.ragRoot().touched
+	t := &h.touched
 	t.mu.Lock()
 	sort.Slice(files, func(i, j int) bool {
 		a, b := t.files[files[i]], t.files[files[j]]
@@ -232,7 +232,7 @@ const touchedFirstMax = 64
 // should be indexed: written before read, the latest turn first, at most
 // touchedFirstMax. Only files that exist.
 func (h *Harness) touchedFirst(root string) []string {
-	t := &h.ragRoot().touched
+	t := &h.touched
 	t.mu.Lock()
 	type ent struct {
 		path string

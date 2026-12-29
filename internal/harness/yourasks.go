@@ -184,7 +184,7 @@ func (h *Harness) doneEvidence(ctx context.Context, link YourAsksLink, set *prot
 	}
 	// Its steps first: a request is met when its steps are (each its own
 	// done when) and its own check passes.
-	g := h.root().currentPlan()
+	g := h.currentPlan()
 	var done []string
 	for _, id := range append(slices.Clone(it.Steps), set.Steps...) {
 		n := g.Get(id)
@@ -215,7 +215,7 @@ func (h *Harness) doneEvidence(ctx context.Context, link YourAsksLink, set *prot
 
 // yourAsksLink is the root's link to dund, or why there is none.
 func (h *Harness) yourAsksLink() (YourAsksLink, error) {
-	link, _ := h.root().cfg.Peers.(YourAsksLink)
+	link, _ := h.cfg.Peers.(YourAsksLink)
 	if link == nil {
 		return nil, errors.New("this session runs without dund, so nothing keeps the person's asks")
 	}
@@ -230,7 +230,7 @@ func (h *Harness) yourAsksHandlers(srv *ctl.Server) {
 			if ch == nil {
 				return nil, errors.New("no session for this token")
 			}
-			if key := ch.discussKey(); key != "" || ch.isChild() {
+			if key := ch.discussKey(); key != "" {
 				if yoursOf(key) != "" {
 					return nil, errYoursDiscussion(yoursOf(key))
 				}
@@ -328,7 +328,7 @@ func (h *Harness) yourAsksHandlers(srv *ctl.Server) {
 // agent a person talks to, with dund to keep them (fixed for the session,
 // so the prefix stays cache-stable).
 func (h *Harness) yourAsksLine() string {
-	if h.isChild() || h.cfg.NonInteractive || h.cfg.Worker {
+	if h.cfg.NonInteractive || h.cfg.Worker {
 		return ""
 	}
 	if _, ok := h.cfg.Peers.(YourAsksLink); !ok {

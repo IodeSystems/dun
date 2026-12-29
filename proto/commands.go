@@ -67,12 +67,13 @@ type ControlCmd struct {
 	Ticket string `json:"ticket,omitempty"`
 }
 
-// AgentCmd views or steers a sub-agent. ID is its number, as a string.
+// AgentCmd views or steers an in-process sub-agent. ID is its number, as
+// a string. Rollback (6g): a client or dund of v0.26.x sends it; this
+// engine refuses tell and continue (AgentTold) and ignores the rest. Goes
+// after v0.27.x.
 type AgentCmd struct {
 	ID string `json:"id"`
-	// view (history, then agent_entry events) | leave (ends the view) | tell |
-	// continue (dund after a restart: restart a child the restart cut, if it
-	// is stopped, and tell it Content)
+	// view | leave | tell | continue (an older dund after a restart)
 	Action  string `json:"action"`
 	Content string `json:"content,omitempty"`
 	// Images are a tell's attached images, as User's.

@@ -38,7 +38,7 @@ func planDo(t *testing.T, h *Harness, verb string, p map[string]any) (out, msg s
 		}
 		return nil
 	}
-	r := h.root()
+	r := h
 	verb = strings.TrimPrefix(verb, "plan.")
 	id := str("id")
 	// The edit is made on the plan as it is under the root's lock (the

@@ -68,8 +68,12 @@ func addSteps(t *testing.T, h *Harness, titles ...string) {
 func TestLimits_SessionSetAndDefault(t *testing.T) {
 	h, _ := harness(t, func(c *Config) { c.NoPlanAdvance = true })
 	if out, _ := h.LimitsCmd(""); !strings.Contains(out, "agents  4 (default)") || !strings.Contains(out, "jobs    8 (default)") ||
-		!strings.Contains(out, "notice  4000 (default)") {
+		strings.Contains(out, "notice") {
 		t.Errorf("/limits:\n%s", out)
+	}
+	// notice (agents.notice_chars) went in 6g.
+	if _, err := h.LimitsCmd("notice 5"); err == nil || !strings.Contains(err.Error(), `no limit "notice"`) {
+		t.Errorf("notice 5: %v", err)
 	}
 	if out, err := h.LimitsCmd("agents 5"); err != nil || !strings.Contains(out, "agents  5 (session)") || h.agentsMax() != 5 {
 		t.Fatalf("set: %q %v", out, err)

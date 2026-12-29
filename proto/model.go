@@ -222,9 +222,10 @@ type Chat struct {
 	OpenID string `json:"open_id,omitempty"`
 	Parent *Ref   `json:"parent,omitempty"`
 	// Spawned: it has an engine of its own (not an in-process sub-agent).
-	// Written for one release (through v0.27.x) for desks older than this
-	// build, which tell a sub-agent from a plan owner by it
-	// (model/asks.ts rowOf). This build's desk reads Parent alone.
+	// Rollback (6g): written by hostmodel on every child chat for a desk
+	// of v0.26.x, which tells a sub-agent from a plan owner by it
+	// (model/asks.ts rowOf). This build's desk reads Parent alone. Goes
+	// after v0.27.x.
 	Spawned bool `json:"spawned,omitempty"`
 	// Plan is its plan artifact's id ("" none).
 	Plan  string `json:"plan,omitempty"`

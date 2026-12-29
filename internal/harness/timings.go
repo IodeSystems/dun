@@ -111,12 +111,8 @@ type turnClock struct {
 	done atomic.Bool
 }
 
-// beginTurnClock starts the turn's ledger. A child's turns are not timed:
-// their parent's tool call is.
+// beginTurnClock starts the turn's ledger.
 func (h *Harness) beginTurnClock() {
-	if h.isChild() {
-		return
-	}
 	h.turnSeq++
 	clk := NewPhaseClock(time.Now())
 	if h.cfg.OnTurnPhase != nil {

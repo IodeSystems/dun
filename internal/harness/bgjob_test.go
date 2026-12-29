@@ -808,13 +808,6 @@ func TestHandoffNotice_SaysEndingTheTurnIsSafe(t *testing.T) {
 			t.Errorf("handoff missing %q:\n%s", want, out)
 		}
 	}
-	// A sub-agent gets the same "safe" message: its work loop waits for
-	// jobs and wakes on completion, just like the root drivers.
-	child := &bgJob{id: 1, command: "make", h: &Harness{parent: h}}
-	out = child.handoffNotice(time.Minute)
-	if !strings.Contains(out, "end your turn") {
-		t.Errorf("a sub-agent must be told ending its turn is safe:\n%s", out)
-	}
 }
 
 // blockedUsage is a procstat sample of a group whose process is asleep on a

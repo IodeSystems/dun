@@ -23,18 +23,6 @@ func sessionFileName(id string) string {
 	return id + ".jsonl"
 }
 
-// childID is h's session id as a sub-agent; "" for a root or in memory.
-func (h *Harness) childID() string {
-	if h == nil || h.parent == nil {
-		return ""
-	}
-	p := h.parent.SessionID()
-	if p == "" {
-		return ""
-	}
-	return proto.ChildSession(p, h.cfg.AgentID)
-}
-
 // sessionAddress is a session's address in a prompt: its id, or a
 // placeholder for a session with no file (tests, in memory).
 func sessionAddress(id string) string {

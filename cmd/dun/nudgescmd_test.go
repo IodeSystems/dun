@@ -111,6 +111,26 @@ func TestNudgesCmd_AndJSON(t *testing.T) {
 	}
 }
 
+// A config.json that names the knobs 6g deleted (agents.notice_chars,
+// agents.heartbeat) loads: the rest of its agents entry is read, and the
+// two are listed as unknown knobs, not refused.
+func TestNudgesCmd_DeletedKnobLoads(t *testing.T) {
+	nudgesHome(t, `{"nudges":{"agents":{"max":3,"notice_chars":6000,"heartbeat":10}}}`)
+	var out, errw bytes.Buffer
+	if code := nudgesCmd(nil, func(string) string { return "" }, &out, &errw); code != 0 {
+		t.Fatalf("code %d: %s", code, errw.String())
+	}
+	if got := row(t, out.String(), "agents"); !strings.HasPrefix(got, "agents | limit | max=3 agents (file), discussions=4 chats, budget=0 tokens") {
+		t.Errorf("agents row: %s", got)
+	}
+	all := out.String() + errw.String()
+	for _, k := range []string{"unknown knob: notice_chars", "unknown knob: heartbeat"} {
+		if !strings.Contains(all, k) {
+			t.Errorf("no %q in:\n%s", k, all)
+		}
+	}
+}
+
 // dun nudges set|reset: one knob in config.json; the rest of the file kept;
 // a limit's row reads "limit".
 func TestNudgesCmd_SetReset(t *testing.T) {
@@ -119,7 +139,7 @@ func TestNudgesCmd_SetReset(t *testing.T) {
 		t.Errorf("set: %s", out)
 	}
 	out := runNudges(t, nil)
-	if got := row(t, out, "agents"); !strings.HasPrefix(got, "agents | limit | max=4 agents (file), discussions=4 chats, notice_chars=4000 chars, budget=0 tokens") {
+	if got := row(t, out, "agents"); !strings.HasPrefix(got, "agents | limit | max=4 agents (file), discussions=4 chats, budget=0 tokens") {
 		t.Errorf("agents row: %s", got)
 	}
 	if got := row(t, out, "recap-large"); !strings.Contains(got, "chars=30000 chars (file)") {

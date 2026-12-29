@@ -122,7 +122,7 @@ func (h *Harness) settleDelay() time.Duration {
 
 // settleOn: only the main agent, only where a person may come back.
 func (h *Harness) settleOn() bool {
-	return h != nil && !h.isChild() && !h.cfg.NonInteractive && h.settleDelay() > 0
+	return h != nil && !h.cfg.NonInteractive && h.settleDelay() > 0
 }
 
 // settleBegin runs where a turn starts, before prepareTurn. user is a turn

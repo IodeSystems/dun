@@ -107,9 +107,7 @@ func (h *Harness) sessionChain() []string {
 			out = append(out, p)
 		}
 	}
-	for x := h; x != nil; x = x.parent {
-		add(x.pathsFile(mcpserver.ScopeSession))
-	}
+	add(h.pathsFile(mcpserver.ScopeSession))
 	if spawner, _ := h.subjectParts(); spawner != "" && h.cfg.SessionFile != "" {
 		add(strings.TrimSuffix(filepath.Join(filepath.Dir(h.cfg.SessionFile), spawner+".jsonl"), ".jsonl") + "." + pathsKind + ".json")
 	}

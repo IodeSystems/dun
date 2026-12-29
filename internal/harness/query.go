@@ -44,7 +44,7 @@ func (h *Harness) queryHandlers(srv *ctl.Server) {
 		if err != nil {
 			return nil, err
 		}
-		link, _ := ch.root().cfg.Peers.(QueryLink)
+		link, _ := ch.cfg.Peers.(QueryLink)
 		if link == nil {
 			return nil, plansvc.ErrNoQuery
 		}

@@ -335,14 +335,14 @@ func OwnCommands(iso string) []proto.CommandSpec {
 				"turns caps a run dun drives itself (/until): /until … turns N is the same limit. time is the session's deadline: /limits deadline is the same limit. " +
 				"cost is the session's spend in USD, its sub-agents and side calls too; a model that reports no cost cannot reach it. Without one, the model's /context config --budget is the cost.\n" +
 				"Kept with the session: a resumed session has the same budget, and its spend so far counts."},
-		{Name: "limits", Usage: "[agents|jobs|notice|budget <n>|default | deadline <45m|off|default>]", Group: "session",
-			Choices: choices("agents", "<n>|default: sub-agents running at once (default 2); a spawn over it waits its turn",
+		{Name: "limits", Usage: "[agents|jobs|budget|box <n>|default | deadline <45m|off|default>]", Group: "session",
+			Choices: choices("agents", "<n>|default: sub-agents running at once (default 4); a step's child over it waits in dund's queue",
 				"jobs", "<n>|default: background jobs at once (default 8); a command past its wait at the limit stays in the foreground",
-				"notice", "<chars>|default: sub-agent report notices one turn reads (default 4000); the rest fold into one line",
 				"budget", "<tokens>|default: sub-agent tokens this session spends before new spawns are refused (default 0: none)",
+				"box", "<minutes>|default: a step's time box when it gives no time:, and a job's",
 				"deadline", "<45m|RFC3339>|off|default: wall-time budget for the session; the model is warned at 50/75/90% and stops at it"),
 			Description: "sub-agent and background job limits: alone, each in force and its source; a change is for this session",
-			Help: "/limits alone shows agents.max, conduct.max (clamped to agents.max), jobs.max, the notice budget and the token budget, each with its source (default, file, env, session).\n" +
+			Help: "/limits alone shows agents.max, conduct.max (clamped to agents.max), jobs.max, the token budget and the time box, each with its source (default, file, env, session).\n" +
 				"/limits deadline 45m gives the session 45 minutes (or an RFC3339 time); off clears it; default goes back to --deadline / DUN_DEADLINE. At the deadline the model writes a status of what is done and what is left and calls stop running. It is the session budget's time: /budget time 45m is the same.\n" +
 				"/limits agents 4 sets one for this session; /limits agents default goes back to config.json, the env or the default. " +
 				"dun nudges set agents.max 4 saves one in config.json; dun nudges reset agents.max removes it."},

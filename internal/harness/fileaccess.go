@@ -152,17 +152,8 @@ func (h *Harness) coveringEntry(abs string) *AddedPath {
 // (--non-interactive): the refusal is as before.
 func (h *Harness) fileAsk() AskFunc { return h.askFunc() }
 
-// grantUp applies a grant the person gave to this session and, for a
-// sub-agent, each one above it to the root: the root asked, so the grant is
-// the root's too, and a session scope is each session's own file.
-func (h *Harness) grantUp(grant func(*Harness) error) error {
-	for x := h; x != nil; x = x.parent {
-		if err := grant(x); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+// grantUp applies a grant the person gave to this session.
+func (h *Harness) grantUp(grant func(*Harness) error) error { return grant(h) }
 
 // askFunc is the session's way to ask the person; nil when there is none.
 func (h *Harness) askFunc() AskFunc {

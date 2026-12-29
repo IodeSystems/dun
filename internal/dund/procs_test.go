@@ -8,9 +8,8 @@ import (
 )
 
 // dun ps asks dund for each running session's jobs: the running jobs'
-// groups; no in-process child's tree (none runs since 6e; an older
-// engine's agents event names none); another user's sessions are not in
-// it.
+// groups (an older engine's agents event changes nothing); another user's
+// sessions are not in it.
 func TestProcs_NamesTreesAndJobs(t *testing.T) {
 	svc, _, _ := newSvc(t)
 	ws := t.TempDir()
@@ -34,9 +33,6 @@ func TestProcs_NamesTreesAndJobs(t *testing.T) {
 	s := l.Sessions[0]
 	if s.ID != id || s.Workspace != ws {
 		t.Errorf("session: %+v", s)
-	}
-	if len(s.Agents) != 0 {
-		t.Errorf("agents: %+v", s.Agents)
 	}
 	if len(s.Jobs) != 1 || s.Jobs[0] != (proto.ProcJob{ID: 5, Command: "go test ./...", PGID: 777}) {
 		t.Errorf("jobs: %+v", s.Jobs)

@@ -69,7 +69,7 @@ func (e *engineHost) Refuse(n *taskgraph.Node, to taskgraph.Status) error {
 	// (plansvc.RootRule). Deeper steps close on the owner's account.
 	// A step whose ask waits on a session stays open until it answers
 	// (plansvc.CloseRule): the ask store's record says so, not the file.
-	if to == taskgraph.Done && n != nil && !e.h.isChild() {
+	if to == taskgraph.Done && n != nil {
 		rec, err := e.h.askRecord()
 		if err != nil {
 			return fmt.Errorf("step %s stays open: dund did not say whether an ask waits on it (%v); close it again", n.ID, err)

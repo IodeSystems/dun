@@ -565,11 +565,11 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 		on, changed := ev["on"] == true, ev["changed"] == true
 		switch {
 		case on && changed:
-			m.append(StDim.Render("persist: on — this session and its sub-agents keep running after /exit, and come back after a restart · /persist off to undo"))
+			m.append(StDim.Render("persist: on — this session keeps running after /exit, and comes back after a restart; the sessions it spawned stop on their own idle · /persist off to undo"))
 		case on:
 			m.append(StDim.Render("persist: on — /exit leaves this session running · /persist off to let /exit stop it"))
 		case changed:
-			m.append(StDim.Render("persist: off — /exit stops this session's engine; its sub-agents come back stopped (the conversation is kept)"))
+			m.append(StDim.Render("persist: off — /exit stops this session's engine (the conversation is kept)"))
 		default:
 			m.append(StDim.Render("persist: off — /exit stops this session's engine · /persist to keep it running"))
 		}

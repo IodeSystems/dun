@@ -385,15 +385,6 @@ func markExecLedger(ctx context.Context, r ExecResult, done bool, job int) {
 	}
 }
 
-// ledgerAgentNum is the number this harness's facts carry: its own as a
-// sub-agent, 0 for the root.
-func (h *Harness) ledgerAgentNum() int {
-	if h.isChild() {
-		return h.cfg.AgentID
-	}
-	return 0
-}
-
 // fileTool is the file tool a call names, bare ("edit"), or "": the name
 // as configured, with or without the toolset's prefix.
 func fileTool(name string) string {
@@ -437,7 +428,7 @@ func withLedger(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 		if err != nil && res == "" {
 			res = "ERROR: " + err.Error()
 		}
-		h.ragRoot().ledgerNote(h, name, ft, args.Path, args.Command, before, res, err != nil, lc, time.Since(t0))
+		h.ledgerNote(name, ft, args.Path, args.Command, before, res, err != nil, lc, time.Since(t0))
 		return out, err
 	}
 }
@@ -449,12 +440,8 @@ var (
 	movedRe   = regexp.MustCompile(`^moved (.+) → (.+)$`)
 )
 
-// ledgerNote files one call of h (the root or a child) into the root's turn.
-func (h *Harness) ledgerNote(from *Harness, name, ft, path, command string, before *string, res string, failed bool, lc *ledgerCall, took time.Duration) {
-	if h.isChild() {
-		return
-	}
-	agentN := from.ledgerAgentNum()
+// ledgerNote files one call into the turn.
+func (h *Harness) ledgerNote(name, ft, path, command string, before *string, res string, failed bool, lc *ledgerCall, took time.Duration) {
 	first := headLine(res, 160)
 	var file *LedgerFile
 	switch ft {
@@ -471,7 +458,7 @@ func (h *Harness) ledgerNote(from *Harness, name, ft, path, command string, befo
 			if m[3] == "new" {
 				file.Created = true
 			} else if before != nil {
-				after, _ := readFileIn(from.Workspace(), path)
+				after, _ := readFileIn(h.Workspace(), path)
 				file.Added, file.Removed = lineDiff(*before, after)
 			} else {
 				file.Removed, _ = strconv.Atoi(m[4])
@@ -494,12 +481,11 @@ func (h *Harness) ledgerNote(from *Harness, name, ft, path, command string, befo
 	f := &h.ledger.facts
 	f.ToolCalls++
 	if file != nil {
-		file.Agent = agentN
 		f.addFile(*file)
 	}
 	switch {
 	case name == "exec" && lc.set:
-		c := LedgerCmd{Command: headLine(command, 200), Agent: agentN, Exit: lc.exit, Failed: lc.failed,
+		c := LedgerCmd{Command: headLine(command, 200), Exit: lc.exit, Failed: lc.failed,
 			Verdict: lc.verdict, MS: took.Milliseconds(), Job: lc.job}
 		f.Cmds = append(f.Cmds, c)
 		f.NCmds++
@@ -510,7 +496,7 @@ func (h *Harness) ledgerNote(from *Harness, name, ft, path, command string, befo
 			f.NJobs++
 		}
 	case failed || ToolFailed(name, res):
-		f.Errors = append(f.Errors, LedgerError{Tool: name, Line: first, Agent: agentN})
+		f.Errors = append(f.Errors, LedgerError{Tool: name, Line: first})
 		f.NErrors++
 	}
 }
@@ -525,11 +511,8 @@ func readFileIn(dir, path string) (string, error) {
 }
 
 // ledgerJobEnd records a background job's end (bgJob.finish).
-func (h *Harness) ledgerJobEnd(from *Harness, id int, command string, r ExecResult, took time.Duration) {
-	if h.isChild() {
-		return
-	}
-	c := LedgerCmd{Command: headLine(command, 200), Agent: from.ledgerAgentNum(), Exit: r.Code, Failed: r.Failed(),
+func (h *Harness) ledgerJobEnd(id int, command string, r ExecResult, took time.Duration) {
+	c := LedgerCmd{Command: headLine(command, 200), Exit: r.Code, Failed: r.Failed(),
 		MS: took.Milliseconds(), Job: id, Ended: true}
 	switch {
 	case r.Killed != "":
@@ -551,9 +534,6 @@ func (h *Harness) ledgerJobEnd(from *Harness, id int, command string, r ExecResu
 
 // ledgerBegin opens the turn: HEADs, round stats, its number.
 func (h *Harness) ledgerBegin() {
-	if h.isChild() {
-		return
-	}
 	heads := h.workspaceHeads()
 	h.rounds.mu.Lock()
 	s0 := h.rounds.turn
@@ -645,9 +625,6 @@ func (h *Harness) ledgerTake(err error, interrupted bool) (f LedgerFacts, start 
 // rounds ledger: it is written when the NEXT user message arrives, which is
 // also when the user's correction or acceptance is recorded.
 func (h *Harness) ledgerEnd(ctx context.Context, err error) {
-	if h.isChild() {
-		return
-	}
 	interrupted := err != nil && (errors.Is(err, ErrInterrupted) || interrupted(ctx))
 	f, start, turn, ok := h.ledgerTake(err, interrupted)
 	if !ok {

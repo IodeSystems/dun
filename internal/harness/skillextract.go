@@ -34,7 +34,7 @@ import (
 //     (skillTarget: the tool and its path, or the command's first words).
 //     A streak ended on another target, or never ended, is nothing: a skill
 //     comes from a resolution.
-//   - task: a plan step closed done (saveAs) after at least
+//   - task: a plan step closed done (save) after at least
 //     skillTaskMin calls made for it; the step's title, done-when and
 //     account, and its last calls.
 //
@@ -145,7 +145,7 @@ type skillStreak struct {
 
 // skillMode is the session's setting: off, churn or task.
 func (h *Harness) skillMode() string {
-	m := h.root().cfg.SkillExtract
+	m := h.cfg.SkillExtract
 	if m == "" {
 		return mcpserver.SkillExtractOff
 	}
@@ -163,7 +163,7 @@ func (h *Harness) skillNoteCall(tc llm.ToolCall, out string, failed bool) {
 	}
 	c := skillCall{Tool: tc.Function.Name, Target: skillTarget(tc.Function.Name, tc.Function.Arguments),
 		Args: clipBytes(tc.Function.Arguments, skillArgsMax), Out: clipBytes(out, skillOutMax), Failed: failed}
-	r := h.root()
+	r := h
 	switch h.skillMode() {
 	case mcpserver.SkillExtractTask:
 		step, _ := h.step()
@@ -203,10 +203,10 @@ func (h *Harness) skillNoteCall(tc llm.ToolCall, out string, failed bool) {
 }
 
 // skillStepsDone makes a task episode of each step that went to done
-// between stored and next. The caller holds control.mu (saveAs); this
+// between stored and next. The caller holds control.mu (save); this
 // takes skill.mu only.
 func (r *Harness) skillStepsDone(stored, next *taskgraph.Graph) {
-	if r.parent != nil || r.skillMode() != mcpserver.SkillExtractTask || next == nil {
+	if r.skillMode() != mcpserver.SkillExtractTask || next == nil {
 		return
 	}
 	for _, n := range next.Nodes {
@@ -248,7 +248,7 @@ func (r *Harness) skillHold(ep skillEpisode) {
 // skillAfterTurn releases the held episodes when the root's turn ended
 // without an error and the plan verified.
 func (h *Harness) skillAfterTurn(ctx context.Context, err error) {
-	if h.parent != nil || err != nil || !h.skillOn() || !h.skillVerified() {
+	if err != nil || !h.skillOn() || !h.skillVerified() {
 		return
 	}
 	h.skill.mu.Lock()
@@ -389,7 +389,7 @@ func (h *Harness) skillNoteUsage(u *llm.Usage) {
 // SkillStats is the session's skill extraction so far; nil when it is off
 // and nothing happened.
 func (h *Harness) SkillStats() *SkillStats {
-	r := h.root()
+	r := h
 	r.skill.mu.Lock()
 	defer r.skill.mu.Unlock()
 	s := r.skill.stats
@@ -689,7 +689,7 @@ func episodeText(ep skillEpisode) string {
 // state dir ($DUN_HOME/projects/<id>/skill-drafts), never the repo (dun
 // never creates .dun); with no project, $DUN_HOME/skill-drafts.
 func (h *Harness) skillDraftsDir() string {
-	if dir := h.root().configDir(); dir != "" {
+	if dir := h.configDir(); dir != "" {
 		if p, err := project.Ensure(dir); err == nil {
 			return filepath.Join(p.StateDir, "skill-drafts")
 		}

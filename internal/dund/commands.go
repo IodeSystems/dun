@@ -162,7 +162,7 @@ func persistText(on, changed bool) string {
 	stop := sesslist.Dur(idleStop)
 	switch {
 	case on && changed:
-		return "persist: on — this session and its sub-agents keep running when no client follows it (past dund's " + stop + " idle stop, and a TUI's /exit) · /persist off to undo"
+		return "persist: on — this session keeps running when no client follows it (past dund's " + stop + " idle stop, and a TUI's /exit); the sessions it spawned stop on their own idle · /persist off to undo"
 	case on:
 		return "persist: on — this session keeps running when no client follows it · /persist off to let it stop"
 	case changed:

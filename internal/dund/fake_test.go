@@ -180,7 +180,7 @@ func (e *fakeEngine) run(id string) {
 	if e.resumed {
 		e.emit(enc, &proto.History{Items: []proto.HistoryItem{{Kind: "user", Content: "earlier"}}})
 	}
-	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, HostsAgents: true})
+	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready})
 	if e.gate != nil {
 		<-e.gate
 	}

@@ -152,7 +152,7 @@ func (b mcpxBackend) Call(ctx context.Context, _, server, tool string, args map[
 	if err != nil {
 		return serve.Raw{}, err
 	}
-	res, err := b.h.mcpxOwner(s.ID).mgrFor(s.ID).CallToolRaw(ctx, s.ID, tool, args)
+	res, err := b.h.mgr.CallToolRaw(ctx, s.ID, tool, args)
 	if err != nil {
 		return serve.Raw{}, mcpxCallErr(ctx, s, err)
 	}
@@ -191,19 +191,6 @@ func (h *Harness) mcpxSpec(id string) (mcpserver.Server, error) {
 	}
 	return mcpserver.Server{}, mcpxErr(protocol.CodeUnknownServer, fmt.Sprintf("no server %q (have %s)", id, strings.Join(known, ", ")),
 		protocol.NotFoundData{Server: id, Known: known})
-}
-
-// mcpxOwner is the harness whose manager and start bookkeeping server id
-// is: a child's own instance is the child's, every other server its
-// parent's (up to the root).
-func (h *Harness) mcpxOwner(id string) *Harness {
-	if h.ownMgr != nil && h.own[id] {
-		return h
-	}
-	if h.parent != nil {
-		return h.parent.mcpxOwner(id)
-	}
-	return h
 }
 
 // mcpxAuth is s's credential state: a call to a server whose state is
@@ -266,8 +253,8 @@ func (h *Harness) mcpxServers() []protocol.Server {
 
 // mcpxServer is one server's state for the caller.
 func (h *Harness) mcpxServer(s mcpserver.Server) protocol.Server {
-	o := h.mcpxOwner(s.ID)
-	mgr := o.mgrFor(s.ID)
+	o := h
+	mgr := o.mgr
 	st := protocol.Server{ID: s.ID, Auth: h.mcpxAuth(s), Description: h.mcpxBlurb(s)}
 	o.srvMu.Lock()
 	lastErr, missing := o.lastErr[s.ID], o.missing[s.ID]
@@ -306,7 +293,7 @@ type mcpxTools struct {
 func (h *Harness) mcpxToolList(s mcpserver.Server) mcpxTools {
 	var tl mcpxTools
 	var all []mcpmgr.MCPTool
-	for _, t := range h.mcpxOwner(s.ID).mgrFor(s.ID).GetTools() {
+	for _, t := range h.mgr.GetTools() {
 		if t.ServerID == s.ID {
 			all = append(all, t)
 		}
@@ -365,8 +352,8 @@ func (h *Harness) mcpxReady(ctx context.Context, id string) (mcpserver.Server, e
 	if a := h.mcpxAuth(s); a.State == protocol.AuthNeedsLogin || a.State == protocol.AuthLoginPending {
 		return s, mcpxNeedsLogin(s, a)
 	}
-	o := h.mcpxOwner(id)
-	mgr := o.mgrFor(id)
+	o := h
+	mgr := o.mgr
 	wait := pollBackoff()
 	for {
 		if mgr.ServerReady(id) {
@@ -416,7 +403,7 @@ func (h *Harness) mcpxBase() string {
 	if t := h.isoTmp(); t != "" {
 		return t
 	}
-	r := h.root()
+	r := h
 	if t := r.isoTmp(); t != "" {
 		return t
 	}
@@ -433,9 +420,6 @@ func (h *Harness) mcpxLibDir() string {
 	base := h.mcpxBase()
 	if base == "" {
 		return ""
-	}
-	if p := h.agentPath(); p != "" {
-		return filepath.Join(base, "lib."+p)
 	}
 	return filepath.Join(base, "lib")
 }
@@ -465,7 +449,7 @@ func (h *Harness) mcpxLink(lang string) ([]*gencache.Binding, error) {
 	}
 	var entries []gencache.Entry
 	for _, s := range h.mcpxSpecs() {
-		if !s.Autostart || !h.mcpxOwner(s.ID).mgrFor(s.ID).ServerReady(s.ID) {
+		if !s.Autostart || !h.mgr.ServerReady(s.ID) {
 			continue
 		}
 		entries = append(entries, gencache.Entry{Server: s.ID, Docs: h.mcpxToolList(s).docs})
@@ -539,7 +523,7 @@ func (h *Harness) mcpxBlurb(s mcpserver.Server) string {
 		b = h.describe(s.ID)
 	}
 	if b == "" {
-		if info, ok := h.mcpxOwner(s.ID).mgrFor(s.ID).ServerInfo(s.ID); ok {
+		if info, ok := h.mgr.ServerInfo(s.ID); ok {
 			switch {
 			case strings.TrimSpace(info.Instructions) != "":
 				b = firstSentence(info.Instructions)
@@ -706,7 +690,7 @@ func (h *Harness) mCPAnnounce(tools string) {
 // cached modules dropped, the session's modules linked again and the
 // change announced (mCPAnnounce). Off the notification's goroutine.
 func (h *Harness) mCPListChanged(id string) {
-	o := h.mcpxOwner(id)
+	o := h
 	o.srvMu.Lock()
 	s, ok := o.spec(id)
 	o.srvMu.Unlock()
@@ -715,7 +699,7 @@ func (h *Harness) mCPListChanged(id string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := o.mgrFor(id).RefreshTools(ctx, id); err != nil {
+	if _, err := o.mgr.RefreshTools(ctx, id); err != nil {
 		h.noteServer(id, "tools/list_changed: listing its tools again: %s", oneLine(mcpserver.Redact(s, err.Error()), 300))
 		return
 	}

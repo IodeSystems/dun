@@ -87,8 +87,4 @@ func TestSkillDrafts_DunctlListsOnly(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(DunHome(), "skills", "bisect-failing-build", "SKILL.md")); err != nil {
 		t.Errorf("global approve: %v", err)
 	}
-	child := &Harness{parent: h}
-	if _, err := child.skillDraftsDo(nil); err == nil {
-		t.Error("a sub-agent listed the drafts")
-	}
 }

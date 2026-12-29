@@ -176,7 +176,7 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 	owner := h.askOwnerOf()
 	brief := plansvc.CleanBrief(p.brief())
 	if owner != nil { // kept beside the plan: the ask outlives this process (docs/asks.md "Stale asks")
-		if err := plansvc.WriteBrief(h.root().sessionDir(), proto.AskBrief{Question: q, Options: p.Options, Brief: brief, Owner: owner,
+		if err := plansvc.WriteBrief(h.sessionDir(), proto.AskBrief{Question: q, Options: p.Options, Brief: brief, Owner: owner,
 			At: time.Now().UTC().Format(time.RFC3339)}); err != nil {
 			fmt.Fprintf(os.Stderr, "dun: the briefing was not kept: %v\n", err)
 		}
@@ -199,10 +199,7 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 // step's owner's (it asks the person itself, its turn waiting), or a
 // session with no dund to keep a node for the person.
 func (h *Harness) askNodeLink() PlanAskLink {
-	if h.isChild() {
-		return nil
-	}
-	r := h.root()
+	r := h
 	if r.askOwner() != nil {
 		return nil
 	}
@@ -225,7 +222,7 @@ func (h *Harness) askNode(ctx context.Context, link PlanAskLink, q string, p ask
 	if p.Multi {
 		return "", errNodeMulti
 	}
-	r := h.root()
+	r := h
 	brief := plansvc.CleanBrief(p.brief())
 	rec := ""
 	if len(p.Recommended) > 0 {
@@ -276,7 +273,7 @@ func (h *Harness) askNode(ctx context.Context, link PlanAskLink, q string, p ask
 // parent and its step are the host's to find: the gateway's listing, from
 // dund's registry (SpawnedBy).
 func (h *Harness) askOwnerOf() *proto.AskOwner {
-	r := h.root()
+	r := h
 	st := r.askOwner()
 	if st == nil {
 		return nil
@@ -297,7 +294,7 @@ func (h *Harness) recordAnswer(step, q, out string) {
 	if shown == "" || shown == "(skipped)" {
 		return
 	}
-	r := h.root()
+	r := h
 	unblocked := false
 	line := fmt.Sprintf("(asked %q): %s.", q, strings.Join(strings.Fields(shown), " "))
 	if err := r.planEdit(plansvc.AnswerStep(step, line, &unblocked)); err != nil {
@@ -436,7 +433,7 @@ func (h *Harness) askHandler(srv *ctl.Server) {
 // with the call's ctx (CallFrom), so the question is replayable.
 func withAsk(inner agent.ToolDispatcher, h *Harness, onCall func(string, map[string]any, string)) agent.ToolDispatcher {
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
-		if tc.Function.Name != "exec" || h.isChild() {
+		if tc.Function.Name != "exec" {
 			return inner(ctx, tc)
 		}
 		words, ok := askCall(tc.Function.Arguments)
@@ -511,7 +508,7 @@ func askCall(args string) ([]string, bool) {
 // stay bash too, as history tells them (askRefused), so no ask_user row
 // shows for a question no one was asked in the chat.
 func (h *Harness) askClient(tool, rawArgs string) (map[string]any, bool) {
-	if h.isChild() || h.askFunc() == nil || h.autoRound() {
+	if h.askFunc() == nil || h.autoRound() {
 		return nil, false
 	}
 	args, ok := askArgs(tool, rawArgs)

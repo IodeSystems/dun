@@ -53,7 +53,7 @@ type Config struct {
 	RaglitHome string
 
 	// Servers are what the config files layer over: nil → DefaultServers(
-	// Workspace, RaglitHome). A child (Parent set) takes them as given.
+	// Workspace, RaglitHome).
 	Servers []mcpserver.Server
 	// ConfigDir is where dun.json / dun.local.json are looked for. Empty →
 	// Workspace. Separated because the workspace may be an isolated worktree
@@ -136,19 +136,13 @@ type Config struct {
 	SideCallSources                                          map[string]string
 	// Files configures the built-in file tools (files.go); nil = the defaults
 	// (DefaultFileTools: read, edit, write), rooted at Workspace.
-	Files *mcpserver.FilesConfig
-	// Parent, when set, makes this harness a CHILD of that one: it shares the
-	// parent's MCP manager (same worktree root ⇒ same servers, so no second
-	// index), reports to it, and gets the child tool set instead of the root's.
-	Parent *Harness
-	// AgentID is this child's id within its parent. Zero for a root.
-	AgentID int
-	System  string      // nil → defaultSystem
-	Exec    ExecBackend // nil → no exec tool; else adds the built-in exec tool
+	Files  *mcpserver.FilesConfig
+	System string      // nil → defaultSystem
+	Exec   ExecBackend // nil → no exec tool; else adds the built-in exec tool
 	// NoExec: the session has no exec tool whatever its backend (dun
 	// --no-exec; _meta.dun.exec false): no command runs, so neither does
 	// dunctl, nor a sub-agent, which starts through it. A /docker or a
-	// /worktree that swaps the backend leaves it off; a child inherits it.
+	// /worktree that swaps the backend leaves it off.
 	// The gateway's session review runs so (it edits nothing; exec does
 	// not run in a box yet, so a read-only tree cannot bound it).
 	NoExec   bool
@@ -301,7 +295,7 @@ type Config struct {
 	SettleDelay time.Duration
 	// Getenv reads the DUN_* knobs this harness looks up in the environment
 	// (the nudge registry's env vars, the context and output budgets). nil
-	// is os.Getenv. A child inherits it. Tests set it instead of t.Setenv,
+	// is os.Getenv. Tests set it instead of t.Setenv,
 	// which forbids t.Parallel: the harness tests ran one at a time
 	// (i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
 	Getenv func(string) string
@@ -311,22 +305,20 @@ type Config struct {
 	Bin string
 	// Waits overrides fixed waits for this harness; a zero field is the
 	// default. For tests, which used to set package vars and so could not
-	// run in parallel (i_1m7rcydjs33e96z8aghtwq, 2026-12-07). A child
-	// inherits it.
+	// run in parallel (i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
 	Waits Waits
 	// Nudges is config.json's "nudges": each nudge's on and knob values
 	// (nudges.go, docs/nudges.md). The flags above and the env vars win
-	// over it. A child inherits it. Used only when Live is nil (a test, an
+	// over it. Used only when Live is nil (a test, an
 	// embedder with no file).
 	Nudges map[string]dunconfig.NudgeSetting
 	// Live is config.json as it is now (dunconfig live.go): nudgeAt reads
 	// its "nudges" at each check, so an edit applies to a running session.
-	// nil: Nudges. A child inherits it.
+	// nil: Nudges.
 	Live *dunconfig.Live
 	// OnNudge fires when a cue or notice in the registry is given (nudges.go
-	// fired), with the agent it was given to (0: the root). A child inherits
-	// it: --engine's "nudge" event counts every agent's.
-	OnNudge func(name string, agent int)
+	// fired): --engine's "nudge" event.
+	OnNudge func(name string)
 	// NoTools is a plain chat (dun --no-tools): no tool of any kind reaches
 	// the model, no server starts, and a call to a tool is refused.
 	NoTools bool
@@ -383,8 +375,6 @@ type Config struct {
 	// an OnCompaction: nothing was folded, or it failed or was cancelled (Err).
 	// Every start is followed by exactly one OnCompaction or one Done.
 	OnCompacting func(CompactingNote)
-	// Persist: the session persists (dund's /persist).
-	Persist bool
 	// OnJobs fires when a background job starts, finishes, or is re-tuned:
 	// jobs is model-facing, so without this a job the human can see running
 	// has no place to be seen from.
@@ -472,8 +462,8 @@ type Config struct {
 	// answers it.
 	Worker bool
 	// NoFormatPrompt leaves bubbleteandmd's answer-formatting section out of the
-	// system prompt (replyformat.go): DUN_FORMAT_PROMPT=0. A child and a
-	// --non-interactive run never have it.
+	// system prompt (replyformat.go): DUN_FORMAT_PROMPT=0. A
+	// --non-interactive run never has it.
 	NoFormatPrompt bool
 	// NoTitleForUser leaves title_for_user out of the tools' schemas and its
 	// sentence out of the system prompt (titleforuser.go): DUN_TITLE_FOR_USER=0,
@@ -566,8 +556,6 @@ type Harness struct {
 	// must still find it (see bgkill.go).
 	bgLive map[*bgJob]struct{}
 
-	// ownsMgr is false for a CHILD: it shares its parent's manager, and closing
-	// that from a child would stop the servers out from under the parent.
 	// limits are /limits's values (agentlimits.go; the root's).
 	limits sessionLimits
 	// triggerWg waits for the turn-end memory-trigger goroutines (turnThenTriggers).
@@ -583,10 +571,7 @@ type Harness struct {
 	// rounds is what each model round cost, the open turn's totals and the
 	// endpoint's prefill speed (roundstats.go). The root session's only.
 	rounds     roundStats
-	repairs    repairState // this Turn's repairs, for their outcomes (repairs.go)
-	ownsMgr    bool
-	parent     *Harness      // nil for a root
-	agentID    int           // this harness's id within its parent; 0 for a root
+	repairs    repairState   // this Turn's repairs, for their outcomes (repairs.go)
 	stepTrack  *track        // a step's child's own run (Config.StepOf; stepchild.go); nil else
 	item       itemWatch     // an item discussion's look at its file (discussitem.go)
 	subjects   subjectNotes  // this session's item discussions' accounts (subject.go)
@@ -608,17 +593,6 @@ type Harness struct {
 	gate       TurnGate      // how a message enters while a turn runs (turngate.go)
 	noteMu     sync.Mutex
 	queue      []queued // messages not yet delivered to the model
-	// heldReports are sub-agent reports whose spawning conversation was
-	// cleared before they settled, held under that conversation's id
-	// (clearwork.go): never queued into a successor. Guarded by noteMu.
-	heldReports map[string][]string
-	// clearedFiles maps a cleared conversation's id to the transcript
-	// file Reset moved aside, so a held report can be appended there
-	// too. Guarded by noteMu.
-	clearedFiles map[string]string
-	// childNoticeUsed is the chars of sub-agent report notices this turn
-	// delivered (foldChildNotices, agents.notice_chars). Under noteMu.
-	childNoticeUsed int
 	// lifted are the person's messages the next stored tool result carries
 	// (delivery.go). Guarded by noteMu.
 	lifted []queued
@@ -785,12 +759,6 @@ type Harness struct {
 	// shared is each server reached through dund's gateway: its grant
 	// (servers_share.go). Guarded by srvMu.
 	shared map[string]ShareGrant
-	// ownMgr is a child's own instances (none since 6e): an
-	// agent instance, and for a child isolated in a tree of its own each
-	// server keyed on {{workspace}}. own names them; every other server is
-	// its parent's, in mgr. Set in Start, before any turn.
-	ownMgr *mcpmgr.Manager
-	own    map[string]bool
 	// restarts is each local server restarted after it exited during a
 	// call (serverrestart.go), on the harness that runs it.
 	restarts restartLog
@@ -825,8 +793,7 @@ type Harness struct {
 	// memory is the note store when the session has a RagLink, else nil.
 	// Set by rebuildTools; read by /remember from another goroutine.
 	memory atomic.Pointer[memory.Store]
-	// memLinkOnce makes memLinkV, the notes' link to dund, once per harness
-	// (a child uses its parent's).
+	// memLinkOnce makes memLinkV, the notes' link to dund, once per harness.
 	memLinkOnce sync.Once
 	memLinkV    *memory.Link
 	// strategies is the strategies and constraints store, beside memory
@@ -836,7 +803,7 @@ type Harness struct {
 	stratLinkOnce sync.Once
 	stratLinkV    *memory.Link
 	// codeLinkOnce makes codeLinkV, the link to the code and docs indexes
-	// (codesearch.go), once per harness (a child uses its parent's).
+	// (codesearch.go), once per harness.
 	codeLinkOnce sync.Once
 	codeLinkV    *codeLink
 	// codeRootOnce makes codeRootV, the root the code index takes: the
@@ -1019,8 +986,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	cfg.StartClock.Begin("config")
 	// The servers are the built-ins (or a caller's Go-level ones) under the
 	// layered config files, under this session's own switches (mcpscope.go)
-	// and the --rag/--lsp flags. A child takes its parent's resolved list
-	// as given: it shares the parent's manager and switches nothing.
+	// and the --rag/--lsp flags.
 	servers := cfg.Servers
 	var sessSw map[string]mcpserver.SessionServer
 	extDir := cfg.ConfigDir
@@ -1037,39 +1003,30 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	for _, e := range extErrs {
 		log.Printf("dun: extension %v", e)
 	}
-	if cfg.Parent == nil {
-		dir := extDir
-		base := cfg.Servers
-		if base == nil {
-			base = mcpserver.DefaultServers(cfg.Workspace, cfg.RaglitHome)
-		}
-		base = mcpserver.ExtServers(base, exts)
-		sessSw = mcpserver.LoadSessionServers(cfg.SessionFile)
-		// unset global is off; once, keep what was on for being scripted
-		if on, path, err := mcpserver.MigrateGlobalOn(base); err != nil {
-			log.Printf("dun: servers' global switches not migrated: %v", err)
-		} else if len(on) > 0 {
-			log.Printf("dun: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
-		}
-		var err error
-		servers, err = mcpserver.Resolve(dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
-		servers = withoutDirServers(servers, cfg)
-		if err != nil {
-			return nil, err
-		}
+	dir := extDir
+	base := cfg.Servers
+	if base == nil {
+		base = mcpserver.DefaultServers(cfg.Workspace, cfg.RaglitHome)
 	}
-	// A CHILD shares its parent's manager. Same worktree root means the same
-	// servers answer the same questions, so spawning a second set would pay for
-	// a second raglit ingest to get identical answers. It also must not
-	// start or stop them: that is the parent's.
+	base = mcpserver.ExtServers(base, exts)
+	sessSw = mcpserver.LoadSessionServers(cfg.SessionFile)
+	// unset global is off; once, keep what was on for being scripted
+	if on, path, err := mcpserver.MigrateGlobalOn(base); err != nil {
+		log.Printf("dun: servers' global switches not migrated: %v", err)
+	} else if len(on) > 0 {
+		log.Printf("dun: %s on at global in %s (they were on for being scripted)", strings.Join(on, ", "), path)
+	}
+	var err error
+	servers, err = mcpserver.Resolve(dir, cfg.Workspace, cfg.RaglitHome, base, sessSw, cfg.AutostartOverride)
+	servers = withoutDirServers(servers, cfg)
+	if err != nil {
+		return nil, err
+	}
 	cfg.StartClock.Begin("session")
-	mgr, ownsMgr := cfg.Parent.managerFor()
-	var own map[string]bool // no child of this engine runs its own (6e: a child is a session)
+	mgr := mcpmgr.NewManager()
 	store, err := openSessionStore(cfg.SessionFile)
 	if err != nil {
-		if ownsMgr {
-			mgr.Close()
-		}
+		mgr.Close()
 		return nil, fmt.Errorf("dun: open session: %w", err)
 	}
 	store.onNotify = cfg.OnNotify
@@ -1080,21 +1037,16 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	h := &Harness{mgr: mgr, store: store, client: cfg.Client,
 		onRetry: cfg.OnRetry, wake: make(chan struct{}, 16),
 		cfg: cfg, specs: servers, sessSw: sessSw, exts: exts, extErrs: extErrs, lastErr: map[string]string{}, lastStart: map[string]time.Duration{}, starting: map[string]startMark{}, closed: make(chan struct{}),
-		ownsMgr: ownsMgr, parent: cfg.Parent, agentID: cfg.AgentID,
 		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{},
 		procs: &procstat.Sampler{}}
 	store.onToolResult = h.deliverLifted
-	if cfg.StepOf != "" && cfg.Parent == nil {
+	if cfg.StepOf != "" {
 		h.stepTrack = &track{} // a step's child counts its own run (stepchild.go)
 	}
 	h.itemLook() // an item discussion's file, as it starts (discussitem.go)
 	h.control.listChanged.delay = cfg.Waits.ListChanged
-	// Every request's trace id (trace.go): a child's are its parent's ids.
-	if cfg.Parent != nil {
-		h.trace = cfg.Parent.trace.child(cfg.AgentID)
-	} else {
-		h.trace = newTracer(sessionOfFile(cfg.SessionFile))
-	}
+	// Every request's trace id (trace.go).
+	h.trace = newTracer(sessionOfFile(cfg.SessionFile))
 	// /effort's saved level (effort.go), unless this harness was given its
 	// own: a child spawned with an effort keeps it, and does not save it.
 	if cfg.Effort != "" {
@@ -1106,13 +1058,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	} else {
 		h.effort.Store(l)
 	}
-	if cfg.Parent == nil {
-		// /context config, saved for this model (window.go). Its budget
-		// reaches the spend meter once the meter knows its currency: cmd/dun
-		// applies it after seeding the session's spend, and at each usage
-		// note (ApplyPendingModelBudget).
-		applyContextConfig(savedContext(cfg.Endpoint))
-	}
+	// /context config, saved for this model (window.go). Its budget
+	// reaches the spend meter once the meter knows its currency: cmd/dun
+	// applies it after seeding the session's spend, and at each usage
+	// note (ApplyPendingModelBudget).
+	applyContextConfig(savedContext(cfg.Endpoint))
 	// The window, the replay decision and the tokenizer, asked of the
 	// provider now, beside the servers' start; Start waits for none of
 	// them (adoptProbes, probes.go).
@@ -1120,44 +1070,31 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// A resumed session's history is not this session's to act on: the
 	// memory triggers look only at what arrives from here on.
 	h.markTriggerScan()
-	h.settleResume() // a settle owed when the session stopped (settle.go)
-	h.untilResume()  // stop conditions, and a run under way (until.go)
-	if cfg.Parent == nil {
-		h.budgetLoad()      // the session budget, and a deadline it set (sessionbudget.go)
-		h.applyCostBudget() // its cost on the meter
-	}
+	h.settleResume()    // a settle owed when the session stopped (settle.go)
+	h.untilResume()     // stop conditions, and a run under way (until.go)
+	h.budgetLoad()      // the session budget, and a deadline it set (sessionbudget.go)
+	h.applyCostBudget() // its cost on the meter
 	h.untilWrapAsk()
 	h.pendingWrapAsk() // a question asked again after a restart (replay.go)
 	// Saved output readable by path again, after a reboot wiped /tmp (isotmp.go).
 	h.restoreIsoTmp()
 	// Every response the engine's clients get reaches the root session's
-	// round stats, and its stats ledger (roundstats.go). A child shares the
-	// parent's meter and leaves the hook to it.
-	if cfg.Parent == nil {
-		h.rounds.ledger = cfg.StatsLedger
-		if cfg.StatsLedger != nil {
-			processCaps.ledger.Store(cfg.StatsLedger) // capability clamps (repairs.go)
-		}
-		if cfg.Spend != nil {
-			cfg.Spend.SetRoundHook(h.noteRound)
-			cfg.Spend.SetAttributor(h.attribution)
-		}
+	// round stats, and its stats ledger (roundstats.go).
+	h.rounds.ledger = cfg.StatsLedger
+	if cfg.StatsLedger != nil {
+		processCaps.ledger.Store(cfg.StatsLedger) // capability clamps (repairs.go)
+	}
+	if cfg.Spend != nil {
+		cfg.Spend.SetRoundHook(h.noteRound)
+		cfg.Spend.SetAttributor(h.attribution)
 	}
 	// agentkit's repair notices and the tool results that are errors are
-	// ledger lines, for a root and a sub-agent alike (repairs.go).
+	// ledger lines (repairs.go).
 	store.setOnRecord(h.recordEntry)
 
-	// Server→client push. Only the OWNER registers: a child shares its
-	// parent's manager, and registering again would replace the parent's sink
-	// with one pointed at the child's conversation. Must precede any
-	// StartServer — handlers attach at spawn.
-	if ownsMgr {
-		mgr.SetNotificationHandler(h.noteServerNotification)
-	}
-	if len(own) > 0 {
-		h.ownMgr, h.own = mcpmgr.NewManager(), own
-		h.ownMgr.SetNotificationHandler(h.noteServerNotification)
-	}
+	// Server→client push. Must precede any StartServer — handlers attach
+	// at spawn.
+	mgr.SetNotificationHandler(h.noteServerNotification)
 
 	// Autostart is best-effort by design: a missing binary or a server that
 	// refuses to run is worth SAYING (it lands in Servers()[i].Err, which the
@@ -1173,7 +1110,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// Servers() says it is starting until then.
 	var starting sync.WaitGroup
 	for _, s := range servers {
-		if !s.Autostart || (!ownsMgr && !own[s.ID]) {
+		if !s.Autostart {
 			continue
 		}
 		h.markStarting(s.ID)
@@ -1190,7 +1127,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 			if err != nil && !errors.As(err, &miss) && !errors.Is(err, errStartsClosed) {
 				log.Printf("dun: %s did not start: %s", s.ID, mcpserver.Redact(s, err.Error()))
 			}
-			if cfg.OnServerStarted != nil && ownsMgr { // the session's servers, not a child's
+			if cfg.OnServerStarted != nil {
 				cfg.OnServerStarted(s.ID, err)
 			}
 		}()
@@ -1268,10 +1205,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	h.shaper = shaper
 	h.probes = probes
 	go h.adoptProbes(probes) // the window and the replay decision, as they answer
-	// A sub-agent's first user message IS its task (the parent's brief), so it
-	// must survive folds. Not for a root session: its first message may be
-	// "hi" or a pasted log, and a pinned entry rides every round for good.
-	shaper.Policy.PinFirstUser = h.isChild()
+	// The first user message is not pinned: it may be "hi" or a pasted
+	// log, and a pinned entry rides every round for good.
 	// The turn's ask survives a tool-heavy fold: without this the tail fills
 	// with tool entries and the user message is summarized (fold.go keeps a
 	// copy in the plan and the summary; this keeps it verbatim).
@@ -1330,9 +1265,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	// environment names them.
 	cfg.StartClock.Begin("tools: control socket")
 	if err := h.start(); err != nil {
-		if ownsMgr {
-			mgr.Close()
-		}
+		mgr.Close()
 		return nil, err
 	}
 	// withExecEnv reads the backend under srvMu (mcpxBase), and a server
@@ -1367,18 +1300,13 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	h.codeReindex()
 	// Folded history written while dund was down, and forgets it did not
 	// take (sessionindex_dund.go): at start and on resume, in the background.
-	if !h.isChild() {
-		if x := h.sessionIndex(); x != nil {
-			x.startSync()
-		}
+	if x := h.sessionIndex(); x != nil {
+		x.startSync()
 	}
 	// A plan node an in-process child of an engine before 6e owned is
 	// released at start: no child of this engine runs (6e), so its owner is
 	// gone.
 	cfg.StartClock.Begin("sub-agents")
-	if !ownsMgr {
-		return h, nil // a child does not have children: depth stays at 1
-	}
 	h.planReleaseOrphans()
 	// What dun is in this session, for dun session <id> info (harnessinfo.go).
 	// Not on a goroutine: a write landing after the caller closed the session
@@ -1502,11 +1430,6 @@ func (h *Harness) WaitTriggers() {
 }
 
 // Close shuts down the MCP servers.
-// Close stops this harness's children, then its servers.
-//
-// Children first, and unconditionally: a session that ends KILLS them (see
-// docs/decisions.md, "Sub-agents"), and a child left running after its parent's servers are
-// gone would keep working against tools that no longer answer.
 func (h *Harness) Close() {
 	h.markClosed()
 	h.infoMu.Lock()
@@ -1521,41 +1444,24 @@ func (h *Harness) Close() {
 	// still waiting for their trace id are written: nothing of this
 	// session's is written after Close.
 	h.bg.Close()
-	if !h.isChild() && h.trace != nil {
+	if h.trace != nil {
 		h.trace.hub.close()
 	}
 	// A sync of folded history in flight gets a moment, so a one-shot run
 	// that folded does not exit before its spans reach dund.
-	if !h.isChild() && h.sessIdx != nil {
+	if h.sessIdx != nil {
 		h.sessIdx.wait(sessionSyncGrace)
 	}
 	// Starts still in flight are cancelled and waited for before the managers
 	// close: a server not yet in a manager would outlive the harness.
 	h.startsClose()
-	// The shell this harness owns. A child's is its own, so
-	// closing it here does not touch the parent's.
+	// The shell this harness owns.
 	if hs, ok := h.cfg.Exec.(*HostShell); ok {
 		hs.Close()
 	}
-	// A child does not own the manager it borrowed. Closing it here would stop
-	// the servers out from under the parent that lent them. Its own instances
-	// are its own: they stop with it (a shared one's client is released).
-	if h.ownsMgr {
+	if h.mgr != nil {
 		h.mgr.Close()
 	}
-	if h.ownMgr != nil {
-		h.ownMgr.Close()
-	}
-}
-
-// managerFor gives a child its parent's manager, or a root a fresh one. The
-// bool is whether the caller OWNS it, which is what decides who may close it.
-// A child's own instances are in a manager of its own (Harness.ownMgr).
-func (h *Harness) managerFor() (*mcpmgr.Manager, bool) {
-	if h == nil {
-		return mcpmgr.NewManager(), true
-	}
-	return h.mgr, false
 }
 
 // Reset clears the session store, starting a fresh conversation log,
@@ -1566,15 +1472,7 @@ func (h *Harness) managerFor() (*mcpmgr.Manager, bool) {
 func (h *Harness) Reset() string {
 	h.settleCancel() // a settle owed to the cleared conversation must not fire on the new one
 	h.untilClearReset()
-	old := h.ConversationID()
-	if cleared := h.store.Reset(); cleared != "" && old != "" {
-		h.noteMu.Lock()
-		if h.clearedFiles == nil {
-			h.clearedFiles = map[string]string{}
-		}
-		h.clearedFiles[old] = cleared
-		h.noteMu.Unlock()
-	}
+	h.store.Reset()
 	h.clearAsk() // the ask belonged to the conversation just cleared
 	return h.bumpConversation()
 }

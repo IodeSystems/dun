@@ -80,9 +80,6 @@ func (h *Harness) SkillDraftsCommand(action string) (string, error) {
 
 // skillDraftsDo runs one review verb.
 func (h *Harness) skillDraftsDo(args []string) (string, error) {
-	if h.parent != nil {
-		return "", errors.New("skill drafts are the main session's: a sub-agent cannot review them")
-	}
 	verb := "drafts"
 	if len(args) > 0 {
 		verb, args = args[0], args[1:]

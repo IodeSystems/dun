@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -66,14 +65,6 @@ type queued struct {
 	// afterCall: it frees no wait (userWaiting): the tool call in flight
 	// ends on its own, and it follows that call's result (UserInput.AfterCall).
 	afterCall bool
-	// child is the sub-agent whose run's end this notice reports (0: not
-	// one): agents.notice_chars bounds them per turn (foldChildNotices).
-	child int
-	// conv is the conversation that spawned child ("" for other news):
-	// a report queued before a /clear still belongs to that conversation
-	// when the drain after the clear would otherwise lift it into the
-	// successor (drain diverts it, clearwork.go).
-	conv string
 }
 
 // queuedPolicy is everything the drains need to know about a kind.
@@ -277,7 +268,7 @@ func (h *Harness) liftQueued(result string) string {
 	}
 	// Everything, regardless of policy: a result is already on its way to the
 	// model, so even an aside rides it for free.
-	items := h.foldChildNotices(h.drain(func(queued) bool { return true }))
+	items := h.drain(func(queued) bool { return true })
 	if len(items) == 0 {
 		return result
 	}
@@ -315,14 +306,9 @@ func (h *Harness) liftQueued(result string) string {
 // rest for a later delivery. One partition under one lock, so an item is never
 // taken by two drains nor missed by both.
 func (h *Harness) drain(pred func(queued) bool) []queued {
-	current := h.ConversationID()
 	h.noteMu.Lock()
-	var taken, keep, stale []queued
+	var taken, keep []queued
 	for _, q := range h.queue {
-		if q.child != 0 && q.conv != "" && q.conv != current {
-			stale = append(stale, q)
-			continue
-		}
 		if pred(q) {
 			taken = append(taken, q)
 		} else {
@@ -331,9 +317,6 @@ func (h *Harness) drain(pred func(queued) bool) []queued {
 	}
 	h.queue = keep
 	h.noteMu.Unlock()
-	for _, q := range stale {
-		h.holdChildReport(q.conv, q.child, q.text)
-	}
 	return taken
 }
 
@@ -347,7 +330,7 @@ func (h *Harness) drain(pred func(queued) bool) []queued {
 // a turn happens for some other reason (flushSilent) or a tool result carries
 // them.
 func (h *Harness) flushQueued() int {
-	items := h.foldChildNotices(h.drain(func(q queued) bool { return q.policy().causesTurn }))
+	items := h.drain(func(q queued) bool { return q.policy().causesTurn })
 	var ids []string
 	for _, q := range items {
 		id := q.id
@@ -536,53 +519,4 @@ func withLiftedQueue(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatche
 		out.Text = h.liftQueued(out.Text)
 		return out, nil
 	}
-}
-
-// foldChildNotices bounds the sub-agent report notices a parent turn reads
-// to agents.notice_chars (agentlimits.go; 0: no bound): in order, each that
-// fits is kept (the turn's first always is), and the rest become one line
-// where the first of them was, "K more sub-agents finished: …". Their
-// reports stay where they are (the step's result file, dunctl agent ls,
-// agent({id})). The count is the turn's (prepare resets it).
-func (h *Harness) foldChildNotices(items []queued) []queued {
-	budget := h.noticeChars()
-	if budget <= 0 {
-		return items
-	}
-	var out []queued
-	var folded []int
-	at := -1
-	h.noteMu.Lock()
-	for _, q := range items {
-		if q.child == 0 {
-			out = append(out, q)
-			continue
-		}
-		if h.childNoticeUsed == 0 || h.childNoticeUsed+len(q.text) <= budget {
-			h.childNoticeUsed += len(q.text)
-			out = append(out, q)
-			continue
-		}
-		if at < 0 {
-			at = len(out)
-			out = append(out, queued{kind: queuedNotification})
-		}
-		folded = append(folded, q.child)
-	}
-	h.noteMu.Unlock()
-	if at >= 0 {
-		out[at].text = h.foldLine(folded)
-		h.fired(nudgeAgents)
-	}
-	return out
-}
-
-// foldLine is the line folded notices become.
-func (h *Harness) foldLine(nums []int) string {
-	ids := make([]string, len(nums))
-	for i, n := range nums {
-		ids[i] = "#" + strconv.Itoa(n)
-	}
-	return fmt.Sprintf("%d more sub-agents finished: dunctl agent ls (children %s; each report is its step's result file)",
-		len(nums), strings.Join(ids, ", "))
 }

@@ -344,7 +344,4 @@ func Test_PromptFlowPerMode(t *testing.T) {
 			t.Errorf("plan is not optional:\n%s", s)
 		}
 	}
-	if strings.Contains(systemChild, "plan add") || strings.Contains(systemChild, "Work in order") {
-		t.Errorf("child prompt tells the child to plan:\n%s", systemChild)
-	}
 }

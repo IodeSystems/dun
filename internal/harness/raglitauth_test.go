@@ -173,21 +173,6 @@ func TestRaglitLogout_RevokesAndDeletes(t *testing.T) {
 	}
 }
 
-// A child's folds belong to its root's session: same id, same keys.
-func TestRaglitSession_IsTheRoots(t *testing.T) {
-	root := testHarness(t)
-	root.cfg.SessionFile = filepath.Join(t.TempDir(), "20261030-120000.jsonl")
-	kid := testHarness(t)
-	kid.parent = root
-	if got := kid.raglitSession(); got != "20261030-120000" {
-		t.Errorf("child session %q", got)
-	}
-	root.ragKey = "key-session"
-	if env := kid.raglitEnv(); len(env) != 1 || env[0] != "RAGLIT_TOKEN=key-session" {
-		t.Errorf("child env %v", env)
-	}
-}
-
 func TestRaglitJWTFile_SavesAndLoads(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("DUN_HOME", home)

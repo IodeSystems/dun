@@ -49,10 +49,9 @@ const (
 	tdTrackLine = "[task-driver] the plan has passed %d steps since they said just do it: say so once and offer to track it (track: <title> on the step)."
 )
 
-// tdOn: the session is task-driver's and h is its main session (no
-// parent: a sub-agent's churn is its own).
+// tdOn: the session is task-driver's.
 func (h *Harness) tdOn() bool {
-	if h == nil || h.isChild() {
+	if h == nil {
 		return false
 	}
 	n, _ := workstyle.Named(h.cfg.Profile)

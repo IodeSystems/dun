@@ -39,7 +39,7 @@ func (h *Harness) directTools() []mcpmgr.MCPTool {
 		return nil
 	}
 	var out []mcpmgr.MCPTool
-	for _, t := range filterTools(h.mcpTools(), specs) {
+	for _, t := range filterTools(h.mgr.GetTools(), specs) {
 		if direct[t.ServerID] {
 			out = append(out, t)
 		}
@@ -58,11 +58,7 @@ func (h *Harness) mCPDispatch(tools []mcpmgr.MCPTool, report func(string, map[st
 	if len(tools) == 0 {
 		return none
 	}
-	var caller toolCaller = h.mgr
-	if h.ownMgr != nil {
-		caller = childCaller{h}
-	}
-	return mcpDispatcher(caller, tools, report, h.regain)
+	return mcpDispatcher(h.mgr, tools, report, h.regain)
 }
 
 // noTool is the reply to a call of a name that is not a tool here.

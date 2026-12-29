@@ -2,15 +2,11 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
 )
 
@@ -40,9 +36,6 @@ const ClearDroppedWhy = "the conversation was cleared"
 // ask node is not one: it is the cleared conversation's, and Reset
 // drops it.
 func (h *Harness) ClearItems() []ClearItem {
-	if h.isChild() {
-		return nil
-	}
 	var out []ClearItem
 	g, err := planStore{h}.View(context.Background())
 	if err != nil {
@@ -63,9 +56,6 @@ func (h *Harness) ClearItems() []ClearItem {
 // successor's plan empty of its own accord — the successor is not
 // offered these nodes whether they were kept or dropped.
 func (h *Harness) DropOpenWork(why string) {
-	if h.isChild() {
-		return
-	}
 	dropped := 0
 	err := h.planNow().store.Update(context.Background(), func(g *taskgraph.Graph) error {
 		for _, n := range g.Nodes {
@@ -98,59 +88,6 @@ func (h *Harness) StopJobsForClear(by string) int {
 		}
 	}
 	return n
-}
-
-// holdChildReport files a sub-agent's report under the conversation that
-// spawned it (subagent.conv), for a child that settled after that
-// conversation was cleared. The successor is not offered it: it never
-// entered the queue, so no lift, flush or wake carries it into the new
-// conversation. It is kept in memory under its own conversation id, and
-// appended to that conversation's cleared transcript when Reset moved one
-// aside, so the report survives as part of the conversation that asked
-// for it. Jobs kept over a clear are not held this way: their notices
-// belong to the successor, as ClearKept says.
-func (h *Harness) holdChildReport(conv string, num int, text string) {
-	if conv == "" {
-		return
-	}
-	h.noteMu.Lock()
-	if h.heldReports == nil {
-		h.heldReports = map[string][]string{}
-	}
-	h.heldReports[conv] = append(h.heldReports[conv], text)
-	path := h.clearedFiles[conv]
-	h.noteMu.Unlock()
-	if path == "" {
-		return
-	}
-	e, err := json.Marshal(agent.Entry{
-		ID: uuid.New().String(), Kind: agent.KindNotification,
-		Content: text, CreatedAt: time.Now().UnixNano(),
-	})
-	if err != nil {
-		return
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		return
-	}
-	_, _ = f.Write(append(e, '\n'))
-	_ = f.Close()
-}
-
-// ReportsForConversation is the sub-agent reports held under conversation
-// id: those whose child was spawned in that conversation and settled
-// after a /clear moved the conversation aside. A conversation that is
-// still live holds none here — its reports go through the queue as
-// usual — so the successor of a clear is offered none of the cleared
-// conversation's reports.
-func (h *Harness) ReportsForConversation(id string) []string {
-	if id == "" {
-		return nil
-	}
-	h.noteMu.Lock()
-	defer h.noteMu.Unlock()
-	return append([]string(nil), h.heldReports[id]...)
 }
 
 // ClearKept tells the cleared conversation what it carries over from the

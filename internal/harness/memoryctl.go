@@ -65,9 +65,7 @@ func (h *Harness) openMemory(dispatch agent.ToolDispatcher) (agent.ToolDispatche
 // part of the default set's preparer dun keeps: no docs server, no code
 // index. nil without a finder.
 func (h *Harness) recall(memF, stratF *memory.Finder) agent.NotificationPreparer {
-	// A sub-agent is given its brief and nothing of its parent's: no notes
-	// surface in its context on their own (Carl 2026-12-17, fixed; brief).
-	if memF == nil || h.isChild() {
+	if memF == nil {
 		return nil
 	}
 	group := docGroup([]*memory.Store{h.memoryStore(), h.strategyStore()}, h.skillForDoc, h.isRulesDoc)
@@ -80,35 +78,23 @@ func (h *Harness) recall(memF, stratF *memory.Finder) agent.NotificationPreparer
 	return docsPreparer(h.store, finder, agent.FinderOpts{}, h.surfacing, h.meter.Estimate, fetch, group, h.skillForDoc, src, h.cfg.OnDocs)
 }
 
-// memoryLine is the root's prompt line naming the memory commands, ""
-// for a child or a session that keeps no notes.
+// memoryLine is the prompt line naming the memory commands, "" for a
+// session that keeps no notes.
 func (h *Harness) memoryLine() string {
 	if h.memoryStore() == nil {
 		return ""
 	}
-	if h.isChild() {
-		return systemMemoryChild
-	}
 	return systemMemory
 }
-
-// systemMemoryChild is a sub-agent's line: add and search, no rm. The
-// notes it adds are tagged for its parent's review.
-const systemMemoryChild = "\nMemory: your brief is all you are given; no saved notes come into your context. " +
-	"`dunctl memory add \"<fact>\" --question \"<question it answers>\"` saves one (only what the code and docs cannot tell; --scope session for this session only, --scope global for all projects); " +
-	"`dunctl memory search \"<words>\"`. You cannot remove notes."
 
 const systemMemory = "\nMemory: notes saved for this project come back to you when relevant. " +
 	"`dunctl memory add \"<fact>\" --question \"<question it answers>\"` saves one (only what the code and docs cannot tell; see --help); " +
 	"`dunctl memory search \"<words>\"`; `dunctl memory rm <id> --why \"…\" --source user|code`."
 
-// standing is the standing list (memories.go) on the root, worded for
-// read; "" when there is none, and for a child: the list costs ~64 tokens
-// plus ~10 per item (up to 12) on every child, and a child is short and
-// scoped, so it gets recall (which then also surfaces the important items,
-// as none is listed) and search, not the list.
+// standing is the standing list (memories.go), worded for read; "" when
+// there is none.
 func (h *Harness) standing() string {
-	if h.memoryStore() == nil || h.isChild() {
+	if h.memoryStore() == nil {
 		return ""
 	}
 	return strings.Replace(h.standingBlock(), "with file_read on its path", "with read on its path", 1)
@@ -255,11 +241,11 @@ func (h *Harness) personAskedRemember() bool {
 // askWhere asks the person where to keep what they asked dun to remember
 // (memory.WhereQuestion): session, project or everywhere, project
 // recommended, as the file-access question asks (fileaccess.go). scope ""
-// with no error: nobody to ask (non-interactive, a sub-agent), so the
+// with no error: nobody to ask (non-interactive), so the
 // call's own scope stands. Their own words are an error: nothing is saved.
 func (h *Harness) askWhere(ctx context.Context, what string) (scope, note string, err error) {
 	ask := h.askFunc()
-	if ask == nil || h.isChild() {
+	if ask == nil {
 		return "", "", nil
 	}
 	opts, rec := memory.WhereOptions()

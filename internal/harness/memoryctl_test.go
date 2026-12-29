@@ -231,10 +231,6 @@ func TestMemory_SessionScope(t *testing.T) {
 	if got := h.Memories(); len(got) != 1 || got[0].Scope != memory.ScopeSession {
 		t.Errorf("memories: %+v", got)
 	}
-	kid := &Harness{parent: h}
-	if got := kid.sessionStoreDir(".memory"); got != dir {
-		t.Errorf("child's session directory %q, want the root's %q", got, dir)
-	}
 	if _, msg = ctlCall(t, h, h.control.token, "memory.add", map[string]any{"content": "x", "scope": "team"}); !strings.Contains(msg, "scope") {
 		t.Errorf("unknown scope: %q", msg)
 	}
@@ -260,32 +256,6 @@ func TestMemory_ChildNoConstraint(t *testing.T) {
 	}
 	if out, msg := ctlCall(t, h, h.control.token, "memory.add", map[string]any{"kind": "constraint", "name": "root-rule", "content": "Ask before pushing.", "question": "push?"}); msg != "" || !strings.Contains(out, "constraint:root-rule") {
 		t.Errorf("root constraint: %q %q", out, msg)
-	}
-}
-
-// A child's prompt has a short add/search line and no standing list.
-func TestMemory_ChildPrompt(t *testing.T) {
-	h, _, _ := memHarness(t)
-	if _, err := h.MemoriesCommand("add constraint no-force-push Never force-push main."); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.MemoriesCommand("important constraint:no-force-push"); err != nil {
-		t.Fatal(err)
-	}
-	kid := &Harness{parent: h}
-	kid.memory.Store(h.memoryStore())
-	kid.strategies.Store(h.strategyStore())
-	if got := h.standing(); !strings.Contains(got, "no-force-push") {
-		t.Fatalf("root standing list: %q", got)
-	}
-	if got := kid.memoryLine(); got != systemMemoryChild || strings.Contains(got, "memory rm") {
-		t.Errorf("child line: %q", got)
-	}
-	if got := kid.standing(); got != "" {
-		t.Errorf("child standing list: %q", got)
-	}
-	if n := len(systemMemoryChild) / 4; n > 90 {
-		t.Errorf("child memory line ~%d tokens", n)
 	}
 }
 

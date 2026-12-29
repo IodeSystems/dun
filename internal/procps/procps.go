@@ -194,7 +194,6 @@ func (a *attributor) walkSession(s proto.ProcSession) {
 	if s.NotesWaiting > 0 {
 		label += " (idle: " + strconv.Itoa(s.NotesWaiting) + " notes waiting)"
 	}
-	label += tieredAgents(s)
 	jobs := map[int]proto.ProcJob{}
 	for _, j := range s.Jobs {
 		if j.PGID != 0 {
@@ -218,22 +217,21 @@ func (a *attributor) walkSession(s proto.ProcSession) {
 			return
 		}
 		role := Role(p.Argv)
-		agent := agentOf(p.Argv, s)
 		switch {
 		case pid == s.EnginePID:
 			a.add(p, s.ID, label, "engine", false)
 			a.descend(pid, func(c int) { walk(c, "") })
 		case role == roleShell:
-			a.add(p, s.ID, label, agent+"shell (mcpshell)", false)
+			a.add(p, s.ID, label, "shell (mcpshell)", false)
 			a.descend(pid, func(c int) { walk(c, "shell › ") })
 		case role == roleEngine:
-			a.add(p, s.ID, label, agent+"child engine", false)
+			a.add(p, s.ID, label, "child engine", false)
 			a.descend(pid, func(c int) { walk(c, "child engine › ") })
 		case role == roleRaglitClient:
-			a.add(p, s.ID, label, agent+"raglit client", false)
+			a.add(p, s.ID, label, "raglit client", false)
 			a.descend(pid, func(c int) { walk(c, "raglit › ") })
 		default:
-			a.add(p, s.ID, label, agent+"tool server "+Base(p.Argv), false)
+			a.add(p, s.ID, label, "tool server "+Base(p.Argv), false)
 			a.descend(pid, func(c int) { walk(c, Base(p.Argv)+" › ") })
 		}
 	}
@@ -281,63 +279,6 @@ func (a *attributor) leftToInit(p *Proc) bool {
 	}
 	b := Base(pp.Argv)
 	return b == "systemd" || b == "launchd"
-}
-
-// agentOf is "sub-agent #N " when the argv names a sub-agent's tree, with
-// its tier when it has one ("sub-agent #N (low) ").
-func agentOf(argv []string, s proto.ProcSession) string {
-	for _, ag := range s.Agents {
-		if ag.Dir == "" {
-			continue // a tiered child in its parent's tree: no tree of its own to match
-		}
-		d := filepath.Clean(ag.Dir)
-		for _, arg := range argv {
-			if _, v, ok := strings.Cut(arg, "="); ok && strings.HasPrefix(arg, "-") {
-				arg = v
-			}
-			if arg != "" && filepath.Clean(arg) == d {
-				return "sub-agent #" + itoa(ag.ID) + agentTier(ag) + " "
-			}
-		}
-	}
-	return ""
-}
-
-// agentTier is " (low)" for a child a model tier picked the model of, with
-// the level its requests send: " (fast, effort minimal)".
-func agentTier(ag proto.ProcAgent) string {
-	if w := agentWhat(ag); w != "" {
-		return " (" + w + ")"
-	}
-	return ""
-}
-
-// agentWhat is a child's tier and effective effort: "low, effort low".
-func agentWhat(ag proto.ProcAgent) string {
-	var parts []string
-	if ag.Tier != "" {
-		parts = append(parts, ag.Tier)
-	}
-	if ag.Effort != "" {
-		parts = append(parts, "effort "+ag.Effort)
-	}
-	return strings.Join(parts, ", ")
-}
-
-// tieredAgents is the session label's note of its children on a tier or
-// with an effort the engine said: " (sub-agents: #1 fast, effort minimal;
-// #3 think)", "" with none.
-func tieredAgents(s proto.ProcSession) string {
-	var parts []string
-	for _, ag := range s.Agents {
-		if w := agentWhat(ag); w != "" {
-			parts = append(parts, "#"+itoa(ag.ID)+" "+w)
-		}
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return " (sub-agents: " + strings.Join(parts, "; ") + ")"
 }
 
 // Roles from argv.

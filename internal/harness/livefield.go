@@ -24,7 +24,7 @@ func (h *Harness) PlanField(c proto.PlanFieldCtl) (string, error) {
 	if strings.TrimSpace(c.Key) == "" || strings.TrimSpace(c.Field) == "" {
 		return "", errors.New("plan-field: an item and a field")
 	}
-	r := h.root()
+	r := h
 	err := r.planEdit(func(g *taskgraph.Graph) error {
 		// planEdit holds control.mu: the notes are read and set under it.
 		pre, err := planfile.SetLivingField(g, r.control.preamble, c.Key, c.Field, c.Value)

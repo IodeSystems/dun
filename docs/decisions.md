@@ -14386,3 +14386,45 @@ it reaches every descendant. docs/sessions.md "Stop all", docs/dun-acp.md
 - **Kept:** the person's own message to a stopped session reaches it (its
   engine starts); for the queue and spawns it stays stopped, as after the
   budget's Stop.
+
+## 6g: the in-process path deleted; the rollback window kept (2026-12-29)
+
+The last step of increment 6 (docs/notes/coordinators-and-asks.md "6g").
+Nothing starts an in-process child since 6e; 6g deletes what read one.
+
+- **Deleted, dead since 6e:** isChild(), Config.Parent, Config.AgentID
+  and every site that read them (docs/notes/inc6-ischild.md "6g");
+  `agents.notice_chars` (`/limits notice`) and its fold of a child's
+  reports (foldChildNotices, the held reports of a cleared conversation);
+  `agents.heartbeat`; Config.Persist; `dun ps`'s sub-agent trees
+  (ProcSession.agents, ProcAgent); the child prompt (`systemChild`,
+  `child-prompt.md`, `$DUN_CHILD_PROMPT`: a spawned child reads the
+  session's core); Nudge's `agent`.
+- **A deleted knob loads.** A config.json that names `notice_chars` or
+  `heartbeat` under `agents` loads; `dun nudges` lists each as an unknown
+  knob. No error, no migration.
+- **Wire: delete only what changes no bytes.** Gone: SessionSummary's
+  `parent`, Ready's `hosts_agents`, the `agent_history` and `agent_entry`
+  events, Nudge's `agent`. This build writes none of them and reads none;
+  an older reader gets the absence it got from 6f.
+- **Wire: the rollback window stays through v0.27.x.** v0.26.x is cut;
+  the next release is v0.27.0. Each field kept names its older reader and
+  goes after v0.27.x: sesslist Row `parent` (dun-acp v0.26.x), Chat
+  `spawned` (desk v0.26.x), SessionSummary `agent`/`title`/`agent_state`
+  and LoadChildRow (this build reading a v0.26.x dund's rows), Agents and
+  AgentInfo (this dund holding an upgrade for an adopted v0.26.x engine's
+  busy children), AgentJobs and JobInfo `agent`/`step` (this ACP bridge
+  showing an adopted v0.26.x engine's children's jobs), AgentCmd and
+  AgentTold (this engine refusing a v0.26.x client's tell), the
+  registry's args copy of the confinement (a v0.26.x dund after a
+  downgrade), dund's `--persist` (a v0.26.x engine restarting its
+  children). The read-only open of an `S.n` transcript has no end: it is
+  history on disk.
+- **`dun -p` starting dund: not built.** A spawned child's spawner must
+  be a dund session (SpawnedBy, the grant chain, the settle report by
+  PeerSend over the engine's link); `dun -p` runs its engine in its own
+  process. Making it a dund client, as the TUI is, is a new seam
+  (AGENTS.md: review up front). Proposed in the note, for Carl. Until
+  then a spawn from `dun -p` is refused in words, as since 6c.
+- **Wording:** `/persist` no longer says "its sub-agents": a spawned
+  session has its own idle stop.

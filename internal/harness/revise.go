@@ -54,7 +54,7 @@ func (h *Harness) correctable(step string) (string, string, error) {
 // whose id it is ("pa7", as dunctl propose printed it). ok false: neither.
 func (h *Harness) stepOfRef(ctx context.Context, ref string) (string, bool) {
 	ref = strings.TrimSpace(ref)
-	r := h.root()
+	r := h
 	if ref == "" || r.currentPlan().Get(ref) != nil {
 		return ref, ref != ""
 	}
@@ -70,7 +70,7 @@ func (h *Harness) reviseProposal(ctx context.Context, step, by string, o plansvc
 	if err := o.Check(); err != nil {
 		return "", err
 	}
-	r := h.root()
+	r := h
 	link, _ := r.cfg.Peers.(PlanAskLink)
 	if link == nil {
 		return "", errors.New("revise reaches nobody: this session runs without dund, so nothing keeps the proposal for the person")
@@ -116,7 +116,7 @@ func (h *Harness) reviseProposal(ctx context.Context, step, by string, o plansvc
 // reviseQuestion rewrites pending question step with o, and has dund
 // keep it as the next version of the same ask. The delta, in words.
 func (h *Harness) reviseQuestion(ctx context.Context, step, by string, o plansvc.QuestionOpts) (string, error) {
-	r := h.root()
+	r := h
 	link, _ := r.cfg.Peers.(PlanAskLink)
 	if link == nil {
 		return "", errors.New("revise reaches nobody: this session runs without dund, so nothing keeps the question for the person")
@@ -163,7 +163,7 @@ func (h *Harness) reviseQuestion(ctx context.Context, step, by string, o plansvc
 // withdrawProposal drops pending proposal step as withdrawn, and has dund
 // keep it so.
 func (h *Harness) withdrawProposal(ctx context.Context, step, by, reason string) error {
-	r := h.root()
+	r := h
 	link, _ := r.cfg.Peers.(WithdrawLink)
 	if link == nil {
 		return errors.New("withdraw reaches nobody: this session runs without dund, so nothing keeps the proposal for the person")
@@ -190,7 +190,7 @@ func (h *Harness) withdrawProposal(ctx context.Context, step, by, reason string)
 // withdrawChildProposal has dund withdraw proposal id of a session h
 // started (its spawnedBy), as its parent; dund checks that it is.
 func (h *Harness) withdrawChildProposal(ctx context.Context, id, reason string) (string, error) {
-	link, _ := h.root().cfg.Peers.(WithdrawLink)
+	link, _ := h.cfg.Peers.(WithdrawLink)
 	if link == nil {
 		return "", errors.New("withdraw reaches nobody: this session runs without dund")
 	}

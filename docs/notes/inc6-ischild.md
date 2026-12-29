@@ -133,7 +133,27 @@ the fold's in-flight list, the turn stats' count, the plan's child
 release) are gone; `agent ls`, `session show`, `session parent` read
 dund's rows by `spawned_by` (sessionctl.go childRows). Left for 6g:
 isChild() (66 sites, each false: only tests set Config.Parent),
-Config.Parent, AgentID.
+Config.Parent, AgentID (deleted in 6g, below).
+
+## 6g: the check deleted (2026-12-29)
+
+isChild() and its 66 sites, Harness.parent and its ~40, Config.Parent,
+Config.AgentID and Harness.agentID went (docs/notes/coordinators-and-asks.md
+"6g"). Each `if h.isChild()` branch was false (only tests set Parent): the
+branch went, the root's path stayed. root() went with them (105 calls are
+`h`). With them went what only a child used: ragRoot, managerFor and
+ownsMgr, a child's own MCP instances, mcpxOwner, restartOwner, mgrFor,
+childCaller, agentPath, childID, the tracer's child scope, the plan file's
+multi-writer check (planWriters, planCheckChild), ledgerAgentNum,
+systemMemoryChild, the child prompt (systemChild, `child-prompt.md`), and
+OnNudge's agent number. Tests of the child path went; tests with a child
+half kept their root assertions.
+
+Kept: ctl.RoleChild and the socket's role checks (parentOnly, mcpctl,
+memoryctl): the socket grants RoleParent to every caller now, so they
+refuse nothing in production; ctl's tests use the role. Removing the role
+is ctl's change, not this step's. `tell.num` and `ownerNum` read an older
+plan's `child N` owner line (a legacy row).
 
 ## MCP per child, measured
 

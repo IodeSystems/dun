@@ -669,7 +669,7 @@ func reviewSection(text, name string) string {
 // by time, each entry once. The current session's comes from its store,
 // which holds what the file does.
 func (h *Harness) reviewLog(id string) (entries []agent.Entry, file, name string, err error) {
-	r := h.root()
+	r := h
 	file = r.cfg.SessionFile
 	if id == "" {
 		if r.store != nil {
@@ -765,7 +765,7 @@ func (h *Harness) reviewBudget() int {
 // ReviewSession is /session-review [id]: the facts, one side call, the
 // review saved beside the session. id "" is this session.
 func (h *Harness) ReviewSession(ctx context.Context, id string) (*SessionReview, error) {
-	r := h.root()
+	r := h
 	r.review.mu.Lock()
 	if r.review.busy {
 		r.review.mu.Unlock()
@@ -851,7 +851,7 @@ var skillReviewInstruction = strings.Replace(skillInstruction,
 // drafts and stats). The person's act: extraction's setting and cap do
 // not apply.
 func (h *Harness) ReviewExtract(ctx context.Context, which string) (string, error) {
-	r := h.root()
+	r := h
 	r.review.mu.Lock()
 	rv := r.review.last
 	r.review.mu.Unlock()

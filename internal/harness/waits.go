@@ -50,7 +50,7 @@ func (h *Harness) execGraceMax() time.Duration {
 // step's child (its spawner waits on its report), a --non-interactive run
 // or an MCP worker.
 func (h *Harness) inChat() bool {
-	return h != nil && !h.isChild() && h.cfg.StepOf == "" && !h.cfg.NonInteractive && !h.cfg.Worker
+	return h != nil && h.cfg.StepOf == "" && !h.cfg.NonInteractive && !h.cfg.Worker
 }
 
 func (h *Harness) stillEvery() time.Duration {

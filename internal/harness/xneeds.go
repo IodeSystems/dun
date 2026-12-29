@@ -46,9 +46,6 @@ const refsTimeout = 30 * time.Second
 // planRefs is the engine's Refs: dund, through the peer link (nil: none,
 // so a need on another plan is refused).
 func (h *Harness) planRefs() plansvc.Refs {
-	if h.isChild() {
-		return h.root().planRefs()
-	}
 	link, _ := h.cfg.Peers.(PlanRefsLink)
 	if link == nil {
 		return nil
@@ -217,7 +214,7 @@ func (h *Harness) PlanXNeed(c proto.PlanXNeedCtl) (string, error) {
 	if id == "" || ref == "" || c.State == "" {
 		return "", errors.New("plan-xneed: a step, the need and its state")
 	}
-	r := h.root()
+	r := h
 	var eff planfile.XEffect
 	err := r.planEdit(func(p *taskgraph.Graph) error {
 		var err error
@@ -270,7 +267,7 @@ func (h *Harness) PlanRaiseCmd(action string) string {
 		return "plan-raise: the action is not JSON: " + err.Error()
 	}
 	id := strings.TrimSpace(c.Step)
-	r := h.root()
+	r := h
 	raised := false
 	err := r.planEdit(func(p *taskgraph.Graph) error {
 		raised = planfile.RaiseStep(p, id)

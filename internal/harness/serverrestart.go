@@ -72,20 +72,6 @@ func serverExited(err error) bool {
 		(strings.Contains(s, "broken pipe") || strings.Contains(s, "closed pipe") || strings.Contains(s, "file already closed"))
 }
 
-// restartOwner is the harness that runs server id: a child's own instance
-// is the child's; every other server, a child's included, the root's (a
-// child's manager is its parent's, down to the root).
-func (h *Harness) restartOwner(id string) *Harness {
-	if h.ownMgr != nil && h.own[id] {
-		return h
-	}
-	r := h
-	for r.parent != nil {
-		r = r.parent
-	}
-	return r
-}
-
 // restartExited restarts the local stdio server id after a call that failed
 // because its process exited, and returns what the model reads; "" when the
 // failure is not that (the caller reports the error as it is).
@@ -94,7 +80,7 @@ func (h *Harness) restartExited(ctx context.Context, id string, callErr error) s
 		return ""
 	}
 	at := time.Now()
-	o := h.restartOwner(id)
+	o := h
 	o.srvMu.Lock()
 	s, known := o.spec(id)
 	_, shared := o.shared[id]
@@ -116,7 +102,7 @@ func (h *Harness) restartExited(ctx context.Context, id string, callErr error) s
 	if d, ok := r.done[id]; ok && d.After(at) {
 		return r.last[id]
 	}
-	mgr := o.mgrFor(id)
+	mgr := o.mgr
 	if !mgr.ServerStarted(id) {
 		return "" // stopped on purpose (StopServer) while the call ran
 	}

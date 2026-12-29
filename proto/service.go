@@ -491,20 +491,17 @@ type SessionSummary struct {
 	// A row with a SpawnedBy is a child; nothing else says so.
 	SpawnedBy string `json:"spawned_by,omitempty"`
 	// Agent is an in-process sub-agent's number (its id is
-	// <SpawnedBy>.<Agent>, docs/sessions.md "Sub-agents are sessions"):
-	// its engine is its parent's. 0 for a session with an engine of its
-	// own. Title is its brief's first line, AgentState its state as its
-	// parent's agents event said it (running, waiting-job, waiting-on-ask,
-	// idle, stopped, dismissed). All three go with the in-process path (6g).
+	// <SpawnedBy>.<Agent>): its engine was its parent's. Title is its
+	// brief's first line, AgentState its state as its parent's agents event
+	// said it (running, waiting-job, waiting-on-ask, idle, stopped,
+	// dismissed). Rollback (6g): this dund writes none; a dund of v0.26.x
+	// writes them on a hosted child's row, and this build's sesslist and
+	// hostmodel read them from it (a gateway or `dun sessions` beside an
+	// older dund). They go after v0.27.x. The wire's "parent" went in 6g:
+	// this build never wrote it.
 	Agent      int    `json:"agent,omitempty"`
 	Title      string `json:"title,omitempty"`
 	AgentState string `json:"agent_state,omitempty"`
-	// OldParent is the wire's "parent", written for one release (through
-	// v0.27.x) for readers from before every row carried SpawnedBy:
-	// dun-acp's session list and Background, `dun sessions`, `dun
-	// transcripts` and the TUI's list (sesslist). They read a hosted
-	// sub-agent's parent there. Nothing in this build reads it.
-	OldParent string `json:"parent,omitempty"`
 }
 
 // UnmarshalJSON decodes a row through LoadChildRow: a row from an older

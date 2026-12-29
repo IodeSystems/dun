@@ -31,7 +31,7 @@ import (
 // already is kept unless replace; a replace is refused while a child works
 // a step.
 func (h *Harness) PlanImport(text, path string, replace bool) (string, error) {
-	r := h.root()
+	r := h
 	next, pre, err := plansvc.ParseImport(text)
 	if err != nil {
 		return "", err
@@ -244,7 +244,7 @@ func (c *costSum) value() (*float64, string) {
 
 // PlanResult is the result as it stands.
 func (h *Harness) PlanResult(reason string) PlanResult {
-	r := h.root()
+	r := h
 	pl := r.currentPlan()
 	// A child still running has its measures as of its last report (6d:
 	// they arrive with its report; stepchild.go).
@@ -359,7 +359,7 @@ func mergeList(a, b []string) []string {
 // WriteResult writes the result file (path "" is resultPath) and
 // returns its path.
 func (h *Harness) WriteResult(reason, path string) (string, error) {
-	r := h.root()
+	r := h
 	if path == "" {
 		path = r.resultPath()
 	} else if abs, err := filepath.Abs(path); err == nil {
@@ -381,9 +381,6 @@ func (h *Harness) WriteResult(reason, path string) (string, error) {
 // end writes the result file as the session ends (Close), once, when
 // the plan has steps.
 func (h *Harness) end() {
-	if h.parent != nil {
-		return
-	}
 	h.control.mu.Lock()
 	done := h.control.endWritten
 	h.control.endWritten = true

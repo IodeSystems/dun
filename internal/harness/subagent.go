@@ -15,14 +15,10 @@ import (
 
 // No child runs in its parent's engine (6e): every sub-agent is a session
 // dund spawns, a row by SpawnedBy (docs/sessions.md "Sub-agents"). What is
-// left here: isChild and Config.Parent (6g deletes them with the 87 sites
-// that read them), the client a session builds for another model, and the
+// left here: the client a session builds for another model, and the
 // legacy reads of an older engine's in-process children on disk (their
 // sidecars and transcripts, <session>.sub<n>.jsonl), for a replayed
 // history.
-
-// isChild: h runs in its parent's engine. Nothing makes one since 6e.
-func (h *Harness) isChild() bool { return h != nil && h.parent != nil }
 
 // ChildClient is what Config.ClientFor builds: the runner, and the endpoint
 // it talks to, so the child learns its own model's context window and not

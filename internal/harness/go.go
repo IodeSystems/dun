@@ -244,7 +244,7 @@ func (r *Harness) planGo(dry bool) (string, error) {
 // with the plan-advance handoff knob at 0 (DUN_PLAN_HANDOFF=0: the arm in
 // which the parent works every step).
 func (r *Harness) goNotice() {
-	if r.parent != nil || r.conductOn() || r.nudgeKnob(nudgePlanAdvance, "handoff") == 0 {
+	if r.conductOn() || r.nudgeKnob(nudgePlanAdvance, "handoff") == 0 {
 		return
 	}
 	var ids []string
@@ -281,7 +281,7 @@ func goNoticeText(ids []string) string {
 // its source; with n, the session's override (the same one /limits agents
 // sets, above every other source; config.json is not written).
 func (h *Harness) setAgentMax(arg string) (string, error) {
-	r := h.root()
+	r := h
 	arg = strings.TrimSpace(arg)
 	if arg == "" {
 		return "agents.max " + r.limitLine(nudgeAgents+".max") + ": sub-agents running at once", nil

@@ -88,8 +88,5 @@ const askBlockHow = "Ask it on the plan step it is about ([!] with blocked by: y
 // autoRound reports whether the round running now is one dun added: after
 // the turn-end check. The main agent only.
 func (h *Harness) autoRound() bool {
-	if h.isChild() {
-		return false
-	}
 	return h.idle.wasChecked()
 }

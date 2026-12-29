@@ -197,8 +197,8 @@ decision is "Roles and model profiles" in `decisions.md`.
   `/effort`'s picker shows each point's tier and the level it sends;
   `/status` shows the saved value and what is sent.
 - `/model` and `dun doctor` show the role table: role, model, wanted,
-  sent, reason, sources. The sub-agent strip and `dun ps` show each
-  child's level as sent.
+  sent, reason, sources. A spawned child is a session: its own `/status`
+  shows its level as sent.
 
 ## Spend meter
 

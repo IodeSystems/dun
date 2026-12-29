@@ -4,8 +4,8 @@ import "time"
 
 // Procs is what `dun ps` (dun dund sessions ps) asks dund: the caller's
 // running sessions with what the processes on this machine are matched
-// against — each engine's pid, the trees the session and its sub-agents
-// work in, and its jobs' process groups. dund only names them; the client
+// against — each engine's pid, the tree the session works in, and its
+// jobs' process groups (a spawned child is a session of its own). dund only names them; the client
 // reads and samples the process table (internal/procps), as it runs on the
 // same machine (USER 2026-11-17: "can't tell which dun session is
 // responsible").
@@ -161,19 +161,11 @@ type ProcSession struct {
 	NotesWaiting int `json:"notes_waiting,omitempty"`
 	// NetWaitSince: waiting for the network since then (Unix ms):
 	// turn_state's net_wait.
-	NetWaitSince int64       `json:"net_wait_since,omitempty"`
-	Agents       []ProcAgent `json:"agents,omitempty"`
-	Jobs         []ProcJob   `json:"jobs,omitempty"`
-}
-
-// ProcAgent is a live sub-agent that works in a tree of its own (Dir), runs
-// on a model tier (Tier), or has an effective effort its engine said
-// (Effort); any may be empty.
-type ProcAgent struct {
-	ID     int    `json:"id"`
-	Dir    string `json:"dir"`
-	Tier   string `json:"tier,omitempty"`
-	Effort string `json:"effort,omitempty"`
+	NetWaitSince int64 `json:"net_wait_since,omitempty"`
+	// agents (an in-process child's tree, tier, effort) went in 6g: dund
+	// wrote it from the engine's Agents event, empty since 6f. A dun ps
+	// of v0.26.x reads its absence as no sub-agents.
+	Jobs []ProcJob `json:"jobs,omitempty"`
 }
 
 // ProcJob is a running background job.

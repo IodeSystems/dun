@@ -151,9 +151,6 @@ type clientNames struct {
 // clientNames is newClientNames for this session's history.
 func (h *Harness) clientNames(plan string) *clientNames {
 	c := newClientNames(plan)
-	if h.isChild() {
-		c.ask = nil // a sub-agent's dunctl ask asks its parent: bash
-	}
 	c.native = h.show.nativeSet()
 	return c
 }
@@ -338,11 +335,6 @@ func (h *Harness) prepareTurn(ctx context.Context) { h.prepare(ctx, true) }
 func (h *Harness) prepareAttempt(ctx context.Context) { h.prepare(ctx, false) }
 
 func (h *Harness) prepare(ctx context.Context, first bool) {
-	if first {
-		h.noteMu.Lock()
-		h.childNoticeUsed = 0 // agents.notice_chars is per turn (queue.go)
-		h.noteMu.Unlock()
-	}
 	// A hint from a cut in a PREVIOUS turn is stale by definition: it is written
 	// in the present tense about the last response, and the last response is now
 	// the one that recovered. See clearOverflowHints.
@@ -365,11 +357,9 @@ func (h *Harness) prepare(ctx context.Context, first bool) {
 		h.planTurnLine() // before flushSilent: it rides this turn (plan.go)
 	}
 	// the plan file as the turn begins; a change that does not
-	// validate (a job, a child's bash) is put back, and the turn hears it.
-	if h.parent == nil {
-		if note := h.planCheck(); note != "" {
-			h.Aside(note)
-		}
+	// validate (a job's) is put back, and the turn hears it.
+	if note := h.planCheck(); note != "" {
+		h.Aside(note)
 	}
 	h.writeHarnessInfo() // $DUN_HARNESS: the branch may have moved since
 	// The asides before the inbox arrivals: a message of the person's that
@@ -468,10 +458,8 @@ func (h *Harness) tellOrphanEnd(o agent.Entry, result string) {
 	var args map[string]any
 	_ = json.Unmarshal([]byte(raw), &args)
 	tool := clientToolName(o.ToolName, args, h.planPath())
-	if !h.isChild() {
-		if _, ok := askArgs(o.ToolName, raw); ok {
-			tool = "ask_user"
-		}
+	if _, ok := askArgs(o.ToolName, raw); ok {
+		tool = "ask_user"
 	}
 	end(ToolEnd{CallID: o.ToolCallID, Tool: tool, Result: result, IsError: true})
 }

@@ -139,7 +139,7 @@ func (h *Harness) modelToolName(name string) string {
 // sidecar while it is open. Called once, in New, for the root session.
 func (h *Harness) pendingWrapAsk() {
 	ask := h.cfg.Ask
-	if ask == nil || h.isChild() || h.cfg.SessionFile == "" {
+	if ask == nil || h.cfg.SessionFile == "" {
 		return
 	}
 	h.cfg.Ask = func(ctx context.Context, q string, opts []string, multi, noCustom bool, rec []string) (string, error) {
@@ -227,7 +227,7 @@ func unanswered(entries []agent.Entry, id string) bool {
 // when its call is in the conversation with no result. A record that is
 // not (answered, or a /clear since) is removed.
 func (h *Harness) PendingReplay() *PendingAsk {
-	if h.isChild() || h.cfg.SessionFile == "" || h.cfg.Ask == nil {
+	if h.cfg.SessionFile == "" || h.cfg.Ask == nil {
 		return nil
 	}
 	p := h.pendingRead()

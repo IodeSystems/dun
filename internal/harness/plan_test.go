@@ -106,13 +106,6 @@ func TestPlan_TurnLine(t *testing.T) {
 	if q := queuedTexts(h); len(q) != 0 {
 		t.Errorf("a line with nothing open: %v", q)
 	}
-	// A child has none.
-	setParent(h, &Harness{})
-	planCall(t, h, "plan_add", `{"title":"c","done_when":"x"}`)
-	h.planTurnLine()
-	if q := queuedTexts(h); len(q) != 0 {
-		t.Errorf("a child got a line: %v", q)
-	}
 }
 
 // The person's /plan edit and /plan drop are gone: the plan's content
@@ -314,12 +307,6 @@ func TestPlan_AutoArchiveAtUserTurn(t *testing.T) {
 	if rows := h.Plan().Rows; len(rows) != 1 || rows[0].ID != "2" {
 		t.Errorf("after N+1 starts: %+v", rows)
 	}
-	setParent(h, &Harness{})
-	planCall(t, h, "plan_close", `{"outcome":"drop","id":"2","reason":"x"}`)
-	h.planAutoArchive(context.Background())
-	if len(h.Plan().Rows) != 1 {
-		t.Error("a child archived")
-	}
 }
 
 // Auto-archive tells the UI alone, once, through OnPlanNote and OnPlan; the
@@ -379,17 +366,6 @@ func TestPlan_ArchiveNotKeptWhenSaveFails(t *testing.T) {
 	}
 }
 
-// setParent makes a started harness act as a child (isChild) from here on,
-// or a root again with nil. It first waits out what Start and the last turn
-// left running that reads h.parent: the MCP announce and the turn's
-// trigger goroutine. Setting it under them was a data race
-// (i_1m8akc8k1a2gjby8zfe0y7, i_1m7x2eyh3ds49p8tnnts27, 2026-12-07).
-func setParent(h, parent *Harness) {
-	h.control.announcing.Wait()
-	h.WaitTriggers()
-	h.parent = parent
-}
-
 // The user's message starts the archive; a notification turn and a child's
 // do not.
 func TestPlan_AutoArchiveWiring(t *testing.T) {
@@ -417,14 +393,6 @@ func TestPlan_AutoArchiveWiring(t *testing.T) {
 	}
 	if len(h.Plan().Rows) != 0 {
 		t.Error("a user turn did not archive")
-	}
-	// A child: its own plan view is the parent's; it must not archive.
-	planFinished(t, h, "")
-	setParent(h, &Harness{})
-	h.planAutoArchive(context.Background())
-	setParent(h, nil)
-	if len(h.Plan().Rows) != 1 {
-		t.Error("a child archived")
 	}
 }
 

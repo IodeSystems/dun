@@ -74,9 +74,6 @@ func (h *Harness) SessionID() string {
 	if h.cfg.SessionFile == "" {
 		return ""
 	}
-	if id := h.childID(); id != "" {
-		return id // a sub-agent's: <parent>.<n> (childid.go)
-	}
 	return strings.TrimSuffix(filepath.Base(h.cfg.SessionFile), ".jsonl")
 }
 
@@ -168,9 +165,9 @@ func (h *Harness) writeHarnessInfo() {
 
 // harnessTmpPath is the model's copy of the harness info, $DUN_HARNESS in
 // exec's environment (USER 2026-11-06: harness info replaces the session tool
-// with one line). "" for a child or a session without an isolation tmp.
+// with one line). "" for a session without an isolation tmp.
 func (h *Harness) harnessTmpPath() string {
-	if h.cfg.SessionFile == "" || h.cfg.Parent != nil {
+	if h.cfg.SessionFile == "" {
 		return ""
 	}
 	tmp := h.isoTmp()
@@ -187,13 +184,8 @@ func (h *Harness) withExecEnv(e ExecBackend) ExecBackend {
 	if p := h.harnessTmpPath(); p != "" {
 		env = append(env, "DUN_HARNESS="+p)
 	}
-	// $DUN_SESSION_ID is per process (main.go), so a child's commands would
-	// name its parent, and dun session attribution would print the parent's
-	// model. A child with no log names no session rather than the parent's.
 	if h.cfg.SessionFile != "" {
 		env = append(env, "DUN_SESSION_ID="+h.SessionID())
-	} else if h.cfg.Parent != nil {
-		env = append(env, "DUN_SESSION_ID=")
 	}
 	// dunctl (ctl.go): the session, the control socket and the
 	// token; on the host, a dir with only `dunctl` first on PATH; in a

@@ -191,17 +191,6 @@ func TestRepairs_RoundTagged(t *testing.T) {
 	}
 }
 
-// A sub-agent's events reach its root's ledger, under its own model.
-func TestRepairs_ChildToRootLedger(t *testing.T) {
-	root, dir := repairHarness(t)
-	child := &Harness{parent: root, cfg: Config{Provider: "local", Endpoint: Endpoint{Model: "qwen"}}}
-	child.recordEntry(agent.Entry{Kind: agent.KindNotification, Tag: "repetition"})
-	evs := ledgerEvents(t, dir)
-	if len(evs) != 1 || evs[0].Model != "qwen" || evs[0].Cause != "repetition" {
-		t.Errorf("lines %+v", evs)
-	}
-}
-
 // A cut turn is a cancel line, by who cut it.
 func TestRepairs_CancelLines(t *testing.T) {
 	h, dir := repairHarness(t)

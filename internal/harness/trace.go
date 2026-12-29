@@ -55,7 +55,6 @@ type traceHub struct {
 type tracer struct {
 	hub    *traceHub
 	prefix string // dun-<session>-<run>
-	scope  string // "" for a root session, child#N for a sub-agent
 	last   atomic.Value
 }
 
@@ -69,33 +68,9 @@ func newTracer(session string) *tracer {
 	return &tracer{hub: &traceHub{}, prefix: "dun-" + session + "-" + hex.EncodeToString(b[:])}
 }
 
-// child is sub-agent num's tracer: the parent's prefix and counter.
-func (t *tracer) child(num int) *tracer {
-	if t == nil {
-		return nil
-	}
-	scope := fmt.Sprintf("child#%d", num)
-	if t.scope != "" {
-		scope = fmt.Sprintf("%s.%d", t.scope, num)
-	}
-	return &tracer{hub: t.hub, prefix: t.prefix, scope: scope}
-}
-
-// mainRole is the role of this session's own rounds.
-func (t *tracer) mainRole() string {
-	if t.scope != "" {
-		return t.scope
-	}
-	return "main"
-}
-
-// role is a side call's role in this session.
-func (t *tracer) role(kind string) string {
-	if t.scope != "" {
-		return t.scope + "." + kind
-	}
-	return kind
-}
+// mainRole is the role of this session's own rounds; a side call's role is
+// its kind.
+const mainRole = "main"
 
 // next is a new id for role.
 func (t *tracer) next(role string) string {
@@ -145,7 +120,7 @@ func (t *tracer) open(role string, opts *llm.ChatOpts) (*llm.ChatOpts, *traceCal
 	if !fresh {
 		return sent, nil
 	}
-	if role == t.mainRole() {
+	if role == mainRole {
 		t.last.Store(id)
 	}
 	t.hub.begin()
@@ -251,7 +226,7 @@ func (h *Harness) traced(kind string, r agent.LLMRunner) agent.LLMRunner {
 	if h.trace == nil || r == nil {
 		return r
 	}
-	return tracedRunner{inner: r, t: h.trace, role: h.trace.role(kind)}
+	return tracedRunner{inner: r, t: h.trace, role: kind}
 }
 
 // Rounds and trace ids meet here. A round's stats arrive through the spend

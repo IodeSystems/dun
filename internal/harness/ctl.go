@@ -51,11 +51,9 @@ type controlState struct {
 	// preamble is the plan file's free text before its first step
 	// (setPreamble).
 	preamble string
-	// bashing counts each child's bash calls running, and notes is a
-	// plan file notice for a writer that another check found its change
-	// (planCheckLocked; root).
-	bashing map[*Harness]int
-	notes   map[*Harness]string
+	// heldNote is a plan file notice a check for dun's own change found,
+	// for the session's next look (planCheckLocked).
+	heldNote string
 	// moves are a file edit's closes, drops and reopens, made by the verbs
 	// once control.mu is let go (planfile.go runMoves; root).
 	moves    []plansvc.Move
@@ -137,44 +135,26 @@ type controlState struct {
 	nodeVersions map[string]string
 }
 
-// root is the harness that owns the socket and the plan.
-func (h *Harness) root() *Harness {
-	r := h
-	for r.parent != nil {
-		r = r.parent
-	}
-	return r
-}
-
-// start opens the socket (root) and gives this harness its token.
+// start opens the socket and gives this harness its token.
 // Before the exec backend's environment is set (withExecEnv).
 func (h *Harness) start() error {
 	h.control.token = ctl.NewToken()
-	root := h.root()
-	role := ctl.RoleParent
-	if h.parent != nil {
-		role = ctl.RoleChild
-	} else {
-		srv, err := ctl.Listen(h.ctlPaths()...)
-		if err != nil {
-			return err
-		}
-		root.control.srv = srv
-		h.handlers(srv)
-		h.planInit()
+	srv, err := ctl.Listen(h.ctlPaths()...)
+	if err != nil {
+		return err
 	}
-	if root.control.srv == nil {
-		return errors.New("no control socket")
-	}
-	h.control.sock = root.control.srv.Path()
-	root.control.srv.Allow(h.control.token, ctl.Caller{Session: h.SessionID(), Role: role, Ref: h})
-	if h.parent == nil && h.cfg.SessionFile != "" {
+	h.control.srv = srv
+	h.handlers(srv)
+	h.planInit()
+	h.control.sock = srv.Path()
+	srv.Allow(h.control.token, ctl.Caller{Session: h.SessionID(), Role: ctl.RoleParent, Ref: h})
+	if h.cfg.SessionFile != "" {
 		tok := ctl.NewToken()
 		if p, err := ctl.WritePersonToken(h.SessionID(), DunHome(), tok); err != nil {
 			log.Printf("dun: no person token (dun mcp … --session will not work): %v", err)
 		} else {
 			h.control.person, h.control.personFile = tok, p
-			root.control.srv.Allow(tok, ctl.Caller{Session: h.SessionID(), Role: ctl.RolePerson, Ref: h})
+			srv.Allow(tok, ctl.Caller{Session: h.SessionID(), Role: ctl.RolePerson, Ref: h})
 		}
 	}
 	if err := h.mCPLib(); err != nil { // dun_mcp and @iodesystems/dun-mcp (mcplib.go)
@@ -183,26 +163,24 @@ func (h *Harness) start() error {
 	return nil
 }
 
-// close revokes the token, and on the root closes the socket.
+// close revokes the tokens and closes the socket.
 func (h *Harness) close() {
 	h.control.announcing.Wait() // a relink in flight writes the lib dir
-	root := h.root()
-	if root.control.srv == nil {
+	srv := h.control.srv
+	if srv == nil {
 		return
 	}
-	root.control.srv.Revoke(h.control.token)
-	if h.parent == nil {
-		if st := h.BoostStats(); st.Searches > 0 {
-			log.Printf("dun: search boost: %+v", st)
-		}
-		if h.control.person != "" {
-			root.control.srv.Revoke(h.control.person)
-			_ = os.Remove(h.control.personFile)
-		}
-		root.control.srv.Close()
-		if h.control.ownDir != "" {
-			_ = os.RemoveAll(h.control.ownDir)
-		}
+	srv.Revoke(h.control.token)
+	if st := h.BoostStats(); st.Searches > 0 {
+		log.Printf("dun: search boost: %+v", st)
+	}
+	if h.control.person != "" {
+		srv.Revoke(h.control.person)
+		_ = os.Remove(h.control.personFile)
+	}
+	srv.Close()
+	if h.control.ownDir != "" {
+		_ = os.RemoveAll(h.control.ownDir)
 	}
 }
 
@@ -256,7 +234,7 @@ func (h *Harness) binDir() string {
 	if err != nil {
 		return ""
 	}
-	base := h.root().isoTmp()
+	base := h.isoTmp()
 	if base == "" {
 		base = filepath.Dir(h.control.sock)
 	}

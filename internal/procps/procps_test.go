@@ -56,8 +56,7 @@ func machine() (Snapshot, *proto.ProcsList) {
 	)
 	list := &proto.ProcsList{DundPID: 50, Sessions: []proto.ProcSession{{
 		ID: "20261117-093015", Workspace: "/w/a", EnginePID: 100,
-		Agents: []proto.ProcAgent{{ID: 2, Dir: "/w/a/.dun/wt/2"}},
-		Jobs:   []proto.ProcJob{{ID: 3, Command: "go test ./...", PGID: 103}},
+		Jobs: []proto.ProcJob{{ID: 3, Command: "go test ./...", PGID: 103}},
 	}}}
 	return snap, list
 }
@@ -88,7 +87,7 @@ func TestAttribute(t *testing.T) {
 		{102, a, "tool server srv", false},
 		{103, a, "background job #3 `go test ./...`", false},
 		{104, a, "job #3 › go", false},
-		{105, a, "sub-agent #2 tool server srv", false},
+		{105, a, "tool server srv", false},
 		{106, a, "tool server index.js", false},
 		{107, a, "shell › rg", false},
 		{50, GroupService, "dund", false},
@@ -251,23 +250,5 @@ func TestSizeAge(t *testing.T) {
 		if got := Age(s); got != want {
 			t.Errorf("Age(%d) = %s, want %s", s, got, want)
 		}
-	}
-}
-
-// A sub-agent on a model tier is named with it: on the rows of its own
-// tree, and in the session's label, a tiered child in its parent's tree
-// included (it has no rows of its own). A child with no dir matches no argv.
-func TestAttribute_AgentTiers(t *testing.T) {
-	snap, list := machine()
-	list.Sessions[0].Agents = []proto.ProcAgent{{ID: 2, Dir: "/w/a/.dun/wt/2", Tier: "fast"}, {ID: 4, Tier: "think", Effort: "high"}, {ID: 5, Effort: "minimal"}}
-	rows := byPID(Attribute(snap, list))
-	if got := rows[105].Job; got != "sub-agent #2 (fast) tool server srv" {
-		t.Errorf("job %q", got)
-	}
-	if got := rows[100].Session; !strings.Contains(got, "(sub-agents: #2 fast; #4 think, effort high; #5 effort minimal)") {
-		t.Errorf("session label %q", got)
-	}
-	if got := rows[101].Job; got != "shell (mcpshell)" {
-		t.Errorf("an empty dir matched an argv: %q", got)
 	}
 }

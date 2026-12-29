@@ -19,7 +19,7 @@ import (
 
 // outboxOn: the outbox is on for the session (the root's setting: a
 // sub-agent is under its parent's).
-func (h *Harness) outboxOn() bool { return h.root().cfg.Outbox }
+func (h *Harness) outboxOn() bool { return h.cfg.Outbox }
 
 // outboxSection is the system prompt's outbox part: "" while it is off;
 // else the rule, proposing with dunctl propose, with an owner's line for

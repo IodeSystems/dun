@@ -122,17 +122,9 @@ func mcpDispatcher(mgr toolCaller, tools []mcpmgr.MCPTool, onCall func(tool stri
 	}
 }
 
-// toolCaller calls one server's tool: a manager, or a child's two
-// (childCaller).
+// toolCaller calls one server's tool: a manager.
 type toolCaller interface {
 	CallTool(ctx context.Context, serverID, toolName string, args map[string]any) (string, error)
-}
-
-// childCaller routes a child's call to its own instance or its parent's.
-type childCaller struct{ h *Harness }
-
-func (c childCaller) CallTool(ctx context.Context, serverID, toolName string, args map[string]any) (string, error) {
-	return c.h.mgrFor(serverID).CallTool(ctx, serverID, toolName, args)
 }
 
 // isTruncatedJSON reports whether s looks CUT OFF rather than mis-written: a

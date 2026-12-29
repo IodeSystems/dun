@@ -46,7 +46,7 @@ func (t *touchSet) settle(mt map[string]int64) {
 func (h *Harness) pendingFiles(index string) []string {
 	ws := filepath.Clean(h.cfg.Workspace)
 	var out []string
-	t := &h.ragRoot().touched
+	t := &h.touched
 	for _, f := range h.touchedFirst(ws) {
 		if fresh := freshDocExts[strings.ToLower(filepath.Ext(f))]; fresh != (index == "docs") {
 			continue

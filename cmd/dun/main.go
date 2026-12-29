@@ -249,7 +249,10 @@ func main() {
 	resume := flag.String("resume", "", "resume a specific session id (see --sessions)")
 	// Set by dund, like --resume: the session persists, so its sub-agents
 	// do too.
-	persistFlag := flag.Bool("persist", false, "set by dund: the session persists, so resuming it restarts its running and idle sub-agents")
+	// --persist: dund still passes it, through v0.27.x (an engine of v0.26.x
+	// or older restarted its in-process children by it). Read by nothing
+	// here; it goes with dund's write after v0.27.x.
+	_ = flag.Bool("persist", false, "set by dund; read by nothing since 6g (kept for an older dund through v0.27.x)")
 	noDir := flag.Bool("no-dir", false, "a session attached to no directory: talk with dun, its skills and MCP tools; no project files, rules, code or document index (sessions live in $DUN_HOME/nodir)")
 	fresh := flag.Bool("new", false, "start a new session, even when this workspace has one no client is attached to (which plain dun resumes)")
 	listSessions := flag.Bool("sessions", false, "list this workspace's sessions and exit (same as dun sessions)")
@@ -1015,7 +1018,6 @@ func main() {
 		// title_for_user in the tools' schemas (harness/titleforuser.go).
 		NoTitleForUser: noTitleForUser(fc, *url, os.Getenv("DUN_TITLE_FOR_USER")),
 		SessionFile:    sessionFile,
-		Persist:        *persistFlag,
 		// The memory-trigger nudge (harness/nudges.go): DUN_MEMORY_TRIGGERS=1,
 		// else config.json's nudges, runs the memory fork on its own when a
 		// turn's words call for it. Off by default: model calls start only
@@ -1312,7 +1314,7 @@ func main() {
 		}
 		// Each cue or notice the registry knows of, as it is given: what an
 		// eval run received, counted from the stream (harness/nudges.go).
-		cfg.OnNudge = func(name string, agent int) { em.emit(&proto.Nudge{Name: name, Agent: agent}) }
+		cfg.OnNudge = func(name string) { em.emit(&proto.Nudge{Name: name}) }
 		cfg.OnCompacting = func(n harness.CompactingNote) {
 			ev := &proto.Compacting{Phase: proto.CompactingStart}
 			if n.Done {

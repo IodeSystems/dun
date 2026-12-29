@@ -87,7 +87,7 @@ func TestBox_CheckInOnceThenMoreTime(t *testing.T) {
 	parallel(t)
 	h, now := boxHarness(t)
 	fired := 0
-	h.cfg.OnNudge = func(name string, _ int) {
+	h.cfg.OnNudge = func(name string) {
 		if name == nudgeBox {
 			fired++
 		}

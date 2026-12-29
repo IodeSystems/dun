@@ -28,7 +28,7 @@ func (h *Harness) answerHandler(srv *ctl.Server) {
 		switch {
 		case ch == nil:
 			return nil, errors.New("no session for this token")
-		case c.Role != ctl.RoleParent || ch.isChild():
+		case c.Role != ctl.RoleParent:
 			return nil, errors.New("dunctl answer is a session's own: an ask waits on a session, never on a sub-agent")
 		}
 		var a struct {
@@ -50,7 +50,7 @@ func (h *Harness) answerHandler(srv *ctl.Server) {
 		if a.Reject && p.Approve != nil {
 			return nil, errors.New("answer: --approve or --reject, not both")
 		}
-		link, _ := ch.root().cfg.Peers.(PlanAskLink)
+		link, _ := ch.cfg.Peers.(PlanAskLink)
 		if link == nil {
 			return nil, errors.New("answer: this session runs without dund, so no ask waits on it")
 		}
@@ -65,7 +65,7 @@ func (h *Harness) answerHandler(srv *ctl.Server) {
 // askRecord is this session's asks as dund keeps them, for a close
 // (plansvc.CloseRule): the zero record without dund (no asks are kept).
 func (h *Harness) askRecord() (proto.AskRecord, error) {
-	link, _ := h.root().cfg.Peers.(PlanAskLink)
+	link, _ := h.cfg.Peers.(PlanAskLink)
 	if link == nil {
 		return proto.AskRecord{}, nil
 	}
@@ -113,7 +113,7 @@ func (h *Harness) PlanBlockCmd(action string) string {
 		}
 		c.By = nameOr(rec.Open[i].ToName, nameOr(rec.Open[i].To, proto.PlanOwnerOf))
 	}
-	r := h.root()
+	r := h
 	if err := r.planEdit(plansvc.BlockOn(id, c.By)); err != nil {
 		return "plan-block: " + err.Error()
 	}

@@ -427,9 +427,6 @@ func (r *Harness) stepNote(n PlanStepNote) {
 
 // noteStepRound counts the root's round toward the parent's own step.
 func (h *Harness) noteStepRound(u agent.TokenUsage) {
-	if h.parent != nil {
-		return
-	}
 	h.control.mu.Lock()
 	defer h.control.mu.Unlock()
 	d := tokensOf(u)
@@ -712,7 +709,7 @@ func (h *Harness) briefFor(pl *taskgraph.Graph, id, mode string, d stepDispatch)
 	brief := brief(pl, id)
 	var extra strings.Builder
 	var told map[string]string
-	r := h.root()
+	r := h
 	if mode != SubContextStep {
 		r.control.mu.Lock()
 		pre := r.control.preamble

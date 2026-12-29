@@ -58,10 +58,11 @@ type Row struct {
 	SpawnedBy string `json:"spawned_by,omitempty"`
 	Agent     int    `json:"agent,omitempty"`
 	Title     string `json:"title,omitempty"`
-	// OldParent is "parent", written for one release (through v0.27.x)
-	// for a dun-acp older than SpawnedBy on every row, which reads a
-	// hosted sub-agent's parent there (dundsessions.go dunSessionRow).
-	// Nothing in this build reads it.
+	// OldParent is "parent". Rollback (6g): written only on a row with
+	// Agent set (an older engine's in-process child, S.n: LoadChildRow
+	// fills it from the id, or a v0.26.x dund's row), for dun-acp v0.26.x, which
+	// reads a hosted sub-agent's parent there (dundsessions.go
+	// dunSessionRow). Nothing in this build reads it. Goes after v0.27.x.
 	OldParent string `json:"parent,omitempty"`
 }
 

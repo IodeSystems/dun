@@ -13,11 +13,10 @@ const replyFormatSystem = "\n\nYour replies are shown as Markdown. Put code, com
 // formatPromptSystem is bubbleteandmd's section that teaches the directive
 // forms its renderer draws (USER 2026-11-11: on by default, a switch to turn
 // it off; Math and Diagrams stay off). Fixed text, so it keeps the cache. Not
-// for a sub-agent (its reply goes to the parent model, not to a person), not
 // under --non-interactive (no one reads along; the Harbor adapter), and not
 // with DUN_FORMAT_PROMPT=0 (Config.NoFormatPrompt).
 func (h *Harness) formatPromptSystem() string {
-	if h.cfg.NoFormatPrompt || h.cfg.NonInteractive || h.isChild() {
+	if h.cfg.NoFormatPrompt || h.cfg.NonInteractive {
 		return ""
 	}
 	return "\n\n" + prompt.Format(prompt.Options{})

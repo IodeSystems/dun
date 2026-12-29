@@ -18,14 +18,14 @@ func TestParseChildSession(t *testing.T) {
 }
 
 // A session row's parent crosses the wire as SpawnedBy, a hosted
-// sub-agent's too; "parent" is written for older readers; a row from an older dund ("parent" only) loads its SpawnedBy
-// from its id.
+// sub-agent's too; "parent" is not written (6g); a row from an older dund
+// ("parent" only) loads its SpawnedBy from its id.
 func TestSessionSummaryParentRoundTrip(t *testing.T) {
 	for _, in := range []SessionSummary{
 		{ID: "s1"},
 		{ID: "o1", SpawnedBy: "s1"},
 		{ID: "o2", SpawnedBy: PlanOwnerOf},
-		{ID: "s1.2", SpawnedBy: "s1", Agent: 2, Title: "Write the parser", OldParent: "s1"},
+		{ID: "s1.2", SpawnedBy: "s1", Agent: 2, Title: "Write the parser"},
 	} {
 		b, err := json.Marshal(in)
 		if err != nil {
@@ -35,14 +35,14 @@ func TestSessionSummaryParentRoundTrip(t *testing.T) {
 		if err := json.Unmarshal(b, &raw); err != nil {
 			t.Fatal(err)
 		}
-		if got, _ := raw["parent"].(string); got != in.OldParent {
-			t.Errorf("%s: wire parent %q, want %q (for older readers)", in.ID, got, in.OldParent)
+		if _, ok := raw["parent"]; ok {
+			t.Errorf("%s: wire parent written: %s", in.ID, b)
 		}
 		var out SessionSummary
 		if err := json.Unmarshal(b, &out); err != nil {
 			t.Fatal(err)
 		}
-		if out.ID != in.ID || out.SpawnedBy != in.SpawnedBy || out.Agent != in.Agent || out.Title != in.Title || out.OldParent != in.OldParent {
+		if out.ID != in.ID || out.SpawnedBy != in.SpawnedBy || out.Agent != in.Agent || out.Title != in.Title {
 			t.Errorf("round trip %+v, want %+v", out, in)
 		}
 	}

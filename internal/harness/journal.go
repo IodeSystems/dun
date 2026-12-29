@@ -91,11 +91,8 @@ type journalState struct {
 	nowBusy bool
 }
 
-// journalAdd appends e to the journal. Sub-agents keep none.
+// journalAdd appends e to the journal.
 func (h *Harness) journalAdd(e JournalEntry) error {
-	if h.cfg.Parent != nil {
-		return nil
-	}
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}

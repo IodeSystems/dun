@@ -87,8 +87,8 @@ func parentOf(id, spawnedBy string) string {
 	return p
 }
 
-// hosted: id is an in-process sub-agent's (<parent>.<n>), whose engine is
-// its parent's (until 6g deletes them).
+// hosted: id is an older engine's in-process sub-agent's (<parent>.<n>),
+// whose engine was its parent's: a legacy row (6g).
 func hosted(id string) bool {
 	_, _, ok := proto.ParseChildSession(id)
 	return ok

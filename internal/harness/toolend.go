@@ -169,7 +169,7 @@ func (h *Harness) EndCall(id, reason string) error {
 // has a result, it is not in the conversation, or a turn runs (whose
 // round may yet dispatch it).
 func (h *Harness) endOrphan(id, reason string) bool {
-	if h.store == nil || h.isChild() || h.gate.Active() {
+	if h.store == nil || h.gate.Active() {
 		return false
 	}
 	entries, err := h.store.Context(context.Background(), "dun")

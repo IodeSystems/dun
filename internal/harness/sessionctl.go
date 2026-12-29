@@ -42,7 +42,7 @@ func (h *Harness) sessionHandlers(srv *ctl.Server) {
 
 // peerRows is dund's list (ok false: no dund, or dund did not answer).
 func (h *Harness) peerRows(ctx context.Context) ([]PeerSession, bool) {
-	peers := h.root().cfg.Peers
+	peers := h.cfg.Peers
 	if peers == nil {
 		return nil, false
 	}
@@ -184,7 +184,7 @@ func (h *Harness) sessionParent(ctx context.Context) (string, error) {
 // sessions is `dunctl sessions`: the user's other live root sessions
 // (dund's list, the user's own: not shared ones, not listeners).
 func (h *Harness) sessions(ctx context.Context, now time.Time) (string, error) {
-	peers := h.root().cfg.Peers
+	peers := h.cfg.Peers
 	if peers == nil {
 		return "", errors.New("no session list: this session runs without dund")
 	}

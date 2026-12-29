@@ -1045,8 +1045,9 @@ func (s *session) start(gate func() error) error {
 // spawnArgs is how an engine is started on this conversation. A spawned
 // session's grant flags are its grant clamped again against its spawner's
 // grant now (clamp; grant.Within): a spawner narrowed since narrows it.
-// --persist carries the setting to the engine, whose sub-agents follow it:
-// a persisted session's running and idle children are restarted with it.
+// --persist carries the setting to the engine. Read only by an engine of
+// v0.26.x or older (its in-process children restarted with it); written
+// through v0.27.x for a rollback, then dropped with the engine's flag.
 // Called with mu held.
 func (s *session) spawnArgs(spawner grant.Grant, clamp bool) []string {
 	args := slices.Clone(s.args)

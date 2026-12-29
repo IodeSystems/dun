@@ -226,6 +226,8 @@ func Flags(g Grant) []string {
 
 // LegacyFlags are Flags without the flags new in 6b: what the registry's
 // args keep, so an older dund starts the session as this one does.
+// Rollback (6g): read by a dund of v0.26.x, which reads no Grant (a
+// downgrade). The args' copy of the confinement goes after v0.27.x.
 func LegacyFlags(g Grant) []string {
 	return Without(Flags(g), FlagMCP, FlagNoSpawn)
 }

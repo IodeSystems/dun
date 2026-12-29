@@ -6,9 +6,7 @@ package harness
 // is written to a file beside the session log, <session>.folds/<key>.md, and
 // the file is ingested into the project's sessions index in dund, tagged
 // session:<id> and kind:<fold|recap> (USER 2026-11-17: "dund default, raglit
-// add-on"). session_search reads it back, filtered to the session's tag. A
-// sub-agent's folds go under its root's session (ragRoot): one session, one
-// history.
+// add-on"). session_search reads it back, filtered to the session's tag.
 //
 // The file is the record, and the only copy of what the fold deleted. The
 // whole directory is synced (rag_sync) at each Put and when the session
@@ -79,7 +77,7 @@ func foldsDir(sessionFile string) string {
 // sessionIndex is the root session's index: nil without a dund link
 // (DUN_MEMORY=0) or a session log to keep the spans beside.
 func (h *Harness) sessionIndex() *dundSessionIndex {
-	r := h.ragRoot()
+	r := h
 	r.sessIdxOnce.Do(func() {
 		if r.cfg.Rag == nil || r.cfg.SessionFile == "" || !r.sourceOn("sessions") {
 			return

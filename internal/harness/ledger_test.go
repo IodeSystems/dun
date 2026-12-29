@@ -101,7 +101,7 @@ func TestLedger_TurnEntries(t *testing.T) {
 	}
 	// Interrupted: the turn's facts are kept and flagged.
 	h.ledgerBegin()
-	h.ledgerNote(h, "exec", "", "", "sleep 9", nil, "", false, &ledgerCall{set: true, verdict: "killed", failed: true, exit: -1}, time.Second)
+	h.ledgerNote("exec", "", "", "sleep 9", nil, "", false, &ledgerCall{set: true, verdict: "killed", failed: true, exit: -1}, time.Second)
 	h.ledgerEnd(context.Background(), ErrInterrupted)
 	ts = journalOf(h, JournalTurn)
 	if len(ts) != 2 || !ts[1].Turn.Facts.Interrupted || !strings.Contains(ts[1].Line(3), "· interrupted ·") ||

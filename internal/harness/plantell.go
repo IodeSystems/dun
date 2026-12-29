@@ -15,7 +15,7 @@ import (
 // edit of it by anyone else, or a need of it reopened (its brief is the
 // step as it was when it started); the main session hears a child's edit;
 // a delegated step's owner hears a change of its contract. Each save
-// (saveAs) puts them in control.tells; they are sent once the root's
+// (save) puts them in control.tells; they are sent once the root's
 // control.mu is let go (sendTells).
 
 // tell is a notice for the in-process child num, the main session (num
@@ -43,16 +43,9 @@ func ownerNum(owner string) (int, bool) {
 const selfBy = "main"
 
 // queueTells puts in control.tells who hears what of the change from
-// stored to g, made by the child working step skip ("" the main session
-// or dun). Caller holds the root's control.mu.
-func (r *Harness) queueTells(stored, g *taskgraph.Graph, skip string) {
-	by := selfBy
-	if skip != "" {
-		if n := g.Get(skip); n != nil && n.Owner != "" {
-			by = n.Owner
-		}
-	}
-	for _, n := range plansvc.Route(stored, g, plansvc.RouteOpts{Plan: r.planLabel(), By: by, Self: selfBy, Skip: skip}) {
+// stored to g, made by the main session or dun. Caller holds control.mu.
+func (r *Harness) queueTells(stored, g *taskgraph.Graph) {
+	for _, n := range plansvc.Route(stored, g, plansvc.RouteOpts{Plan: r.planLabel(), By: selfBy, Self: selfBy}) {
 		switch {
 		case n.To == plansvc.ToSession:
 			r.control.tells = append(r.control.tells, tell{n: n})
@@ -73,7 +66,7 @@ func (r *Harness) queueTells(stored, g *taskgraph.Graph, skip string) {
 
 // planLabel is the plan as notices name it.
 func (r *Harness) planLabel() string {
-	if id := r.root().SessionID(); id != "" {
+	if id := r.SessionID(); id != "" {
 		return id
 	}
 	return "the plan"
@@ -85,7 +78,6 @@ func (r *Harness) planLabel() string {
 // step's owner's through dund. Called with the root's control.mu not held: a tell may
 // wait for the child's turn to settle.
 func (r *Harness) sendTells() {
-	r = r.root()
 	r.control.mu.Lock()
 	ts := r.control.tells
 	r.control.tells = nil

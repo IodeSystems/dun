@@ -84,7 +84,7 @@ func (h *Harness) lsHandlers(srv *ctl.Server) {
 // dunctl q <session>?depth=all is the whole tree below it.
 func (h *Harness) agentLs(ctx context.Context) string {
 	var lines []string
-	r := h.root()
+	r := h
 	onStep := map[string]bool{}
 	for _, n := range r.currentPlan().Nodes {
 		k := r.kidOn(n.ID)

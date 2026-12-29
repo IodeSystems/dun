@@ -14,7 +14,6 @@ import (
 // done when did not change is not warned about again). "" none. A warning,
 // never a refusal.
 func (r *Harness) lint() string {
-	r = r.root()
 	pl := r.currentPlan()
 	lines := planfile.Lint(pl)
 	// A step's skills (planfile.MetaSkills) that its sub-agent could not

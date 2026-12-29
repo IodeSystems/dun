@@ -33,7 +33,7 @@ func exiterHarness(t *testing.T, instance string) (*Harness, string) {
 // callAs is one model tool call through h's dispatcher wiring.
 func callAs(t *testing.T, h *Harness, caller toolCaller, tool string) string {
 	t.Helper()
-	call := mcpDispatcher(caller, h.mcpTools(), nil, h.regain)
+	call := mcpDispatcher(caller, h.mgr.GetTools(), nil, h.regain)
 	var tc llm.ToolCall
 	tc.Function.Name, tc.Function.Arguments = tool, `{}`
 	out, err := call(context.Background(), tc)

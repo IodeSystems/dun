@@ -80,7 +80,7 @@ func (p proposeParams) artifacts() ([]proto.Artifact, error) {
 // person: its id and pending. A launcher's child goes through
 // proposeLauncher first.
 func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Proposed, error) {
-	r := h.root()
+	r := h
 	if err := o.Check(); err != nil {
 		return proto.Proposed{}, err
 	}
@@ -124,7 +124,7 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 // proposalID is the id of the proposal on step, as this engine proposed
 // it ("" not known).
 func (h *Harness) proposalID(step string) string {
-	id, _ := h.root().proposals.Load(step)
+	id, _ := h.proposals.Load(step)
 	s, _ := id.(string)
 	return s
 }
@@ -132,7 +132,7 @@ func (h *Harness) proposalID(step string) string {
 // proposalStatus is proposal id's status as dund keeps it (a sub-agent
 // asks its root session's).
 func (h *Harness) proposalStatus(ctx context.Context, id string, now []proto.Artifact) (proto.ProposalStatus, error) {
-	link, _ := h.root().cfg.Peers.(ProposalLink)
+	link, _ := h.cfg.Peers.(ProposalLink)
 	if link == nil {
 		return proto.ProposalStatus{}, errors.New("this session runs without dund, so no proposal of it is kept")
 	}

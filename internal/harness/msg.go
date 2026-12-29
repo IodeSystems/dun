@@ -56,7 +56,7 @@ func (h *Harness) sendMsg(ctx context.Context, to, words string) (string, error)
 	if to == "" || words == "" {
 		return "", errors.New(`a message: dunctl msg <address> "<words>"`)
 	}
-	link := h.root().cfg.Peers
+	link := h.cfg.Peers
 	if link == nil {
 		return "", errors.New("dunctl msg: this session runs without dund, which delivers messages")
 	}

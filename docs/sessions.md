@@ -1227,14 +1227,11 @@ do, and changes only what the one-dot rule lets it.
   to the sender's own parent: a child's word to its parent always may wake
   it.
 
-Sub-agent reports (a sub-agent's, with its join under conduct, and a
-legacy agent's) share a budget per parent turn, `agents.notice_chars`
-(default 4000; `DUN_AGENTS_NOTICE_CHARS`, `/limits notice N`, 0 for none):
-in order, each that fits is delivered (the turn's first always is), and the
-rest become one line in place of the first of them, `K more sub-agents
-finished: dunctl agent ls (children #4, #5; each report is its step's result
-file)`. Other notices are not counted or folded. The reports stay saved (the
-step's `result:` file; `agent({id})` in legacy).
+A spawned child's report is a message (its settle report, by dund's
+PeerSend), not folded: `agents.notice_chars` and its fold of an
+in-process child's reports went in 6g (a config.json that still names it
+loads; `dun nudges` lists it as an unknown knob). The reports stay saved
+(the step's `result:` file).
 
 ## Sub-agents
 
@@ -1255,8 +1252,9 @@ step shows `owner: child <id>` (its session id) while it works; `stop N`
 clears it, and close, drop and reopen end it. dund stops the child when its
 step is closed, dropped or gone, or its owner line names it no more, read
 from the spawner's plan event (dund briefchild.go `stepChildSync`). Without
-dund `--step` is refused in words, as `--brief` is (`dun -p` starting dund
-is 6g). Reached by `dunctl msg <id>`. Its report is its settle report
+dund `--step` is refused in words, as `--brief` is (`dun -p` runs without
+dund; starting it is proposed, not built: docs/notes/coordinators-and-asks.md
+"6g"). Reached by `dunctl msg <id>`. Its report is its settle report
 (below) with its run: tokens, rounds, reads, rereads, the files it read and
 wrote, cost (`proto.StepReport`); the parent checks, records and joins it
 (Plan hand-off and conductor).
@@ -1378,8 +1376,10 @@ engine.
   read-only: a message, an interrupt or a start is refused (dund
   legacychild.go `errLegacyChild`). An older engine's events tagged with a
   child's id are dropped. An older engine's agents event's busy list
-  still holds an upgrade or a move until its children end. Rows keep
-  `parent` written through v0.27.x for older readers.
+  still holds an upgrade or a move until its children end (goes after
+  v0.27.x). `dun sessions --json` writes `parent` only on an older
+  engine's in-process child's row (`S.n`), for dun-acp v0.26.x (goes
+  after v0.27.x); dund's rows carry no `parent` since 6g.
 
 ### Children that stop working
 
@@ -1464,11 +1464,10 @@ instead. Off with `DUN_PLAN_HANDOFF=0`.
   artifact chats). A tell that gives an idle child more work is not a
   spawn.
 - **agents.budget** (default 0: none; `DUN_AGENTS_BUDGET`, `/limits budget
-  N`): sub-agent tokens a session spends (the in-process children's
-  totals and the steps' children's reports); at it a spawn is refused with
-  the count. Running children go on.
+  N`): sub-agent tokens a session spends (the steps' children's reports);
+  at it a spawn is refused with the count. Running children go on.
 - `/limits` shows each limit in force and its source (default, file, env,
-  session); `/limits <agents|jobs|notice|budget> N` sets one for this
+  session); `/limits <agents|jobs|budget|box> N` sets one for this
   session, `… default` reverts. `dun nudges set agents.max 4` / `dun nudges
   reset agents.max` save to config.json.
 
@@ -2408,7 +2407,7 @@ workspace`. The root keeps the rules as configured.
 
 The system prompt is its own (profiles.go `systemHead` +
 `requests` + `systemTail`; the interactive root's `flowAsk` adds
-the ask rule to `requests`, a child has `systemChild`), adding
+the ask rule to `requests`; a spawned child's is a session's), adding
 only the conductor line when conducting, the bash start-dir rule, the
 clipped-output and recap line (`systemClip`), the memory and search
 lines when on, the deadline line when set, the MCP servers, the
@@ -2453,13 +2452,14 @@ reasoning replay on (providers-and-cost.md). It was run as an override file
 first.
 
 Override without a build (prompt.go): a file replaces the fixed core
-(persona, request line, finish line; `child-prompt.md` a sub-agent's),
-first of `$DUN_PROMPT`, the workspace's `.dun/prompt.md`,
-`$DUN_HOME/prompt.md`. What dun adds at run time is still added after
-it. Harbor uploads the host file named by `DUN_PROMPT` /
-`DUN_CHILD_PROMPT`. The names before 2026-12-10 (`lean-prompt.md`,
-`lean-child-prompt.md`, `$DUN_LEAN_PROMPT`, `$DUN_LEAN_CHILD_PROMPT`) are
-still read, after the new ones.
+(persona, request line, finish line), first of `$DUN_PROMPT`, the
+workspace's `.dun/prompt.md`, `$DUN_HOME/prompt.md`. What dun adds at run
+time is still added after it. Harbor uploads the host file named by
+`DUN_PROMPT`. The names before 2026-12-10 (`lean-prompt.md`,
+`$DUN_LEAN_PROMPT`) are still read, after the new ones. The in-process
+child's own core (`child-prompt.md`, `$DUN_CHILD_PROMPT`) went in 6g: a
+spawned child reads the session's; a file left under that name is not
+read.
 
 An interactive root has the same request line plus one rule:
 ask the user only before actions with external effects or when no option is

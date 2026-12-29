@@ -81,14 +81,12 @@ func (h *Harness) deadlineWindow() (at, start time.Time) {
 	if h == nil {
 		return
 	}
-	if !h.isChild() {
-		d := &h.deadline
-		d.mu.Lock()
-		set, a, s := d.set, d.at, d.start
-		d.mu.Unlock()
-		if set {
-			return a, s
-		}
+	d := &h.deadline
+	d.mu.Lock()
+	set, a, s := d.set, d.at, d.start
+	d.mu.Unlock()
+	if set {
+		return a, s
 	}
 	return h.cfg.Deadline, h.cfg.DeadlineStart
 }
@@ -244,7 +242,7 @@ func (h *Harness) withDeadline(inner agent.ToolDispatcher) agent.ToolDispatcher 
 // this session (a duration counts from now), "off" clears it, "default"
 // goes back to --deadline / DUN_DEADLINE.
 func (h *Harness) DeadlineCmd(arg string) (string, error) {
-	r := h.root()
+	r := h
 	d := &r.deadline
 	now := r.deadlineNow()
 	switch strings.ToLower(strings.TrimSpace(arg)) {

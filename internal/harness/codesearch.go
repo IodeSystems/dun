@@ -203,20 +203,15 @@ type codeHit struct {
 
 // codeLink is the harness's link to the code and docs indexes: nil without
 // a RagLink, with DUN_CODE_SEARCH=0 (NoCodeSearch), with no workspace
-// (--no-dir), or in the home directory or / (too much to index unasked). A
-// child shares its parent's.
+// (--no-dir), or in the home directory or / (too much to index unasked).
 func (h *Harness) codeLink() *codeLink {
 	h.codeLinkOnce.Do(func() {
-		if p := h.cfg.Parent; p != nil {
-			h.codeLinkV = p.codeLink()
-			return
-		}
 		if h.cfg.Rag == nil || h.cfg.NoCodeSearch || h.cfg.NoDir || !codeSearchRoot(h.cfg.Workspace) ||
 			!h.sourceOn("code") && !h.sourceOn("docs") { // both switched off: nothing to index or search
 			return
 		}
 		h.codeLinkV = newCodeLink(h.cfg.Rag, h.cfg.OnNotify)
-		h.codeLinkV.settle = h.ragRoot().touched.settle
+		h.codeLinkV.settle = h.touched.settle
 	})
 	return h.codeLinkV
 }
@@ -241,9 +236,6 @@ func codeSearchRoot(ws string) bool {
 // root session (a child's turns end inside its parent's). The root guard's
 // count runs off the caller's goroutine, once per session (codeIndexRoot).
 func (h *Harness) codeReindex() {
-	if h.isChild() {
-		return
-	}
 	if l := h.codeLink(); l != nil {
 		go func() {
 			if root := h.codeIndexRoot(); root != "" {

@@ -115,7 +115,7 @@ type unattendedKey struct{}
 // moveAsker is who can answer a move's question: the root's Ask; nil and
 // why when nobody can.
 func (h *Harness) moveAsker() (AskFunc, string) {
-	r := h.root()
+	r := h
 	ask := r.askFunc()
 	switch {
 	case ask == nil:
@@ -130,7 +130,7 @@ func (h *Harness) moveAsker() (AskFunc, string) {
 // still go: approved for the session, or there is a person to ask.
 func (h *Harness) moveAllowedOrAskable(kind, provider, model string) bool {
 	p, m := h.named(provider, model)
-	if h.root().moves.has(h.root().moves.allow, moveKey(kind, p, m)) {
+	if h.moves.has(h.moves.allow, moveKey(kind, p, m)) {
 		return true
 	}
 	ask, _ := h.moveAsker()
@@ -142,7 +142,7 @@ func (h *Harness) price(provider, model string) (modelperm.Price, bool) {
 	if h.cfg.PriceOf == nil {
 		return modelperm.Price{}, false
 	}
-	if provider == h.root().cfg.Provider {
+	if provider == h.cfg.Provider {
 		provider = "" // the session's own provider, as PriceOf reads it
 	}
 	return h.cfg.PriceOf(provider, model)
@@ -160,7 +160,7 @@ func (h *Harness) approveMove(ctx context.Context, r moveReq) error {
 		m.FromPrice, m.FromOK = h.price(fromP, fromM)
 		m.Costlier = modelperm.Costlier(m.FromPrice, m.FromOK, m.ToPrice, m.ToOK)
 	}
-	root := h.root()
+	root := h
 	kinds := []string{}
 	if m.Costlier {
 		kinds = append(kinds, moveKey("cost", toP, toM)+"\x00"+fromP+"\x00"+fromM)

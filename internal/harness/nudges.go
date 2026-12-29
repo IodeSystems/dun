@@ -267,20 +267,15 @@ var Nudges = []NudgeDef{
 			},
 			Desc: "sub-agents at once (more than 1 needs an isolation other than shared)"}}},
 	{Name: nudgeAgents, Where: "agentlimits.go", Limit: true,
-		Desc: "agents.max: N running (limit M): an in-process start is refused (a step's child waits in dund's queue); past notice_chars, " +
-			"K more sub-agents finished: dunctl agent ls; at budget a spawn is refused",
-		Trigger: "a sub-agent spawn (dunctl agent run, the agent tool, the conductor); a parent turn's sub-agent notices",
+		Desc:    "agents.max: N running (limit M): a step's child waits in dund's queue, an artifact chat is refused; at budget a spawn is refused",
+		Trigger: "a sub-agent spawn (dunctl agent run, the conductor)",
 		Knobs: []NudgeKnob{
 			{Name: "max", Unit: "agents", Default: defaultAgentsMax, Env: "DUN_AGENTS_MAX",
 				Desc: "sub-agents running at once (0 is read as 1); conduct.max is clamped to it"},
 			{Name: "discussions", Unit: "chats", Default: defaultDiscussionsMax, Env: "DUN_AGENTS_DISCUSSIONS",
 				Desc: "discussions one session has open at once, past which dund refuses the next (0 is read as 1); not counted against max"},
-			{Name: "notice_chars", Unit: "chars", Default: defaultNoticeChars, Env: "DUN_AGENTS_NOTICE_CHARS",
-				Desc: "sub-agent report notices a parent turn reads, in chars; the rest fold into one line (0: no fold)"},
 			{Name: "budget", Unit: "tokens", Default: 0, Env: "DUN_AGENTS_BUDGET",
-				Desc: "sub-agent tokens a session spends before new spawns are refused (0: none); running ones go on"},
-			{Name: "heartbeat", Unit: "minutes", Default: defaultHeartbeatMin, Env: "DUN_AGENTS_HEARTBEAT", Min: 1, Max: 60,
-				Desc: "a quiet sub-agent's still-there reminder, every this many minutes (1 to 60; outside, clamped)"}}},
+				Desc: "sub-agent tokens a session spends before new spawns are refused (0: none); running ones go on"}}},
 	{Name: nudgePlans, Where: "dund planslots.go", Limit: true,
 		Desc: "a plan owner past plans.running, or in a folder another owner works in, is queued (the desk's plan row says queued) and starts when a slot frees; " +
 			"a plan whose spend reaches its budget pauses, and an ask goes to you",
@@ -555,7 +550,7 @@ func (h *Harness) nudgeAt(name string) NudgeStatus {
 	}
 	st := ResolveNudge(d, in)
 	if h != nil {
-		h.root().limits.apply(&st) // /limits, this session (agentlimits.go)
+		h.limits.apply(&st) // /limits, this session (agentlimits.go)
 	}
 	return st
 }
@@ -582,7 +577,7 @@ func (h *Harness) fired(name string) {
 		return
 	}
 	if cb := h.cfg.OnNudge; cb != nil {
-		cb(name, h.cfg.AgentID)
+		cb(name)
 	}
 }
 

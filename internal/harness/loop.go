@@ -108,7 +108,7 @@ func (h *Harness) loopHandlers(srv *ctl.Server) {
 			if pace && c.Role != ctl.RoleParent {
 				return nil, errors.New("not allowed: a loop fires into the main session, and only it paces or stops it")
 			}
-			link := ch.root().cfg.Loops
+			link := ch.cfg.Loops
 			if link == nil {
 				return nil, errNoLoops
 			}

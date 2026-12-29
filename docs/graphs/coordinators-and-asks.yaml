@@ -35,9 +35,10 @@ nodes:
       6e: spawnAgentFor, childConfig, restoreAgents, resumeAgent, the
       engine's spawn queue, cutAgents. Deleted in 6f: the subAgent type,
       its readers (agent ls, the views, the engine's agents events),
-      cmd/dun childhost.go, dund's hosting (hosted.go). Left for 6g:
-      isChild, Config.Parent, the legacy reads (an `S.n` transcript opens
-      read-only; an older engine's busy list holds an upgrade).
+      cmd/dun childhost.go, dund's hosting (hosted.go). Deleted in 6g:
+      isChild, Config.Parent, Config.AgentID. Left: the legacy reads (an
+      `S.n` transcript opens read-only; an older engine's busy list holds
+      an upgrade until after v0.27.x).
     source:
       - {file: internal/harness/subagent.go, symbol: agentRecord}
       - {file: proto/address.go, symbol: ChildSession}
@@ -110,7 +111,7 @@ nodes:
     phase: "6a"
     group: "Increment 6"
     title: "The parent read from the id's shape (S.n), and SessionSummary.Parent"
-    summary: "Deleted in 6a (landed 2026-12-28): SessionSummary.Parent and ModelSession.Parent, sesslist Row.Parent, the gateway's loggedSession.Parent and childOf, harness ParseChildID and ChildSessionID, hostmodel's childParent, the desk's subParent and Logged.parent, the agent/stream split, and parentOf's shape branch. The one shape read left: proto.ParseChildSession (the desk's address.ts subOf); a row from an older build gets its SpawnedBy from its id there (proto.LoadChildRow, model/chain.ts chatParent). The wire's parent and spawned stay written through v0.27.x for older readers."
+    summary: "Deleted in 6a (landed 2026-12-28): SessionSummary.Parent and ModelSession.Parent, sesslist Row.Parent, the gateway's loggedSession.Parent and childOf, harness ParseChildID and ChildSessionID, hostmodel's childParent, the desk's subParent and Logged.parent, the agent/stream split, and parentOf's shape branch. The one shape read left: proto.ParseChildSession (the desk's address.ts subOf); a row from an older build gets its SpawnedBy from its id there (proto.LoadChildRow, model/chain.ts chatParent). 6g deleted SessionSummary's wire parent (never written since 6f); sesslist's parent (on an S.n row) and Chat spawned stay written through v0.27.x for dun-acp and the desk of v0.26.x."
     source:
       - {file: proto/address.go, symbol: ParseChildSession}
       - {file: proto/address.go, symbol: LoadChildRow}
@@ -151,13 +152,14 @@ nodes:
          relevance: "four spawn paths today, each with its own copying", implies: "one request, clamped by dund"}
   - id: childChecks
     kind: service
-    status: changed
-    phase: "6b"
+    status: removed
+    phase: "6g"
     group: "Increment 6"
     title: "The harness's sub-agent checks: isChild() and h.parent"
-    summary: "142 sites (79 isChild()). 21 become grant reads (6b), 34 read what dund says at start: a spawner, a subject (6b, 6e), 87 are deleted with the in-process path (6c to 6g)."
+    summary: "142 sites (79 isChild()). 21 became grant reads (6b), 34 read what dund says at start: a spawner, a subject (6b, 6e), 87 were deleted with the in-process path (6c to 6g). 6g deleted isChild, Harness.parent, Config.Parent and Config.AgentID; the engine's limits are the grant's (noSpawn reads its flag)."
     source:
-      - {file: internal/harness/subagent.go, symbol: isChild}
+      - {file: internal/harness/subagent.go, symbol: ChildClient}
+      - {file: internal/harness/grant.go, symbol: noSpawn}
     artifacts:
       - {type: doc, target: "docs/notes/inc6-ischild.md#counts", title: "The isChild() inventory",
          relevance: "every site, its fate", implies: "the engine knows only: a grant, a spawner, a subject"}
@@ -348,7 +350,7 @@ nodes:
     phase: "6f"
     group: "Increment 6"
     title: "The child views: agents-event list, _dun/agent, ChildTile, AgentWatch"
-    summary: "Deleted in 6f: the agents event's child list, the _dun/agent methods, internal/acp childview.go, the desk's ChildTile and child.ts, the engine's AgentWatch, the TUI's agent scope. The proto types (Agents, AgentEntry, AgentInfo) stay on the wire, unread, until 6g."
+    summary: "Deleted in 6f: the agents event's child list, the _dun/agent methods, internal/acp childview.go, the desk's ChildTile and child.ts, the engine's AgentWatch, the TUI's agent scope. 6g deleted AgentEntry, AgentHistory and Ready.HostsAgents (no byte changes); Agents, AgentInfo, AgentJobs and AgentTold stay through v0.27.x for an adopted engine of v0.26.x (docs/notes/coordinators-and-asks.md \"6g-deferred\")."
     source:
       - {file: proto/events.go, text: 'event[Agents]("agents")'}
     artifacts:
@@ -360,10 +362,23 @@ nodes:
     phase: "6g"
     group: "Increment 6"
     title: "The legacy S.n loader"
-    summary: "One loader reads an old S.n child (its transcript S.sub<n>.jsonl). No registry record is written for it, so a rollback to an older dund still works."
+    summary: "One loader reads an old S.n child (its transcript S.sub<n>.jsonl), read-only, with no end: it is history on disk. No registry record is written for it, so a rollback to an older dund still works. An adopted v0.26.x engine's busy list holds an upgrade until after v0.27.x."
+    source:
+      - {file: internal/dund/legacychild.go, symbol: getHosted}
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: 6g",
          relevance: "old S.n children are on disk", implies: "read only; rollback stays possible"}
+
+  - id: headlessDund
+    kind: service
+    status: added
+    phase: "6g"
+    group: "Increment 6"
+    title: "dun -p runs under dund (proposed, not built)"
+    summary: "Carl's decision 2: dun -p starts dund as the TUI does; a spawn is refused only when dund cannot start. Not built in 6g: a spawner must be a dund session, so dun -p becomes a dund client (shape A, recommended) or dund adopts an engine it did not start (shape B). A new seam: the architecture review and Carl's veto on the output changes come first."
+    artifacts:
+      - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: dun -p and dund",
+         relevance: "dun -p refuses every spawn today", implies: "a dund client, as the TUI is, with today's run as the fallback"}
 
   # ---- plans and asks
   - id: sessionPlan

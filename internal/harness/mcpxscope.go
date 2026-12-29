@@ -23,7 +23,7 @@ func (h *Harness) MCPScope(ctx context.Context, child bool, p protocol.ScopePara
 	bad := func(format string, a ...any) error {
 		return &protocol.Error{Code: protocol.CodeBadRequest, Message: fmt.Sprintf(format, a...)}
 	}
-	if child || h.parent != nil {
+	if child {
 		return protocol.ScopeResult{}, &protocol.Error{Code: protocol.CodeNotAllowed, Message: "a sub-agent does not change its session's servers"}
 	}
 	if p.Server == "" {

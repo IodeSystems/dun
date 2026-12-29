@@ -379,7 +379,7 @@ func TestSettle_NotDuringATurn(t *testing.T) {
 }
 
 // Only the main agent, only interactive.
-func TestSettle_NeverForChildOrNonInteractive(t *testing.T) {
+func TestSettle_NeverForNonInteractive(t *testing.T) {
 	parallel(t)
 	ask := func(h *Harness) {
 		t.Helper()
@@ -395,13 +395,6 @@ func TestSettle_NeverForChildOrNonInteractive(t *testing.T) {
 	ask(ni)
 	if settleArmed(ni) {
 		t.Error("armed under --non-interactive")
-	}
-	child := startSettle(t, tools(), "", nil)
-	openWork(t, child)
-	setParent(child, &Harness{})
-	ask(child)
-	if settleArmed(child) {
-		t.Error("armed for a child")
 	}
 	off := startSettle(t, tools(), "", func(c *Config) { c.SettleDelay = -1 })
 	openWork(t, off)

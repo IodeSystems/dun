@@ -104,11 +104,11 @@ func fetchNote(path string, max int) (string, bool) {
 	return string(b), true
 }
 
-// sessionStoreDir is the root session's directory of session-scope items,
+// sessionStoreDir is the session's directory of session-scope items,
 // beside its log: <session>.memory (notes) or <session>.strategies. ""
-// for a session with no log. A child's is its root's.
+// for a session with no log.
 func (h *Harness) sessionStoreDir(suffix string) string {
-	f := h.ragRoot().cfg.SessionFile
+	f := h.cfg.SessionFile
 	if f == "" {
 		return ""
 	}
@@ -128,11 +128,10 @@ func (h *Harness) strategiesFor(l *memory.Link, ws string) *memory.Store {
 	return memory.StrategiesFor(l, ws).WithSession(h.sessionStoreDir(".strategies"))
 }
 
-// memLink is the harness's link for its notes, nil without a RagLink. A
-// child shares its parent's, so a sub-agent does not sync the notes again.
+// memLink is the harness's link for its notes, nil without a RagLink.
 func (h *Harness) memLink() *memory.Link {
 	h.memLinkOnce.Do(func() {
-		h.memLinkV = h.newStoreLink(func(p *Harness) *memory.Link { return p.memLink() }, h.notesFor, h.cfg.OnNotify)
+		h.memLinkV = h.newStoreLink(h.notesFor, h.cfg.OnNotify)
 	})
 	return h.memLinkV
 }
@@ -142,21 +141,16 @@ func (h *Harness) memLink() *memory.Link {
 // dund is down for both.
 func (h *Harness) stratLink() *memory.Link {
 	h.stratLinkOnce.Do(func() {
-		h.stratLinkV = h.newStoreLink(func(p *Harness) *memory.Link { return p.stratLink() }, h.strategiesFor, nil)
+		h.stratLinkV = h.newStoreLink(h.strategiesFor, nil)
 	})
 	return h.stratLinkV
 }
 
-func (h *Harness) newStoreLink(parent func(*Harness) *memory.Link, store func(*memory.Link, string) *memory.Store, notice func(string)) *memory.Link {
+func (h *Harness) newStoreLink(store func(*memory.Link, string) *memory.Store, notice func(string)) *memory.Link {
 	// rag.sources.memory off: the same as DUN_MEMORY=0 (no link, so no memory
 	// tool, no recall), for this project only.
 	if h.cfg.Rag == nil || !h.sourceOn("memory") {
 		return nil
-	}
-	if p := h.cfg.Parent; p != nil {
-		if l := parent(p); l != nil {
-			return l
-		}
 	}
 	reg := h.cfg.RaglitReg
 	// The link's dund index is keyed by the workspace's registry id, the

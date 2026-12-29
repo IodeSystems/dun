@@ -116,7 +116,7 @@ func (b *boxState) close() {
 // boxSync arms a timer at the box end of each running step of the root's
 // plan, and stops the rest. After every change of the plan.
 func (h *Harness) boxSync() {
-	r := h.root()
+	r := h
 	g := r.currentPlan()
 	now := r.deadlineNow()
 	keep := map[string]bool{}
@@ -139,7 +139,7 @@ func (h *Harness) boxSync() {
 // box. At a round boundary of any agent of the session, and at a box's
 // timer.
 func (h *Harness) noteBoxes() {
-	r := h.root()
+	r := h
 	g := r.currentPlan()
 	now := r.deadlineNow()
 	for _, n := range g.Nodes {
@@ -192,7 +192,7 @@ func (h *Harness) planBox(id, spec string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	r := h.root()
+	r := h
 	now := r.deadlineNow()
 	err = r.planEdit(func(g *taskgraph.Graph) error {
 		n := g.Get(id)

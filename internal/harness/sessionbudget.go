@@ -72,7 +72,7 @@ func (h *Harness) budgetLoad() {
 	b.loaded = true
 	var d budgetDisk
 	ok := false
-	if f := h.cfg.SessionFile; f != "" && !h.isChild() {
+	if f := h.cfg.SessionFile; f != "" {
 		if raw, err := os.ReadFile(budgetFile(f)); err == nil && json.Unmarshal(raw, &d) == nil {
 			ok = true
 		}
@@ -86,7 +86,7 @@ func (h *Harness) budgetLoad() {
 		// A deadline from --deadline or DUN_DEADLINE (a plan's time
 		// budget: planspawn.go) is the session's from its first start:
 		// kept, so a restarted engine does not count it again from zero.
-		if !h.cfg.Deadline.IsZero() && h.cfg.SessionFile != "" && !h.isChild() {
+		if !h.cfg.Deadline.IsZero() && h.cfg.SessionFile != "" {
 			dl.mu.Lock()
 			dl.set, dl.at, dl.start = true, h.cfg.Deadline, h.cfg.DeadlineStart
 			dl.mu.Unlock()
@@ -110,7 +110,7 @@ func (h *Harness) budgetLoad() {
 
 // budgetSave writes the sidecar (root).
 func (h *Harness) budgetSave() {
-	r := h.root()
+	r := h
 	f := r.cfg.SessionFile
 	if f == "" {
 		return
@@ -139,7 +139,7 @@ func (h *Harness) budgetSave() {
 // budgetTurns is the budget's turns (0 none): the cap of an /until run
 // that names none.
 func (h *Harness) budgetTurns() int {
-	r := h.root()
+	r := h
 	r.budgetLoad()
 	r.sbud.mu.Lock()
 	defer r.sbud.mu.Unlock()
@@ -149,7 +149,7 @@ func (h *Harness) budgetTurns() int {
 // costBudget is the session's cost budget in USD (0 none): its own, else
 // the model's saved one (/context config --budget).
 func (h *Harness) costBudget() float64 {
-	r := h.root()
+	r := h
 	r.budgetLoad()
 	r.sbud.mu.Lock()
 	own, set := r.sbud.cost, r.sbud.costSet
@@ -162,7 +162,7 @@ func (h *Harness) costBudget() float64 {
 
 // applyCostBudget puts the cost budget in force on the spend meter.
 func (h *Harness) applyCostBudget() {
-	r := h.root()
+	r := h
 	if r.cfg.Spend == nil {
 		return
 	}
@@ -173,7 +173,7 @@ func (h *Harness) applyCostBudget() {
 // /until's own, else the budget's), the wall time (the deadline's, from
 // when it was set) and the cost.
 func (h *Harness) Budget() budget.Limits {
-	r := h.root()
+	r := h
 	r.budgetLoad()
 	var l budget.Limits
 	r.until.mu.Lock()
@@ -194,7 +194,7 @@ func (h *Harness) Budget() budget.Limits {
 // budgetUsed is what the session has used of it: the run's turns, the
 // time since the deadline was set, the spend so far.
 func (h *Harness) budgetUsed() budget.Used {
-	r := h.root()
+	r := h
 	var u budget.Used
 	r.until.mu.Lock()
 	u.Turns = r.until.turn
@@ -216,7 +216,7 @@ const budgetUsage = "usage: /budget [" + budget.Usage + "]"
 // off clears them all. A change re-arms the limit: the run may go on, and
 // reaching the new one is reported again.
 func (h *Harness) BudgetCmd(action string) (string, error) {
-	r := h.root()
+	r := h
 	r.budgetLoad()
 	action = strings.TrimSpace(action)
 	if action == "" {

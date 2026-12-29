@@ -196,7 +196,7 @@ func (h *Harness) RegisterDocsServer(ctx context.Context, id string) string {
 // raglitBearer is the credential the daemon wants: the session's key once one is
 // minted, else the principal token /rag login kept on disk.
 func (h *Harness) raglitBearer() string {
-	r := h.ragRoot()
+	r := h
 	r.ragMu.Lock()
 	key := r.ragKey
 	r.ragMu.Unlock()

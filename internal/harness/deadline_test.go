@@ -32,7 +32,7 @@ func TestDeadline_OncePerThreshold(t *testing.T) {
 	parallel(t)
 	h, now := deadlineHarness(t, 100*time.Minute)
 	fired := 0
-	h.cfg.OnNudge = func(name string, _ int) {
+	h.cfg.OnNudge = func(name string) {
 		if name == "deadline" {
 			fired++
 		}

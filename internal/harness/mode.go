@@ -36,7 +36,7 @@ func modeFile(sessionFile string) string {
 
 // Profile is the session's work-style profile.
 func (h *Harness) Profile() string {
-	n, err := workstyle.Named(h.root().cfg.Profile)
+	n, err := workstyle.Named(h.cfg.Profile)
 	if err != nil {
 		return workstyle.Default
 	}
@@ -44,11 +44,11 @@ func (h *Harness) Profile() string {
 }
 
 // Modes are the session's profile's modes (none for vanilla).
-func (h *Harness) Modes() []workstyle.Mode { return workstyle.Modes(h.root().cfg.Profile) }
+func (h *Harness) Modes() []workstyle.Mode { return workstyle.Modes(h.cfg.Profile) }
 
 // Mode is the session's mode: "" when its profile has none.
 func (h *Harness) Mode() string {
-	r := h.root()
+	r := h
 	if len(r.Modes()) == 0 {
 		return ""
 	}
@@ -75,7 +75,7 @@ func (h *Harness) Mode() string {
 // mode it is now, and whether it changed. An unknown name, or a profile
 // with no modes, is an error that names what there is.
 func (h *Harness) SetMode(name string) (string, bool, error) {
-	r := h.root()
+	r := h
 	n, err := workstyle.ModeNamed(r.cfg.Profile, name)
 	if err != nil {
 		return "", false, err
@@ -100,7 +100,7 @@ func (h *Harness) SetMode(name string) (string, bool, error) {
 func (h *Harness) modeShow() (string, error) {
 	ms := h.Modes()
 	if len(ms) == 0 {
-		_, err := workstyle.ModeNamed(h.root().cfg.Profile, "")
+		_, err := workstyle.ModeNamed(h.cfg.Profile, "")
 		return "", err
 	}
 	cur := h.Mode()

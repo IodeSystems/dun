@@ -71,17 +71,14 @@ func (h *Harness) LoopFire(step, gate string) LoopFireResult {
 // here, so a notice it has (an edit put back, a move) is held for the
 // root's next check instead of dropped.
 func (h *Harness) loopPlanCheck() {
-	r := h.root()
+	r := h
 	note := r.planCheck()
 	if note == "" {
 		return
 	}
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
-	if r.control.notes == nil {
-		r.control.notes = map[*Harness]string{}
-	}
-	r.control.notes[r] = strings.TrimSpace(r.control.notes[r] + "\n\n" + note)
+	r.control.heldNote = strings.TrimSpace(r.control.heldNote + "\n\n" + note)
 }
 
 // BindPlanLoop records dund's LoopFire binding: loop (the entry's id) is

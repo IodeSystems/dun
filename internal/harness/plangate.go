@@ -10,11 +10,8 @@ import "github.com/iodesystems/dun/internal/plansvc"
 // plan.
 
 // planGateSection is the system prompt's plan-gate part: "" while it is
-// off and for a sub-agent.
+// off.
 func (h *Harness) planGateSection() string {
-	if h.isChild() {
-		return ""
-	}
 	mode, err := plansvc.ParsePlanGate(h.cfg.PlanGate)
 	if err != nil {
 		return ""

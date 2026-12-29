@@ -25,9 +25,7 @@ const triggerTimeout = 2 * time.Minute
 // the memory fork when they call for it. It returns the fork's line for the
 // user, or "" when nothing fired. Called after a turn, outside turnMu.
 func (h *Harness) checkMemoryTriggers(ctx context.Context) string {
-	// A child's "user" is its parent: the parent's words are not the
-	// person's, and the parent runs its own triggers.
-	if h.memoryTriggersOff() || h.isChild() || h.memoryStore() == nil || h.store == nil {
+	if h.memoryTriggersOff() || h.memoryStore() == nil || h.store == nil {
 		h.markTriggerScan()
 		return ""
 	}

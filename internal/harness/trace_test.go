@@ -107,14 +107,12 @@ func TestTrace_MainRoundHeaderAndStats(t *testing.T) {
 	}
 }
 
-// A side call gets its own id, with its kind as the role; a sub-agent's
-// side call is scoped to the child.
+// A side call gets its own id, with its kind as the role.
 func TestTrace_SideCallRole(t *testing.T) {
 	srv, sent := traceServer(t, okReply)
 	c := llm.NewClient(srv.URL+"/v1", "", "m")
 	h, dir := traceHarness(t, c)
-	child := &Harness{trace: h.trace.child(2)}
-	for _, r := range []agent.LLMRunner{h.sideRunner("suggest", c), child.sideRunner("fold", c)} {
+	for _, r := range []agent.LLMRunner{h.sideRunner("suggest", c), h.sideRunner("fold", c)} {
 		ch, err := r.ChatStream(context.Background(), []llm.Message{{Role: "user", Content: "x"}}, nil, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -129,8 +127,8 @@ func TestTrace_SideCallRole(t *testing.T) {
 	if p, _ := ParseTraceID(ids[0]); p.Role != "suggest" {
 		t.Errorf("side call id %q", ids[0])
 	}
-	if p, _ := ParseTraceID(ids[1]); p.Role != "child#2.fold" || p.Seq != "2" {
-		t.Errorf("child side call id %q", ids[1])
+	if p, _ := ParseTraceID(ids[1]); p.Role != "fold" || p.Seq != "2" {
+		t.Errorf("second side call id %q", ids[1])
 	}
 	rounds := ledgerRounds(t, dir)
 	if len(rounds) != 2 || rounds[0].Trace != ids[0] || rounds[1].Trace != ids[1] {

@@ -33,7 +33,7 @@ import (
 // its reports and preamble are not the cleared conversation's.
 // Mounted read-write at its own path under --docker.
 func (h *Harness) planDir() string {
-	r := h.root()
+	r := h
 	if f := r.cfg.SessionFile; f != "" {
 		base := strings.TrimSuffix(f, ".jsonl") + ".plan"
 		if s := plansvc.ConversationSuffix(r.ConversationID()); s != "" {
@@ -55,8 +55,8 @@ func (h *Harness) planDir() string {
 // (dun-<id>); an in-memory session's, in its plan dir. Beside it, the
 // path of its store (plansvc.StoreName).
 func (h *Harness) planPath() string {
-	if f := h.root().cfg.SessionFile; f != "" {
-		return planFileOfConversation(f, h.root().ConversationID())
+	if f := h.cfg.SessionFile; f != "" {
+		return planFileOfConversation(f, h.ConversationID())
 	}
 	return filepath.Join(h.planDir(), "plan.md")
 }
@@ -114,7 +114,7 @@ func (r *Harness) setPreamble(pre string) {
 
 // stored is the stored plan, archived steps too.
 func (h *Harness) stored() *taskgraph.Graph {
-	g := h.root().planNow().store.Full()
+	g := h.planNow().store.Full()
 	return &g
 }
 
@@ -149,11 +149,7 @@ func writePlanFile(path, text string) error {
 // Each step g changes gets the plan's next rev (planfile.Stamp), and a text's
 // rev line is set to the plan's rev (the file is written again for it). The
 // child working a changed step hears it (queueTells).
-func (r *Harness) save(g *taskgraph.Graph, text string) error { return r.saveAs(g, text, "") }
-
-// saveAs is save for a change made by the child working step skip
-// ("" none): that child is not told of its own change.
-func (r *Harness) saveAs(g *taskgraph.Graph, text, skip string) error {
+func (r *Harness) save(g *taskgraph.Graph, text string) error {
 	stored := r.stored()
 	if err := r.noRefs(stored, g); err != nil { // a need on another plan, and no dund (xneeds.go)
 		return err
@@ -192,7 +188,7 @@ func (r *Harness) saveAs(g *taskgraph.Graph, text, skip string) error {
 		r.Tell(plansvc.RaisedNotice("", x.Step, x.Title, "step "+x.By))
 	}
 	r.skillStepsDone(stored, g) // task-mode skill extraction (skillextract.go)
-	r.queueTells(stored, g, skip)
+	r.queueTells(stored, g)
 	if len(planfile.Unresolved(g)) > 0 {
 		go r.resolveLater() // off the lock (xneeds.go)
 	}
@@ -202,7 +198,7 @@ func (r *Harness) saveAs(g *taskgraph.Graph, text, skip string) error {
 // planGoal sets the plan's goal from the session's first message, while
 // the plan has none and no steps.
 func (h *Harness) planGoal(goal string) {
-	if h.parent != nil || goal == "" {
+	if goal == "" {
 		return
 	}
 	h.control.mu.Lock()
@@ -221,7 +217,7 @@ func (h *Harness) currentPlan() *taskgraph.Graph { return h.stored() }
 // planEdit changes the plan with f, validates it against the stored one
 // and saves it; on an error nothing changes.
 func (h *Harness) planEdit(f func(*taskgraph.Graph) error) error {
-	r := h.root()
+	r := h
 	defer r.sendTells() // after the unlock
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
@@ -269,13 +265,13 @@ func (h *Harness) planWriteEdit(ctx context.Context, build func(cur string) (str
 }
 
 func (h *Harness) planWriteWith(ctx context.Context, text string, build func(string) (string, error)) error {
-	err := h.planWriteOnce(text, build, h.writer())
+	err := h.planWriteOnce(text, build)
 	if err == nil {
-		h.root().settlePlan()
-		if note := h.root().runMoves(ctx); note != "" {
-			h.root().control.mu.Lock()
-			h.root().control.moveNote = note
-			h.root().control.mu.Unlock()
+		h.settlePlan()
+		if note := h.runMoves(ctx); note != "" {
+			h.control.mu.Lock()
+			h.control.moveNote = note
+			h.control.mu.Unlock()
 		}
 	}
 	return err
@@ -284,7 +280,7 @@ func (h *Harness) planWriteWith(ctx context.Context, text string, build func(str
 // takeMoveNote is what the verbs said of the last write's closes, drops
 // and reopens ("" none), once.
 func (h *Harness) takeMoveNote() string {
-	r := h.root()
+	r := h
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
 	n := r.control.moveNote
@@ -409,14 +405,14 @@ func heldBack(stored, g *taskgraph.Graph, moves []plansvc.Move) (*taskgraph.Grap
 	return g, held
 }
 
-func (h *Harness) planWriteOnce(text string, build func(string) (string, error), w who) error {
-	r := h.root()
+func (h *Harness) planWriteOnce(text string, build func(string) (string, error)) error {
+	r := h
 	defer r.sendTells() // after the unlock
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
 	// A whole text was made from the file as it was: a change in it not yet
-	// checked (another writer's bash) is checked first, and the write is made
-	// again on what is there now, so it does not carry that change as w's. A
+	// checked (a command's edit) is checked first, and the write is made
+	// again on what is there now, so it does not carry that change. A
 	// part is put into the file as it is after that check.
 	if _, changed := r.planCheckLocked(nil); changed && build == nil {
 		return fmt.Errorf("the plan file was changed meanwhile, outside write (a command's edit: checked now); read it again and make the write again")
@@ -431,7 +427,7 @@ func (h *Harness) planWriteOnce(text string, build func(string) (string, error),
 		}
 	}
 	stored := r.stored()
-	g, pre, moves, err := r.fileCheck(stored, text, w)
+	g, pre, moves, err := r.fileCheck(stored, text)
 	if err != nil {
 		return err
 	}
@@ -446,7 +442,7 @@ func (h *Harness) planWriteOnce(text string, build func(string) (string, error),
 		}
 	}
 	r.setPreamble(pre)
-	return r.saveAs(g, save, w.own())
+	return r.save(g, save)
 }
 
 // keptText is the text to save for a kept file edit: text as written,
@@ -460,19 +456,19 @@ func keptText(stored *taskgraph.Graph, text string) string {
 }
 
 // fileCheck is the plan file's ratchet (plansvc.CheckText, the one every
-// edit of a plan file goes through) for an edit by w: the plan to keep,
+// edit of a plan file goes through): the plan to keep,
 // with its closes, drops and reopens held back for the verbs (runMoves),
 // its preamble, those moves, or every problem with its line. Caller holds
 // the root's control.mu.
-func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskgraph.Graph, string, []plansvc.Move, error) {
-	ck, probs := plansvc.CheckText(stored, text, plansvc.EditOpts{Preamble: r.control.preamble, Child: w.child, Step: w.step,
+func (r *Harness) fileCheck(stored *taskgraph.Graph, text string) (*taskgraph.Graph, string, []plansvc.Move, error) {
+	ck, probs := plansvc.CheckText(stored, text, plansvc.EditOpts{Preamble: r.control.preamble,
 		Reopens: func(id string) int { return len(r.stat(id).reopens) }, NoStart: r.conductOn()})
 	if len(probs) > 0 {
 		return nil, "", nil, plansvc.ProblemsError(probs)
 	}
 	g, moves := heldBack(stored, ck.Graph, ck.Moves)
 	for _, m := range ck.Moves { // a start: the model's choice wins (runMoves)
-		if m.To == taskgraph.Doing && !verbMove(stored, m) && !w.child {
+		if m.To == taskgraph.Doing && !verbMove(stored, m) {
 			moves = append(moves, plansvc.Move{ID: m.ID, From: m.From, To: m.To, Why: startMove})
 		}
 	}
@@ -488,7 +484,7 @@ func (r *Harness) fileCheck(stored *taskgraph.Graph, text string, w who) (*taskg
 		// What the person is shown (the options, the document, the images)
 		// is checked first: a bad one refuses the save, as the gateway's
 		// does (plansvc's Service.check).
-		if k := planfile.AskKey(n); k != "" && plansvc.AsksPerson(n) && !w.child {
+		if k := planfile.AskKey(n); k != "" && plansvc.AsksPerson(n) {
 			if s := stored.Get(n.ID); s == nil || planfile.AskKey(s) != k || !plansvc.AsksPerson(s) {
 				if _, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots()); err != nil {
 					bad = append(bad, plansvc.Problem{Step: n.ID, Msg: "step " + n.ID + "'s ask: " + err.Error()})
@@ -558,8 +554,8 @@ func (h *Harness) planCheck() string { return h.planCheckCtx(context.Background(
 
 // planCheckCtx is planCheck after a call: a close's check runs under ctx.
 func (h *Harness) planCheckCtx(ctx context.Context) string {
-	r := h.root()
-	note, kept := r.planCheckOnce(r)
+	r := h
+	note, kept := r.planCheckOnce()
 	if kept {
 		r.settlePlan()
 		if note == "" { // a bash edit that was kept: its warnings
@@ -572,71 +568,50 @@ func (h *Harness) planCheckCtx(ctx context.Context) string {
 	return note
 }
 
-// planCheckChild is planCheck for a sub-agent's bash call (h is the
-// child): a change to the file that a child may not make is put back. The
-// root's.
-func (h *Harness) planCheckChild() string {
-	r := h.root()
-	note, _ := r.planCheckOnce(h)
-	return note
-}
-
-// planCheckOnce is planCheck's look after a call of by's (the root,
-// or a child's bash call): the notice, with one put aside for by by another
-// check, and whether a change was kept.
-func (r *Harness) planCheckOnce(by *Harness) (string, bool) {
+// planCheckOnce is planCheck's look after the model's call: the notice,
+// with one put aside by a check made for dun's own change, and whether a
+// change was kept.
+func (r *Harness) planCheckOnce() (string, bool) {
 	defer r.sendTells() // after the unlock
 	r.control.mu.Lock()
 	defer r.control.mu.Unlock()
-	note, changed := r.planCheckLocked(by)
+	note, changed := r.planCheckLocked(r)
 	kept := changed && note == ""
-	if held := r.control.notes[by]; held != "" {
-		delete(r.control.notes, by)
+	if held := r.control.heldNote; held != "" {
+		r.control.heldNote = ""
 		note = strings.TrimSpace(held + "\n\n" + note)
 	}
 	return note, kept
 }
 
 // planCheckLocked looks at the plan file for by (nil: for dun's own
-// change, planEdit) and says whether it had changed. The caller holds the
-// root's control.mu, and the file is read under it: a read made before the lock
-// could be older than a save made since, and its text would be saved over
-// the newer store.
-//
-// The file does not say who changed it. A change is checked as each writer
-// that could have made it (planWriters) and kept when one of them may
-// make it; else it is put back, and each of them hears it (control.notes, for
-// a writer other than by). So a child's bash edit is a child's edit, whichever
-// check finds it first: never taken as the root's.
+// change, planEdit; else the session, after its call) and says whether it
+// had changed. The caller holds control.mu, and the file is read under it:
+// a read made before the lock could be older than a save made since, and
+// its text would be saved over the newer store. A change that is not
+// valid is put back; for dun's own change its notice is put aside for the
+// session's next look (control.heldNote).
 func (r *Harness) planCheckLocked(by *Harness) (string, bool) {
-	defer r.pruneBashing()
 	p := r.planPath()
 	b, err := os.ReadFile(p)
 	if err == nil && string(b) == r.control.lastText {
 		return "", false
 	}
-	writers := r.planWriters(by)
 	stored := r.stored()
 	if err == nil {
-		var first error
-		for _, w := range writers {
-			g, pre, moves, cerr := r.fileCheck(stored, string(b), w.writer())
-			if cerr == nil {
-				r.setPreamble(pre)
-				save := keptText(stored, string(b))
-				if len(moves) > 0 {
-					save = ""
-				}
-				if cerr = r.saveAs(g, save, w.writer().own()); cerr == nil {
-					r.control.moves = append(r.control.moves, moves...)
-					return "", true
-				}
+		g, pre, moves, cerr := r.fileCheck(stored, string(b))
+		if cerr == nil {
+			r.setPreamble(pre)
+			save := keptText(stored, string(b))
+			if len(moves) > 0 {
+				save = ""
 			}
-			if first == nil {
-				first = cerr
+			if cerr = r.save(g, save); cerr == nil {
+				r.control.moves = append(r.control.moves, moves...)
+				return "", true
 			}
 		}
-		err = first
+		err = cerr
 	} else {
 		err = fmt.Errorf("the file was removed")
 	}
@@ -651,57 +626,10 @@ func (r *Harness) planCheckLocked(by *Harness) (string, bool) {
 		note = fmt.Sprintf("[plan] %s was changed outside write and dunctl plan, and the change is not valid, so it was put back "+
 			"to the last valid plan. Problems:\n%v\nMake the change again with write or dunctl plan.", p, err)
 	}
-	for _, w := range writers {
-		if w != by {
-			if r.control.notes == nil {
-				r.control.notes = map[*Harness]string{}
-			}
-			r.control.notes[w] = note
-		}
+	if by != r {
+		r.control.heldNote = note
 	}
 	return note, true
-}
-
-// planWriters is who could have made a change the check found: by when
-// it is a child, and each child with a bash call or job running
-// (control.bashing); the root only when there is none. While a child's bash
-// runs, a root's bash edit of the plan file is so checked as the child's:
-// put back unless it changes only that child's step details (the root's
-// write and dunctl plan are not checked so).
-func (r *Harness) planWriters(by *Harness) []*Harness {
-	var ws []*Harness
-	if by != nil && by != r {
-		ws = append(ws, by)
-	}
-	for c := range r.control.bashing {
-		if c != by {
-			ws = append(ws, c)
-		}
-	}
-	if len(ws) == 0 {
-		ws = append(ws, r)
-	}
-	return ws
-}
-
-// bashing counts a child's bash call in (d 1) or out (d -1) (root).
-func (r *Harness) bashing(c *Harness, d int) {
-	r.control.mu.Lock()
-	defer r.control.mu.Unlock()
-	if r.control.bashing == nil {
-		r.control.bashing = map[*Harness]int{}
-	}
-	r.control.bashing[c] += d
-}
-
-// pruneBashing forgets a child with no bash call and no job running,
-// after a check: what it changed was seen. Caller holds control.mu.
-func (r *Harness) pruneBashing() {
-	for c, n := range r.control.bashing {
-		if n <= 0 && len(c.liveJobs()) == 0 {
-			delete(r.control.bashing, c)
-		}
-	}
 }
 
 // lowFrom gives each low-priority step new in g with no from: the person's

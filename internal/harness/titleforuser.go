@@ -47,7 +47,7 @@ func showProp() map[string]any {
 
 // showOn says the session offers title_for_user now.
 func (h *Harness) showOn() bool {
-	return h != nil && !h.cfg.NoTitleForUser && !h.cfg.NonInteractive && !h.cfg.Worker && !h.isChild() && !h.showOff.Load()
+	return h != nil && !h.cfg.NoTitleForUser && !h.cfg.NonInteractive && !h.cfg.Worker && !h.showOff.Load()
 }
 
 // injectShow is defs with title_for_user added to each tool's parameters, and

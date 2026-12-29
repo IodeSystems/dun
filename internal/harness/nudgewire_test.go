@@ -11,11 +11,11 @@ import (
 func TestNudges_FiredAndOff(t *testing.T) {
 	parallel(t)
 	var got []string
-	h := &Harness{cfg: Config{AgentID: 2, OnNudge: func(n string, a int) {
-		got = append(got, n+"@"+string(rune('0'+a)))
+	h := &Harness{cfg: Config{OnNudge: func(n string) {
+		got = append(got, n)
 	}}}
 	h.NoteBudget(time.Minute, time.Second)
-	if len(got) != 1 || got[0] != "budget-notice@2" || h.budgetNote == "" {
+	if len(got) != 1 || got[0] != "budget-notice" || h.budgetNote == "" {
 		t.Fatalf("fired %v, note %q", got, h.budgetNote)
 	}
 	h.budgetNote, got = "", nil

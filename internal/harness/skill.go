@@ -62,9 +62,6 @@ func (h *Harness) skillHandlers(srv *ctl.Server) {
 	// The drafts (skilldrafts.go): the main session's listing only.
 	// Approving and rejecting are the person's (/skill approve|reject).
 	srv.Handle("skill.drafts", handler(func(_ context.Context, h *Harness, _ skillParams) (string, error) {
-		if h.parent != nil {
-			return "", errors.New("skill drafts are the main session's")
-		}
 		return h.skillDraftsListing(), nil
 	}))
 }

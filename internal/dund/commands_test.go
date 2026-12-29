@@ -42,7 +42,7 @@ func TestDundCommands(t *testing.T) {
 	if !strings.HasPrefix(got, "session ") || !strings.Contains(got, id+"•") || !strings.Contains(got, "last event") {
 		t.Errorf("/sessions:\n%s", got)
 	}
-	if got := run("p1", id, "persist"); !strings.HasPrefix(got, "persist: on — this session and its sub-agents keep running") {
+	if got := run("p1", id, "persist"); !strings.HasPrefix(got, "persist: on — this session keeps running") {
 		t.Errorf("/persist: %q", got)
 	}
 	if ses, err := svc.Get(alice, id); err != nil || !ses.persists() {

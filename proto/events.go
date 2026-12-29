@@ -45,8 +45,6 @@ func init() {
 	event[Agents]("agents")
 	event[Jobs]("jobs")
 	event[AgentJobs]("agent_jobs")
-	event[AgentHistory]("agent_history")
-	event[AgentEntry]("agent_entry")
 	event[AgentTold]("agent_told")
 	event[Suggestions]("suggestions")
 	event[Exit]("exit")
@@ -693,8 +691,9 @@ type Recap struct {
 // the agent it went to (0: the root). For eval analysis to count what a
 // run received; no client shows it.
 type Nudge struct {
-	Name  string `json:"name"`
-	Agent int    `json:"agent,omitempty"`
+	Name string `json:"name"`
+	// agent (an in-process child's nudge) went in 6g: never written since;
+	// a v0.26.x reader takes its absence as the session's own nudge.
 }
 
 // Compaction is history folded into a summary.
@@ -802,10 +801,8 @@ type Ready struct {
 	// Startup is how long the engine took from its process start to this
 	// event, by phase. A client says it when it is long (> 3s).
 	Startup *Timing `json:"startup,omitempty"`
-	// HostsAgents: its sub-agents are sessions of their own, <session>.<n>,
-	// whose commands it takes by their id (docs/sessions.md "Sub-agents are
-	// sessions"). An engine from before reads no command's session.
-	HostsAgents bool `json:"hosts_agents,omitempty"`
+	// hosts_agents went in 6g: no engine of this build wrote it since 6f;
+	// a dund of v0.26.x read it to route a hosted child's commands.
 }
 
 // Timing is how long an operation took, and where the time went: its
@@ -1037,7 +1034,11 @@ type ClearItem struct {
 	Title string `json:"title"`
 }
 
-// Agents is every sub-agent, the whole list each time.
+// Agents is every in-process sub-agent, the whole list each time.
+// Rollback (6g): no engine of this build sends it; an engine of v0.26.x
+// does, and this dund reads its busy list (dund session.go track, the
+// upgrade's and a move's hold; legacychild.go) while it runs adopted.
+// Agents, AgentInfo, AgentWaitingJob and AgentBusy go after v0.27.x.
 type Agents struct {
 	Agents []AgentInfo `json:"agents"`
 }
@@ -1098,32 +1099,25 @@ type JobInfo struct {
 	Muted   bool   `json:"muted"`
 	PGID    int    `json:"pgid,omitempty"` // its process group, for job_usage; 0 unknown
 	// Agent is the child whose job it is and Step the plan step that child
-	// works ("" none): set in AgentJobs only.
+	// works ("" none): set in AgentJobs only. Rollback (6g): written by an
+	// engine of v0.26.x, read by this build's ACP bridge (internal/acp
+	// jobs.go); go after v0.27.x with AgentJobs.
 	Agent int    `json:"agent,omitempty"`
 	Step  string `json:"step,omitempty"`
 }
 
 // AgentJobs is every sub-agent's background jobs, the whole list each time
 // one child's changes (Jobs is the session's own). Each has Agent set.
+// Rollback (6g): no engine of this build sends it; an adopted engine of
+// v0.26.x does, and this build's ACP bridge shows those jobs (internal/acp
+// jobs.go). Goes after v0.27.x.
 type AgentJobs struct {
 	Jobs []JobInfo `json:"jobs"`
 }
 
-// AgentHistory is a sub-agent's conversation, answering an agent view.
-type AgentHistory struct {
-	Agent  int           `json:"agent"`
-	Prompt string        `json:"prompt"`
-	Items  []HistoryItem `json:"items"`
-}
-
-// AgentEntry is new entries in a watched sub-agent's conversation, after the
-// AgentHistory that opened the view: it follows the child live.
-type AgentEntry struct {
-	Agent int           `json:"agent"`
-	Items []HistoryItem `json:"items"`
-}
-
-// AgentTold answers an agent tell.
+// AgentTold answers an agent tell. Rollback (6g): this engine sends it to
+// refuse an older client's or dund's tell to an in-process child (cmd/dun
+// engine.go); a TUI of v0.26.x reads it. Goes after v0.27.x with AgentCmd.
 type AgentTold struct {
 	Agent   int    `json:"agent"`
 	Message string `json:"message"`

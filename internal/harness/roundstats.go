@@ -689,14 +689,9 @@ func (l *StatsLedger) AppendEvent(e RoundEvent) error {
 	return err
 }
 
-// noteRoundEvent files an event for the session's ledger; nil-safe. A
-// sub-agent's go to its root's ledger, under its own session, provider and
-// model: a repair a sub-agent's model needed is that model's repair.
+// noteRoundEvent files an event for the session's ledger; nil-safe.
 func (h *Harness) noteRoundEvent(e RoundEvent) {
 	root := h
-	for root.parent != nil {
-		root = root.parent
-	}
 	h.repairs.note(e)
 	if c := repairRoundCause(e); c != "" {
 		root.rounds.mu.Lock()

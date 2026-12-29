@@ -70,8 +70,9 @@ func ChildSession(parent string, n int) string { return parent + "." + strconv.I
 // any other id. A row's parent is its SpawnedBy; this read is for what
 // only the id names: the hosted path's routing and transcript file, and a
 // row from an older dund or gateway that names no SpawnedBy for a hosted
-// child (SessionSummary's decode, hostmodel's nodes). With the in-process
-// path (6g) it becomes a legacy read only.
+// child (SessionSummary's decode, hostmodel's nodes). Since 6g it is a
+// legacy read only: an older engine's or dund's ids, and the S.n
+// transcripts on disk.
 func ParseChildSession(id string) (parent string, n int, ok bool) {
 	i := strings.LastIndexByte(id, '.')
 	if i <= 0 || i == len(id)-1 {
@@ -89,7 +90,8 @@ func ParseChildSession(id string) (parent string, n int, ok bool) {
 // parent only in its "parent" field and its id. It fills spawnedBy and
 // agent from the id when the row names no SpawnedBy, so every reader takes
 // SpawnedBy alone. SessionSummary's decode and dun-acp's read of `dun
-// sessions --json` call it.
+// sessions --json` call it. Rollback (6g): needed only while a dund of
+// v0.26.x can answer this build; goes after v0.27.x.
 func LoadChildRow(id string, spawnedBy *string, agent *int) {
 	if *spawnedBy != "" {
 		return

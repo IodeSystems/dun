@@ -872,9 +872,6 @@ func (h *Harness) rulesBlock(docsOn bool) (string, string, rulesSet) {
 		summary = st.Summary.Text
 	}
 	block := set.render(mode, summary)
-	if h.isChild() {
-		return block, mode, set
-	}
 	// The offer: only in full mode (a summary or an index is the answer to
 	// it), only when there are imports to make cheaper, and once per content.
 	if mode == RulesFull && set.importedText() && h.cfg.OnRules != nil {

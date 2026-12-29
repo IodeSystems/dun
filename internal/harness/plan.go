@@ -158,9 +158,7 @@ func (h *Harness) planChanged() {
 		h.cfg.OnPlan()
 	}
 	h.planOwnerCheck() // a spawned owner tells its originator (planspawn.go)
-	if h.parent == nil {
-		h.boxSync() // a timer at each running step's box end (box.go)
-	}
+	h.boxSync()        // a timer at each running step's box end (box.go)
 }
 
 // ── the turn's line ─────────────────────────────────────────────────────
@@ -191,9 +189,6 @@ func (h *Harness) planOpen() string {
 func PlanBrief(sessionFile string) string { return plansvc.Brief(PlanFile(sessionFile)) }
 
 func (h *Harness) planTurnLine() {
-	if h.isChild() {
-		return
-	}
 	if !h.nudgeOn(nudgePlanLine) {
 		return
 	}
@@ -326,9 +321,6 @@ func (h *Harness) planClear(ctx context.Context) (string, error) {
 // that finished during the previous turn was shown through it. A sub-agent's
 // turn never does this.
 func (h *Harness) planAutoArchive(ctx context.Context) {
-	if h.isChild() {
-		return
-	}
 	if g, _ := h.planNow().store.View(ctx); len(g.Nodes) == 0 {
 		return // nothing shown, nothing to archive; no sidecar for a plain chat
 	}
@@ -534,9 +526,6 @@ func (h *Harness) planReleaseOrphans() {
 // plan. It is a store mutation and must not be called from Plan() (a read
 // path); the TUI's plan event handler calls it before reading.
 func (h *Harness) ReleaseOnView() {
-	if h.isChild() {
-		return
-	}
 	h.planReleaseOrphans()
 }
 

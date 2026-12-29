@@ -132,7 +132,7 @@ func (h *Harness) untilSave(u *untilState) {
 	if !u.running { // a run that stopped is not paused
 		u.paused = false
 	}
-	if h.cfg.SessionFile == "" || h.isChild() {
+	if h.cfg.SessionFile == "" {
 		return
 	}
 	f := untilFile(h.cfg.SessionFile)
@@ -170,7 +170,7 @@ func UntilEnd(sessionFile string) error {
 // stopped is owed its next turn; a paused one stays paused: its question
 // is asked again (replay.go), and the answer goes on with the run.
 func (h *Harness) untilResume() {
-	if h.cfg.SessionFile == "" || h.isChild() {
+	if h.cfg.SessionFile == "" {
 		return
 	}
 	b, err := os.ReadFile(untilFile(h.cfg.SessionFile))
@@ -193,7 +193,7 @@ func (h *Harness) untilResume() {
 // once, in New, for the root session.
 func (h *Harness) untilWrapAsk() {
 	ask := h.cfg.Ask
-	if ask == nil || h.isChild() {
+	if ask == nil {
 		return
 	}
 	h.cfg.Ask = func(ctx context.Context, q string, opts []string, multi, noCustom bool, rec []string) (string, error) {
@@ -251,7 +251,7 @@ func (h *Harness) untilCapOf(conds []UntilCond) int {
 			return c.N
 		}
 	}
-	if n := h.root().budgetTurns(); n > 0 {
+	if n := h.budgetTurns(); n > 0 {
 		return n
 	}
 	return untilDefaultCap
@@ -269,9 +269,6 @@ func untilHas(conds []UntilCond, kind string) *UntilCond {
 // untilTurnBegin notes a turn starting (turnBegin): the first of a run
 // starts it, unless it is the settle turn.
 func (h *Harness) untilTurnBegin() {
-	if h.isChild() {
-		return
-	}
 	var calls uint64
 	if h.store != nil {
 		calls = h.store.toolCallsNow()
@@ -303,9 +300,6 @@ func (h *Harness) untilTurnBegin() {
 
 // untilTurnEnd notes how a turn ended (after finishInterrupt).
 func (h *Harness) untilTurnEnd(res agent.TurnResult, err error) {
-	if h.isChild() {
-		return
-	}
 	h.intMu.Lock()
 	reason := h.intReason
 	h.intMu.Unlock()
@@ -362,9 +356,6 @@ func (u *untilState) untilClearLocked() {
 // plan with nodes, none open. It reports the line to tell the person, ""
 // when it did nothing. The engine loop calls it before it waits.
 func (h *Harness) UntilSettled(ctx context.Context) string {
-	if h.isChild() {
-		return ""
-	}
 	u := &h.until
 	u.mu.Lock()
 	stopped := len(u.conds) > 0 && !u.running && !u.inTurn && !u.owed && !u.pendingEval && u.asking == 0 && u.stopped != ""
@@ -437,9 +428,6 @@ type UntilStep struct {
 // UntilNext decides the step after the turn that just ended, or the turn a
 // run resumed after a restart is owed.
 func (h *Harness) UntilNext(ctx context.Context) UntilStep {
-	if h.isChild() {
-		return UntilStep{}
-	}
 	u := &h.until
 	u.mu.Lock()
 	if !u.running || u.inTurn {

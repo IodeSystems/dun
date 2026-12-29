@@ -195,9 +195,6 @@ const parentOwner = "parent"
 // it is the parent's now), and when the parent has none, auto-advance gives
 // it the next ready step, or says it waits on children.
 func (r *Harness) settlePlan() {
-	if r.parent != nil {
-		return
-	}
 	defer r.goNotice() // last: after the assignment below (go.go)
 	pl := r.currentPlan()
 	// A step a dropped or blocked need holds, or a [>] step whose need was
@@ -330,7 +327,7 @@ func (r *Harness) notice(text string) {
 // /effort set, only its own.
 func (h *Harness) effortNote(level, source, step string) {
 	f := h.cfg.OnEffort
-	if h.parent != nil || f == nil {
+	if f == nil {
 		return
 	}
 	if h.effortHere.Load() && source != effortFromUser {
@@ -366,9 +363,6 @@ func (h *Harness) effortNote(level, source, step string) {
 // sends another level: the record learned a refusal since (agentkit, after
 // a 400), and the step's word maps elsewhere.
 func (h *Harness) effortRefresh() {
-	if h.parent != nil {
-		return
-	}
 	h.control.mu.Lock()
 	last := h.control.lastEffort
 	h.control.mu.Unlock()
