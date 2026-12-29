@@ -3,12 +3,13 @@
 // cured"). tools/gotest.sh runs it; docs/notes/test-times.md has the
 // numbers it was set from.
 //
-//	testbudget text < go-test.json
+//	testbudget text [-copy FILE] < go-test.json
 //	testbudget report [-budget 20s] [-allow FILE] [-top 10] [-load-start "1.0 2.0 3.0"] FILE...
 //
 // text prints what go test would have printed without -json: each event's
-// Output, and any line that is not JSON as it came. So a caller can run
-// go test -json, keep the JSON for report and still show the usual log.
+// Output, and any line that is not JSON as it came; -copy writes the JSON
+// to FILE as well. So a caller can run go test -json, keep the JSON for
+// report and still show the usual log.
 //
 // report prints the slowest packages and the slowest top-level tests of
 // the files (several go test runs, as gotest.sh's shards are), and fails
@@ -55,7 +56,10 @@ func main() {
 	}
 	switch os.Args[1] {
 	case "text":
-		if err := text(os.Stdin, os.Stdout); err != nil {
+		fs := flag.NewFlagSet("text", flag.ExitOnError)
+		keep := fs.String("copy", "", "write the JSON as read to this file too")
+		_ = fs.Parse(os.Args[2:])
+		if err := textCopy(os.Stdin, os.Stdout, *keep); err != nil {
 			fmt.Fprintln(os.Stderr, "testbudget:", err)
 			os.Exit(2)
 		}
@@ -93,8 +97,32 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: testbudget text < json | testbudget report [-budget D] [-allow FILE] [-top N] FILE...")
+	fmt.Fprintln(os.Stderr, "usage: testbudget text [-copy FILE] < json | testbudget report [-budget D] [-allow FILE] [-top N] FILE...")
 	os.Exit(2)
+}
+
+// textCopy is text, with the input written to the file keep as it is read
+// ("" keeps none). It is gotest.sh's tee: uutils tee 0.10.0 (Ubuntu's
+// coreutils) aborts on a pipe whose spare it misjudges, "2nd pipe should
+// have enough spare", which killed a shard's go test with SIGPIPE
+// (2026-12-28).
+func textCopy(r io.Reader, w io.Writer, keep string) error {
+	if keep == "" {
+		return text(r, w)
+	}
+	f, err := os.Create(keep)
+	if err != nil {
+		return err
+	}
+	bf := bufio.NewWriter(f)
+	err = text(io.TeeReader(r, bf), w)
+	if ferr := bf.Flush(); err == nil {
+		err = ferr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // text writes what go test prints without -json, from its -json: a

@@ -111,6 +111,9 @@ var (
 // whole corpus — the Python test under examples/ under its own node-id —
 // with nothing on stdout that is not a test name.
 func TestTestListCoversNonGoCorpus(t *testing.T) {
+	if testing.Short() {
+		t.Skip("lists the whole module's tests (go test -list, 12-50 s): not in -short")
+	}
 	t.Parallel() // the listing it reads is shared
 	root := repoRoot(t)
 	stdout, stderr, code := runEntryFullPath(t, root)
@@ -210,6 +213,9 @@ func TestDeskSectionListsTestFilesOnly(t *testing.T) {
 // Serial: the entry point runs in this process, so the PATH it sees is the
 // process's (t.Setenv).
 func TestTestListDegradesWhenToolchainsMissing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("lists the whole module's tests (go test -list, 12-50 s): not in -short")
+	}
 	root := repoRoot(t)
 	goBin, err := exec.LookPath("go")
 	if err != nil {

@@ -68,9 +68,10 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           sha=$(git rev-parse HEAD)
-          n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&status=success" --jq '.total_count')
+          # A full run: a push to dev runs only the smoke (ci.yml's MODE).
+          n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&status=success" --jq '[.workflow_runs[] | select((.event == "push" and .head_branch == "dev") | not)] | length')
           if [ "${n:-0}" -lt 1 ]; then
-            echo "ci.yml has not passed on $sha ($VERSION): push it to its vX.Y.x branch, wait for ci to pass, then tag that commit"
+            echo "ci.yml's full suite has not passed on $sha ($VERSION): push it to its vX.Y.x branch, wait for ci to pass, then tag that commit"
             exit 1
           fi
           echo "ci.yml passed on $sha"

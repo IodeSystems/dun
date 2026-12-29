@@ -19,6 +19,15 @@
 # with -count=$REPEAT (default 5; REPEAT=0 skips it): a flake is met here,
 # before dev, and not on CI's run of the tagged commit, the last check now
 # that the local gate does not run the whole suite (docs/notes/test-times.md).
+#
+# SMOKE=1 is the commit's smoke (bin/pre-commit.sh, Carl 2026-12-28: "a bit
+# of smoke tests for commits"; docs/notes/test-times.md "Three tiers"): the
+# packages a file changed in, not their importers, under -short, through
+# tools/gotest.sh (its shards and its time report); then the tests the change
+# adds or edits, without -short, -count=$REPEAT (default 1 here): a slow
+# test of your own runs at commit, the -count=5 flake hunt is this script's
+# without SMOKE and the nightly's. A change under desk/, docs/graphs/ or ux/
+# picks tools/graphview and tools/ux in either mode.
 set -euo pipefail
 
 # A stale FMTCHECK_FILES from the caller's environment must not scope
@@ -84,9 +93,20 @@ while IFS= read -r f; do
 	esac
 done <<<"$changed"
 
+# The graph pages and the walks read desk/, docs/graphs/ and ux/ as data.
+if grep -qE '^(desk|docs/graphs|ux)/' <<<"$changed"; then
+	hit[$mod/tools/graphview]=1
+	for d in "${dirs[@]}"; do
+		case "$d" in tools/ux | tools/ux/*) hit[$mod/$d]=1 ;; esac
+	done
+fi
+
+smoke=${SMOKE:-}
 pkgs=()
 if [ "$all" = 1 ]; then
 	pkgs=(./...)
+elif [ -n "$smoke" ]; then
+	pkgs=("${!hit[@]}")
 elif [ "${#hit[@]}" -gt 0 ]; then
 	# -test lists each package's test variants, whose Deps hold what its tests
 	# import too. "p [p.test]", "p_test [p.test]" (the external tests) and
@@ -106,14 +126,15 @@ elif [ "${#hit[@]}" -gt 0 ]; then
 	done
 fi
 
-# tools/statelint, tools/fmtcheck and internal/composition read the module
-# as source and import none of it, so no change picks them: run them whenever
-# a Go file changed (each takes a few seconds at most). Without composition
-# here the isolation-profiles merge broke TestCompositionCoverage unseen
-# (2026-12-16); without fmtcheck a gate that only vets let a file with no
-# trailing newline through (i_1ma3dat736hw04ttedvbk4).
+# tools/statelint, tools/fmtcheck, tools/testlint and internal/composition
+# read the module as source and import none of it, so no change picks them:
+# run them whenever a Go file changed (each takes a few seconds at most).
+# Without composition here the isolation-profiles merge broke
+# TestCompositionCoverage unseen (2026-12-16); without fmtcheck a gate that
+# only vets let a file with no trailing newline through
+# (i_1ma3dat736hw04ttedvbk4); testlint keeps sleeps and builds out of tests.
 if [ "$all" = 0 ] && grep -q '\.go$' <<<"$changed"; then
-	for w in tools/statelint tools/fmtcheck internal/composition; do
+	for w in tools/statelint tools/fmtcheck tools/testlint internal/composition; do
 		case " ${pkgs[*]:-} " in *" $mod/$w "*) ;; *) pkgs+=("$mod/$w") ;; esac
 	done
 fi
@@ -159,11 +180,17 @@ if [ "${#pkgs[@]}" -gt 0 ]; then
 	mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort)
 	echo "test-changed: ${#pkgs[@]} package(s) vs $BASE"
 	printf '  %s\n' "${pkgs[@]#"$mod"/}"
-	[ -n "${LIST:-}" ] || go test "$@" "${pkgs[@]}" || status=$?
+	if [ -n "${LIST:-}" ]; then
+		:
+	elif [ -n "$smoke" ]; then
+		PKGS="${pkgs[*]}" tools/gotest.sh -short "$@" || status=$?
+	else
+		go test "$@" "${pkgs[@]}" || status=$?
+	fi
 fi
 for m in $(printf '%s\n' "${other[@]}" | sort -u); do
 	echo "test-changed: $m (its own module)"
-	[ -n "${LIST:-}" ] || (cd "$m" && go vet ./... && go test "$@" ./...) || status=$?
+	[ -n "${LIST:-}" ] || (cd "$m" && go vet ./... && go test ${smoke:+-short} "$@" ./...) || status=$?
 done
 # changedTests FILE: the top-level Test funcs of FILE whose lines differ
 # from $base (all of them in a file git does not have at $base).
@@ -181,7 +208,8 @@ changedTests() {
 		/^}/ && name != "" { for (i = 1; i <= n; i++) if (lo[i] <= NR && hi[i] >= start) { print name; break } name = "" }
 	' "$f"
 }
-if [ -z "${LIST:-}" ] && [ "${REPEAT:-5}" != 0 ]; then
+repeat=${REPEAT:-$([ -n "$smoke" ] && echo 1 || echo 5)}
+if [ -z "${LIST:-}" ] && [ "$repeat" != 0 ]; then
 	declare -A rerun=()
 	while IFS= read -r f; do
 		case "$f" in *_test.go) ;; *) continue ;; esac
@@ -193,8 +221,8 @@ if [ -z "${LIST:-}" ] && [ "${REPEAT:-5}" != 0 ]; then
 		rerun[$d]=${rerun[$d]:+${rerun[$d]}|}$names
 	done <<<"$changed"
 	for d in $(printf '%s\n' "${!rerun[@]}" | sort); do
-		echo "test-changed: $d, the new or changed tests -count=${REPEAT:-5}: ${rerun[$d]}"
-		go test "$@" -count="${REPEAT:-5}" -run "^(${rerun[$d]})\$" "$d" || status=$?
+		echo "test-changed: $d, the new or changed tests -count=$repeat: ${rerun[$d]}"
+		go test "$@" -count="$repeat" -run "^(${rerun[$d]})\$" "$d" || status=$?
 	done
 fi
 if [ "${#pkgs[@]}" -eq 0 ] && [ "${#other[@]}" -eq 0 ] && [ -z "${shellonly:-}" ]; then

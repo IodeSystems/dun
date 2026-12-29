@@ -1,21 +1,34 @@
-# Tests on every push to dev, a vN.x release branch or main, and every pull
-# request to one of them, against the tools release/deps.json pins (the same
-# script `make test-pinned` runs). The branches (Carl 2026-12-17,
-# docs/decisions.md "Branches: dev, vN.x release branches, RC tags"):
-# development lands on dev; rcs and releases are tagged on vN.x (make tag
-# needs this run's pass on the commit); main is fast-forwarded to each
-# release. It signs nothing, and publishes no release: release.yml does
-# that, by hand. A push to dev that passes is published to the unstable
-# channel (the unstable job below): unsigned, to the rolling prerelease
-# tagged unstable (docs/relay.md "Channels"); no release client ever reads
-# it. (The beta channel is the signed rcs: release.yml, make release.)
+# Two runs in one workflow (Carl 2026-12-28: "a bit of smoke tests for
+# commits, ci tests for releases, and periodic sim tests for ideas,
+# coverage, perf and confirming"; docs/decisions.md "Three test tiers:
+# smoke, CI, nightly"):
+#   - smoke, on a push to dev: bin/pre-commit.sh against the push's
+#     previous commit, the same smoke the local gate runs (minutes);
+#   - full, on a push to a vN.x release branch or main, an rc tag, a pull
+#     request, and by hand (workflow_dispatch): make test as its three parts,
+#     against the tools release/deps.json pins (the same script `make
+#     test-pinned` runs).
+# The full suite on dev is the nightly's (nightly.yml).
+# The branches (Carl 2026-12-17, docs/decisions.md "Branches: dev, vN.x
+# release branches, RC tags"): development lands on dev; rcs and releases
+# are tagged on vN.x, and make tag needs a full run's pass on the commit (a
+# run that is not a push to dev: tools/tag-release.sh and release.yml read
+# that, so a dev smoke never stands in for it); main is fast-forwarded to
+# each release. It signs nothing, and publishes no release: release.yml does
+# that, by hand. A push to dev whose smoke passes is published to the
+# unstable channel (the unstable job below): unsigned, to the rolling
+# prerelease tagged unstable (docs/relay.md "Channels"); no release client
+# ever reads it. (The beta channel is the signed rcs: release.yml, make
+# release.)
 name: ci
 
 on:
   push:
     branches: [dev, main, "v*.x"]
+    tags: ["v*-rc.*"]
   pull_request:
     branches: [dev, main, "v*.x"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,18 +39,29 @@ concurrency:
 
 jobs:
   test:
-    # Pushes (to dev, vN.x, main: the triggers above; only the repo's
-    # writers push) run on Carl's desktop (the gh-runner user, label dun:
-    # 24 cores, a warm cache, ~1 min); pull requests stay on GitHub's
-    # runners, since the repo is public and a PR's code must not run there.
-    # The runner's guard (/var/lib/gh-runner/guard.sh) must admit these refs.
-    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted","dun"]') || 'ubuntu-24.04' }}
-    # A run is 5-8 min on a warm cache; a cold one (go.sum changed: the
+    # A push to a branch (dev, vN.x, main: the triggers above; only the
+    # repo's writers push) runs on Carl's desktop (the gh-runner user, label
+    # dun: 24 cores, a warm cache); a pull request, an rc tag and a run by
+    # hand go to GitHub's runners: the repo is public and a PR's code must
+    # not run there, an rc tag's run is a second full run on a clean machine
+    # of a commit make tag already checked, and the runner's guard
+    # (/var/lib/gh-runner/guard.sh) admits pushes only.
+    runs-on: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) && fromJSON('["self-hosted","dun"]') || 'ubuntu-24.04' }}
+    # A full run is 5-8 min on a warm cache; a cold one (go.sum changed: the
     # cache is keyed on it) was 16.5 min on 2026-12-12, go build 14 of it.
-    # A hung test is named by go test's own 5 min timeout (tools/gotest.sh).
+    # A smoke is its budget, 2 min (bin/pre-commit.sh). A hung test is named
+    # by go test's own 5 min timeout (tools/gotest.sh).
     timeout-minutes: 30
+    env:
+      # smoke on a push to dev, full on everything else. tools/tag-release.sh
+      # and release.yml count a run as the full suite by the same rule.
+      MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') && 'smoke' || 'full' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The smoke measures the change against the push's previous
+          # commit: it needs the history.
+          fetch-depth: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') && 0 || 1 }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -60,12 +84,33 @@ jobs:
             go-${{ runner.os }}-
       - name: the tools
         run: tools/pinned-tools.sh --github "$RUNNER_TEMP/pinned"
+      # The smoke's desk step (tsc, vitest related) on a desk change.
+      - if: env.MODE == 'smoke'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - if: env.MODE == 'smoke'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The push's previous commit; a new branch's (all zeros) or one a
+      # force push dropped is not there: then the last commit alone.
+      - name: smoke
+        if: env.MODE == 'smoke'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then base=$BEFORE; else base=HEAD~1; fi
+          BASE="$base" bin/pre-commit.sh
       # make test, as its three parts: each step has its own time and log.
       - name: build
+        if: env.MODE == 'full'
         run: make test-build
       - name: vet
+        if: env.MODE == 'full'
         run: make test-vet
       - name: test
+        if: env.MODE == 'full'
         run: make test-go
       - name: save the go cache
         if: always() && runner.environment == 'github-hosted'
@@ -83,7 +128,7 @@ jobs:
   # the repo's own script on a push, never a pull request's code, and the
   # self-hosted runner takes one job at a time.
   badge-start:
-    if: github.event_name == 'push' && github.repository == 'IodeSystems/dun'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.repository == 'IodeSystems/dun'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # A badge is never why a run fails: make tag reads this run's result.
@@ -100,7 +145,7 @@ jobs:
 
   badge-end:
     needs: [test, badge-start]
-    if: always() && github.event_name == 'push' && github.repository == 'IodeSystems/dun' && (needs.test.result == 'success' || needs.test.result == 'failure')
+    if: always() && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.repository == 'IodeSystems/dun' && (needs.test.result == 'success' || needs.test.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # A badge is never why a run fails: make tag reads this run's result.
@@ -116,7 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tools/ci-badge.sh "$BRANCH" "$RESULT"
 
-  # Every dev that passes is the unstable channel's newest (Carl 2026-12-12,
+  # Every dev that passes its smoke is the unstable channel's newest (Carl 2026-12-12,
   # main then; dev since the branch model; named unstable when beta became
   # the rcs, Carl 2026-12-17; docs/relay.md "Channels", docs/decisions.md
   # "Three channels"): built as a release is (make dist-unstable:

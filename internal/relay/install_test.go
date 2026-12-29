@@ -156,6 +156,9 @@ func runInstall(t *testing.T, script []byte, path string, args ...string) runRes
 }
 
 func TestInstallScript(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the install script end to end (about 3 s): not in -short")
+	}
 	for _, tool := range []string{"sh", "openssl", "tar", "awk", "od", "dd"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("no %s", tool)

@@ -47,8 +47,14 @@ g checkout -q v0.25.x
 expect NO "is tagged on v0.26.x" env CI_STATUS=success "$tag" v0.26.0-rc.1
 g checkout -q v0.26.x
 expect NO "ci.yml failed" env CI_STATUS=failed "$tag" v0.26.0-rc.1
-expect NO "no run" env CI_STATUS=none "$tag" v0.26.0-rc.1
+expect NO "no full run" env CI_STATUS=none "$tag" v0.26.0-rc.1
 expect NO "is running" env CI_STATUS=running "$tag" v0.26.0-rc.1
+# A dev push's run is the smoke: its pass is not the full suite's.
+smoke='{"event":"push","head_branch":"dev","status":"completed","conclusion":"success"}'
+expect NO "no full run" env CI_RUNS="{\"workflow_runs\":[$smoke]}" "$tag" v0.26.0-rc.1
+expect NO "is running" env CI_RUNS="{\"workflow_runs\":[$smoke,{\"event\":\"push\",\"head_branch\":\"v0.26.x\",\"status\":\"in_progress\",\"conclusion\":null}]}" "$tag" v0.26.0-rc.1
+expect NO "ci.yml failed" env CI_RUNS="{\"workflow_runs\":[$smoke,{\"event\":\"push\",\"head_branch\":\"v0.26.x\",\"status\":\"completed\",\"conclusion\":\"failure\"}]}" "$tag" v0.26.0-rc.1
+expect OK "ci.yml passed" env CI_RUNS="{\"workflow_runs\":[{\"event\":\"workflow_dispatch\",\"head_branch\":\"v0.26.x\",\"status\":\"completed\",\"conclusion\":\"success\"}]}" "$tag" v0.26.0-rc.1
 expect NO "carries no rc" env CI_STATUS=success "$tag" v0.26.0
 out=$(cd "$t/w" && CI_STATUS=success "$tag" v0.26.0-rc.1 2>&1)
 grep -qF "dry run: git push origin refs/tags/v0.26.0-rc.1" <<<"$out" || { echo "FAIL: rc tag: $out"; fail=1; }

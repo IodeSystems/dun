@@ -21,23 +21,26 @@ Read [docs/product.md](docs/product.md) first: the model, principles, flows F1-F
 
 ## Workflow
 
+Three tiers (docs/notes/test-times.md "Three tiers"): smoke for a commit, the full suite (CI) for a release, the nightly on dev for coverage, perf, sims and confirming.
+
 ```sh
 make test-pkg P=./internal/harness/...   # inner loop
-make test-changed                        # vs origin/dev + importers; new tests -count=5; BASE=origin/vX.Y.x on a release branch
+bin/pre-commit.sh                        # smoke, the gate: gofmt, build, vet, changed packages -short, desk related; must exit 0; budget 2 min, reported
+make test-changed                        # wider: changed packages + importers, new tests -count=5; BASE=origin/vX.Y.x on a release branch
 make test-pinned                         # packages reaching release/deps.json's tools
-bin/pre-commit.sh                        # gate: gofmt, build, vet, test-changed, desk; must exit 0
 ```
 
-The full suite is CI's, on the release branch's commit before a tag; run `make test` locally only for a wide change. A plain `go test` needs nothing built: a test that runs dun or dunctl re-execs its own binary, and fetches the old releases it runs into the user cache (`internal/testfixture`).
+The full suite is ci.yml's on a release branch, an rc tag or by hand, and nightly.yml's on dev; run `make test` locally only for a wide change. A plain `go test` needs nothing built: a test that runs dun or dunctl re-execs its own binary, and fetches the old releases it runs into the user cache (`internal/testfixture`).
 
 - Heavy runs: `bin/oom-pick-me -- <cmd>`.
-- Desk: `cd desk && TZ=UTC npx vitest run`, `npx tsc --noEmit -p tsconfig.app.json`. Desk, ux or graph changes also run `go test ./tools/graphview/ ./tools/ux/...`.
-- Push to `dev` only on the gate's exit code, `origin/dev` an ancestor of HEAD; watch `ci.yml` to green. Load failures get a rerun; real ones get a fix or an issue.
+- A slow test skips under `-short` (`testing.Short()`, with why); each package keeps a fast one.
+- Desk: `cd desk && TZ=UTC npx vitest run`, `npx tsc --noEmit -p tsconfig.app.json`. The smoke runs graphview and tools/ux on a desk/, docs/graphs/ or ux/ change.
+- Push to `dev` only on the smoke's exit code, `origin/dev` an ancestor of HEAD; ci.yml runs the same smoke on the push. Watch it to green. A nightly failure leaves `issue.md` in its artifact: `AW4_BY=<you> tools/nightly.sh file RUN_ID`. Load failures get a rerun; real ones get a fix or an issue.
 - File a finding from `~/local/src/iodesystems/aw4`: `aw4 issue ask "<line>" --body "$(cat <file>)" --project dun --by <you>`. Write the body with a quoted heredoc: backticks in an inline `--body` get substituted.
 
 ## Branches
 
-Work lands on `dev`; never commit to `main`. `vX.Y.x` is cut from `dev` for a release (`make rc-branch VERSION=vX.Y`); its fixes merge back to `dev` at once. Tag on the release branch: `make tag VERSION=vX.Y.Z-rc.N` (a prerelease, never "latest"), then `vX.Y.Z` on the same commit, which fast-forwards `main`. `make tag` waits for and checks `ci.yml`, tags, and starts `release.yml`, which builds that commit, starts each platform's build on its own runner (`tools/smoke-release.sh`), and runs no tests. Only a commit CI passed, only when the person asks. A patch to a past release goes on its `vX.Y.x`, rc first, merged back to `dev`. `main` = latest release. Why: docs/decisions.md "Branches: dev, vN.x release branches, RC tags".
+Work lands on `dev`; never commit to `main`. `vX.Y.x` is cut from `dev` for a release (`make rc-branch VERSION=vX.Y`); its fixes merge back to `dev` at once. Tag on the release branch: `make tag VERSION=vX.Y.Z-rc.N` (a prerelease, never "latest"), then `vX.Y.Z` on the same commit, which fast-forwards `main`. `make tag` waits for and checks `ci.yml`'s full run on the commit (a dev push's smoke never counts), tags, and starts `release.yml`, which builds that commit, starts each platform's build on its own runner (`tools/smoke-release.sh`), and runs no tests. Only a commit the full suite passed, only when the person asks. A patch to a past release goes on its `vX.Y.x`, rc first, merged back to `dev`. `main` = latest release. Why: docs/decisions.md "Branches: dev, vN.x release branches, RC tags", "Three test tiers: smoke, CI, nightly".
 
 ## Docs with code
 

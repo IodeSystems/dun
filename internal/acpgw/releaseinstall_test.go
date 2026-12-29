@@ -105,6 +105,9 @@ func sameBytes(t *testing.T, p string, want []byte) bool {
 // symlink when the link leads to the person's own file. Refused: a
 // release that does not verify, a folder it can't write, a source build.
 func TestReleaseInstallOverAnOldDun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("installs real releases, 74 MB each (3-8 s): not in -short")
+	}
 	uh, home := t.TempDir(), t.TempDir()
 	f := newRelFixture(t, home)
 	bin, links, other, ro, srcDir := filepath.Join(uh, "bin"), filepath.Join(uh, "links"), filepath.Join(uh, "other"), filepath.Join(uh, "ro"), filepath.Join(uh, "src")

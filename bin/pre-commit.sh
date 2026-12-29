@@ -1,33 +1,123 @@
 #!/usr/bin/env bash
-# dun's pre-commit check: what a change must pass before it goes to review
-# (aw4 runs it in the dev's worktree; a person can too). Non-zero sends the
-# work back with this output. Files it rewrites (gofmt) are committed with
-# the change. Base: origin/dev (docs/decisions.md, "Branches").
+# dun's smoke: what a commit must pass before it goes to review or to dev
+# (Carl 2026-12-28: "a bit of smoke tests for commits, ci tests for
+# releases, and periodic sim tests for ideas, coverage, perf and
+# confirming"; docs/notes/test-times.md "Three tiers"). aw4 runs it in the
+# dev's worktree, a person can too, and ci.yml runs it on every push to dev.
+# Non-zero sends the work back with this output.
+#
+#   gofmt          the changed .go files: rewritten here (commit them with
+#                  the change); on CI (CI set) a file gofmt would change fails
+#   build, vet,    side by side (tools/parallel.sh): go build ./...; go vet
+#   go tests       of the packages a .go file changed in (an importer's vet
+#                  is CI's: build already type-checks it); and
+#                  SMOKE=1 tools/test-changed.sh: the changed packages under
+#                  -short (no importers), statelint, fmtcheck, testlint and
+#                  composition on any Go change, graphview and tools/ux on a
+#                  desk/, docs/graphs/ or ux/ change, then the tests the change
+#                  adds or edits, once without -short
+#   desk           on a desk/ change: tsc -b, and vitest on the changed files
+#                  and what imports them (vitest related); all of vitest when
+#                  a file that is not a source file changed
+#
+# The budget: SMOKE_BUDGET seconds (120) for the whole run, on this box
+# under load. It is reported with each step's time and the load average,
+# never enforced: a busy box is slow, not failed (test-times.md "Busy boxes
+# are allowed to be sluggish"). Over it, the line says so and names the
+# slowest step.
+#
+# BASE (default origin/dev, fetched first) is what "changed" is measured
+# against (docs/decisions.md "Branches"); ci.yml sets it to the push's
+# previous commit. The full suite is not here: it is CI's on a release
+# branch (ci.yml), and the nightly's on dev (nightly.yml).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-base=${BASE:-origin/dev}
-git fetch -q origin dev 2>/dev/null || true
+if [ -z "${BASE:-}" ]; then
+	base=origin/dev
+	git fetch -q origin dev 2>/dev/null || true
+else
+	base=$BASE
+fi
 mb=$(git merge-base HEAD "$base")
+budget=${SMOKE_BUDGET:-120}
+load_start=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo "?")
+t0=$(date +%s)
 
 # Changed files: committed since the base, plus the working tree's.
 changed=$( { git diff --name-only "$mb" HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u)
 gofiles=$(grep -E '\.go$' <<<"$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done || true)
 deskfiles=$(grep -E '^desk/' <<<"$changed" || true)
 
+times=()
+slowest="" slowest_s=-1
+# step NAME CMD...: run CMD, keep its time for the report.
+step() {
+	local name=$1 s rc=0
+	shift
+	echo "== $name"
+	s=$(date +%s)
+	"$@" || rc=$?
+	s=$(($(date +%s) - s))
+	times+=("$name ${s}s")
+	if [ "$s" -gt "$slowest_s" ]; then slowest=$name slowest_s=$s; fi
+	return $rc
+}
+
+gofmt_check() {
+	if [ -n "${CI:-}" ]; then
+		local bad
+		bad=$(gofmt -l $gofiles)
+		[ -z "$bad" ] || { echo "gofmt would change:"; echo "$bad"; return 1; }
+	else
+		gofmt -w $gofiles
+	fi
+}
+
+# desk_check: tsc, then vitest on what the change reaches. vitest related
+# takes source files; a changed config, lockfile or deleted file runs it all.
+desk_check() {
+	(
+		cd desk
+		[ -d node_modules ] || pnpm install --frozen-lockfile
+		npx tsc -b
+		local src=() all=0 f
+		while IFS= read -r f; do
+			f=${f#desk/}
+			case "$f" in
+			src/*.ts | src/*.tsx) if [ -f "$f" ]; then src+=("$f"); else all=1; fi ;;
+			src/*.css | src/*.svg | public/* | index.html) ;;
+			*) all=1 ;;
+			esac
+		done <<<"$deskfiles"
+		if [ "$all" = 1 ]; then
+			TZ=UTC npx vitest run
+		elif [ "${#src[@]}" -gt 0 ]; then
+			TZ=UTC npx vitest related --run --passWithNoTests "${src[@]}"
+		fi
+	)
+}
+
+report() {
+	local wall=$(($(date +%s) - t0))
+	echo "smoke: ${wall}s (budget ${budget}s; load ${load_start} -> $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo "?"))"
+	printf '  %s\n' "${times[@]}"
+	if [ "$wall" -gt "$budget" ]; then
+		echo "smoke: over its ${budget}s budget; the slowest step: $slowest (${slowest_s}s)"
+	fi
+}
+trap report EXIT
+
+# The packages a .go file changed in, of this module (the recorder's are
+# its own module: test-changed vets them).
+vetpkgs=""
 if [ -n "$gofiles" ]; then
-	echo "== gofmt"
-	gofmt -w $gofiles
+	dirs=$(grep -vE '^tools/(ttyrec|ttydrive)/' <<<"$gofiles" | sed 's|/[^/]*$||; t; s|.*|.|' | sort -u | sed 's|^|./|; s|^\./\.$|.|')
+	[ -z "$dirs" ] || vetpkgs=$(GOWORK=off go list -e -f '{{if and (not .Error) (or .GoFiles .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}' $dirs 2>/dev/null | tr '\n' ' ')
 fi
 
-echo "== build and vet"
-GOWORK=off go build ./...
-GOWORK=off go vet ./...
-
-echo "== make test-changed BASE=$base"
-make test-changed BASE="$base"
-
-if [ -n "$deskfiles" ]; then
-	echo "== desk"
-	(cd desk && { [ -d node_modules ] || pnpm install --frozen-lockfile; } && npx tsc -b && TZ=UTC npx vitest run)
-fi
+[ -z "$gofiles" ] || step gofmt gofmt_check
+step "build, vet, go tests" tools/parallel.sh 'GOWORK=off go build ./...' \
+	${vetpkgs:+"GOWORK=off go vet $vetpkgs"} \
+	"SMOKE=1 BASE=$base tools/test-changed.sh"
+[ -z "$deskfiles" ] || step desk desk_check
 echo "pre-commit: ok"

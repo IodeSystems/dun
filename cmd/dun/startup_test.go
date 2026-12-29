@@ -26,6 +26,9 @@ import (
 // not wait for the window: docs/notes/startup-probes.md), and the ledger
 // names every phase.
 func TestEngine_NamesItsSessionBeforeTheSlowPhases(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits out the start's slow phases (about 12 s): not in -short")
+	}
 	t.Parallel() // runs dun (testDun): its own process and env
 	release := make(chan struct{})
 	var once sync.Once

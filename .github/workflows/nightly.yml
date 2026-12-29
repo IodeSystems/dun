@@ -1,0 +1,151 @@
+# The nightly run on dev (Carl 2026-12-28: "periodic sim tests for ideas,
+# coverage, perf and confirming"; docs/decisions.md "Three test tiers:
+# smoke, CI, nightly"; the steps are tools/nightly.sh's):
+#   - the full suite on dev's HEAD (make test's three parts, -count=1),
+#     with coverage: cover.md, each package's share of statements run;
+#   - perf: testbudget's slowest packages and tests, an engine's start and
+#     its first model request against the ux stub, held to the thresholds
+#     tools/nightly.sh states and to last night's run;
+#   - two owner sims (rotating by the day of the year) and make e2e-systems,
+#     on corrallm's coding lane (never a model's name; nothing loads or
+#     unloads a model; skipped with a line when the lane is not ready).
+# By hand (workflow_dispatch): a named sim or walk alone, for an idea or to
+# confirm a change: gh workflow run nightly.yml --ref dev -f sim=s1-burst.
+#
+# 03:23 Pacific (11:23 UTC; 04:23 in summer): dev's quietest hour by its
+# commits (3-4 a.m., 33-35 an hour over the 30 days to 2026-12-28, against
+# 147 at 8 p.m.), so the runner box is least loaded and the night's numbers
+# read cleanest. Off the hour: GitHub delays runs scheduled on it.
+#
+# A schedule runs the file on the default branch (main, the latest
+# release), so it checks out dev and runs dev's tools/nightly.sh: this file
+# reaches main with the next final release. The runner is the self-hosted
+# one (the dun label; corrallm on its 127.0.0.1): its guard
+# (/var/lib/gh-runner/guard.sh) must admit schedule and workflow_dispatch
+# runs of IodeSystems/dun.
+#
+# A failure or a regression fails the run and leaves issue.md in the run's
+# artifact (nightly) and its summary on the run's page. CI cannot file it:
+# aw4 runs from a person's home. tools/nightly.sh file RUN_ID files it.
+name: nightly
+
+on:
+  schedule:
+    - cron: "23 11 * * *"
+  workflow_dispatch:
+    inputs:
+      sim:
+        description: "a sim to run alone (ux/sims/NAME.md); empty: the night's set"
+        required: false
+        default: ""
+      walk:
+        description: "a walk to run alone, then the personas on it (ux/walks/NAME.json)"
+        required: false
+        default: ""
+      runs:
+        description: "runs of the sim"
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+  actions: read # last night's artifact, for the perf comparison
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  # Used as "$SIM" etc.: never pasted into a script.
+  SIM: ${{ inputs.sim }}
+  WALK: ${{ inputs.walk }}
+  SIM_RUNS: ${{ inputs.runs || '1' }}
+  OUT: ${{ github.workspace }}/nightly-out
+
+jobs:
+  nightly:
+    if: github.repository == 'IodeSystems/dun'
+    runs-on: [self-hosted, dun]
+    # The suite with coverage is about 10 min; each sim up to its 30 min
+    # (UX_SIM_MAX_MINUTES); e2e-systems a few.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: the tools
+        run: tools/pinned-tools.sh --github "$RUNNER_TEMP/pinned"
+      - name: by hand, one sim or walk
+        if: github.event_name == 'workflow_dispatch' && (inputs.sim != '' || inputs.walk != '')
+        run: |
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          if [ -n "$SIM" ]; then tools/nightly.sh sims "$OUT" "$SIM"; fi
+          if [ -n "$WALK" ]; then tools/nightly.sh walk "$OUT" "$WALK"; fi
+      - name: the suite, with coverage
+        id: suite
+        if: github.event_name == 'schedule' || (inputs.sim == '' && inputs.walk == '')
+        run: |
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          tools/nightly.sh suite "$OUT"
+      - name: coverage
+        if: always() && steps.suite.outcome != 'skipped'
+        run: tools/nightly.sh cover "$OUT"
+      - name: startup
+        if: always() && steps.suite.outcome != 'skipped'
+        run: tools/nightly.sh startup "$OUT" 5
+      # Last night's numbers: the newest nightly that passed, if any.
+      - name: perf
+        if: always() && steps.suite.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          prev=""
+          id=$(gh run list -R "$REPO" -w nightly.yml -s success -L 1 --json databaseId --jq '.[0].databaseId // empty' || true)
+          if [ -n "$id" ] && gh run download "$id" -R "$REPO" -n nightly -D "$RUNNER_TEMP/prev"; then prev=$RUNNER_TEMP/prev; fi
+          tools/nightly.sh perf "$OUT" "$prev"
+      - name: sims
+        if: always() && steps.suite.outcome != 'skipped'
+        run: tools/nightly.sh sims "$OUT"
+      - name: e2e-systems
+        if: always() && steps.suite.outcome != 'skipped'
+        run: tools/nightly.sh e2e "$OUT"
+      - name: report
+        if: always()
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          rc=0
+          tools/nightly.sh report "$OUT" "$URL" || rc=$?
+          cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ -s "$OUT/issue.md" ]; then
+            echo "To file it: AW4_BY=<you> tools/nightly.sh file ${{ github.run_id }}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $rc
+      - name: the artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly
+          path: |
+            ${{ env.OUT }}/*.md
+            ${{ env.OUT }}/*.txt
+            ${{ env.OUT }}/*.tsv
+            ${{ env.OUT }}/cover.out
+            ${{ env.OUT }}/cover.html
+            ${{ env.OUT }}/status/
+            ${{ env.OUT }}/sims/**/summary.*
+            ${{ env.OUT }}/sims/**/report.*
+            ${{ env.OUT }}/walks/**/*.md
+          if-no-files-found: warn
+          retention-days: 30

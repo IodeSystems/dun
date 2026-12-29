@@ -42,6 +42,10 @@ ux/sims/<name>.md` parses one.
 
 ## Running one
 
+The nightly (nightly.yml) runs two a night on the coding lane, and one by
+hand: `gh workflow run nightly.yml --ref dev -f sim=NAME` (docs/ux-desk.md
+"Sims"). Here, by hand:
+
     UX_MODEL_URL=http://127.0.0.1:8111/v1 UX_MODEL=coding \
       bin/oom-pick-me -- bin/ux-desk sim s1-burst --runs 3
 

@@ -134,8 +134,10 @@ test-go: ## make test's tests: go test (sharded, each test held to a time budget
 # are tested (tools/pinned-pkgs.sh); the build, the vets and the other packages
 # do not change with the pins, and make test ran them. make test-pinned-all is
 # the whole of make test under the pins, as CI runs it.
-# The local gate before a merge is make test-changed and make test-pinned;
-# CI's full run on the tagged commit is the last check (docs/notes/test-times.md).
+# The gate before a commit is the smoke (bin/pre-commit.sh); make
+# test-changed and make test-pinned are the wider local checks; CI's full
+# run on the release branch's commit is the last check before a tag, and
+# the nightly's on dev (docs/notes/test-times.md "Three tiers").
 # Needs jq, curl, sha256sum, tar.
 test-pinned: ## the packages that reach the pinned tools, against the release/deps.json pins (before a merge or release)
 	eval "$$(tools/pinned-tools.sh --no-path)" && PKGS="$$(tools/pinned-pkgs.sh)" tools/gotest.sh
@@ -165,10 +167,12 @@ e2e-systems: ## several systems, one origin each, in one browser: switch, lock, 
 	go build -o $(E2E_SYSTEMS)/dun-acp ./cmd/dun-acp
 	$(E2E_CAP) node tools/e2e-systems.mjs $(E2E_SYSTEMS)/dun-acp desk/dist $(E2E_SYSTEMS)/work $(E2E_SYSTEMS)/shots
 
-# While working, and as the local gate before a merge (with make test-pinned):
-# test only what a change touches (tools/test-changed.sh), then the tests the
-# change adds or edits again with -count=5, to meet a flake before dev does.
-# The full make test is CI's, on the tagged commit (docs/notes/test-times.md).
+# While working, wider than the smoke (bin/pre-commit.sh runs it as
+# SMOKE=1: the changed packages only, -short): test what a change touches
+# and what imports it (tools/test-changed.sh), then the tests the change adds
+# or edits again with -count=5, to meet a flake before dev does. The full
+# make test is CI's on the release branch, and the nightly's on dev
+# (docs/notes/test-times.md "Three tiers").
 # tools/statelint (no package-level state in the relay and a system's code,
 # docs/relay.md "Isolation") runs whenever a Go file changed; make test runs
 # it with the rest, like tools/testlint.

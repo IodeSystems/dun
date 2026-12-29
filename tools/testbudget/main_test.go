@@ -27,6 +27,30 @@ not json at all
 {"Action":"fail","Package":"q","Elapsed":2}
 `
 
+// -copy keeps the input byte for byte beside the text (gotest.sh's tee).
+func TestTextCopy(t *testing.T) {
+	t.Parallel()
+	keep := t.TempDir() + "/part.json"
+	var out bytes.Buffer
+	if err := textCopy(strings.NewReader(sample), &out, keep); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(keep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != sample {
+		t.Fatalf("the copy differs from the input: %q", b)
+	}
+	var plain bytes.Buffer
+	if err := text(strings.NewReader(sample), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != plain.String() {
+		t.Fatalf("text with -copy = %q, without %q", out.String(), plain.String())
+	}
+}
+
 func TestText(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer

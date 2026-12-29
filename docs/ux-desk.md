@@ -444,6 +444,13 @@ situation was reached). Each run is a fresh machine; then a summary.
   prompt that passes the originals and not these is fitted to the cases.
 - `UX_MODEL_URL=stub`: the play stub on the host behind the same relay,
   the turns as written: the plumbing's smoke (about 40 s).
+- **Nightly** (nightly.yml, `tools/nightly.sh sims`): two sims a night on
+  the coding lane, chosen by the day of the year, priced at 0 and capped
+  at 3M tokens each; skipped with a line when corrallm does not list the
+  lane as ready (nothing loads a model). `gh workflow run nightly.yml
+  --ref dev -f sim=NAME` runs one sim alone, `-f walk=NAME` a walk and
+  then the personas on it. Verdicts are reported in the run's summary,
+  not counted as failures: a sim measures a prompt.
 
 ## Render: a graph node's state, straight from a fixture (Carl 2026-12-22)
 

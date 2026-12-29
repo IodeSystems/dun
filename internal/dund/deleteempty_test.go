@@ -147,6 +147,9 @@ func TestDeleteEmpty_RefusesAUsedSession(t *testing.T) {
 // the message reached the engine and the session and its files are kept,
 // or the delete won and the message was refused.
 func TestDeleteEmpty_RacingPromptNeverDeletesAUsedSession(t *testing.T) {
+	if testing.Short() {
+		t.Skip("40 rounds of a race (about 6 s): not in -short")
+	}
 	realAsked(t)
 	svc, sp, _ := newSvc(t)
 	deleted, kept := 0, 0

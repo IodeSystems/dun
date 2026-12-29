@@ -2099,7 +2099,7 @@ channels: unstable, beta, release"), one per step of the branch model
 | --- | --- | --- | --- | --- |
 | release | the newest final tag (releases/latest) | yes | every release platform | `releases/latest/download/dun-manifest.json` (`release.ManifestURL`) |
 | beta | the newest rc tag, or the newest final when it is newer than every rc | yes, as a release | every release platform | `releases/download/beta-channel/dun-manifest.json` (`release.RCManifestURL`) |
-| unstable | every dev that passes CI | no | `UNSTABLE_TARGETS` (linux/amd64, darwin/arm64) | `releases/download/unstable/dun-unstable-manifest.json` (`release.UnstableManifestURL`) |
+| unstable | every dev that passes its smoke (ci.yml) | no | `UNSTABLE_TARGETS` (linux/amd64, darwin/arm64) | `releases/download/unstable/dun-unstable-manifest.json` (`release.UnstableManifestURL`) |
 
 (all under https://github.com/IodeSystems/dun/). A dev build is the newest
 tag plus a dev suffix, so it sorts above the tag it was built after and
@@ -2150,7 +2150,8 @@ compiled in (and a key_next endorsed before), the trusted comment `dun
 <version> manifest`, the product, sha256 and size. tools/sign-release-test.sh
 checks the upload rule with a fake gh.
 
-**unstable.** ci.yml's `unstable` job runs after `test` on a push to dev
+**unstable.** ci.yml's `unstable` job runs after `test` (on a push to dev,
+the smoke: docs/decisions.md "Three test tiers: smoke, CI, nightly") on a push to dev
 only (the self-hosted runner; its guard admits only a push of
 IodeSystems/dun, and the job's `if` says refs/heads/dev, so no pull
 request's code reaches it). It:

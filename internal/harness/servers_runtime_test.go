@@ -325,6 +325,9 @@ func TestFilterTools_EmptyDenyPassesAll(t *testing.T) {
 // not hold up the session past the grace: Start returns, and the failure
 // arrives later through OnServerStarted.
 func TestStart_AddedServerStartsInTheBackground(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits out its server's 5 s timeout: not in -short")
+	}
 	parallel(t)
 	dir := t.TempDir()
 	reported := make(chan error, 1)

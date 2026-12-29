@@ -475,3 +475,82 @@ s), internal/harness guardScanTimeout (3 s), propsTimeout,
 indexProbeTimeout, startsCloseWait and sessionSyncGrace (5 s), streamGrace
 (5 s), internal/oauth logoutLockWait (5 s), internal/dundpeer drainWait (5
 s). Make one a var set wide in a TestMain when a test fails on it.
+
+## Three tiers (2026-12-28)
+
+Carl: "I prefer a bit of smoke tests for commits, ci tests for releases,
+and periodic sim tests for ideas, coverage, perf and confirming."
+(docs/decisions.md "Three test tiers: smoke, CI, nightly".)
+
+| tier | when | what | where |
+|---|---|---|---|
+| smoke | each commit; each push to dev | `bin/pre-commit.sh`: gofmt; build, vet of the changed packages and `SMOKE=1 tools/test-changed.sh` side by side; the desk's tsc and `vitest related` | local; ci.yml on dev |
+| CI | a push to vX.Y.x or main, an rc tag, a PR, by hand | make test's three parts against the pins | ci.yml; `make tag` and release.yml need its pass |
+| nightly | 03:23 Pacific; by hand for one sim or walk | the suite `-count=1` with coverage, perf, two sims, e2e-systems | nightly.yml, `tools/nightly.sh` |
+
+**The smoke, before and after**, on one comment changed in
+internal/harness (`BASE=HEAD`, so the diff is that line alone, a new line
+each run so no test result is cached), same 24-core box, shared, under
+`bin/oom-pick-me`; loads are the 1-minute average at the start and end.
+Before: the gate at dev (bf3fd386, then 36556b28): build, vet ./..., make
+test-changed (22 packages: harness and every importer). After: this
+change.
+
+| run | load | wall (s) | what took it |
+|---|---|---:|---|
+| before | 194 -> 60 | 241 | acpgw 122.8, harness 113.9, cmd/dun 53.0, ragd 34.7, dund 32.9 (composition failed on that dev) |
+| before | 130 -> 130 | 339 | harness 147.9, acpgw 145.3, cmd/dun 52.8 |
+| after, build and vet one after another | 66 -> 166 | 148 | build 34, vet ./... 39, tests 74 |
+| after | 130 -> 123 | 139 | build 21, vet of harness 36, beside the tests: 139 (harness's test binary 20 s, its 4 shards 36-54 s) |
+
+The smoke of a harness change is harness's own test binary and its 1486
+tests: about 2 min at load 120, under a minute on a quiet box. Other
+changes, same box, load 92-112:
+
+| change | wall (s) | steps |
+|---|---:|---|
+| a comment in desk/src/address.ts | 60 | build, graphview and tools/ux -short: 27; tsc and vitest related (1155 tests in 122 files: address.ts is imported widely): 33 |
+| a docs line | 8 | build (cached) |
+
+**What -short skips**, and each package alone through tools/gotest.sh,
+`-count=1`, without and with -short (load 82-122; at this load the
+difference under 10 s is noise):
+
+| package | test skipped | why | full (s) | -short (s) |
+|---|---|---|---:|---:|
+| tools/graphview | TestBuild_WritesOnePage, TestAreas_EveryEdgeHasCodeBehindIt | the whole page's build; the code behind every edge (20-25 s each) | 50.9 | 8.3 |
+| tools/testlist | TestTestListDegradesWhenToolchainsMissing, TestTestListCoversNonGoCorpus, TestListingNameFormsSurviveAttestationParsing | `go test -list` of the module (12-50 s) | 64.4 | 2.1 |
+| cmd/dun | TestEngine_NamesItsSessionBeforeTheSlowPhases | waits out the start's slow phases (12 s) | 138.6 | 45.5 |
+| internal/harness | TestMode_InstanceSetterByOnScope, TestStart_AddedServerStartsInTheBackground | 27 server starts in series (9 s); a server's 5 s timeout | 56.9 | 78.1 |
+| internal/dund | TestDeleteEmpty_RacingPromptNeverDeletesAUsedSession | 40 rounds of a race (6.5 s) | 28.0 | 32.6 |
+| internal/acpgw | TestReleaseInstallOverAnOldDun | installs real 74 MB releases (3-8 s) | 60.0 | 64.0 |
+| internal/relay | TestInstallScript, TestSiteInstallScript | the install script end to end (3 s each) | 8.9 | 3.8 |
+
+Already skipped under -short before this: every real-browser test
+(acpgw's needBrowser), the dund adoption and cross-build tests (cmd/dun),
+the dunctl CLI tests (harness), internal/update's release file. cmd/dun's
+93 s difference is most of all the load and its test binary's link, not
+the one test. harness's is load: its time is its serial remainder (338
+serial tests, 81 s over 3 shards, of which 14 tests of 1 s or more make
+34 s); the marks take 9 s from it.
+
+**CI on dev** was the full make test-go, about 2 min on the runner's warm
+cache when most packages were cached (run 52451513144, 2026-12-29, load
+39-56; testbudget there listed 17 tests over 30 s at that load). It is
+now the smoke.
+
+**The nightly's perf numbers**: testbudget's report over the night's
+logs (`slowest.txt`, the 25 slowest), packages.tsv and tests.tsv for the
+next night's comparison, and startup.tsv: an engine against the ux stub
+(`dun -p --no-exec --no-rag --no-lsp`), its `<id>.timings.jsonl` read for
+the startup ledger's total and the first turn's (the message to its first
+model request). Three runs at load about 100: start 305-348 ms, the first
+request 79-87 ms after the message.
+
+**Found on the way:** uutils tee 0.10.0 (Ubuntu's coreutils) aborted in
+a gotest.sh shard ("2nd pipe should have enough spare"), which killed its
+go test with SIGPIPE (exit 141). testbudget copies the JSON now
+(`text -copy`), no tee. desk's src/plans/queue.test.tsx "reads the host
+again when the owner's turn moves or the person sends" failed once under
+load (6 reads, not 5) in the 1155-test vitest related run, and passed 3
+of 3 alone.

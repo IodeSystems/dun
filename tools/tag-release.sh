@@ -15,16 +15,20 @@
 #     After the tag, main is fast-forwarded to it when it is the newest
 #     release (git push origin SHA:main, refused if not a fast-forward); a
 #     patch to an older vN.x leaves main where it is.
-#   - ci.yml passed on the commit: waits for a run still going, refuses a
-#     failed one.
+#   - ci.yml's full suite passed on the commit: waits for a run still
+#     going, refuses a failed one. A push to dev runs only the smoke there
+#     (Carl 2026-12-28, docs/decisions.md "Three test tiers: smoke, CI,
+#     nightly"), so such a run never counts: only the others (the push to
+#     vX.Y.x, a run by hand) are full runs.
 # Then pushes the tag and starts release.yml, which builds the draft from
 # this commit (it checks ci again, runs no tests of its own, and starts each platform's build before the draft: tools/smoke-release.sh). Signing
 # and publishing are make release's.
 #
 # DRY_RUN=1 checks everything and prints the pushes, the tag and the
 # workflow start instead of doing them; with DRY_RUN=1 only, CI_STATUS=
-# success|failed|running|none stands in for ci.yml's runs (the tests in
-# tools/tag-release_test.sh; never honoured outside a dry run).
+# success|failed|running|none stands in for ci.yml's answer, and CI_RUNS=
+# for the runs GitHub lists, as JSON (the tests in tools/tag-release-test.sh;
+# never honoured outside a dry run).
 set -eu
 v=${1:?usage: tools/tag-release.sh vX.Y.Z-rc.N | vX.Y.Z}
 dry=${DRY_RUN:-}
@@ -62,12 +66,17 @@ else
 	echo "$final goes on $rc's commit $sha"
 fi
 
+# The full runs' state from ci.yml's runs on the commit (GitHub's
+# list-workflow-runs answer).
+full='[.workflow_runs[] | select((.event == "push" and .head_branch == "dev") | not) | {status, conclusion}] | (map(select(.conclusion == "success")) | length) as $ok | (map(select(.status != "completed")) | length) as $going | if $ok > 0 then "success" elif $going > 0 then "running" elif length > 0 then "failed" else "none" end'
 if [ -n "$dry" ] && [ -n "${CI_STATUS:-}" ]; then
 	ci() { echo "$CI_STATUS"; }
+elif [ -n "$dry" ] && [ -n "${CI_RUNS:-}" ]; then
+	ci() { printf %s "$CI_RUNS" | jq -r "$full"; }
 else
 	repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 	ci() {
-		gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha" --jq '[.workflow_runs[] | {status, conclusion}] | (map(select(.conclusion == "success")) | length) as $ok | (map(select(.status != "completed")) | length) as $going | if $ok > 0 then "success" elif $going > 0 then "running" elif length > 0 then "failed" else "none" end'
+		gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$sha" --jq "$full"
 	}
 fi
 echo "waiting for ci.yml on $sha…"
@@ -76,7 +85,7 @@ while :; do
 	case $st in
 	success) break ;;
 	failed) echo "ci.yml failed on $sha: fix on $branch, push, and tag the commit it passes on" >&2; exit 1 ;;
-	none) echo "ci.yml has no run on $sha (was $branch pushed?)" >&2; exit 1 ;;
+	none) echo "ci.yml has no full run on $sha (was $branch pushed? a push to dev runs only the smoke)" >&2; exit 1 ;;
 	esac
 	[ -z "$dry" ] || { echo "dry run: ci.yml is $st on $sha" >&2; exit 1; }
 	sleep 20

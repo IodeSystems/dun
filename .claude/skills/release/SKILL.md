@@ -13,7 +13,7 @@ Dependencies release first, then dun. Each has its own repo and owner session. P
 
 Supersedes 2026-11-09 (main the development line, no dev). Why: docs/decisions.md "Branches: dev, vN.x release branches, RC tags".
 
-- **`dev`**: all work lands here (builders, aw4, the lead's merges); aw4 never pushes main. ci.yml tests every push; a passing dev is the unstable channel's newest. The beta channel is the rcs: `make release` of an rc, or of a final newer than every rc, also uploads the signed manifest to the rolling `beta-channel` prerelease (docs/relay.md "Channels").
+- **`dev`**: all work lands here (builders, aw4, the lead's merges); aw4 never pushes main. ci.yml runs the smoke on every push (`bin/pre-commit.sh`), and nightly.yml the full suite on dev's HEAD each night; a dev whose smoke passed is the unstable channel's newest (docs/decisions.md "Three test tiers: smoke, CI, nightly"). The beta channel is the rcs: `make release` of an rc, or of a final newer than every rc, also uploads the signed manifest to the rolling `beta-channel` prerelease (docs/relay.md "Channels").
 - **Topic branches**: one short-lived branch per piece, named for the work (`ragcore`, `fix-dead-server`), never for a stage. Merged into dev or deleted; delete a merged branch and its worktree.
 - **`vX.Y.x`**: the release branch, cut from dev. Rcs `vX.Y.Z-rc.N` are tagged there as GitHub prereleases (installable from their tag, never "latest", so no release client reads them). Fixes go here and merge back into dev at once.
 - **Final `vX.Y.Z`**: on the commit of the rc Carl accepted after testing; `main` fast-forwards to it. main is the latest release, never a development line; nothing else is pushed to it.
@@ -69,7 +69,7 @@ State the order, and that nothing is tagged without Carl's OK. Wait for every an
    - dun's notes on the tool's surface if it changed (e.g. node_query notes in `internal/harness/mcp.go` for poly-lsp-mcp).
 3. **dun.** Commit all pins as `chore(release): …`. Then:
    - `GOWORK=off go build ./... && GOWORK=off go vet ./...`;
-   - `make test-changed`, `make test-pinned`, `go test ./release/`. Check exit codes; never pipe a test run through `tail`. The full suite is CI's, on the release branch's commit; `make test` locally only for a wide change;
+   - `bin/pre-commit.sh` (the smoke), `make test-changed`, `make test-pinned`, `go test ./release/`. Check exit codes; never pipe a test run through `tail`. The full suite is CI's, on the release branch's commit (and the nightly's on dev); `make test` locally only for a wide change;
    - release.yml starts every platform's build before the draft (`tools/smoke-release.sh`, step 5.6); run it here on a `make dist` of this machine's platform: `tools/smoke-release.sh dist/vX.Y.Z linux_amd64 vX.Y.Z`;
    - optional smoke: a few Terminal-Bench tasks on a build of the pinned set (`examples/harbor`), within Carl's budget.
 
@@ -88,24 +88,24 @@ Each step that tags or pushes is Carl's call in this conversation; an rc's "go" 
    git checkout v0.26.x
    ```
 
-   Refuses if `v0.26.x` exists here or on origin. ci.yml runs on the push.
-3. **Rc: CI clean, then tag, then release from CI's commit** (Carl 2026-12-11). On `v0.26.x`, once ci.yml passed on HEAD:
+   Refuses if `v0.26.x` exists here or on origin. ci.yml runs the full suite on the push (a dev push runs only the smoke). Read the night's nightly.yml run on that commit first: its failures and regressions are what the rc would ship.
+3. **Rc: CI clean, then tag, then release from CI's commit** (Carl 2026-12-11). On `v0.26.x`, once ci.yml's full run passed on HEAD:
 
    ```sh
    make tag VERSION=v0.26.0-rc.1
    ```
 
-   Refuses unless: HEAD on `v0.26.x` and pushed there; tree clean; tag new; `v0.26.0` not tagged; ci.yml passed on the commit (waits for a running one). Then pushes the tag and starts release.yml, which drafts a **prerelease** from that commit (no tests of its own; refuses a commit ci.yml has not passed; no draft unless every platform's build starts, step 6). `make release VERSION=v0.26.0-rc.1` (step 6) publishes it `--prerelease --latest=false`: installable from `https://github.com/IodeSystems/dun/releases/download/v0.26.0-rc.1/…`, never read by a release client (releases/latest).
+   Refuses unless: HEAD on `v0.26.x` and pushed there; tree clean; tag new; `v0.26.0` not tagged; ci.yml's full suite passed on the commit (waits for a running one; a dev push's smoke run never counts). Then pushes the tag and starts release.yml, which drafts a **prerelease** from that commit (no tests of its own; refuses a commit ci.yml's full suite has not passed; no draft unless every platform's build starts, step 6). `make release VERSION=v0.26.0-rc.1` (step 6) publishes it `--prerelease --latest=false`: installable from `https://github.com/IodeSystems/dun/releases/download/v0.26.0-rc.1/…`, never read by a release client (releases/latest).
 4. **Harden.** A fix goes on the release branch and into dev at once:
 
    ```sh
    git checkout v0.26.x && git merge --no-ff <fix-branch>   # or commit there
-   git push origin v0.26.x                                  # ci.yml runs
+   git push origin v0.26.x                                  # ci.yml runs the full suite
    git checkout dev && git pull --ff-only && git merge --no-ff v0.26.x && git push origin dev
    make tag VERSION=v0.26.0-rc.2                            # on v0.26.x, after ci passes
    ```
 
-   Every fix after an rc means a new rc; the final goes only on an rc's commit. Locally `make test-changed BASE=origin/v0.26.x` is enough: the full suite's authority is CI's run on the tagged commit.
+   Every fix after an rc means a new rc; the final goes only on an rc's commit. Locally the smoke (`BASE=origin/v0.26.x bin/pre-commit.sh`) and `make test-changed BASE=origin/v0.26.x` are enough: the full suite's authority is CI's run on the tagged commit.
 5. **Final, when Carl accepts an rc after testing.** HEAD at that rc's commit:
 
    ```sh
@@ -113,7 +113,7 @@ Each step that tags or pushes is Carl's call in this conversation; an rc's "go" 
    make tag VERSION=v0.26.0
    ```
 
-   Refuses unless the commit carries a `v0.26.0-rc.N` tag and ci.yml passed on it. For the newest final it refuses before tagging if origin/main is not an ancestor; then pushes the tag, fast-forwards main (`git push origin <sha>:refs/heads/main`, no force), starts release.yml. A patch to an older line (v0.25.1 after v0.26.0) leaves main alone.
+   Refuses unless the commit carries a `v0.26.0-rc.N` tag and ci.yml's full suite passed on it. For the newest final it refuses before tagging if origin/main is not an ancestor; then pushes the tag, fast-forwards main (`git push origin <sha>:refs/heads/main`, no force), starts release.yml. A patch to an older line (v0.25.1 after v0.26.0) leaves main alone.
 6. **Stage, sign, publish.** release.yml builds the DRAFT from the tagged commit (`make dist`: dun and dun-acp per platform, with the desk), unsigned manifest; clients never see drafts. Before the draft, each platform's archives start on a runner of that platform (linux amd64 and arm64, darwin arm64 and amd64): `tools/smoke-release.sh` runs `--version`, `dun dund wake --help` (names `--start`), `trust --help`, and `dun-acp serve --hostless` on loopback in a temp home until `/healthz` and the desk answer, then stops it. A failure names the platform and step, and no draft is made: fix on the release branch, new rc. `make stage VERSION=…` does the same build and upload here (gh, go, git, pnpm; tag pushed and on HEAD; clean tree).
    **Carl approves signing and publishing.** `make release VERSION=…` checks the draft against the tag (versions, each archive's sha256 and size, tool pins, key_next), has the manifest signed, checks the signature as a client does, and publishes: an rc as prerelease, never latest; a final as latest when it is the newest final. The key is in 1Password, never on this machine; dun's `.env.local` stores a websign proposer token (`websign enroll`), and the request shows on websign's home page (https://websign.iodesystems.com).
    When Carl says publish: run `YES=1 make release VERSION=…` in the background, give him the version and the manifest sha256 it prints. He opens the page, 1Password fills dun's key, his browser signs. YES=1 because his signing IS the yes; never sign any other way on his behalf. Report the release URL once published.

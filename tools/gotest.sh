@@ -30,6 +30,12 @@
 # report names the load average at the start and the end: an over on a busy
 # box is read against it (Carl, 2026-12-26: "we need to be reasonable about
 # loaded systems").
+#
+# For the nightly run (tools/nightly.sh): GOTEST_JSON_DIR=DIR keeps each
+# part's -json log in DIR (N.json, N.json.status) for its perf report;
+# GOTEST_COVER=DIR gives each part -coverprofile=DIR/N.out (a sharded
+# package's shards cover its blocks in several files: tools/nightly.sh
+# merges them).
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -62,24 +68,33 @@ if [ -n "$budget" ]; then
 	trap 'rm -rf "$tmp"' EXIT
 	go build -o "$tmp/testbudget" ./tools/testbudget || exit 1
 fi
+# The JSON logs' dir: the temp dir, or GOTEST_JSON_DIR (kept).
+logs=${tmp:-}
+if [ -n "$budget" ] && [ -n "${GOTEST_JSON_DIR:-}" ]; then
+	mkdir -p "$GOTEST_JSON_DIR" && logs=$GOTEST_JSON_DIR
+fi
+[ -z "${GOTEST_COVER:-}" ] || mkdir -p "$GOTEST_COVER"
 part=0
 pids=()
 
 # gotest ARGS...: one go test in the background, its pid in pids. With the
 # budget it runs with -json: the JSON is kept for the report and shown as
-# go test's usual text, and its exit status kept beside it.
+# go test's usual text, and its exit status kept beside it. testbudget
+# copies the JSON, not tee: uutils tee aborted mid-run (testbudget's
+# textCopy says why).
 gotest() {
+	part=$((part + 1))
+	[ -z "${GOTEST_COVER:-}" ] || set -- -coverprofile="$GOTEST_COVER/$part.out" "$@"
 	if [ -z "$budget" ]; then
 		go test "$@" &
 		pids+=($!)
 		return
 	fi
-	part=$((part + 1))
-	local j="$tmp/$part.json"
+	local j="$logs/$part.json"
 	{
 		go test -json "$@" 2>&1
 		echo $? >"$j.status"
-	} | tee "$j" | "$tmp/testbudget" text &
+	} | "$tmp/testbudget" text -copy "$j" &
 	pids+=($!)
 }
 
@@ -90,14 +105,14 @@ finish() {
 		wait "$pid" || status=1
 	done
 	if [ -n "$budget" ]; then
-		for f in "$tmp"/*.json.status; do
+		for f in "$logs"/*.json.status; do
 			[ "$(cat "$f")" = 0 ] || status=1
 		done
 		# Report-only unless GOTEST_BUDGET_STRICT=1: CI shares its box with
 		# the builders, and at load ~50 three tests passed 30s on two runs in
 		# a row with no slowdown of their own (2026-12-23); a wall-time gate
 		# there fails for the box's load, not the test's.
-		if ! "$tmp/testbudget" report -budget "$budget" -allow tools/testbudget/allow.txt -load-start "$load_start" "$tmp"/*.json; then
+		if ! "$tmp/testbudget" report -budget "$budget" -allow tools/testbudget/allow.txt -load-start "$load_start" "$logs"/*.json; then
 			[ "${GOTEST_BUDGET_STRICT:-}" != 1 ] || status=1
 		fi
 	fi

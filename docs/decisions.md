@@ -14070,3 +14070,57 @@ the spawn. dund trusted the engine's word that the person typed a spawn.
 - Deleted: the engine's `spawnBox`, plansvc's `InheritedFlags`,
   `OwnerArgs`, `CopyFlag`, `FlagOf`, dund's `copyFlag` and
   `takesValueFlag`.
+
+## Three test tiers: smoke, CI, nightly (Carl 2026-12-28)
+
+Carl: "I prefer a bit of smoke tests for commits, ci tests for releases,
+and periodic sim tests for ideas, coverage, perf and confirming." It
+supersedes the practice since 2026-12-11 ("Branches" above; test-times.md
+"make test side by side"): `make test-changed` as the local gate, and
+ci.yml's full suite on every push to dev, watched to green before the
+next push. The times: test-times.md "Three tiers".
+
+- **Smoke, for a commit.** `bin/pre-commit.sh`: gofmt, build, vet, then
+  `SMOKE=1 tools/test-changed.sh`: the packages a file changed in (not
+  their importers) under `-short`, through tools/gotest.sh (its shards and
+  report); statelint, fmtcheck, testlint and composition on any Go
+  change; graphview and tools/ux on a desk/, docs/graphs/ or ux/ change;
+  the tests the change adds or edits once more without `-short`. The
+  desk: `tsc -b` and `vitest related` on the changed sources. A budget of
+  2 min (`SMOKE_BUDGET`), reported with each step's time and the load,
+  never enforced. ci.yml runs the same script on a push to dev
+  (`BASE` = the push's previous commit). The importers and the
+  `-count=5` flake hunt are `make test-changed`'s and the nightly's.
+- **`-short` skips what is slow by design**, with why on the skip: a
+  whole-module listing, the graph page's build, a real release install, a
+  wait out a real timeout. Each package keeps fast tests. The list:
+  test-times.md "Three tiers".
+- **CI, for a release.** ci.yml's full suite (make test's three parts,
+  against the pins) runs on a push to `vX.Y.x` and main, on an rc tag (on
+  GitHub's runners: a second run on a clean machine), on a pull request,
+  and by hand. One workflow, so the unstable job's run numbers, which
+  name its builds, keep counting. `make tag` and release.yml count only a
+  full run: one that is not a push to dev. Never tag a commit the full
+  suite has not passed.
+- **Nightly, on dev.** nightly.yml at 03:23 Pacific, dev's quietest hour
+  by its commits: the full suite with `-count=1` and coverage (a table
+  per package), perf (testbudget's slowest list, the engine's start and
+  first model request against the ux stub), two owner sims on corrallm's
+  coding lane (skipped when the lane is not ready; nothing loads a model),
+  e2e-systems. Thresholds, a failure and an issue: a test over the 30 s
+  budget not allowlisted; a package past 2x and +30 s of last night's;
+  the start or the first request over 1000 ms. By hand: one named sim or
+  walk.
+- **The issue is a file, not a call.** aw4 runs from a person's home and
+  the runner has none: a failing night fails its run and leaves issue.md
+  in the artifact and the summary on the run's page; `tools/nightly.sh
+  file RUN_ID` files it from a machine with aw4.
+- **Accepted:** a bug in an importer of a changed package, or in a test
+  `-short` skips, reaches dev and is met that night, not at the commit.
+  The unstable channel follows the smoke: an unsigned prerelease no
+  release client reads, behind check-accepts.
+- **Not yet running:** GitHub starts a schedule, and offers a dispatch,
+  only for a file on the default branch (main), so nightly.yml, and
+  ci.yml's run by hand, start once a final release carries them to main. The runner's guard admits pushes only: it must
+  admit IodeSystems/dun's schedule and workflow_dispatch runs. Both are
+  the owner's to change.

@@ -97,6 +97,9 @@ func TestMode_NoShellOnlyRefusals(t *testing.T) {
 // D3 in the setter: on at global takes every instance; on at project or
 // session refuses shared with a reason, and takes session and agent.
 func TestMode_InstanceSetterByOnScope(t *testing.T) {
+	if testing.Short() {
+		t.Skip("27 server starts one after another (about 9 s, serial): not in -short")
+	}
 	ts := fakeMCPTools(t, "ping")
 	for _, onAt := range []string{mcpserver.ScopeGlobal, mcpserver.ScopeProject, mcpserver.ScopeSession} {
 		for _, inst := range []string{mcpserver.InstanceShared, mcpserver.InstanceSession, mcpserver.InstanceAgent} {
