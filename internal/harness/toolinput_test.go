@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestParseExecArgs(t *testing.T) {
@@ -155,5 +156,45 @@ func TestPlanEdit_ToleratesWhitespaceDifferences(t *testing.T) {
 		t.Fatal("ambiguous: wanted an error")
 	} else if !strings.Contains(err.Error(), "2 times") {
 		t.Errorf("ambiguous: hint names the count: %v", err)
+	}
+}
+
+// In the chat with the person (i_1mamp6xxjcpt8bdsy8h63n, sim S19: a
+// deploy run with timeout 300 kept the chat silent 2.5 minutes), a
+// model-set timeout is capped at execGraceChat, and bash says to run long
+// work as a job. A step's child, whose spawner waits on its report, and a
+// --non-interactive run, where no one waits on the turn, keep execGraceMax.
+func Test_BashInTheChatCapsTheForegroundWait(t *testing.T) {
+	parallel(t)
+	bash := func(h *Harness) string {
+		h.rebuild()
+		for _, d := range h.Session.Tools {
+			if d.Function.Name == toolBash {
+				return d.Function.Description
+			}
+		}
+		t.Fatal("no bash")
+		return ""
+	}
+	h, _ := harness(t, func(c *Config) { c.NonInteractive = false })
+	if g := h.execGraceMax(); g != execGraceChat || g > time.Minute {
+		t.Fatalf("the chat's cap: %s", g)
+	}
+	if d := bash(h); !strings.Contains(d, "at most 60)") || !strings.Contains(d, "run long work (a deploy, a full test run) as a job from the start (timeout 0)") {
+		t.Fatalf("the chat's bash: %s", d)
+	}
+	kid, _ := harness(t, func(c *Config) {
+		c.NonInteractive, c.StepOf, c.NoPlanAdvance = false, "20261228-100000#1", true
+		c.SessionFile = filepath.Join(t.TempDir(), "kid.jsonl")
+	})
+	if g := kid.execGraceMax(); g != execGraceMax {
+		t.Fatalf("a step's child's cap: %s", g)
+	}
+	if d := bash(kid); strings.Contains(d, "The person waits on your turn") || !strings.Contains(d, "at most 300)") {
+		t.Fatalf("a step's child's bash: %s", d)
+	}
+	alone, _ := harness(t, func(c *Config) { c.SessionFile = filepath.Join(t.TempDir(), "alone.jsonl") })
+	if g := alone.execGraceMax(); g != execGraceMax {
+		t.Fatalf("a --non-interactive run's cap: %s", g)
 	}
 }

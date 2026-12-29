@@ -49,10 +49,11 @@ func (h *Harness) execGraceMax() time.Duration {
 	return execGraceMax
 }
 
-// inChat: h is the root of a chat with the person, who waits on its
-// turns: not a sub-agent, a --non-interactive run or an MCP worker.
+// inChat: h is a chat with the person, who waits on its turns: not a
+// step's child (its spawner waits on its report), a --non-interactive run
+// or an MCP worker.
 func (h *Harness) inChat() bool {
-	return h != nil && !h.isChild() && !h.cfg.NonInteractive && !h.cfg.Worker
+	return h != nil && !h.isChild() && h.cfg.StepOf == "" && !h.cfg.NonInteractive && !h.cfg.Worker
 }
 
 func (h *Harness) stillEvery() time.Duration {

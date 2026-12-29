@@ -105,6 +105,24 @@ A review's discussion keeps its host's read-only workspace by reading
 its spawner's session-scope paths after its own (fileadd.go
 sessionChain), not by an in-process parent.
 
+### 6e's lost coverage, restored (2026-12-29)
+
+6e removed four tests whose root-session assertions needed an
+in-process child. Each came back without one:
+
+- Test_BashLsMonitor (ls_test.go): the root's ls, monitor, match,
+  mute and end. Another session's engine (a spawned child's) lists no
+  job of the root's and kills none.
+- TestMCP_Scope (mcpctl_test.go): the model's token refused, the
+  person's token file, the switch and its notice. A spawned child whose
+  grant names no server is refused the enable, the person's token too.
+- Test_BashInTheChatCapsTheForegroundWait (toolinput_test.go): the
+  chat's 60 s cap and bash's words; `--non-interactive` keeps 5 min. A
+  step's child (`--step-of`) keeps 5 min again: its spawner waits on its
+  report, no person on its turn (inChat; lost in 6d).
+- TestSession_ShowParentSessions (sessionctl_test.go): the root's show,
+  "No parent", `dunctl sessions`. A spawned child's parent: 6f.
+
 ## MCP per child, measured
 
 The question: which server is the review's ~12 MB per spawned child with

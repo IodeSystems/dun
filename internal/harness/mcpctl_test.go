@@ -459,6 +459,69 @@ func TestMCP_RedactStartError(t *testing.T) {
 	}
 }
 
+// mcp.scope on the session socket: the session's own switch, which mcp.*
+// then honors and the model is told of. A spawned child whose grant names
+// no such server is refused, the person's token too.
+func TestMCP_Scope(t *testing.T) {
+	parallel(t)
+	h, _ := mcpxHarness(t)
+	tok := h.control.token
+	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e != nil {
+		t.Fatal(e)
+	}
+	// The model's token (bash's DUN_SESSION_TOKEN) does not change the
+	// servers: under --docker an add would start a command on the host.
+	spec, _ := json.Marshal(mcpserver.Spec{Command: "sh", Args: []string{"-c", "true"}})
+	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeAdd, Server: "x", Spec: spec}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
+		t.Fatalf("model token add: %+v", e)
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeDisable, Server: "fake"}, nil); e == nil || e.Code != protocol.CodeNotAllowed {
+		t.Fatalf("model token disable: %+v", e)
+	}
+	// The person's token, from its 0600 file under $DUN_HOME/run.
+	person, err := ctl.ReadPersonToken(h.SessionID(), DunHome())
+	if err != nil || person == "" || person == tok {
+		t.Fatalf("person token %q: %v", person, err)
+	}
+	if st, err := os.Stat(ctl.PersonTokenPath(h.SessionID(), DunHome())); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("person token file: %v %v", st, err)
+	}
+	var res protocol.ScopeResult
+	if e := mcpxCtl(t, h, person, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeDisable, Server: "fake"}, &res); e != nil || res.Message != "fake: session off" {
+		t.Fatalf("scope: %+v %+v", res, e)
+	}
+	if e := mcpxCtl(t, h, tok, protocol.MethodTools, protocol.ToolsParams{Server: "fake"}, nil); e == nil || e.Code != protocol.CodeToolOff {
+		t.Errorf("tools after disable: %+v", e)
+	}
+	wait(t, "the change notice", func() bool { return strings.Contains(queuedText(h), "MCP servers changed:") })
+	if e := mcpxCtl(t, h, person, protocol.MethodScope, protocol.ScopeParams{Op: "bogus", Server: "fake"}, nil); e == nil || e.Code != protocol.CodeBadRequest {
+		t.Errorf("bad op: %+v", e)
+	}
+	// A spawned child whose grant names no server (dund's --mcp-servers).
+	child, _ := mcpxHarness(t, func(c *Config) {
+		c.MCPServers = []string{}
+		c.SessionFile = filepath.Join(t.TempDir(), "child.jsonl")
+	})
+	childPerson, err := ctl.ReadPersonToken(child.SessionID(), DunHome())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := mcpxCtl(t, child, childPerson, protocol.MethodScope, protocol.ScopeParams{Op: protocol.ScopeEnable, Server: "fake"}, nil); e == nil ||
+		e.Code != protocol.CodeNotAllowed || !strings.Contains(e.Message, "not in this session's grant") {
+		t.Errorf("child: %+v", e)
+	}
+	// Neither bash's env (the root's, the child's) has a person token.
+	for _, x := range []*Harness{h, child} {
+		if env := strings.Join(execEnv(x), "\n"); strings.Contains(env, person) || strings.Contains(env, childPerson) {
+			t.Errorf("a person token is in an exec env:\n%s", env)
+		}
+	}
+	h.Close()
+	if _, err := os.Stat(ctl.PersonTokenPath(h.SessionID(), DunHome())); !os.IsNotExist(err) {
+		t.Errorf("person token file after close: %v", err)
+	}
+}
+
 // execEnv is the env h's exec backend gives a command.
 func execEnv(h *Harness) []string {
 	switch b := h.cfg.Exec.(type) {
