@@ -17,15 +17,32 @@
 // the old routes. The desk remembers it until that host's version
 // changes (hostVersions, from /hosts), and gql throws NoAPI for that host
 // without asking.
+//
+// An older /api/ (docs/dun-acp.md "The desk against an older host"): an
+// answer whose every error says the host's schema lacks what the document
+// asks ("Cannot query field "check" on type "dun_SelfStatus"") is sent
+// again, once, as the op's older document (older.ts: the document without
+// gql/skew.ts OPTIONAL's fields). With none, or refused again, the call
+// throws Lacks, a NoAPI, so orOld takes the op's old route. The desk
+// remembers which it took per host until the host's version changes.
 
 import { hostPath } from "../hosts";
 import { gwFetch } from "../net";
 import type { TypedDocumentString } from "./graphql";
+import { OLDER } from "./older";
 
 /** The path to the host has no /api/: use the old routes. */
 export class NoAPI extends Error {
   constructor(host: string) {
     super(`${host} has no /api/ (an older host or gateway on the path)`);
+  }
+}
+
+/** The host's /api/ lacks what the op asks, and its older document too: use the op's old route. */
+export class Lacks extends NoAPI {
+  constructor(host: string, op: string, why: string) {
+    super(host);
+    this.message = `${host}'s /api/ lacks what ${op} asks (an older host): ${why}`;
   }
 }
 
@@ -55,6 +72,17 @@ const absent = new Map<string, string>();
 /** host → its version as /hosts last said. */
 const versions = new Map<string, string>();
 const queued = new Map<string, Call[]>();
+/** host → the version it was at and, per op name, what its /api/ took: the older document, or neither (Lacks). */
+const lacking = new Map<string, { version: string; ops: Map<string, "older" | "none"> }>();
+
+/** graphql-go's words when the schema lacks what a document asks: a field, a type, an argument, an op type. */
+const OLDER_SCHEMA = [/^Cannot query field "/, /^Unknown type "/, /^Unknown argument "/, /^Schema is not configured for /];
+
+/** An answer refused because the host's schema is older: errors, no data, and each error one of OLDER_SCHEMA. */
+class OlderSchema extends Error {}
+
+/** The op's name: what follows query, mutation or subscription. */
+const opName = (query: string) => /^\s*(?:query|mutation|subscription)\s+(\w+)/.exec(query)?.[1] ?? "";
 
 /** Whether the desk knows the path to host has no /api/ (a 404, at the host's version now). */
 export function apiAbsent(host: string): boolean {
@@ -77,18 +105,53 @@ export function hostVersions(rows: { name: string; version?: string }[]) {
     if (!version) continue;
     versions.set(name, version);
     if (absent.has(name) && absent.get(name) !== version) absent.delete(name);
+    if (lacking.get(name)?.version !== version) lacking.delete(name);
   }
 }
 
 /**
  * Sends doc with vars to host; resolves with its data. Throws NoAPI when
- * the path to host has no /api/, GqlError for the host's error, and the
- * fetch's error when it is not reached.
+ * the path to host has no /api/, Lacks (a NoAPI) when the host's /api/
+ * lacks what the op asks and what its older document asks, GqlError for
+ * the host's error, and the fetch's error when it is not reached.
  */
-export function gql<R, V>(host: string, doc: TypedDocumentString<R, V>, vars: V, opts: { alone?: boolean; signal?: AbortSignal } = {}): Promise<R> {
-  if (absent.has(host)) return Promise.reject(new NoAPI(host));
-  return new Promise<R>((ok, fail) => {
-    const c: Call = { query: doc.toString(), variables: vars ?? {}, ok, fail, signal: opts.signal };
+export async function gql<R, V>(host: string, doc: TypedDocumentString<R, V>, vars: V, opts: { alone?: boolean; signal?: AbortSignal } = {}): Promise<R> {
+  if (absent.has(host)) throw new NoAPI(host);
+  const query = doc.toString();
+  const op = opName(query);
+  const older = OLDER[op];
+  const took = lacking.get(host)?.ops.get(op);
+  const remember = (t: "older" | "none") => {
+    let l = lacking.get(host);
+    if (!l) lacking.set(host, (l = { version: versions.get(host) ?? "", ops: new Map() }));
+    l.ops.set(op, t);
+  };
+  if (took === "none") throw new Lacks(host, op, "remembered");
+  const first = took === "older" ? older : query;
+  try {
+    return (await call(host, first, vars, opts)) as R;
+  } catch (e) {
+    if (!(e instanceof OlderSchema)) throw e;
+    if (first === older || !older) {
+      remember("none");
+      throw new Lacks(host, op, e.message);
+    }
+  }
+  try {
+    const d = (await call(host, older, vars, opts)) as R;
+    remember("older");
+    return d;
+  } catch (e) {
+    if (!(e instanceof OlderSchema)) throw e;
+    remember("none");
+    throw new Lacks(host, op, e.message);
+  }
+}
+
+/** One document to host, coalesced with the tick's others unless alone. */
+function call(host: string, query: string, vars: unknown, opts: { alone?: boolean; signal?: AbortSignal }): Promise<unknown> {
+  return new Promise((ok, fail) => {
+    const c: Call = { query, variables: vars ?? {}, ok, fail, signal: opts.signal };
     if (opts.alone || opts.signal) {
       void send(host, [c], false);
       return;
@@ -136,8 +199,10 @@ async function send(host: string, calls: Call[], batch: boolean) {
   }
   calls.forEach((c, i) => {
     const a = answers[i];
-    const err = a?.errors?.[0];
-    if (err) c.fail(new GqlError(String(err.message ?? "error"), typeof err.extensions?.status === "number" ? err.extensions.status : undefined));
+    const errs: any[] = Array.isArray(a?.errors) ? a.errors : [];
+    const err = errs[0];
+    if (err && a?.data == null && errs.every((x) => OLDER_SCHEMA.some((re) => re.test(String(x?.message ?? ""))))) c.fail(new OlderSchema(errs.map((x) => String(x.message)).join("; ")));
+    else if (err) c.fail(new GqlError(String(err.message ?? "error"), typeof err.extensions?.status === "number" ? err.extensions.status : undefined));
     else if (a?.data == null) c.fail(new GqlError("the answer has no data"));
     else c.ok(a.data);
   });
@@ -190,6 +255,7 @@ export function routeShape<T>(v: unknown, longs: readonly string[]): T {
 /** A test's: forgets what the desk learned of the hosts' paths. */
 export function resetGql() {
   absent.clear();
+  lacking.clear();
   versions.clear();
   queued.clear();
 }

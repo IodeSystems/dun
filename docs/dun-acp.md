@@ -8892,6 +8892,59 @@ internal/acpgw/api.go.
   gql/gen.test.ts (the documents are current), model/changes.test.tsx
   (the model read on each path).
 
+### The desk against an older host (as built)
+
+Carl 2026-12-29: "Couldn't read updates: Cannot query field "check" on
+type "dun_SelfStatus"". 0ab47638 added `self { check }` to the Updates
+document; a host's dun-acp from before it refused the whole query, so
+its Updates screen, the one that updates it, failed. Decisions: "An
+older host's /api/: older documents, and a guard".
+
+- **What a host's /api/ refuses.** graphql-go validates a document before
+  it runs any of it: one field the schema lacks refuses the op, with no
+  data. A host's schema is its dun-acp's build.
+- **The older document** (desk/src/gql/older.ts, generated): each op
+  without the fields `gql/skew.ts` `OPTIONAL` lists, but for the op's own
+  path (`dun`, `v1`, the op's field). gen.test.ts makes it with graphql.ts;
+  the same command rewrites both.
+- **The client retries once** (client.ts `gql`). An answer with no data
+  whose every error is graphql-go's word for a schema that lacks something
+  (`Cannot query field`, `Unknown type`, `Unknown argument`, `Schema is not
+  configured for`) is sent again as the op's older document. No older
+  document, or that refused too: `Lacks`, a `NoAPI`, so `orOld` takes the
+  op's old route; the host's other ops still go to /api/. Which one the host
+  took is remembered per op until `/hosts` gives the host another version.
+  Any other error is the call's, not sent again.
+- **What the desk shows without a field** is `OPTIONAL`'s value. Updates
+  without `check`: dun-acp's line without its check, no Roll back;
+  Update dun-acp works (UpdateSelf's older document, or `POST
+  /updates/self`).
+- **Subscriptions** take no older document: a stream that fails leaves the
+  desk on ACP's pushes (model/live.ts).
+- **The guard** (desk/src/gql/skew.test.ts): every desk document against
+  each `internal/acpgw/api.graphql` from `PIN` to now: `PIN`'s, each
+  commit's since that changed it (`git rev-list PIN..HEAD -- <file>`,
+  `git show`; no network; a shallow clone fails), and the working tree's.
+  Against each, an op is valid as it is, or its older document is, or the
+  schema lacks the op's own field (its old route). A field some schema
+  lacks and `OPTIONAL` does not list fails, naming the commit; an entry no
+  document selects, or that every schema has, fails as stale.
+- **The pin.** `PIN` is bde95865, the first commit with /api/: unstable
+  builds from it on are in the field. No release has /api/ (v0.25.0,
+  v0.26.0-rc.1, rc.2 predate it); a host on one answers /api/ with 404 and
+  takes the old routes. Once the oldest release the desk serves (the last
+  released minor's .0) has api.graphql, `PIN` becomes that tag; the stale
+  check then names each entry to drop.
+- **Not checked:** an input field a newer desk sends that an older input
+  type lacks. The desk sends only what it sets (undefined is left out of the
+  JSON).
+- **Tests:** gql/skew.test.ts (the guard), gql/gen.test.ts (older.ts is
+  current), gql/client.test.ts (the older document once, remembered per
+  version; Lacks to the old route; another error not retried),
+  tiles/updatesolder.test.tsx (a host that refuses `check`: Updates reads,
+  Update dun-acp is enabled and sends the older UpdateSelf, no check line, no
+  Roll back).
+
 ## The subscriptions (as built)
 
 docs/notes/api-stack.md increment d, 2026-12-27; decisions.md "The

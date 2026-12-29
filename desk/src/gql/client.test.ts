@@ -1,11 +1,13 @@
 // The desk's gat client (gql/client.ts): the calls of one tick to one host
 // go in one POST, gat's JSON-array batch; a call marked alone goes by
 // itself; a 404 or 405 means the old routes until the host's version changes; a
-// field's error is the call's.
+// field's error is the call's; an older /api/ gets the op's older document,
+// else the old route.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiAbsent, GqlError, gql, hostVersions, NoAPI, resetGql } from "./client";
-import { ModelDocument } from "./graphql";
+import { apiAbsent, GqlError, gql, hostVersions, Lacks, NoAPI, orOld, resetGql } from "./client";
+import { ModelDocument, UsageSpendDocument } from "./graphql";
+import { OLDER } from "./older";
 
 interface Post {
   url: string;
@@ -101,5 +103,47 @@ describe("the path decides", () => {
     const e = await gql("hz", ModelDocument, {}).catch((x) => x);
     expect(e instanceof GqlError && e.status === 502 && e.message).toBe("host hz is unreachable: timed out");
     expect(apiAbsent("hz")).toBe(false);
+  });
+});
+
+describe("an older /api/", () => {
+  const lacks = (field: string, type: string) => json({ errors: [{ message: `Cannot query field "${field}" on type "${type}".` }] });
+
+  it("refusing a field it lacks gets the op's older document, once; the host's version remembers it", async () => {
+    hostVersions([{ name: "mac", version: "v0.26.0-rc.2.dev.660" }]);
+    answer = (p) => (p.body.query.includes("sidebar") ? lacks("sidebar", "dun_ModelAnswer") : echo(p));
+    await expect(gql("mac", ModelDocument, { epoch: "e" })).resolves.toEqual(model("e"));
+    expect(posts.map((p) => p.body.query)).toEqual([ModelDocument.toString(), OLDER.Model]);
+    expect(OLDER.Model).not.toContain("sidebar");
+    await gql("mac", ModelDocument, { epoch: "f" });
+    expect(posts.map((p) => p.body.query).slice(2)).toEqual([OLDER.Model]); // remembered
+    hostVersions([{ name: "mac", version: "v0.27.0" }]);
+    answer = echo;
+    await gql("mac", ModelDocument, { epoch: "g" });
+    expect(posts.at(-1)!.body.query).toBe(ModelDocument.toString()); // a new version is asked again
+  });
+
+  it("lacking the op itself (no older document) is Lacks, a NoAPI: orOld takes the old route, and the host is not asked again", async () => {
+    answer = () => lacks("usageSpend", "DunV1QueryNamespace");
+    expect(OLDER.UsageSpend).toBeUndefined();
+    const old = vi.fn(async () => "route");
+    await expect(orOld<unknown>("mac", () => gql("mac", UsageSpendDocument, {}), old)).resolves.toBe("route");
+    const e = await gql("mac", UsageSpendDocument, {}).catch((x) => x);
+    expect(e instanceof Lacks && e instanceof NoAPI).toBe(true);
+    expect(posts).toHaveLength(1);
+    expect(apiAbsent("mac")).toBe(false); // the host's other ops still go to /api/
+  });
+
+  it("an older document refused too is Lacks", async () => {
+    answer = () => lacks("model", "DunV1QueryNamespace");
+    await expect(gql("mac", ModelDocument, {})).rejects.toBeInstanceOf(Lacks);
+    expect(posts.map((p) => p.body.query)).toEqual([ModelDocument.toString(), OLDER.Model]);
+  });
+
+  it("another error is the call's, not sent again", async () => {
+    answer = () => json({ errors: [{ message: 'Cannot query field "x" on type "y".' }, { message: "dund is down" }] });
+    const e = await gql("mac", ModelDocument, {}).catch((x) => x);
+    expect(e instanceof GqlError && !(e instanceof NoAPI)).toBe(true);
+    expect(posts).toHaveLength(1);
   });
 });

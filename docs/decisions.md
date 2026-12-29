@@ -14532,3 +14532,36 @@ waits for one.
   read when a yield stopped it is lost, as before increment 2. The full
   worker queue is proposed (docs/notes/coordinators-and-asks.md) and waits
   for Carl's go.
+
+## An older host's /api/: older documents, and a guard (Carl 2026-12-29)
+
+Carl hit "Couldn't read updates: Cannot query field "check" on type
+"dun_SelfStatus"": a new desk against a host whose dun-acp predates
+0ab47638. The Updates screen updates a host, so that host could not be
+updated from the desk. docs/dun-acp.md "The desk against an older host" has
+the rules.
+
+- **Older documents, generated, in the gat client.** On graphql-go's
+  schema-lacks errors the client sends the op's older document once
+  (older.ts: the document without `OPTIONAL`'s fields), else falls to the
+  old route as a `NoAPI`. Chosen over a capability announcement: the hosts
+  in the field announce nothing, and an older gateway is the case to serve.
+  Chosen over a per-query split: one rule in the client for every op. No
+  runtime query editing: the bundle has no graphql runtime.
+- **Each field a host may lack is listed with what the desk does without
+  it** (`skew.ts` `OPTIONAL`). An unlisted one fails skew.test.ts; so does a
+  stale one.
+- **Pinned to bde95865, every schema since.** The desk's release window
+  (the last released minor, v0.26.x) has no /api/: no tag carries
+  api.graphql, and those hosts take the old routes on a 404. The unstable
+  builds since bde95865 serve /api/. One pin misses a field under one the
+  pin lacks: bde95865 has no mutations, so RunUpdate's `check` shows only
+  against f8935a52 to cfadd497, which have the mutations and not `check`.
+  So the guard checks each commit that changed the schema. Moves to the
+  oldest served release's tag once that tag has api.graphql.
+- **Found now** (bde95865 to now): Updates' `check`, `canRollback`,
+  `rollbackWhy` and `rollbackSelf`; Model's `sidebar`; trust's `RunView`
+  `fingerprint` and `fresh`; every op added after its first /api/ (all
+  mutations; nudges, downstream, setup, modelCheck, updates, usage*; the two
+  subscriptions). Older documents: Model, Updates and its six mutations,
+  AskTrust, ApproveTrust, DenyTrust.
