@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -140,10 +141,11 @@ func TestInstalled_InstallNewAndSwitch(t *testing.T) {
 // A promoted manifest as an older client reads it: the same fields (an
 // artifact's "commit" is new and ignored: ParseManifest has decoded without
 // DisallowUnknownFields since v0.1.1, v0.25.0 and v0.26.0-rc.2 included),
-// and its decision is the artifact's version against its own stamp (v0.25.0
-// and v0.26.0-rc.2's RunNow: av.Compare(cur)). So it installs the rc's
-// bytes once, from any older build, and on the rc's build takes nothing:
-// no reinstall loop. The next check runs the new build's code.
+// and its decision is theirs (oldDecides: the top version for the channel
+// and the floor, the artifact's version against its own stamp). So it
+// installs the rc's bytes once, from any older build, on release and on
+// beta, and on the rc's build takes nothing: no reinstall loop. The next
+// check runs the new build's code.
 func TestPromoted_OldClients(t *testing.T) {
 	srv, key, _ := acpSetup(t)
 	b := acpRelease(t, srv, key, "v0.27.0", promoted("v0.27.0-rc.2", "c272"))
@@ -162,11 +164,66 @@ func TestPromoted_OldClients(t *testing.T) {
 	if _, err := ParseManifest(b); err != nil {
 		t.Fatalf("this build refuses it: %v", err)
 	}
-	av, _ := ParseVersion(old.Artifacts["dun"].Version)
-	for cur, install := range map[string]bool{"v0.25.0": true, "v0.26.0-rc.2": true, "v0.26.0": true, "v0.27.0-rc.1": true, "v0.27.0-rc.2": false} {
-		cv, _ := ParseVersion(cur)
-		if got := av.Compare(cv) > 0; got != install {
-			t.Errorf("an older updater on %s: installs %v, want %v", cur, got, install)
+	m, err := ParseManifest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// On release (releases/latest) and on beta (beta-channel, which
+	// sign-release.sh republishes with the final's signed manifest).
+	for _, c := range []struct {
+		channel, cur string
+		install      bool
+	}{
+		{ChannelRelease, "v0.25.0", true},
+		{ChannelRelease, "v0.26.0-rc.2", true}, // an rc on release: leaving, any version
+		{ChannelRelease, "v0.26.0", true},
+		{ChannelBeta, "v0.26.0-rc.2", true},
+		{ChannelBeta, "v0.27.0-rc.1", true},
+		{ChannelRelease, "v0.27.0-rc.2", false}, // its own bytes: nothing, no loop
+		{ChannelBeta, "v0.27.0-rc.2", false},
+	} {
+		got, err := oldDecides(c.channel, c.cur, m)
+		if err != nil || got != c.install {
+			t.Errorf("an older updater on %s, %s: installs %v (%v), want %v", c.cur, c.channel, got, err, c.install)
 		}
 	}
+}
+
+// oldDecides is what v0.25.0's and v0.26.0-rc.2's RunNow decide on the
+// verified manifest m for dun-acp (git show v0.26.0-rc.2:internal/update/
+// updater.go, verifiedSigned and RunNow; v0.25.0's release channel is
+// the same): the release channel refuses an rc's or a dev build's top
+// version; the floor is the top version against the build's stamp unless
+// the build is leaving its channel; then the artifact's version against
+// the stamp, equal is nothing, older a downgrade unless leaving.
+func oldDecides(channel, cur string, m *Manifest) (bool, error) {
+	cv, err := ParseVersion(cur)
+	if err != nil {
+		return false, err
+	}
+	publishes := func(ch, v string) bool { // v0.26.0-rc.2's Publishes
+		if ch == ChannelBeta {
+			return !IsUnstable(v)
+		}
+		return !IsUnstable(v) && !IsRC(v)
+	}
+	leaving := !publishes(channel, cur)
+	if channel != ChannelBeta && (IsRC(m.Version) || IsUnstable(m.Version)) {
+		return false, fmt.Errorf("the release manifest is %s's, not a release's", m.Version)
+	}
+	mv, _ := ParseVersion(m.Version)
+	if !leaving && mv.Compare(cv) < 0 {
+		return false, fmt.Errorf("the manifest is %s, older than this build %s (a replay?)", m.Version, cur)
+	}
+	av, err := ParseVersion(m.Artifacts["dun-acp"].Version)
+	if err != nil {
+		return false, err
+	}
+	switch c := av.Compare(cv); {
+	case c == 0:
+		return false, nil
+	case c < 0 && !leaving:
+		return false, fmt.Errorf("a downgrade is refused")
+	}
+	return true, nil
 }

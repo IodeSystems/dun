@@ -14938,3 +14938,51 @@ deadlines". docs/notes/watch-and-deadline.md.
 - **Known gaps.** The gateway's Live has neither hook (the owner is woken
   to do it); an ask with no step has no deadline; a watch is not fed by
   events.
+
+## Build once, promote: a final promotes its rc (increment 4, 2026-12-29)
+
+A final tag on an rc built since increment 1 ships that rc's bytes. Design
+and flow: docs/notes/build-once-promote.md "Promotion". For review before
+its first real tag.
+
+- **One route.** `tools/release-route.sh` answers build or promote; `make
+  tag` prints it before tagging, release.yml's route job follows it. An rc
+  whose manifest names no commit (built before increment 1) is built from
+  source. A draft rc, one with no signature, or one naming another commit
+  is refused before a tag exists.
+- **The verifier is the updater's.** `mkmanifest -promote` checks the rc's
+  signature with `update.VerifyManifest` and each archive's sha256 and size
+  against it, in Go; shell only downloads. It copies the archives hashed as
+  written, so the bytes uploaded are the bytes checked.
+- **The final's manifest is the rc's, renamed.** Top `version` the final,
+  a new `published` (a beta client refuses one published before a manifest
+  it saw), URLs in the final's folder; build tag, commit, sha256, size,
+  tools and key_next unchanged. Carl signs it as any release.
+- **No rebuild, no compare.** The rc's run built, reproduced and attested
+  those bytes. The smoke runs again on the copies (the draft uploads what
+  started). The promote run attests only the manifest it wrote.
+- **The signing step checks the bytes itself.** sign-release.sh trusts
+  neither the promote job nor the draft: for a promoted draft it downloads
+  the rc's own release, checkrelease -rc verifies the rc's signature with
+  the tag's key and requires every archive's sha256 and size, the build,
+  the commit and the notices to be the rc's. Anyone with contents: write
+  could otherwise swap the draft's archives and rewrite its manifest.
+- **A way back.** release.yml's input `how=build` builds a final from
+  source whatever its rc; `make stage` is the local one.
+- **The notices stay out of the manifest.** A manifest artifact is a
+  release version and per-platform files every client parses; one text
+  file is not worth the schema change. Each archive's copy is signed by
+  its sha256; the loose asset must equal the rc release's.
+- **Beta-channel keeps one publisher,** sign-release.sh: the final, newer
+  than every rc, goes there in the run that publishes it. A rerun on a
+  published release whose signature verifies does that step only.
+- **The replay floor is the build tag for a manifest of this very build.**
+  A host renamed the final on beta meets beta-channel's rc manifest until
+  the upload; by its release name it was a replay.
+- **Old updaters.** v0.25.0 and v0.26.0-rc.2 install the rc's bytes once
+  and stop. Their `--check-accepts` does not exist, so the promote job's
+  check (release and rc) does not ask them. Dev builds between
+  `--check-accepts` and increment 2 would refuse a promoted final on
+  release; no channel's newest is one.
+- This refines "Build once, promote (Carl 2026-12-29)": a final is no
+  longer built again once its rc names a commit.

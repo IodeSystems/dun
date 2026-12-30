@@ -9,8 +9,10 @@
 #
 # DIST holds dun_PLATFORM.tar.gz and dun-acp_PLATFORM.tar.gz (make dist).
 # PLATFORM is <os>_<arch> and must be this machine's: a build for another
-# is not run. With VERSION, each binary must say it is that release (not a
-# development build). Steps, each named on failure:
+# is not run. With VERSION, each binary's --version must start with it (the
+# tag it was built as: a promoted final's archives say the rc's, which
+# release.yml passes; docs/notes/build-once-promote.md "Promotion"), and
+# not say a development build. Steps, each named on failure:
 #   unpack       both archives, into a fresh temp dir
 #   dun          dun --version
 #   dun-wake     dun dund wake --help names --start (dun-acp's Set up runs it)

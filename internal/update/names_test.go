@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // The readers of the two names (docs/notes/build-once-promote.md "Who
@@ -226,6 +227,21 @@ func TestNames_Accepts(t *testing.T) {
 	if err := u.Accepts("v0.27.0", b, ""); err == nil || !strings.Contains(err.Error(), "nothing to take") {
 		t.Fatalf("the final's build: %v", err)
 	}
+	// The publish check release.yml's promote job runs (tools/check-accepts.sh,
+	// on release and on rc): the rc's own published updater and the
+	// unstable channel's take it on both, as a rename or an install.
+	for _, c := range []struct{ cur, commit, ch string }{
+		{"v0.27.0-rc.2", "c272", ChannelRelease}, {"v0.27.0-rc.2", "c272", ChannelRC},
+		{"v0.27.0-rc.1", "c271", ChannelRC},
+		{"v0.27.0-rc.2.dev.4.g1a2b3c4", "", ChannelRelease}, {"v0.27.0-rc.2.dev.4.g1a2b3c4", "", ChannelRC},
+		{"v0.27.1-dev.1.g1a2b3c4", "", ChannelRelease},
+	} {
+		_, _, v := acpSetup(t)
+		v.Current, v.Commit, v.Channel = c.cur, c.commit, c.ch
+		if err := v.Accepts("v0.27.0", b, ""); err != nil {
+			t.Errorf("%s on %s: %v", c.cur, c.ch, err)
+		}
+	}
 	bad := acpRelease(t, srv, key, "v0.28.0", promoted("v0.26.0-rc.1", ""))
 	if err := u.Accepts("v0.28.0", bad, ""); err == nil || !strings.Contains(err.Error(), "another release") {
 		t.Fatalf("another release's build: %v", err)
@@ -332,4 +348,49 @@ func TestNames_RelabelWriteFails(t *testing.T) {
 	if err == nil || res.Named != "" || res.Staged {
 		t.Fatalf("%+v %v", res, err)
 	}
+}
+
+// The replay floor (docs/notes/build-once-promote.md "Promotion"): a host
+// on rc.2's bytes renamed v0.27.0 (its record, from the release) follows
+// beta, and beta-channel still serves rc.2 until the final's manifest
+// replaces it there. Its own bytes are no replay: nothing is refused,
+// staged or renamed. A build that is not that manifest's is held to its
+// release name: v0.27.0 built at its own tag refuses rc.2 as a replay.
+func TestNames_FloorIsTheBuildForItsOwnBytes(t *testing.T) {
+	srv, key, u := chanSetup(t, "v0.27.0-rc.2", ChannelBeta)
+	u.Commit = "c272"
+	if err := WriteInstalled(u.Exe, Installed{Release: "v0.27.0", Build: "v0.27.0-rc.2", Commit: "c272"}); err != nil {
+		t.Fatal(err)
+	}
+	rcRelease(t, srv, key, "v0.27.0-rc.2", unstableDay, promoted("v0.27.0-rc.2", "c272"))
+	res, err := u.RunNow(context.Background())
+	if err != nil || res.Staged || res.Named != "" {
+		t.Fatalf("its own bytes on beta: %+v %v", res, err)
+	}
+	if got := u.ReleaseName(); got != "v0.27.0" {
+		t.Fatalf("the name after: %q", got)
+	}
+	exeIs(t, u, "dun-acp v0.27.0-rc.2")
+	// The final's manifest on beta-channel: its own bytes again, nothing to do.
+	rcRelease(t, srv, key, "v0.27.0", unstableDay.Add(time.Hour), promoted("v0.27.0-rc.2", "c272"))
+	if res, err := u.RunNow(context.Background()); err != nil || res.Staged || res.Named != "" {
+		t.Fatalf("the final on beta: %+v %v", res, err)
+	}
+	// Another commit's rc.2 is not this build: the release name is the floor.
+	srv, key, u = chanSetup(t, "v0.27.0-rc.2", ChannelBeta)
+	u.Commit = "c272"
+	if err := WriteInstalled(u.Exe, Installed{Release: "v0.27.0", Build: "v0.27.0-rc.2", Commit: "c272"}); err != nil {
+		t.Fatal(err)
+	}
+	rcRelease(t, srv, key, "v0.27.0-rc.2", unstableDay, promoted("v0.27.0-rc.2", "other"))
+	if _, err := u.RunNow(context.Background()); err == nil || !strings.Contains(err.Error(), "older than this build v0.27.0 (a replay?)") {
+		t.Fatalf("another commit's rc.2: %v", err)
+	}
+	// v0.27.0 built at its own tag: rc.2 is a replay.
+	srv, key, u = chanSetup(t, "v0.27.0", ChannelBeta)
+	rcRelease(t, srv, key, "v0.27.0-rc.2", unstableDay, nil)
+	if _, err := u.RunNow(context.Background()); err == nil || !strings.Contains(err.Error(), "older than this build v0.27.0 (a replay?)") {
+		t.Fatalf("a final's own build: %v", err)
+	}
+	exeIs(t, u, "dun-acp v0.27.0")
 }

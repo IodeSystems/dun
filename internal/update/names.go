@@ -38,14 +38,15 @@ func ChannelName(bin, home, build, commit string) string {
 		return r
 	}
 	st := loadState(StateFile(home))
-	if st.Staged == build && st.Version == finalOf(build) {
+	if st.Staged == build && st.Version == FinalOf(build) {
 		return st.Version
 	}
 	return build
 }
 
-// finalOf is the final an rc (vX.Y.Z-rc.N) is a candidate for: vX.Y.Z.
-func finalOf(rc string) string {
+// FinalOf is the final an rc (vX.Y.Z-rc.N) is a candidate for: vX.Y.Z
+// (tools/mkmanifest -promote and tools/checkrelease read it too).
+func FinalOf(rc string) string {
 	v, _, _ := strings.Cut(rc, "-")
 	return v
 }
@@ -133,7 +134,7 @@ func (u *Updater) relabel(bin string, m *Manifest, a Artifact, f File) (string, 
 // other is refused: a newer release naming an older line's build would be
 // a downgrade under a new name.
 func ofRelease(m *Manifest, a Artifact, name string) error {
-	if a.Version == m.Version || (IsRC(a.Version) && finalOf(a.Version) == m.Version) {
+	if a.Version == m.Version || (IsRC(a.Version) && FinalOf(a.Version) == m.Version) {
 		return nil
 	}
 	return &VerifyError{fmt.Sprintf("the manifest %s offers %s %s, a build of another release: a downgrade is refused", m.Version, name, a.Version)}

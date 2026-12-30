@@ -450,8 +450,10 @@ func (u *Updater) verifiedSigned(ctx context.Context, st *State, sf string, floo
 	if p, err := time.Parse(time.RFC3339, *seenP); err == nil && m.PublishedAt().Before(p) {
 		return nil, &VerifyError{fmt.Sprintf("the manifest was published %s, before one seen %s (a replay?)", m.Published, *seenP)}
 	}
-	if floor != nil && mv.Compare(*floor) < 0 {
-		return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than this build %s (a replay?)", m.Version, u.ReleaseName())}
+	if floor != nil {
+		if fv, name := u.floorOf(m, *floor); mv.Compare(fv) < 0 {
+			return nil, &VerifyError{fmt.Sprintf("the manifest is %s, older than this build %s (a replay?)", m.Version, name)}
+		}
 	}
 	*seenV, *seenP = m.Version, m.Published
 	if next != nil && !slices.Contains(st.Keys, next.Line()) {
@@ -461,6 +463,21 @@ func (u *Updater) verifiedSigned(ctx context.Context, st *State, sf string, floo
 		return nil, err
 	}
 	return m, nil
+}
+
+// floorOf is the replay floor m is held to, and its name: floor (this
+// build's release name), or this build's tag when m's artifact is this
+// very build. A host renamed v0.27.0 (a promoted final's record) on beta
+// meets beta-channel's v0.27.0-rc.2, its own bytes, until the final's
+// manifest replaces it there: not a replay (docs/notes/build-once-promote.md
+// "Promotion"). Any other build is held to the release name.
+func (u *Updater) floorOf(m *Manifest, floor Version) (Version, string) {
+	if a, _, ok := m.File(u.artifact(), u.Platform); ok && u.sameBuild(a) {
+		if bv, err := ParseVersion(u.Current); err == nil {
+			return bv, u.Current
+		}
+	}
+	return floor, u.ReleaseName()
 }
 
 // Switch is /upgrade --channel=release on a build of another channel (a

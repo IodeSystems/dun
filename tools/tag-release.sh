@@ -11,7 +11,11 @@
 #     prerelease (never "latest", so no release client reads it). Refused
 #     once vX.Y.Z exists.
 #   - vX.Y.Z: the final release, on the commit an rc of the same version
-#     already carries (the tested commit; nothing else is tagged final).
+#     already carries (the tested commit; nothing else is tagged final),
+#     whose release is signed and published. release.yml promotes that
+#     rc's bytes, or builds when the rc predates increment 1
+#     (tools/release-route.sh says which, here and there;
+#     docs/notes/build-once-promote.md "Promotion").
 #     After the tag, main is fast-forwarded to it when it is the newest
 #     release (git push origin SHA:main, refused if not a fast-forward); a
 #     patch to an older vN.x leaves main where it is.
@@ -21,7 +25,9 @@
 #     nightly"), so such a run never counts: only the others (the push to
 #     vX.Y.x, a run by hand) are full runs.
 # Then pushes the tag and starts release.yml, which builds the draft from
-# this commit (it checks ci again, runs no tests of its own, and starts each platform's build before the draft: tools/smoke-release.sh). Signing
+# this commit, or for a promoted final copies its rc's checked archives (it
+# checks ci again, runs no tests of its own, and starts each platform's
+# archives before the draft: tools/smoke-release.sh). Signing
 # and publishing are make release's.
 #
 # DRY_RUN=1 checks everything and prints the pushes, the tag and the
@@ -61,9 +67,15 @@ if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then echo "$v exists alr
 if [ "$kind" = rc ]; then
 	if git rev-parse -q --verify "refs/tags/$final" >/dev/null; then echo "$final is released already: an rc of it is too late (the next patch's rc instead)" >&2; exit 1; fi
 else
-	rc=$(git tag --points-at "$sha" | grep -E "^$(echo "$final" | sed 's/\./\\./g')-rc\.[0-9]+\$" | sort -V | tail -n1 || true)
-	[ -n "$rc" ] || { echo "$sha carries no rc of $final: tag $final-rc.N here first, and tag $final only on the rc that held up" >&2; exit 1; }
+	# How release.yml makes it: the one answer, tools/release-route.sh's.
+	route=$("$(dirname "$0")/release-route.sh" "$v" "$sha") || exit 1
+	rc=$(echo "$route" | sed -n 's/^rc=//p')
+	how=$(echo "$route" | sed -n 's/^how=//p')
 	echo "$final goes on $rc's commit $sha"
+	case $how in
+	promote) echo "release.yml promotes $rc: its signed archives, copied, smoke-tested, drafted as $final" ;;
+	*) echo "release.yml builds $final from source ($rc predates the commit in its manifest)" ;;
+	esac
 fi
 
 # The full runs' state from ci.yml's runs on the commit (GitHub's

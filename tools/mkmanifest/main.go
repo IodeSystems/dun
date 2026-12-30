@@ -20,6 +20,9 @@
 // docs/notes/build-once-promote.md), and an unstable manifest names it at
 // its top too.
 //
+// -promote writes a final's manifest from its rc's signed release instead,
+// and copies the archives beside it (promote.go; release.yml's promote job).
+//
 // The URL comes from the Makefile, not from here: no Go source outside a
 // release-tagged file names a download location (owner, item 47).
 package main
@@ -50,7 +53,19 @@ func main() {
 	channel := flag.String("channel", "", "unstable: the unstable channel's unsigned manifest (a dev version, -commit)")
 	commit := flag.String("commit", "", "the commit built (recorded in the manifest)")
 	out := flag.String("o", "", "where to write the manifest")
+	promoteDir := flag.String("promote", "", "a final from its rc: the rc release's signed manifest and archives in this folder (promote.go)")
+	keys := flag.String("keys", "", "with -promote: the public key file the rc is verified with (release/minisign.pub)")
+	rcVersion := flag.String("rc", "", "with -promote: the rc promoted; the signed manifest's version must be it")
 	flag.Parse()
+	if *promoteDir != "" {
+		m, err := promote(promoteOpts{rcDir: *promoteDir, rc: *rcVersion, keys: *keys, version: *version, commit: *commit, base: *base, out: *out})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "mkmanifest -promote:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("promoted %s (built as %s, commit %s) to %s: %s\n", *promoteDir, m.Artifacts["dun"].Version, *commit, m.Version, *out)
+		return
+	}
 	if err := run(opts{*version, *dist, *deps, *base, *keyNext, *summary, *channel, *commit, *out}); err != nil {
 		fmt.Fprintln(os.Stderr, "mkmanifest:", err)
 		os.Exit(1)

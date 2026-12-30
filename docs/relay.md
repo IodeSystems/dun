@@ -2173,6 +2173,20 @@ compiled in (and a key_next endorsed before), the trusted comment `dun
 <version> manifest`, the product, sha256 and size. tools/sign-release-test.sh
 checks the upload rule with a fake gh.
 
+**A promoted final** (docs/notes/build-once-promote.md "Promotion"): a
+final tagged on an rc built since increment 1 ships that rc's bytes. Its
+manifest names the final at the top and the rc's build tag and commit in
+each artifact; its archives are copies in the final's own folder.
+`make release` of the final is the one step that publishes it on release
+(latest) and on beta (beta-channel, the same signed manifest, the final
+being newer than every rc); no other job writes beta-channel. On either
+channel the rc's own build takes it as a rename (the install record),
+nothing downloaded; any older build installs the rc's bytes. Between the
+publish and the beta-channel upload, a host renamed the final still meets
+beta-channel's rc manifest: the replay floor for a manifest whose artifact
+is this very build is the build tag, not the release name, so it is not
+refused as a replay.
+
 **unstable.** ci.yml's `unstable` job runs after `test` (on a push to dev,
 the smoke: docs/decisions.md "Three test tiers: smoke, CI, nightly") on a push to dev
 only (the self-hosted runner; its guard admits only a push of

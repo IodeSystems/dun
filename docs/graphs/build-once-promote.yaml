@@ -25,7 +25,8 @@ nodes:
     title: "make tag (tools/tag-release.sh)"
     summary: "Tags vX.Y.Z-rc.N, or vX.Y.Z on a commit an rc carries, once ci.yml passed there; starts release.yml."
     source:
-      - {file: tools/tag-release.sh, text: "carries no rc of $final"}
+      - {file: tools/tag-release.sh, text: "release-route.sh\" \"$v\" \"$sha\""}
+      - {file: tools/release-route.sh, text: "carries no rc of $v"}
       - {file: tools/tag-release.sh, text: "gh workflow run release.yml"}
     artifacts:
       - {type: decision, target: "docs/decisions.md#branches-dev-vnx-release-branches-rc-tags-carl-2026-12-17", title: "Branches: dev, vN.x release branches, RC tags",
@@ -81,7 +82,11 @@ nodes:
     phase: "4"
     group: "Release pipeline"
     title: "release.yml promote: a final from its rc"
-    summary: "Downloads the rc release's archives, manifest and signature; verifies the signature with the tag's key and each archive's sha256 and size; writes the final's manifest (mkmanifest -promote). The rc release is not touched. An rc with no artifacts' commit is built as today."
+    summary: "The route (tools/release-route.sh, which make tag prints too) picks it for a final whose rc names a commit. Downloads the rc release's archives, manifest and signature; verifies the signature with the tag's key and each archive's sha256 and size; copies the archives and writes the final's manifest (mkmanifest -promote); asks the published updaters (check-accepts.sh, release and rc). The rc release is not touched. An rc with no artifacts' commit is built as before."
+    source:
+      - {file: .github/workflows/release.yml, text: "go run ./tools/mkmanifest -promote rc -rc \"$RC\""}
+      - {file: tools/mkmanifest/promote.go, symbol: promote}
+      - {file: tools/release-route.sh, text: "how=promote"}
     artifacts:
       - {type: doc, target: "docs/notes/build-once-promote.md#promotion-increment-4", title: "Promotion (increment 4)",
          relevance: "the job that makes a final from its rc", implies: "the final ships the bytes the rc shipped and the smoke started"}
@@ -114,10 +119,11 @@ nodes:
     phase: "4"
     group: "Release pipeline"
     title: "make release (tools/sign-release.sh, checkrelease)"
-    summary: "Checks the draft against the tag, has the manifest signed (websign: Carl approves), publishes. Phase 4: checkrelease accepts a final's artifacts built as an rc of it on the same commit."
+    summary: "Checks the draft against the tag, has the manifest signed (websign: Carl approves), publishes. Phase 4: checkrelease accepts a final's artifacts built as an rc of it on the same commit, only against the rc's own signed release (-rc: every sha256 and size, the notices); a rerun on a published release does the beta step only."
     source:
+      - {file: tools/checkrelease/main.go, symbol: checkAgainstRC}
       - {file: tools/sign-release.sh, text: "tools/opsign.sh \"$work/assets/dun-manifest.json\""}
-      - {file: tools/checkrelease/main.go, text: "the manifest's %s entry is %q, not %s"}
+      - {file: tools/checkrelease/main.go, text: "nor an rc of it at %q"}
     artifacts:
       - {type: doc, target: "docs/notes/build-once-promote.md#promotion-increment-4", title: "Promotion (increment 4)",
          relevance: "Carl signs a manifest naming the final", implies: "checkrelease learns that a final may name an rc build of it"}
@@ -170,9 +176,10 @@ nodes:
     phase: "2"
     group: "Readers"
     title: "update.Updater: RunNow, Available, Accepts, InstallNew, Switch"
-    summary: "Phase 1: every install writes the record. Phase 2: newer, older, the channel's kind and the floor by release names; same build relabels the record and downloads nothing; an artifact that is neither the release nor an rc of it is refused."
+    summary: "Phase 1: every install writes the record. Phase 2: newer, older, the channel's kind and the floor by release names; same build relabels the record and downloads nothing; an artifact that is neither the release nor an rc of it is refused. Phase 4: the replay floor is the build tag when the manifest's artifact is this build (floorOf)."
     source:
       - {file: internal/update/updater.go, symbol: RunNow}
+      - {file: internal/update/updater.go, symbol: floorOf}
       - {file: internal/update/accepts.go, symbol: Accepts}
       - {file: internal/update/names.go, symbol: judge}
     artifacts:
@@ -223,14 +230,15 @@ nodes:
 edges:
   - {from: tagRelease, to: releaseBuild, kind: calls, status: changed, phase: "4", label: "an rc builds; a final promotes",
      wire: [{file: tools/tag-release.sh, text: "gh workflow run release.yml"}, {file: .github/workflows/release.yml, text: "workflow_dispatch:"}]}
-  - {from: tagRelease, to: promote, kind: calls, status: added, phase: "4"}
+  - {from: tagRelease, to: promote, kind: calls, status: added, phase: "4", label: "a final on an rc built since increment 1",
+     wire: [{file: .github/workflows/release.yml, text: "if: needs.route.outputs.how == 'promote'"}]}
   - {from: releaseBuild, to: mkmanifest, kind: calls, status: current, wire: [{file: Makefile, text: "go run ./tools/mkmanifest -version $(RELEASE_VERSION)"}]}
   - {from: releaseBuild, to: rebuild, kind: calls, status: added, phase: "3", label: "in parallel; reproduced compares the sha256s"}
   - {from: draft, to: attest, kind: calls, status: added, phase: "3", label: "after smoke and reproduced"}
-  - {from: promote, to: mkmanifest, kind: calls, status: added, phase: "4", label: "-promote"}
-  - {from: promote, to: smoke, kind: calls, status: added, phase: "4"}
-  - {from: releaseBuild, to: smoke, kind: calls, status: current, wire: [{file: .github/workflows/release.yml, text: "needs: build"}]}
-  - {from: smoke, to: draft, kind: calls, status: current, wire: [{file: tools/smoke-release.sh, text: "tools/smoke-release.sh DIST"}, {file: .github/workflows/release.yml, text: "needs: [smoke, reproduced]"}]}
+  - {from: promote, to: mkmanifest, kind: calls, status: added, phase: "4", label: "-promote", wire: [{file: .github/workflows/release.yml, text: "go run ./tools/mkmanifest -promote rc -rc \"$RC\""}]}
+  - {from: promote, to: smoke, kind: calls, status: added, phase: "4", wire: [{file: .github/workflows/release.yml, text: "needs: [route, build, promote]"}]}
+  - {from: releaseBuild, to: smoke, kind: calls, status: current, wire: [{file: .github/workflows/release.yml, text: "needs: [route, build, promote]"}]}
+  - {from: smoke, to: draft, kind: calls, status: current, wire: [{file: tools/smoke-release.sh, text: "tools/smoke-release.sh DIST"}, {file: .github/workflows/release.yml, text: "needs: [route, smoke, reproduced]"}]}
   - {from: rebuild, to: draft, kind: calls, status: added, phase: "3", label: "reproduced: tools/compare-dist.sh"}
   - {from: draft, to: signRelease, kind: calls, status: current, wire: [{file: .github/workflows/release.yml, text: "make release"}, {file: tools/sign-release.sh, text: "--json isDraft"}]}
   - {from: mkmanifest, to: manifest, kind: uses, status: changed, phase: "1"}

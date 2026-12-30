@@ -24,7 +24,16 @@
 # attests each archive and the manifest (actions/attest, SLSA), after the
 # smoke and the compare passed; gh attestation verify checks it. The updater
 # does not: its trust root stays the manifest's minisign signature.
-# It builds and leaves a DRAFT release with an unsigned dun-manifest.json:
+# A final on an rc's commit is not built (docs/notes/build-once-promote.md
+# "Promotion"): the route job asks tools/release-route.sh, and the promote
+# job downloads the rc's signed release, checks its signature and every
+# archive's sha256 (tools/mkmanifest -promote, the updater's verifier),
+# copies the archives and writes the final's manifest (the rc's builds,
+# the final's version). The smoke starts those bytes; the draft uploads
+# them. An rc, or a final whose rc predates increment 1 (no commit in its
+# manifest), is built as below. The rc's release is not touched. The way
+# back: -f how=build builds a final from source whatever its rc.
+# It builds (or promotes) and leaves a DRAFT release with an unsigned dun-manifest.json:
 # the signing key is not in CI. The owner signs and publishes the draft on
 # their own machine: make release
 # VERSION=vX.Y.Z (tools/sign-release.sh; make stage does this build
@@ -39,9 +48,15 @@ on:
       version:
         description: "the tag to release, vX.Y.Z or vX.Y.Z-rc.N (it must exist)"
         required: true
+      how:
+        description: "auto: a final on an rc built since increment 1 promotes its bytes; build: build it from source (the way back)"
+        type: choice
+        options: [auto, build]
+        default: auto
 
 env:
   VERSION: ${{ inputs.version }} # used as "$VERSION": never pasted into a script
+  HOW: ${{ inputs.how || 'auto' }}
   # The toolchain, exact, so the two builds (and a rebuild later) make the
   # same bytes: Go is go.mod's (GOTOOLCHAIN=local refuses another); node
   # and pnpm are release/toolchain.env's (each build job's "the toolchain").
@@ -53,9 +68,16 @@ permissions:
   actions: read # ci.yml's runs: did it pass on this commit
 
 jobs:
-  build:
+  # The checks every release passes, and how it is made: build (an rc; a
+  # final whose rc predates increment 1) or promote (a final on an rc built
+  # since). tools/release-route.sh is the one answer; make tag printed it.
+  route:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30 # the desk's build (the tests are ci.yml's)
+    timeout-minutes: 5
+    outputs:
+      how: ${{ steps.route.outputs.how }} # build | promote
+      rc: ${{ steps.route.outputs.rc }} # a final's rc
+      build: ${{ steps.route.outputs.build }} # the build tag the archives carry: the version, or the rc
     steps:
       - name: the version
         run: |
@@ -63,11 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.version }}
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
+          fetch-tags: true # the route reads which rc tags are on this commit
       - name: the release key
         run: |
           if grep -q PLACEHOLDER release/minisign.pub; then echo "release/minisign.pub is the placeholder: see aw4 issue i_1m5r9bx5a53x000taq6xar"; exit 1; fi
@@ -87,6 +105,77 @@ jobs:
             exit 1
           fi
           echo "ci.yml passed on $sha"
+      - name: the route
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: tools/release-route.sh "$VERSION" "$(git rev-parse HEAD)" "$HOW" | tee -a "$GITHUB_OUTPUT"
+
+  # A final on an rc built since increment 1: the rc's signed release,
+  # checked and copied, no build. mkmanifest -promote verifies the
+  # signature with this tag's release/minisign.pub and each archive's
+  # sha256 and size against it, copies the archives into dist/ (hashed as
+  # written) and writes the final's manifest there: version the final, the
+  # rc's artifacts (build tag, commit, sha256, size), URLs in the final's
+  # folder, a new published. The rc's release is only read.
+  promote:
+    needs: route
+    if: needs.route.outputs.how == 'promote'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RC: ${{ needs.route.outputs.rc }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: the rc's release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download "$RC" -D rc --pattern 'dun-manifest.json' --pattern 'dun-manifest.json.minisig' --pattern 'dun_*.tar.gz' --pattern 'dun-acp_*.tar.gz' --pattern 'THIRD_PARTY_NOTICES.md'
+      - name: promote
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          go run ./tools/mkmanifest -promote rc -rc "$RC" -keys release/minisign.pub -version "$VERSION" -commit "$(git rev-parse HEAD)" \
+            -url "https://github.com/$REPO/releases/download/$VERSION" -o dist/dun-manifest.json
+          cp rc/THIRD_PARTY_NOTICES.md dist/
+      # The published updaters (release, beta-channel, unstable) asked, by
+      # their own code, whether they take the final on release and on beta
+      # (tools/check-accepts.sh; ci.yml asks the same before an unstable
+      # publish). One from before --check-accepts is not asked.
+      - name: the published updaters take it
+        run: |
+          tools/check-accepts.sh dist/dun-manifest.json release
+          tools/check-accepts.sh dist/dun-manifest.json rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  build:
+    needs: route
+    if: needs.route.outputs.how == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30 # the desk's build (the tests are ci.yml's)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
       # dun-acp's release build embeds the desk (make dist runs make desk).
       - name: the toolchain
         run: grep -E '^[A-Z_]+=' release/toolchain.env >> "$GITHUB_ENV"
@@ -115,6 +204,8 @@ jobs:
   # cache, a fresh module cache. Its archives go up as dist-rebuild (3
   # days) for the reproduced job, and for a diff by hand when they differ.
   rebuild:
+    needs: route
+    if: needs.route.outputs.how == 'build'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -144,7 +235,8 @@ jobs:
 
   # Every archive of the two builds the same sha256, or no draft. On a
   # difference the log names each member that differs (sha256 or tar
-  # header); dist and dist-rebuild stay 3 days for a closer look.
+  # header); dist and dist-rebuild stay 3 days for a closer look. Skipped
+  # with build on a promotion: the rc's run reproduced those bytes.
   reproduced:
     needs: [build, rebuild]
     runs-on: ubuntu-24.04
@@ -168,8 +260,11 @@ jobs:
   # Free on a public repo (GitHub's standard runners, macOS included);
   # they run in parallel, about 1-3 min of wall time, a macOS runner's
   # queue the most of it. fail-fast off: every platform's result is shown.
+  # The archives are dist's: built here, or promoted (the rc's bytes, which
+  # say the rc's tag: the route's build).
   smoke:
-    needs: build
+    needs: [route, build, promote]
+    if: ${{ !cancelled() && needs.route.result == 'success' && (needs.build.result == 'success' || needs.promote.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -182,6 +277,7 @@ jobs:
     timeout-minutes: 10 # a start is seconds; the rest is the runner's queue and the download
     env:
       PLATFORM: ${{ matrix.platform }}
+      BUILD: ${{ needs.route.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -191,10 +287,13 @@ jobs:
           name: dist
           path: dist
       - name: smoke ${{ matrix.platform }}
-        run: tools/smoke-release.sh dist "$PLATFORM" "$VERSION"
+        run: tools/smoke-release.sh dist "$PLATFORM" "$BUILD"
 
+  # Every platform started and the bytes reproduced (a build) or promoted
+  # (checked against the rc's signed manifest), or no draft.
   draft:
-    needs: [smoke, reproduced] # every platform started and the bytes reproduced, or no draft
+    needs: [route, smoke, reproduced]
+    if: ${{ !cancelled() && needs.smoke.result == 'success' && (needs.reproduced.result == 'success' || (needs.route.outputs.how == 'promote' && needs.reproduced.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -210,12 +309,19 @@ jobs:
       # signature of dun-manifest.json is made later and does not change
       # its bytes. gh attestation verify FILE -R IodeSystems/dun
       # --signer-workflow IodeSystems/dun/.github/workflows/release.yml.
-      # The action and pin ci.yml's unstable job uses.
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      # The action and pin ci.yml's unstable job uses. A promotion attests
+      # only the final's manifest, which this run wrote: the archives are
+      # the rc's, attested by the rc's run (an attestation names a sha256).
+      - if: needs.route.outputs.how == 'build'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
             dist/*.tar.gz
             dist/dun-manifest.json
+      - if: needs.route.outputs.how == 'promote'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/dun-manifest.json
       - name: the draft
         env:
           GH_TOKEN: ${{ github.token }}
