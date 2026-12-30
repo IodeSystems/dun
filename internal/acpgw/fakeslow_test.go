@@ -33,6 +33,10 @@ type slowTurn struct {
 	pending, delivered []steerMsg
 	unsaid             []steerMsg // taken with no delivered said: done at the end
 	cancel             chan struct{}
+	// untilSteered: "slow steered": no timer; the turn ends at the tick
+	// after it took a steering message (steered set), so a test's steer
+	// always lands in it, however loaded the box.
+	untilSteered, steered bool
 }
 
 func fakeSteerNotes() bool {
@@ -61,8 +65,9 @@ func (f *fakeSlow) note(sid string, m steerMsg, state string, extra map[string]a
 	f.send(map[string]any{"method": "_dun/steering", "params": p})
 }
 
+// start runs a "slow N" turn; secs < 0: "slow steered".
 func (f *fakeSlow) start(id json.RawMessage, sid string, secs int) {
-	t := &slowTurn{cancel: make(chan struct{}, 1)}
+	t := &slowTurn{cancel: make(chan struct{}, 1), untilSteered: secs < 0}
 	f.mu.Lock()
 	f.turns[sid] = t
 	f.mu.Unlock()
@@ -70,13 +75,18 @@ func (f *fakeSlow) start(id json.RawMessage, sid string, secs int) {
 		reason := "end_turn"
 		tick := time.NewTicker(250 * time.Millisecond)
 		defer tick.Stop()
-		end := time.After(time.Duration(secs) * time.Second) // testlint:timer the fake agent's own run length
+		var end <-chan time.Time // "slow steered": none
+		if !t.untilSteered {
+			end = time.After(time.Duration(secs) * time.Second) // testlint:timer the fake agent's own run length
+		}
 	run:
 		for i := 1; ; i++ {
 			select {
 			case <-tick.C:
 				f.mu.Lock()
+				over := t.untilSteered && t.steered // taken before this tick: it ends now
 				took := t.pending
+				t.steered = t.steered || len(took) > 0
 				t.pending = nil
 				t.delivered = append(t.delivered, took...)
 				f.mu.Unlock()
@@ -85,6 +95,9 @@ func (f *fakeSlow) start(id json.RawMessage, sid string, secs int) {
 					f.update(sid, "steered: "+m.text+". ")
 				}
 				f.update(sid, fmt.Sprintf("tick %d. ", i))
+				if over {
+					break run
+				}
 			case <-t.cancel:
 				reason = "cancelled"
 				break run
@@ -142,6 +155,7 @@ func (f *fakeSlow) steer(mid json.RawMessage, params json.RawMessage) {
 		f.note(p.SessionID, m, "delivered", map[string]any{"callId": "early"})
 		f.update(p.SessionID, "steered: "+m.text+". ")
 		f.send(map[string]any{"id": mid, "result": map[string]any{"status": "queued"}})
+		f.tookSteer(p.SessionID)
 		return
 	}
 	if strings.HasPrefix(m.text, "unsaid ") {
@@ -151,6 +165,7 @@ func (f *fakeSlow) steer(mid json.RawMessage, params json.RawMessage) {
 		f.mu.Lock()
 		if t := f.turns[p.SessionID]; t != nil {
 			t.unsaid = append(t.unsaid, m)
+			t.steered = true
 		}
 		f.mu.Unlock()
 		return
@@ -166,6 +181,15 @@ func (f *fakeSlow) steer(mid json.RawMessage, params json.RawMessage) {
 		f.note(p.SessionID, m, "delivered", nil)
 		f.update(p.SessionID, "steered: "+m.text+". ")
 		f.note(p.SessionID, m, "done", map[string]any{"stopReason": "end_turn"})
+	}
+}
+
+// tookSteer: sid's turn took a steering message.
+func (f *fakeSlow) tookSteer(sid string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if t := f.turns[sid]; t != nil {
+		t.steered = true
 	}
 }
 

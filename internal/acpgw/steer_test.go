@@ -63,7 +63,7 @@ func TestSteering(t *testing.T) {
 	sid := d1.newSession()
 	d2.load(sid, "/tmp")
 
-	pid := d1.request("session/prompt", prompt(sid, "slow 2"))
+	pid := d1.request("session/prompt", prompt(sid, "slow steered"))
 	d1.until("a tick", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tick") })
 	att := "<attachment name=\"a.txt\">\none\n</attachment>"
 	id := d1.request(methodSteering, steerParams(sid, "q1", "go left", att))
@@ -88,7 +88,7 @@ func TestSteering(t *testing.T) {
 	d3 := dial(t, h.hs)
 	d3.init()
 	_, replay := d3.load(sid, "/tmp")
-	if s := summary(replay); s != "user_message_chunk:slow 2|"+want+"|"+notePromptDone {
+	if s := summary(replay); s != "user_message_chunk:slow steered|"+want+"|"+notePromptDone {
 		t.Fatalf("replay %s", s)
 	}
 	var onDisk bool
@@ -113,7 +113,7 @@ func TestSteeringDeliveredBeforeAnswer(t *testing.T) {
 	d2.init()
 	sid := d1.newSession()
 	d2.load(sid, "/tmp")
-	pid := d1.request("session/prompt", prompt(sid, "slow 1"))
+	pid := d1.request("session/prompt", prompt(sid, "slow steered"))
 	d1.until("a tick", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tick") })
 	d1.request(methodSteering, steerParams(sid, "q1", "early go"))
 	_, seen := d1.until("the prompt's answer", isResponse(pid))
@@ -135,7 +135,7 @@ func TestSteeringDoneWithoutDelivered(t *testing.T) {
 	d1 := dial(t, h.hs)
 	d1.init()
 	sid := d1.newSession()
-	pid := d1.request("session/prompt", prompt(sid, "slow 1"))
+	pid := d1.request("session/prompt", prompt(sid, "slow steered"))
 	d1.until("a tick", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tick") })
 	d1.request(methodSteering, steerParams(sid, "q1", "unsaid go"))
 	d1.until("the prompt's answer", isResponse(pid))
