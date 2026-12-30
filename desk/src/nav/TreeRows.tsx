@@ -15,6 +15,7 @@
 
 import { useSyncExternalStore } from "react";
 import * as store from "../store";
+import { refreshPlans, stepAskOf } from "../plans/plans";
 import { StatusIcon } from "./SessRows";
 import { boxOf, useBoxNow } from "./box";
 import { moveWord, splitTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
@@ -57,8 +58,23 @@ export function useTreeOpen(key: string): boolean {
 export function openItem(it: TreeItem, how: "new" | "tab" | "right" | "down" = "new") {
   const go = treeOpens(it);
   if (!go) return;
-  if ("agent" in go) store.openAgent(it.host, go.agent, how);
+  if ("ask" in go) store.openAskFull(it.host, go.ask);
+  else if ("agent" in go) store.openAgent(it.host, go.agent, how);
+  else if (it.move === "you") openStepAsk(it.host, go.plan, go.step, how);
   else store.openPlans({ host: it.host, session: go.plan, step: go.step }, how);
+}
+
+/**
+ * Opens what a step that needs the person needs: its ask (plans.ts
+ * stepAskOf), at once, its head from the listing and the rest by its id
+ * (openAskFull); none listed, its place in the plan, which says why, and
+ * the host's asks are read again.
+ */
+export function openStepAsk(host: string, plan: string, step: string, how: "new" | "tab" | "right" | "down" = "new") {
+  const a = stepAskOf({ host, session: plan }, { id: step });
+  if (a) return store.openAskFull(host, a.id);
+  void refreshPlans(host, true);
+  store.openPlans({ host, session: plan, step }, how);
 }
 
 /** The count on a row with tracked work: what is inside, a button that opens and shuts its tree. */
@@ -135,7 +151,7 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
   const box = it.box ? boxOf(it.box, now) : undefined;
   const go = treeOpens(it);
   const tkey = "item:" + it.host + "\n" + it.key;
-  const whose = !go ? "" : "agent" in go ? (it.kind !== "step" ? "opens its chat" : "opens the chat of whoever works it") : "opens its place in the plan";
+  const whose = !go ? "" : "ask" in go ? "opens its ask" : "agent" in go ? (it.kind !== "step" ? "opens its chat" : "opens the chat of whoever works it") : "opens its place in the plan";
   const kindWord = it.kind === "step" ? it.status : ""; // a child's row says no kind: one agent kind (6a)
   // A step its own child works in another folder: the child's row under it names the folder, so the step's title gets the room (the tip still says whose).
   const folder = it.folder && !(it.kind === "step" && it.children.some((c) => c.kind === "agent" && c.folder === it.folder)) ? it.folder : "";

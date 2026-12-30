@@ -26,6 +26,7 @@ export interface RowAsk {
   at?: number; // its ask's last update (ms): when it was done, for "done 2h"
   needs: boolean; // in Needs you
   act?: { label: string; ask: PlanAsk; key: string }; // Review, Answer: what it needs, opened
+  step?: { plan: string; step: string }; // with no act: the step that needs the person (its ask found at the click: plans.ts stepAskOf)
   pending?: { text: string; failed: boolean; retry?: () => void }; // a change of the person's its host has not confirmed: "Approve · sending…"; refused, "Not done: approve · why" and its Retry
 }
 
@@ -77,6 +78,14 @@ export function rowAsk(n: Pick<NavSession, "key" | "titled" | "folder">, a: Ask 
     if (name) out.name = name;
     if (a.pending) out.pending = { text: pendingLine(a.pending), failed: !!a.pending.error, ...(a.pending.retry ? { retry: a.pending.retry } : {}) };
   } else if (needs) out.mark = "waiting";
+  if (needs && !act && a) {
+    // What needs the person is a step (its ask not in the queue: waiting on a session, a child's, not listed yet): that step.
+    const sn = a.needs.find((x) => x.kind === "step");
+    const st = sn?.kind === "step" && sn.node.plan ? { plan: sn.node.plan.session, step: sn.step.id } : undefined;
+    const own = a.root.plan ? a.steps.find((x) => x.mark === "you" && x.step.status !== "done" && x.step.status !== "dropped") : undefined;
+    const step = st ?? (own && a.root.plan ? { plan: a.root.plan.session, step: own.step.id } : undefined);
+    if (step) out.step = step;
+  }
   if (needs) out.meta = "needs you";
   else if (a && (a.state === "working" || a.state === "planning")) out.meta = ageText(a.updated, now);
   return out;

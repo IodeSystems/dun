@@ -50,7 +50,7 @@ import { setNavMode, useNavMode } from "./modes";
 import { NavFoot } from "./NavEnds";
 import { AskLayer, askSafe } from "../asklayer";
 import { dundIds, sessionTree, type TreeItem } from "./tree";
-import { askTreeKey, openItem, SessTree, TreeToggle } from "./TreeRows";
+import { askTreeKey, openItem, openStepAsk, SessTree, TreeToggle } from "./TreeRows";
 import { askTree } from "./asktree";
 import { ProjectsView } from "../projects/ProjectsView";
 import { BackgroundSection } from "../background/Background";
@@ -169,6 +169,14 @@ export function SideNav({ variant, onDone }: SideNavProps) {
       </button>
     </AskLayer>
   );
+  // A row that needs the person for a step, its ask not in the queue: Open, that step's ask (or its place in the plan, saying why).
+  const stepAskAct = (host: string, st: { plan: string; step: string }) => (
+    <AskLayer where="side bar: a step's ask">
+      <button type="button" className="navLink navActBtn" title={`Open: step ${st.step}, what it asks you`} onClick={done(() => openStepAsk(host, st.plan, st.step, how))}>
+        Open
+      </button>
+    </AskLayer>
+  );
   // A change of the person's on the row, not confirmed yet: its line says so; refused, Retry is its act (the Asks view's row did this).
   const retryOf = (a: RowAsk | undefined) =>
     a?.pending?.failed && a.pending.retry ? (
@@ -185,7 +193,11 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     const pending = a?.pending ? { text: a.pending.text, failed: a.pending.failed } : undefined;
     const ws = need && !a?.needs && n.activity !== "waiting" ? stepsBy.get(n.key) : undefined; // in Needs you for its steps alone
     if (ws) return { mark: "waiting", line: ws[0].title, name: a?.name, state: stepsWord(ws), ctx: ctxs.get(n.key), act: retryOf(a) ?? (a?.pending ? undefined : stepAct(ws)), on: false, dim, pending };
-    return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), ctx: ctxs.get(n.key), act: retryOf(a) ?? (need && !a?.pending ? actOf(n, a) : undefined), on: need && n.key === handKey, dim, pending };
+    // What needs the person, opened by its state words too ("needs you": Carl 2026-12-30, the line did nothing): its act's ask, else its step's.
+    const st = need && !a?.act && a?.step ? a.step : undefined;
+    const stateOpen = need && a?.act ? done(() => store.openAskFull(a.act!.ask.host, a.act!.ask.id)) : st ? done(() => openStepAsk(n.s.host, st.plan, st.step, how)) : undefined;
+    const act = retryOf(a) ?? (need && !a?.pending ? (actOf(n, a) ?? (st && stepAskAct(n.s.host, st))) : undefined);
+    return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), stateOpen, ctx: ctxs.get(n.key), act, on: need && n.key === handKey, dim, pending };
   };
   const listed = [...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting, ...gr.recent]; // the menu's rows: a Recent window's too
   const menu = <SessMenu sessions={[...listed, ...m.sessions.filter((n) => !listed.includes(n))]} onOpen={(n) => openSession(n)()} />;

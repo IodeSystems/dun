@@ -18,7 +18,7 @@ import type { Activity } from "../recent";
 import { stepsOf, type Ask, type Node, type StepView } from "../asks/model";
 import { closedLine } from "../plans/ProposalEdits";
 import { stepWorker } from "../plans/plans";
-import { threeWords, type TreeItem } from "./tree";
+import { distinctTitles, threeWords, type TreeItem } from "./tree";
 
 const markOf: Record<Ask["state"], Activity> = { needs: "waiting", working: "working", planning: "plan-working", done: "done" };
 
@@ -105,7 +105,7 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
       out.push(it);
     }
     for (const c of a.tree) if (c.parent === n.id && !named.has(c.id) && !seen.has(c.id)) out.push(chatItem(c, n));
-    return out;
+    return distinctTitles(out);
   };
 
   const chatItem = (c: Node, parent: Node): TreeItem => {

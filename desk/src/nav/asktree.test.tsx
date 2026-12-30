@@ -329,3 +329,53 @@ describe("a step its own stream works", () => {
     expect(rows[1].querySelector(".navT")!.textContent).toBe("docs Update the docs"); // owned elsewhere, no stream of its own: its folder first
   });
 });
+
+// Carl 2026-12-30: the row's "needs you · Step 4 of 6 · Proposal…" line and its
+// tree's "Proposal: Push branch · you" rows did nothing that opened the ask.
+describe("what needs you opens its ask", () => {
+  /** s1's plan: step 4, a proposal waiting on the person; step 5, one more proposal of the same first three words. */
+  const needRecs = (): Rec[] => [
+    chatRec("s1", "/w/api", { title: "Fix the login bug in api", plan: "plan:s1", ask: { state: "needs", signal: "Step 4 of 6 · Proposal: Push branch", tree: ["s1"] } }),
+    planRec("s1", "/w/api", [
+      { id: "4", title: "Proposal: Push branch fix-login", status: "blocked", blocked_by: "you", ask: "approve" },
+      { id: "5", title: "Proposal: Push branch docs", status: "blocked", blocked_by: "you", ask: "approve" },
+    ]),
+  ];
+  const listedAsk = (more: object = {}) => ({ id: "pa4", session: "s1", agent: "dun", sessionId: "s1", cwd: "/w/api", step: "4", kind: "approve", question: "Push fix-login?", spawnedBy: "you", ...more });
+  const pane = () => Object.values(store.get().wins).find((w: any) => w.kind === "plans") as any;
+  const show = async () => {
+    applyTo(H, { epoch: "e1", seq: 1, snapshot: true, records: needRecs() });
+    act(() => root.render(<SideNav variant="rail" />));
+    await flush();
+  };
+  const treeRow = (t: string) => [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")].find((b) => b.querySelector(".navT")!.textContent === t)!;
+
+  it("the row's needs-you words open the step's ask, waiting on a session (owner first) as on you; the row's Open too", async () => {
+    setPlansForTest(H, { plans: [], asks: [listedAsk({ to: "s7", to_name: "site:0912" })] });
+    await show();
+    const words = rowItem().querySelector<HTMLElement>(".navStateGo")!;
+    expect(words.textContent).toBe("needs you");
+    act(() => words.click());
+    expect(pane()?.view).toEqual({ host: H, ask: "pa4" });
+    expect(store.get().wins[Object.keys(store.get().wins).find((k) => store.get().wins[k].kind === "session") ?? ""]).toBeUndefined(); // not the chat
+    expect(rowItem().querySelector(".navRowAct button")!.textContent).toBe("Open");
+  });
+
+  it("a tree step whose move is yours opens its ask; two steps of one three-word title are told apart", async () => {
+    setPlansForTest(H, { plans: [], asks: [listedAsk({ session: "s1.2", sessionId: "s1.2" })] }); // asked by a sub-agent's session
+    await show();
+    expect(shown()).toEqual(["Proposal: Push branch fix-login", "Proposal: Push branch docs"]);
+    act(() => treeRow("Proposal: Push branch fix-login").click());
+    expect(pane()?.view).toEqual({ host: H, ask: "pa4" });
+    expect(treeRow("Proposal: Push branch fix-login").getAttribute("aria-label")).toMatch(/opens its ask$/);
+  });
+
+  it("not listed yet: the step's place in its plan, which says why", async () => {
+    setPlansForTest(H, { plans: [], asks: [] });
+    await show();
+    act(() => treeRow("Proposal: Push branch docs").click());
+    expect(pane()?.view).toEqual({ host: H, session: "s1", step: "5" });
+    act(() => rowItem().querySelector<HTMLElement>(".navStateGo")!.click());
+    expect(pane()?.view).toEqual({ host: H, session: "s1", step: "4" }); // the first step that needs you
+  });
+});

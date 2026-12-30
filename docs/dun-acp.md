@@ -2321,7 +2321,21 @@ across hosts as it does sessions.
   `stepWorker`: `<parent>.<n>` for a sub-agent, also once it ended, else
   the owner's id), as its own tab. A step nobody works
   opens its place in the plan: the Plans window's `{host, session, step}`,
-  scrolled to that step and marked.
+  scrolled to that step and marked. A step whose move is the person's
+  (! and "you") opens its ask instead, by the plan view's rule
+  (`plans.ts stepAskOf`, below; Carl 2026-12-30), else its place, which
+  says why no ask shows; the host's asks are read again. Siblings whose
+  three words match (two "Proposal: Push branch" steps) show their whole
+  titles, and the step's id ("· step 4") when those match too
+  (`tree.ts distinctTitles`).
+- **A row's "needs you" words open what needs the person** (Carl
+  2026-12-30: "needs you · Step 4 of 6 · Proposal…" did nothing). With
+  an act (Review, Answer), its ask; with none, the step that needs the
+  person (the ask layer's step need, else the plan's first step marked
+  "you"), opened as a tree's step is; Open is its act. The rest of the
+  row opens its chat. A pinned row that needs the person is drawn twice
+  by design (docs/product.md principle 12: in Needs you and in Pinned,
+  under Pinned's heading, its tree there only).
 - **The Plans window finds a plan in three lists** (Carl 2026-12-28: a
   plan item "often" opened "This plan is done, or its host has not said
   yet"). The side bar's ask trees (`nav/asktree.ts`) take a plan from the

@@ -76,6 +76,10 @@ describe("stepWorker", () => {
       expect(openAskFull).toHaveBeenLastCalledWith("work", "pa_kid");
       expect(stepOpens(p, you, [ask({ id: "pa_sub", session: "s1.2" }), ask({ id: "pa_own" })], [])!.tip).toMatch(/waits on you/); // the plan's own first
     });
+    it("its owner's ask handed up to it (owner first): opens that ask", () => {
+      stepOpens(p, you, [ask({ id: "pa_owner", session: "o3", step: "2", owner: { parent: "s1", parentStep: "197" } as PlanAsk["owner"] })], [])!.open();
+      expect(openAskFull).toHaveBeenLastCalledWith("work", "pa_owner");
+    });
     it("no ask listed for it (not read yet, a listing older than the step): opens the step's place in the plan", () => {
       const go = stepOpens(p, you, [], []);
       expect(go?.tip).toBe("its ask is not listed: open the step");

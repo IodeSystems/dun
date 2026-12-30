@@ -1045,6 +1045,28 @@ export function usePlans(st: Pick<State, "hosts">): Snap {
 /** The plans and asks now, outside React (notify.ts, pwa.ts). */
 export const plansNow = () => snap;
 
+/** Whether session id is plan p's or in its tree: a sub-agent ("<p>.<n>"), or a session it spawned. */
+const inTree = (p: Pick<Plan, "session">, a: Pick<PlanAsk, "session" | "spawnedBy">) => a.session === p.session || a.session.startsWith(p.session + ".") || a.spawnedBy === p.session;
+
+/**
+ * The ask on plan p's step s (s.id): an open one first (waiting on the
+ * person, or on a session: owner first), else a closed one; the plan's own
+ * session first, then any session in its tree, or an owner's ask handed up
+ * to the step (a.owner.parent and parentStep). open: the listed open asks
+ * (asks and elsewhere), closed: the closed ones; both the listing's by
+ * default. The plan view, the side bar's trees and its rows look a step's
+ * ask up by this one rule (Carl 2026-12-30: a "waiting on you" row did
+ * nothing on click).
+ */
+export function stepAskOf(p: Pick<Plan, "host" | "session">, s: { id?: string }, open: PlanAsk[] = [...snap.asks, ...snap.elsewhere], closed: PlanAsk[] = snap.closed): PlanAsk | undefined {
+  if (!s.id) return undefined;
+  // own: the plan's session's ask on the step; else one in its tree on it, or one handed up to it (its owner's ask, a.owner: "owner first").
+  const handed = (a: PlanAsk) => a.owner?.parent === p.session && a.owner.parentStep === s.id;
+  const on = (l: PlanAsk[], own: boolean) => l.findLast((a) => a.host === p.host && (own ? a.step === s.id && a.session === p.session : (a.step === s.id && inTree(p, a)) || handed(a)));
+  const opened = open.filter((a) => !a.status);
+  return on(opened, true) ?? on(opened, false) ?? on(closed, true) ?? on(closed, false);
+}
+
 /** Calls f after every change of the plans or asks; returns the unsubscribe. */
 export const onPlans = (f: () => void) => subscribe(f);
 

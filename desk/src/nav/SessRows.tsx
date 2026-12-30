@@ -200,6 +200,8 @@ export interface RowShow {
   line?: string;
   name?: string;
   state?: string;
+  /** A click on its state words: what needs the person, opened (its ask); none, the row's own click. */
+  stateOpen?: () => void;
   ctx?: RowCtx;
   act?: ReactNode;
   pending?: { text: string; failed: boolean }; // a change not confirmed yet, in what it last did's place, whatever the snippet setting
@@ -276,7 +278,20 @@ export function SessRow({ n, onOpen, ask, now = Date.now(), tree, show }: { n: N
           </span>
           <span className="navCost">{n.cost ? costShort(n.cost) : ""}</span>
           <span className="navLine2">
-            <span className={"navState " + activity}>{state}</span>
+            {show?.stateOpen ? (
+              <span
+                className={"navState navStateGo " + activity}
+                title="Open what it asks you"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  show.stateOpen!();
+                }}
+              >
+                {state}
+              </span>
+            ) : (
+              <span className={"navState " + activity}>{state}</span>
+            )}
             {show?.pending ? <span className={"navSnip navPending" + (show.pending.failed ? " failed" : "")}>{show.pending.text}</span> : did && <span className="navSnip">{did}</span>}
             {ctx && (
               <span className="navCtx" title={ctx.title}>

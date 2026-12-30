@@ -18,7 +18,7 @@ import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
 import { useModels } from "../model/store";
 import { planInModel } from "../model/asks";
-import { askMissing, asksOf, plansNow, refreshPlans, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, stepWorker, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "./plans";
+import { askMissing, asksOf, plansNow, refreshPlans, stepAskOf, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, stepWorker, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "./plans";
 import "./plans.css";
 import { YourAsksView } from "../yourasks/YourAsksView";
 import { AskItemView } from "../yourasks/AskItemView";
@@ -176,22 +176,6 @@ function PlanView({ p, asks, elsewhere = [], pool = [...asks, ...elsewhere], at 
       )}
     </div>
   );
-}
-
-/** Whether session id is plan p's or in its tree: a sub-agent ("<p>.<n>"), or a session it spawned. */
-const inTree = (p: Pick<Plan, "session">, a: Pick<PlanAsk, "session" | "spawnedBy">) => a.session === p.session || a.session.startsWith(p.session + ".") || a.spawnedBy === p.session;
-
-/**
- * The ask on plan p's step s (s.id): an open one first (waiting on the
- * person, or on a session: owner first), else a closed one; the plan's own
- * session first, then any session in its tree. open: the listed open asks
- * (asks and elsewhere), closed: the closed ones.
- */
-export function stepAskOf(p: Pick<Plan, "host" | "session">, s: { id?: string }, open: PlanAsk[], closed: PlanAsk[] = plansNow().closed): PlanAsk | undefined {
-  if (!s.id) return undefined;
-  const on = (l: PlanAsk[], own: boolean) => l.findLast((a) => a.host === p.host && a.step === s.id && (own ? a.session === p.session : inTree(p, a)));
-  const opened = open.filter((a) => !a.status);
-  return on(opened, true) ?? on(opened, false) ?? on(closed, true) ?? on(closed, false);
 }
 
 /**

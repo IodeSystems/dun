@@ -19,7 +19,7 @@ import { setFavoritesForTest } from "./favorites";
 import { navModel, type NavSession } from "./model";
 import { SideNav } from "./SideNav";
 import { resetTreesForTest } from "./TreeRows";
-import { dundIds, moveWord, sessionTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
+import { distinctTitles, dundIds, moveWord, sessionTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
 import { PlansWin } from "../plans/PlansWin";
 import { resetPlansForTest, setPlansForTest, toPlan } from "../plans/plans";
 import { setLoggedForTest, type Logged } from "../recent";
@@ -90,6 +90,20 @@ describe("sessionTree", () => {
     const t = sessionTree("hz", new Set(["d1"]), plans);
     expect(treeOpens(t[0])).toEqual({ agent: "d1.1" });
     expect(treeOpens(t[2])).toEqual({ plan: "d1", step: "5" });
+  });
+
+  it("a step whose move is yours opens its ask, found by its step; not listed, its place; done, as any step", () => {
+    const it0: TreeItem = { key: "d1#7", kind: "step", host: "hz", title: "Push", full: "Push", status: "blocked", move: "you", plan: "d1", step: "7", worker: "d1.2", children: [] };
+    const find = (_h: string, plan: string, step: string) => (plan === "d1" && step === "7" ? ({ id: "pa7" } as any) : undefined);
+    expect(treeOpens(it0, find)).toEqual({ ask: "pa7" });
+    expect(treeOpens({ ...it0, step: "8" }, find)).toEqual({ plan: "d1", step: "8" });
+    expect(treeOpens({ ...it0, status: "done" }, find)).toEqual({ agent: "d1.2" });
+  });
+
+  it("tells apart siblings whose three words match: their whole titles, else the step's id", () => {
+    const st = (step: string, full: string): TreeItem => ({ key: step, kind: "step", host: "hz", title: full.split(" ").slice(0, 3).join(" "), full, step, children: [] });
+    expect(distinctTitles([st("4", "Proposal: Push branch a"), st("5", "Proposal: Push branch b"), st("6", "Ship it now please")]).map((x) => x.title)).toEqual(["Proposal: Push branch a", "Proposal: Push branch b", "Ship it now"]);
+    expect(distinctTitles([st("4", "Push it"), st("5", "Push it")]).map((x) => x.title)).toEqual(["Push it · step 4", "Push it · step 5"]);
   });
 
   it("marks a step by the sessions' legend, and says whose move when not the agent's", () => {

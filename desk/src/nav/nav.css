@@ -151,6 +151,7 @@
 .navSess .navLine2 { grid-row: 2; grid-column: 1 / 4; display: flex; align-items: baseline; gap: 0.6ch; min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
 .navState { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .navState.waiting { color: var(--wait); }
+.navStateGo:hover { text-decoration: underline; }
 .navSess .navSnip { flex: 0 100000 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); }
 .navSess .navSnip::before { content: "· "; }
 /* A change not confirmed yet (askrows.ts pending): quieter, italic; refused, plain, its Retry the row's act. */

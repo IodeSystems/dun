@@ -9,7 +9,7 @@
 
 import { sessionKey } from "../hosts";
 import type { Activity } from "../recent";
-import { shortTarget, stepWorker, type Move, type Plan, type StepStatus, type TrackedStep } from "../plans/plans";
+import { shortTarget, stepAskOf, stepWorker, type Move, type Plan, type PlanAsk, type StepStatus, type TrackedStep } from "../plans/plans";
 import type { NavSession } from "./model";
 
 /** One item of a session's tree: a tracked step, or a sub-agent that works none; in an ask's tree (asktree.ts) also a stream, a chat it started in a folder of its own. */
@@ -52,6 +52,24 @@ export function threeWords(t: string): string {
   return t.trim().split(/\s+/).slice(0, 3).join(" ");
 }
 
+/**
+ * Siblings told apart (Carl 2026-12-30: two "Proposal: Push branch" rows,
+ * two steps whose titles share their first three words): items whose
+ * names match get their whole title; a step whose whole title matches
+ * another's gets its id after it ("· step 4"). The rest keep three words.
+ */
+export function distinctTitles(items: TreeItem[]): TreeItem[] {
+  const count = (f: (it: TreeItem) => string) => items.reduce((m, it) => m.set(f(it), (m.get(f(it)) ?? 0) + 1), new Map<string, number>());
+  const short = count((it) => it.title);
+  const full = count((it) => it.full);
+  for (const it of items) {
+    if ((short.get(it.title) ?? 0) < 2) continue;
+    it.title = it.full;
+    if ((full.get(it.full) ?? 0) > 1 && it.step) it.title += " · step " + it.step;
+  }
+  return items;
+}
+
 /** The ids dund knows session n by: its own, the agent's id behind a rebuilt log, and the owner id of the plan it holds. */
 export function dundIds(n: Pick<NavSession, "key" | "s" | "l">, plans: Pick<Plan, "host" | "agent" | "sessionId" | "session">[]): Set<string> {
   const ids = new Set<string>([n.s.id]);
@@ -90,7 +108,7 @@ export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs:
     if (worker && subAt.has(worker)) it.at = subAt.get(worker);
     if (t.was) it.was = t.was;
     if (t.retargeted) it.retargeted = shortTarget(t.retargeted.from);
-    it.children = (under.get(key) ?? []).map((c) => stepItem(c.p, c.t)).filter((x): x is TreeItem => !!x);
+    it.children = distinctTitles((under.get(key) ?? []).map((c) => stepItem(c.p, c.t)).filter((x): x is TreeItem => !!x));
     return it;
   };
   const top = (p: Plan) => p.tracked.filter((t) => !t.parent || !t.parent.startsWith(p.session + "#"));
@@ -105,10 +123,10 @@ export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs:
     const it: TreeItem = { key: "agent:" + s.s.id, kind: "agent", host, title: threeWords(name), full: name, worker: s.s.id, activity: s.activity, children: [] };
     if (s.at) it.at = s.at;
     const own = here.find((p) => p.session === s.s.id);
-    if (own) it.children = own.tracked.filter((t) => !t.parent).map((t) => stepItem(own, t)).filter((x): x is TreeItem => !!x);
+    if (own) it.children = distinctTitles(own.tracked.filter((t) => !t.parent).map((t) => stepItem(own, t)).filter((x): x is TreeItem => !!x));
     out.push(it);
   }
-  return out;
+  return distinctTitles(out);
 }
 
 /** Every item in a tree, nested ones too: the session row's quiet count. */
@@ -116,9 +134,19 @@ export function treeCount(items: TreeItem[]): number {
   return items.reduce((n, it) => n + 1 + treeCount(it.children), 0);
 }
 
-/** Where a step item's click goes: the chat of whoever works it, else its place in its plan. */
-export type TreeOpen = { agent: string } | { plan: string; step: string };
-export function treeOpens(it: TreeItem): TreeOpen | undefined {
+/**
+ * Where an item's click goes: a step whose move is the person's, its ask
+ * (plans.ts stepAskOf, the plan view's rule: by step, across the listed
+ * open and closed asks of the plan's tree), else its place in its plan,
+ * which says why no ask shows; another step, the chat of whoever works it,
+ * else its place in its plan. find: the ask lookup (the listing's).
+ */
+export type TreeOpen = { ask: string } | { agent: string } | { plan: string; step: string };
+export function treeOpens(it: TreeItem, find: (host: string, plan: string, step: string) => PlanAsk | undefined = (host, plan, step) => stepAskOf({ host, session: plan }, { id: step })): TreeOpen | undefined {
+  if (it.move === "you" && it.plan && it.step && it.status !== "done" && it.status !== "dropped") {
+    const a = find(it.host, it.plan, it.step);
+    return a ? { ask: a.id } : { plan: it.plan, step: it.step };
+  }
   if (it.worker) return { agent: it.worker };
   if (it.plan && it.step) return { plan: it.plan, step: it.step };
   return undefined;
