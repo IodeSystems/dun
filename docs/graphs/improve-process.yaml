@@ -1,0 +1,79 @@
+name: improve-process
+kind: structure
+title: "Improve the process (F20): findings, picks, what moved, lessons"
+summary: >-
+  Today (current): an investigation (F19) closes on --report <file>; dun
+  checks the file exists and is not empty, Your asks shows it, and its
+  findings are the report's prose and the chat's text. The change
+  (added): the report's findings are a format (id, claim, evidence, fix,
+  measure, lesson) that dund reads when the report is set, refusing a
+  report with none; the person picks findings on one approve ask (the
+  intake shape: a raw artifact with a box per finding, dund's copy of the
+  version approved); each pick becomes an ask whose done when runs its
+  measure; the measure runs before and again when each fix is done, and
+  the investigation's item says what moved; a lesson key found in a
+  second investigation becomes a proposal of a rule change, applied only
+  as an ask after the person approves it.
+
+nodes:
+  # ---- the engine
+  - id: tail
+    kind: service
+    status: changed
+    group: "The engine"
+    title: "intakeTail: an investigation's brief"
+    summary: "The brief names the findings format and asks set --report."
+    source:
+      - {file: internal/harness/intake.go, symbol: intakeTail}
+    artifacts:
+      - {type: doc, target: "docs/notes/improve-process.md#the-findings-format-increment-1", title: "The findings format",
+         relevance: "what the investigator writes", implies: "the child knows the format before it writes"}
+  - id: reportFile
+    kind: service
+    status: current
+    group: "The engine"
+    title: "asks set --report: the file checked"
+    summary: "The file exists and is not empty; its path goes to dund."
+    source:
+      - {file: internal/harness/intake.go, symbol: reportFile}
+      - {file: internal/harness/yourasks.go, text: "rep, err := h.reportFile(p.Report)"}
+    artifacts:
+      - {type: doc, target: "docs/notes/intake.md", title: "Intake (F19)",
+         relevance: "an investigation closes on a report", implies: "done needs the report"}
+  # ---- dund
+  - id: store
+    kind: store
+    status: changed
+    group: "dund"
+    title: "Your asks: an investigation's findings"
+    summary: "A report set on an investigation is read: no findings, more than 20, or one that lacks a part, refused with the format; the findings and the setter's folder go on the item, kept in your-asks-findings.json (an older dund rewrites your-asks.json without them)."
+    source:
+      - {file: internal/yourasks/yourasks.go, text: "findings.ParseFile(rep)"}
+      - {file: proto/yourasks.go, symbol: Finding}
+      - {file: internal/yourasks/side.go, symbol: SideFile}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#a-meeting-and-an-investigation-carl-2026-12-29-f19", title: "A meeting, and an investigation",
+         relevance: "the item the findings go on", implies: "the findings are dund's record, not the chat's"}
+  - id: parse
+    kind: service
+    status: added
+    group: "dund"
+    title: "findings.Parse: the format"
+    summary: "### f1: <claim>, then evidence, fix, measure (a command in backticks), lesson; Format is the refusal's words."
+    source:
+      - {file: internal/findings/findings.go, symbol: Parse}
+      - {file: internal/findings/findings.go, symbol: Format}
+    artifacts:
+      - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F20",
+         relevance: "each finding with its evidence and a suggested fix", implies: "a measure per finding, so a fix can be checked"}
+
+edges:
+  - from: reportFile
+    to: store
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/harness/yourasks.go, text: "link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{set}})"}
+      - {file: internal/dund/yourasks.go, text: "s.yours.Record(w, r.Adds, r.Sets)"}
+  - {from: tail, to: parse, kind: uses, status: added}
+  - {from: store, to: parse, kind: calls, status: added}

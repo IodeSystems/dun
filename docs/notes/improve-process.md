@@ -1,0 +1,94 @@
+# Improve the process (F20)
+
+source: Carl 2026-12-29 ("recursive process improvement for report/analyze/suggest fixes"),
+docs/product.md F20. Builds on F19's `investigation` (docs/notes/intake.md). Graph:
+docs/graphs/improve-process.yaml. Code: internal/findings, internal/yourasks,
+internal/harness/findings.go.
+
+Built: increment 1. Increments 2 to 4 are the design, not yet built.
+
+Today (before F20): an investigation closes with `--report <file>`; dun checks the file exists
+and is not empty, and the item shows it. Its findings are the report's prose and the chat's
+text. Nothing picks one, nothing runs its measure again, nothing sees a lesson twice.
+
+## The findings format (increment 1)
+
+- **In the report file**, one heading per finding, then its lines:
+
+  ```
+  ### f1: the refund job runs twice a night
+  - evidence: crontab.txt has two refund lines
+  - fix: drop the second cron line
+  - measure: `grep -c refund crontab.txt`
+  - lesson: duplicate-cron
+  ```
+
+  `evidence:` is a path, a command and its output, or a link; one or more. `measure:` is a
+  command in backticks: it prints a number, or passes or fails by its exit. `lesson:` is
+  optional, a slug (a-z, 0-9, -). The id is `f` and a number; a heading at any level from `##`.
+  A heading that is not a finding ends the finding before it.
+- **dund reads it** when `dunctl asks set <id> --report <file>` reaches the Your asks store
+  (internal/yourasks, internal/findings). A report with no findings, or a finding that lacks its
+  claim, evidence, fix or measure, is refused with the format named. The findings go on the
+  item (`findings`), with the folder of the session that set the report (`folder`): the fixes
+  start there and the measures run there.
+- At most 20 findings a report (`findings.Max`); more is refused, the count named.
+- The findings and the folder (and the later fields: `fixes`, `moved`, `lessons`) are kept in
+  `<dund dir>/your-asks-findings.json` by item id, not in your-asks.json: an older dund rewrites
+  your-asks.json with only the fields it knows (a rollback), and never touches the second file
+  (internal/yourasks/side.go).
+- The investigation's brief (intake's tail) names the format.
+
+## The pick (increment 2)
+
+- dund tells the investigation's session (the item's) when it is set done with findings: a
+  waking notice, `[dun] findings by dun`, one line per item. dun takes it before a turn
+  (`findingsTurn`, beside intake's hook) and runs no model turn.
+- **The pick list is one approve ask**, as intake's list: a step `Pick fixes: <words>`,
+  `[!]` blocked by you, its doc `<session dir>/findings-<item>.md`, the step's raw artifact.
+  One line per finding, `- [x] f1: <claim> | fix: <fix> | measure: \`<command>\``, every box
+  ticked. The person unticks what they leave out (multi-select by edit), or edits a fix or a
+  measure, and approves. An edit is asked again, as intake's.
+- **The approval is dund's control**, with dund's copy of the version shown; a file changed
+  since is asked again and nothing starts (the same check as intake's, `approvedCopy`). The
+  picks are read from that copy, never the file now.
+- **Each picked finding becomes an ask**: a Your asks request `from` the investigation,
+  `fixes` its finding, its done when `<fix>; \`<measure>\` passes`, a child spawned in the
+  folder, its brief the finding (claim, evidence, fix, measure) through the F22 check (no
+  hold, as intake's). The record is `<plan dir>/findings.json`, each pick's state written before
+  and after its act; a pick found `starting` after a restart is marked `unknown`.
+- A fix's done when names its measure in backticks, so the existing done check runs it in the
+  child's folder: done is refused until it passes.
+
+## What moved (increment 3)
+
+- At the approval dun runs each picked measure once (the before), in the folder.
+- dund tells the investigation's session when a fix's ask is set done; dun runs that finding's
+  measure again (the after).
+- **Only the approved command runs**: the measure is the one in dund's copy of the version the
+  person approved, kept in findings.json at the approval; nothing in a report or a later edit
+  adds a command.
+- It runs on the session's check runner: its backend (the sandbox), never its shell. A host
+  backend runs it in the folder; a sandboxed one only when the folder is the session's own
+  (else the line says it did not run).
+- The investigation's item gets one line per finding (`moved`): `f1: 2 → 1, pass`. The reading
+  is the last number of the output's last line, else pass or fail by the exit. The person sees
+  the line too.
+
+## Lessons (increment 4)
+
+- dund, as it reads a report, looks for each finding's lesson in the person's other
+  investigations (any session's, archived ones too). Found, the finding's `seen` names the
+  first one: `ask:ya3 f2`.
+- The pick then also proposes the rule change: one proposal per repeated lesson (the propose
+  path, an approve ask with the artifacts), its text naming both findings, the rule file to
+  edit (the folder's AGENTS.md, a prompt file, or docs/nudges.md) and the rule. One side call
+  (kind `lesson`) drafts the file and the rule; with none, AGENTS.md and the newer fix.
+- **Nothing is applied before approval.** An approved proposal becomes one ask, as a picked fix
+  does: a request in the folder, its brief the approved text, done when the file has the rule.
+  A rejected one is recorded, and nothing changes.
+
+Gaps: a fix's after runs once, at its done (a later regression is a watch's, F23); a measure
+in a sandboxed coordinator outside its own folder does not run; the lesson's draft is one side
+call's (the person edits it in the proposal); a lesson is matched by its exact key, never by
+meaning.

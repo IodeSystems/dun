@@ -14,6 +14,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -950,8 +951,8 @@ func intakeBrief(l intakeList, ln intakeLine) string {
 // closes its ask.
 func intakeTail(id, kind string) string {
 	if kind == intakeInvestigate {
-		return "\n\nIt is an investigation: its result is a report, a file. When it is written: dunctl asks set " + id +
-			" --state done --report <file> --resolution \"<the finding, in a line>\"."
+		return "\n\nIt is an investigation: its result is a report, a file, with its findings in this form: " + findings.Format +
+			". When it is written: dunctl asks set " + id + " --state done --report <file> --resolution \"<the findings, in a line>\"."
 	}
 	return "\n\nIt is the person's ask " + id + ": move it as the work goes (dunctl asks set " + id + " --state working --progress …), and set it done with its --evidence when its done when holds."
 }

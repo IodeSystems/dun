@@ -597,7 +597,10 @@ of item, both written by dun, never by the agent's `asks add`:
   fixed. `dunctl asks set <id> --state done --report <file>`: dun checks
   the file exists and is not empty, and the item keeps it (`report`, and
   its evidence, "the report: <path>"). Set done with no report is
-  refused. The item shows the report, and opens it.
+  refused. The item shows the report, and opens it. dund reads the
+  report's findings (F20, docs/notes/improve-process.md): a report with
+  none is refused with the format; the item keeps them (`findings`) and
+  the folder of the session that set it (`folder`).
 - **Every session's open items:** `dunctl asks ls --all` (op your_asks,
   `all`), each with its session and folder. Reading is open; `asks set`
   still changes only this session's tree's items.

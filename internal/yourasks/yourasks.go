@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
@@ -86,11 +87,21 @@ func Open(st State) *Store {
 		return s
 	}
 	s.next, s.items = f.Next, f.Items
+	readSide(st, s.items)
 	return s
 }
 
+// saveLocked writes SideFile, then File without SideFile's fields.
 func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(file{Next: s.next, Items: s.items}, "", "  ")
+	main, side := splitSide(s.items)
+	b, err := json.MarshalIndent(side, "", "  ")
+	if err == nil {
+		err = s.st.WriteState(SideFile, b)
+	}
+	if err != nil {
+		return err
+	}
+	b, err = json.MarshalIndent(file{Next: s.next, Items: main}, "", "  ")
 	if err == nil {
 		err = s.st.WriteState(File, b)
 	}
@@ -341,8 +352,12 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			if it.Kind != proto.YoursInvestigation {
 				return nil, fmt.Errorf("item %s: a report is an investigation's; this is a %s", it.ID, it.Kind)
 			}
-			it.Report = rep
-			what = append(what, "report: "+rep)
+			fs, err := findings.ParseFile(rep) // dund reads the report: an investigation returns findings (F20)
+			if err != nil {
+				return nil, fmt.Errorf("item %s: the report %s: %w", it.ID, rep, err)
+			}
+			it.Report, it.Findings, it.Folder = rep, fs, w.Workspace
+			what = append(what, fmt.Sprintf("report: %s (%d findings)", rep, len(fs)))
 		}
 		if st == proto.YoursDone && it.Kind == proto.YoursInvestigation && it.Report == "" {
 			return nil, fmt.Errorf("item %s: an investigation is done when its report is in front of the person: --report <file>", it.ID)

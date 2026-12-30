@@ -116,7 +116,15 @@ type YourAsk struct {
 	Items []string `json:"items,omitempty"`
 	// Report is an investigation's report, the file's path: set with done,
 	// and shown with the item.
-	Report   string          `json:"report,omitempty"`
+	Report string `json:"report,omitempty"`
+	// Findings are an investigation's, read by dund from its report when
+	// it is set (internal/findings); Folder is where the report was
+	// written, the investigator's folder (F20, docs/notes/improve-process.md).
+	Findings []Finding `json:"findings,omitempty"`
+	Folder   string    `json:"folder,omitempty"`
+	// Fixes is a fix's: the finding of its From (an investigation) it
+	// fixes, by id (f1).
+	Fixes    string          `json:"fixes,omitempty"`
 	History  []YourAskChange `json:"history"`
 	Created  time.Time       `json:"created"`
 	Archived *time.Time      `json:"archived,omitempty"`
@@ -140,6 +148,19 @@ type YourAsk struct {
 	Watch       string `json:"watch,omitempty"`
 	Deadline    string `json:"deadline,omitempty"`
 	DeadlineDid string `json:"deadline_did,omitempty"`
+}
+
+// Finding is one finding of an investigation's report (F20): its id (f1),
+// its claim, the evidence that shows it (a path, a command and its
+// output, or a link), the suggested fix, and the measure, a command that
+// prints a number or passes or fails. Lesson is its key, a short slug.
+type Finding struct {
+	ID       string   `json:"id"`
+	Claim    string   `json:"claim"`
+	Evidence []string `json:"evidence"`
+	Fix      string   `json:"fix"`
+	Measure  string   `json:"measure"`
+	Lesson   string   `json:"lesson,omitempty"`
 }
 
 // YourAskSuggestion is a discussion's proposed refinement or correction

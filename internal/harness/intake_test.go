@@ -380,7 +380,7 @@ func TestIntake_AnInvestigationClosesOnItsReport(t *testing.T) {
 	if _, err := h.reportFile("report.md"); err == nil {
 		t.Fatal("a report that is not there")
 	}
-	if err := os.WriteFile(filepath.Join(h.Workspace(), "report.md"), []byte("# Refunds\n\nThe batch job ran twice.\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(h.Workspace(), "report.md"), []byte(findingsReport), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rep, err := h.reportFile("report.md")
@@ -391,7 +391,7 @@ func TestIntake_AnInvestigationClosesOnItsReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it := done[0]; it.State != proto.YoursDone || it.Report != rep || it.DoneWhen != proto.ReportDoneWhen || len(it.Evidence) != 1 {
+	if it := done[0]; it.State != proto.YoursDone || it.Report != rep || it.DoneWhen != proto.ReportDoneWhen || len(it.Evidence) != 1 || len(it.Findings) != 2 {
 		t.Fatalf("the investigation: %+v", it)
 	}
 }
@@ -424,3 +424,8 @@ func TestIntake_AForgedApprovalStartsNothing(t *testing.T) {
 		})
 	}
 }
+
+// findingsReport is an investigation's report in the findings format.
+const findingsReport = "# Refunds\n\nThe batch job ran twice.\n\n" +
+	"### f1: the refund job runs twice a night\nevidence: crontab.txt has two refund lines\nfix: drop the second cron line\nmeasure: `grep -c refund crontab.txt`\nlesson: duplicate-cron\n\n" +
+	"### f2: no test runs the job twice\nevidence: refund/ has no such test\nfix: a test that runs the job twice\nmeasure: `test -f twice_test.go`\n"

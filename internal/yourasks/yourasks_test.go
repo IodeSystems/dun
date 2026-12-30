@@ -1,6 +1,9 @@
 package yourasks
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -399,5 +402,67 @@ func TestIntakeKinds(t *testing.T) {
 	mustRecord(t, s, other, []proto.YourAskAdd{{Kind: proto.YoursQuestion, Words: "why?", Message: msg}}, nil)
 	if n := len(s.OpenAll("carl")); n != 3 || len(s.OpenOf(w)) != 2 {
 		t.Fatalf("every session's open items: %d", n)
+	}
+}
+
+// dund reads an investigation's report when it is set: a report with no
+// findings is refused, with the format; one with findings puts them on
+// the item, and the folder it was written in (F20).
+func TestRecord_AReportsFindings(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	w := main1()
+	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why refunds doubled", Message: msg}}, nil)[0]
+	dir := t.TempDir()
+	bare := filepath.Join(dir, "bare.md")
+	good := filepath.Join(dir, "report.md")
+	_ = os.WriteFile(bare, []byte("# Refunds\n\nThe batch job ran twice.\n"), 0o644)
+	_ = os.WriteFile(good, []byte("### f1: the job runs twice\nevidence: crontab.txt\nfix: drop a line\nmeasure: `grep -c refund crontab.txt`\n"), 0o644)
+	_, err := s.Record(w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "twice", Report: bare}})
+	if err == nil || !strings.Contains(err.Error(), "### f1: <claim>") {
+		t.Fatalf("a report with no findings: %v", err)
+	}
+	inv = mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "twice", Report: good}})[0]
+	if len(inv.Findings) != 1 || inv.Findings[0].Measure != "grep -c refund crontab.txt" || inv.Folder != w.Workspace || inv.State != proto.YoursDone {
+		t.Fatalf("the findings: %+v", inv)
+	}
+}
+
+// A rollback: an older dund reads File, drops the fields it does not know
+// (an item rewritten without them) and writes it again. The findings are
+// in SideFile, which it leaves alone: the next Open has them.
+func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
+	st := memState{}
+	s := Open(st)
+	clock(s)
+	w := main1()
+	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
+	rep := filepath.Join(t.TempDir(), "r.md")
+	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\n"), 0o644)
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
+	if strings.Contains(string(st[File]), `"findings"`) {
+		t.Fatalf("%s has the findings: an older dund would drop them", File)
+	}
+	// The older dund's shape: the item as it knows it, no F20 field.
+	var old struct {
+		Next  int `json:"next"`
+		Items []struct {
+			ID     string `json:"id"`
+			Owner  string `json:"owner"`
+			Kind   string `json:"kind"`
+			Words  string `json:"words"`
+			State  string `json:"state"`
+			Report string `json:"report"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(st[File], &old); err != nil {
+		t.Fatal(err)
+	}
+	old.Items[0].Words = "why, as the older dund left it"
+	b, _ := json.Marshal(old)
+	st[File] = b
+	got, ok := Open(st).Get("carl", inv.ID)
+	if !ok || got.Words != "why, as the older dund left it" || len(got.Findings) != 1 || got.Findings[0].Measure != "true" || got.Folder != w.Workspace {
+		t.Fatalf("after the rollback: %+v", got)
 	}
 }

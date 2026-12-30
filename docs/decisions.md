@@ -15228,3 +15228,26 @@ set approved there would start work no one approved. Decided:
   intake's list and F20's pick.
 - A record approved in the session and not in dund's is `refused`, and
   the person is told; dund not reached is tried again at the next turn.
+
+## Improve the process: findings are a format dund reads (2026-12-29)
+
+F20 (docs/notes/improve-process.md, docs/graphs/improve-process.yaml).
+Decided:
+
+- **One format in the report file**, not a second file or a tool call:
+  `### f1: <claim>`, then `evidence:` (one or more), `fix:`, `measure:` (a
+  command in backticks) and an optional `lesson:` slug. The report stays
+  one file the person reads.
+- **dund reads it**, in the Your asks store, when `--report` is set: a
+  report with no findings, or a finding that lacks a part, is refused
+  with the format named. The findings are dund's record on the item; an
+  engine sets none directly.
+- **The folder is the setter's**, kept on the item: the fixes start there
+  and the measures run there.
+- **At most 20 findings a report** (findings.Max): each is a line on the
+  pick, and an ask and a child when picked. More is refused, the count
+  named.
+- **The F20 fields go in a second state file**, your-asks-findings.json,
+  by item id. An older dund reads your-asks.json into its own struct and
+  writes it back without the fields it does not know (a rollback); it
+  never reads the second file, so a newer dund reads them back.
