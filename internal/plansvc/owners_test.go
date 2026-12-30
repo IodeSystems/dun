@@ -481,7 +481,7 @@ func TestAsks_Answer(t *testing.T) {
 	if err := os.WriteFile(doc, []byte("v1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "3", Kind: proto.AskApprove, Question: "ok?", Doc: doc, DocText: "v1"})
+	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "3", Kind: proto.AskApprove, Question: "ok?", Doc: doc, DocText: "v1", Subject: &proto.AskSubject{Item: "ya3", Folder: "/w"}})
 	r, _ := a.Get("alice", k.ID)
 	yes := true
 	fail := writerFunc(func(string, ...proto.Command) error { return errors.New("gone") })
@@ -518,10 +518,14 @@ func TestAsks_Answer(t *testing.T) {
 	if ctl.ID != "plan-answer" || json.Unmarshal([]byte(ctl.Action), &pa) != nil || pa.Step != "3" || !strings.Contains(pa.Line, "): you approved draft.md") {
 		t.Fatalf("control: %+v", ctl)
 	}
-	// The decision is kept before the control goes: its step and the hash of
-	// the text shown, what an engine checks its copy against.
-	if during.Status != proto.ProposalApproved || during.Step != "3" || during.Hash != DocHash("v1") {
+	// The decision is kept before the control goes: its step, the hash of
+	// the text shown and the ask's subject, what an engine checks its copy
+	// against; the subject is decided (its item's steps stay).
+	if during.Status != proto.ProposalApproved || during.Step != "3" || during.Hash != DocHash("v1") || during.Subject == nil || *during.Subject != (proto.AskSubject{Item: "ya3", Folder: "/w"}) {
 		t.Fatalf("dund's record as the control went: %+v", during)
+	}
+	if !a.Decided("ya3") || a.Decided("ya4") {
+		t.Fatal("Decided is the decision's subject")
 	}
 	if u := sent[1].Payload.(*proto.User); !strings.Contains(u.Content, "[dun] step 3 ") || !strings.Contains(u.Content, "The text as the person saw it:\n\nv1") {
 		t.Fatalf("message: %q", u.Content)

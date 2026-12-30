@@ -244,6 +244,19 @@ type ProposalStatus struct {
 	// Hash is an approved document's ("sha256:<hex>" of the text shown):
 	// an engine starts the version approved only when its copy has it.
 	Hash string `json:"hash,omitempty"`
+	// Subject is the answered ask's (StepAsk.Subject), as dund checked it
+	// at the ask: what the approval is for.
+	Subject *AskSubject `json:"subject,omitempty"`
+}
+
+// AskSubject is what an approve ask is for: a Your asks item of the
+// asking session's (ya3) and its folder. dund checks it when the ask is
+// made and copies it onto its decision, so an engine acts on the item
+// the person approved, never one its own records name
+// (docs/notes/improve-process.md "What is trusted").
+type AskSubject struct {
+	Item   string `json:"item"`
+	Folder string `json:"folder"`
 }
 
 // Brief is an ask's briefing (docs/asks.md, Carl 2026-12-17: "tldr;
@@ -342,6 +355,8 @@ type StepAsk struct {
 	// ask's id is the proposal's, and one answer covers it whole.
 	Artifacts []Artifact `json:"artifacts,omitempty"`
 	Use       string     `json:"use,omitempty"`
+	// Subject is what an approve ask is for (AskSubject), "" none.
+	Subject *AskSubject `json:"subject,omitempty"`
 	// A clarify ask's (Kind AskClarify; its readings are Options, each
 	// Detail what it would do): whose call it is (findable, you,
 	// requester, or a name), the owner's one line of why, and the original

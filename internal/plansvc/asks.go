@@ -81,6 +81,9 @@ type ProposalDecision struct {
 	// DocHash is an approved document's hash, of the text shown (DocHash):
 	// what an engine checks its copy of the approved version against.
 	DocHash string `json:"doc_hash,omitempty"`
+	// Subject is the ask's subject (StepAsk.Subject), as dund checked it
+	// at the ask: the item the approval is for, and its folder.
+	Subject *proto.AskSubject `json:"subject,omitempty"`
 	// Edits are its revisions, and its withdrawal (revise.go).
 	Edits []proto.ProposalEdit `json:"edits,omitempty"`
 	// Interpreted is what its chat took the person's words to mean, each
@@ -761,7 +764,7 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 			st = proto.ProposalRejected
 		}
 		d := ProposalDecision{ID: r.ID, Session: r.Session, Step: r.Step, By: to.By, Owner: r.Owner, Status: st,
-			Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts}
+			Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts, Subject: r.Subject}
 		if r.Kind == proto.AskApprove && r.Doc != "" && !Rejected(p) {
 			d.DocHash = DocHash(r.DocText)
 		}
@@ -817,6 +820,15 @@ func (a *Asks) decide(d ProposalDecision) {
 	a.saveLocked()
 }
 
+// Decided: the person answered an ask whose subject is item (an approval
+// or a rejection, kept): dund then refuses a change to the item's steps
+// and its merge (docs/notes/improve-process.md "What is trusted").
+func (a *Asks) Decided(item string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.ContainsFunc(a.decided, func(d ProposalDecision) bool { return d.Subject != nil && d.Subject.Item == item })
+}
+
 // Status is session's proposal id as this host keeps it (propose.go):
 // pending while its ask is open, else the person's answer; approved, it is
 // changed when an artifact of now (the artifacts as they are, none: not
@@ -838,7 +850,7 @@ func (a *Asks) Status(session, id string, now []proto.Artifact) proto.ProposalSt
 		if d.ID != id || d.Session != session {
 			continue
 		}
-		out.Status, out.Note, out.Use, out.Artifacts, out.Step, out.Hash = d.Status, d.Note, d.Use, d.Artifacts, d.Step, d.DocHash
+		out.Status, out.Note, out.Use, out.Artifacts, out.Step, out.Hash, out.Subject = d.Status, d.Note, d.Use, d.Artifacts, d.Step, d.DocHash, d.Subject
 		if d.Status == proto.ProposalApproved {
 			if out.Uncovered = Uncovered(d.Artifacts, now); len(out.Uncovered) > 0 {
 				out.Status = proto.ProposalChanged

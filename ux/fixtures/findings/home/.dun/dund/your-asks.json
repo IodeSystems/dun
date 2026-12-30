@@ -62,22 +62,6 @@
           }
         }
       ],
-      "moved": [
-        {
-          "finding": "f1",
-          "fix": "ask:ya2",
-          "measure": "grep -c style.css index.html",
-          "before": "2",
-          "after": "1",
-          "pass": true
-        },
-        {
-          "finding": "f2",
-          "fix": "ask:ya3",
-          "measure": "grep -q Cache-Control about.html",
-          "before": "fail"
-        }
-      ],
       "steps": [
         "2"
       ]
@@ -115,7 +99,7 @@
       "created": "2026-12-22T18:40:00Z",
       "from": "ya1",
       "fixes": "f1",
-      "done_when": "`grep -c style.css index.html` passes, with the fix: drop the second link",
+      "done_when": "drop the second link; `grep -c style.css index.html` passes",
       "evidence": [
         "`grep -c style.css index.html` passed"
       ],
@@ -149,7 +133,8 @@
       "created": "2026-12-22T18:40:01Z",
       "from": "ya1",
       "fixes": "f2",
-      "done_when": "`grep -q Cache-Control about.html` passes, with the fix: add a Cache-Control header"
+      "done_when": "add a Cache-Control header; `grep -q Cache-Control about.html` passes",
+      "progress": "the header is in nginx.conf; about.html not yet served with it"
     },
     {
       "id": "ya4",
@@ -199,7 +184,7 @@
       "steps": [
         "3"
       ],
-      "refused": "nothing started: dund's ask:ya4 has no step 7"
+      "refused": "nothing started: not approved: the approval is for ask:ya1, not ask:ya4"
     }
   ]
 }

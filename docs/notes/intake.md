@@ -28,11 +28,14 @@ projects"), docs/product.md F19. Graph: docs/graphs/intake.yaml. Code: internal/
   names dund's copy of the version shown (`answers/<ask>-r0-<file>`) and the hash of the text
   shown (`sha256:<hex>`). dun runs that copy only when dund's record of the approval (kept
   before the control goes, read through the proposal status) is of that ask, on that step,
-  with the copy's hash (`approvedText`), and the step is one of the meeting's steps in dund's
-  record. The plan dir and intake.json are writable by the session's model, so neither starts
+  with the copy's hash and a subject (`approvedText`). The subject is the meeting and its
+  folder: the list's ask names it, dund checks it at the ask (the asking session's item) and
+  copies it onto its decision, and the file names it (`Item: ask:<id>`, `Folder: <folder>`), so
+  the hash covers it (`dundApproved`). Once decided, the meeting's steps stay and it is never
+  merged. The plan dir and intake.json are writable by the session's model, so neither starts
   work on its own (docs/notes/improve-process.md "What is trusted"): the meeting, its words and
-  notes, the step and whether the list or a line already started are read from dund's record
-  at the start. A list set approved there and not in dund's record is `refused`, on the
+  notes, and whether the list or a line already started are read from dund's record at the
+  start. A list set approved there and not in dund's record is `refused`, on the
   meeting's item too. A digest's intake notices are taken out and the rest runs as a turn
   (`takeNotices`, shared with F20). A file that differs from the copy (an edit not yet asked again)
   starts nothing: the list is asked again. The approval's wake and the edit's notice run no

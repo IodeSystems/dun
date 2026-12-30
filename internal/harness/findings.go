@@ -26,9 +26,9 @@ import (
 // them for the person on one approve ask, intake's shape: a step, its doc
 // and raw artifact a file with a box per finding, which the person unticks
 // or edits in place. The approval (dund's plan-answer control, with its
-// copy of the version shown) starts an ask for each ticked finding: a
-// request from the investigation, its done when the finding's measure
-// passing with the fix, a child in the investigation's folder.
+// copy of the version shown, its subject the investigation) starts an ask
+// for each ticked finding: a request from the investigation, its done when
+// the fix with its measure passing, a child in the investigation's folder.
 
 // findingsDoneWhen is the pick step's done when.
 const findingsDoneWhen = "the person approves or rejects the picks"
@@ -57,8 +57,8 @@ type pickList struct {
 // lesson is one proposed rule change: the lesson's key, the finding here
 // and the one seen before, its fix, the rule file (relative to the
 // folder), the text proposed, its step and proposal, its state (intake's
-// list states, then lineDone or lineSkipped) and what dun did: the line
-// it wrote into the rule file, or why not.
+// list states, then lineDone or lineSkipped) and what dun did: the rule
+// line approved and the fix ask that writes it, or why not.
 type lesson struct {
 	Key      string `json:"key"`
 	Finding  string `json:"finding"`
@@ -70,6 +70,7 @@ type lesson struct {
 	Proposal string `json:"proposal"`
 	State    string `json:"state"`
 	Line     string `json:"line,omitempty"`
+	Item     string `json:"item,omitempty"`
 	Why      string `json:"why,omitempty"`
 }
 
@@ -84,12 +85,6 @@ type pick struct {
 	State   string `json:"state"`
 	Item    string `json:"item,omitempty"`
 	Why     string `json:"why,omitempty"`
-	// Before and After are its measure's readings at the approval and at
-	// its fix's done; Measured, the after ran (once).
-	Before   string `json:"before,omitempty"`
-	After    string `json:"after,omitempty"`
-	Pass     bool   `json:"pass,omitempty"`
-	Measured bool   `json:"measured,omitempty"`
 }
 
 type findingsRecord struct {
@@ -223,9 +218,6 @@ func (h *Harness) findingsTurn(ctx context.Context, text string) (rest, note str
 		return text, "", false
 	}
 	var notes []string
-	for _, fix := range findings.Dones(strings.Join(dunds, "\n")) {
-		h.findingsRerun(ctx, fix)
-	}
 	for _, inv := range findings.Picks(strings.Join(dunds, "\n")) {
 		if n, err := h.findingsPick(ctx, inv); err != nil {
 			notes = append(notes, "Findings of ask:"+inv+": no pick list ("+err.Error()+").")
@@ -271,12 +263,13 @@ func (h *Harness) investigation(ctx context.Context, id string) (proto.YourAsk, 
 	return proto.YourAsk{}, fmt.Errorf("no open ask:%s", id)
 }
 
-// pickText is the pick's file: a box per finding, every one ticked, then
+// pickText is the pick's file: the investigation and its folder (sub,
+// what the approval is for), a box per finding, every one ticked, then
 // the evidence.
-func pickText(inv proto.YourAsk) string {
+func pickText(inv proto.YourAsk, sub proto.AskSubject) string {
 	var b strings.Builder
-	b.WriteString("# Pick fixes: " + inv.Words + "\n\n")
-	b.WriteString("Untick a finding to leave it out ([x] picked, [ ] not), or fix its words or its measure in place. Approve starts an ask for each picked finding; its measure runs then, and again when the fix is done.\n\n")
+	b.WriteString("# Pick fixes: " + inv.Words + "\n\n" + subjectLines(sub) + "\n")
+	b.WriteString("Untick a finding to leave it out ([x] picked, [ ] not), or fix its words or its measure in place. Approve starts an ask for each picked finding; it is done when its measure passes.\n\n")
 	for _, f := range inv.Findings {
 		fmt.Fprintf(&b, "- [x] %s: %s | fix: %s | measure: `%s`\n", f.ID, f.Claim, f.Fix, f.Measure)
 	}
@@ -356,7 +349,8 @@ func (h *Harness) findingsPick(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	file := filepath.Join(h.sessionDir(), "findings-"+id+".md")
-	text := pickText(inv)
+	sub := subjectOf(inv)
+	text := pickText(inv, sub)
 	if err := writePlanFile(file, text); err != nil {
 		return "", err
 	}
@@ -375,8 +369,8 @@ func (h *Harness) findingsPick(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	h.settlePlan()
-	l := pickList{Inv: id, Words: inv.Words, Folder: nameOr(inv.Folder, inv.Workspace), Step: step, File: file, State: intakeAsked}
-	if l.Ask, err = h.docAsk(ctx, step); err != nil {
+	l := pickList{Inv: id, Words: inv.Words, Folder: sub.Folder, Step: step, File: file, State: intakeAsked}
+	if l.Ask, err = h.docAsk(ctx, step, sub); err != nil {
 		return "", err
 	}
 	if link, err := h.yourAsksLink(); err == nil {
@@ -395,7 +389,7 @@ func (h *Harness) findingsPick(ctx context.Context, id string) (string, error) {
 		if f.Seen == nil {
 			continue
 		}
-		switch ok, why, err := h.lessonPropose(ctx, inv, l.Folder, f); {
+		switch ok, why, err := h.lessonPropose(ctx, inv, sub, f); {
 		case err != nil:
 			note += " The lesson " + f.Lesson + " (found twice) was not proposed: " + err.Error() + "."
 		case ok:
@@ -421,9 +415,14 @@ func (h *Harness) picksEdited(ctx context.Context, inv string) {
 		return nil
 	})
 	h.settlePlan()
-	if id, err := h.docAsk(ctx, l.Step); err == nil {
+	if id, err := h.docAsk(ctx, l.Step, l.subject()); err == nil {
 		h.editPicks(inv, func(x *pickList) bool { x.Ask = id; return x.State == intakeAsked })
 	}
+}
+
+// subject is what l's ask is for: the investigation and its folder.
+func (l pickList) subject() proto.AskSubject {
+	return proto.AskSubject{Item: l.Inv, Folder: l.Folder}
 }
 
 // findingsAnswered is dund's plan-answer control on a pick step, as
@@ -479,7 +478,7 @@ func (h *Harness) findingsAnswered(c proto.PlanAnswerCtl) bool {
 		h.offCaller(func() { h.findingsStart(context.Background(), l.Inv) })
 	case approved:
 		h.offCaller(func() {
-			if id, err := h.docAsk(context.Background(), l.Step); err == nil {
+			if id, err := h.docAsk(context.Background(), l.Step, l.subject()); err == nil {
 				h.editPicks(l.Inv, func(x *pickList) bool { x.Ask = id; return true })
 			}
 			h.notify("Fixes for " + l.Words + ": nothing started, the picks changed after the version you approved: approve them again as they are now (" + l.File + ").")
@@ -497,9 +496,9 @@ func (h *Harness) findingsResume() {
 			h.offCaller(func() { h.findingsStart(context.Background(), inv) })
 		}
 		for k, x := range l.Lessons {
-			if x.State == intakeApproved { // approved, the line not yet written: an engine stopped
+			if x.State == intakeApproved { // approved, its fix not yet started: an engine stopped
 				inv, k := l.Inv, k
-				h.offCaller(func() { h.lessonStart(context.Background(), inv, k) })
+				h.offCaller(func() { h.lessonFix(context.Background(), inv, k) })
 			}
 		}
 	}
@@ -507,9 +506,9 @@ func (h *Harness) findingsResume() {
 
 // findingsStart carries out inv's approved pick, one finding at a time,
 // each one's state written before and after its act. What drives each act
-// is dund's (trusted.go): the investigation, its folder, its pick step, the
-// approval and the picks in the version approved (pickTrusted), and
-// whether a fix exists (dundFrom); findings.json only says where this
+// is dund's (trusted.go): the approval, the version approved and its
+// picks, and its subject, the investigation and its folder (pickTrusted),
+// and whether a fix exists (dundFrom); findings.json only says where this
 // engine got to.
 func (h *Harness) findingsStart(ctx context.Context, inv string) {
 	h.control.mu.Lock()
@@ -534,7 +533,7 @@ func (h *Harness) findingsStart(ctx context.Context, inv string) {
 	t, err := h.pickTrusted(ctx, l)
 	if errors.Is(err, errNotApproved) {
 		h.editPicks(inv, func(x *pickList) bool { x.State, x.Why = intakeRefused, err.Error(); return true })
-		h.refusedOn(ctx, t.Inv.ID, "nothing started: "+err.Error())
+		h.refusedOn(ctx, inv, "nothing started: "+err.Error())
 		h.notify("Fixes for " + l.Words + ": nothing started, " + err.Error() + ".")
 		return
 	}
@@ -558,19 +557,14 @@ func (h *Harness) findingsStart(ctx context.Context, inv string) {
 			continue
 		}
 		h.setPick(inv, k, func(p *pick) { p.State = lineStarting })
-		before, _ := h.measure(ctx, t.Folder, p.Measure)
 		item, why := h.pickAct(ctx, t, p, func(id string) { h.setPick(inv, k, func(p *pick) { p.Item = proto.KindAsk + ":" + id }) })
 		h.setPick(inv, k, func(p *pick) {
-			p.Before = before
 			if why != "" {
 				p.State, p.Why = lineSkipped, why
 			} else {
 				p.State, p.Item = lineDone, item
 			}
 		})
-		if why == "" {
-			h.recordMove(ctx, inv, proto.FindingMove{Finding: p.Finding, Fix: item, Measure: p.Measure, Before: before})
-		}
 	}
 	h.editPicks(inv, func(x *pickList) bool { x.State = intakeStarted; return true })
 	if x, ok := h.picksOf(inv, ""); ok {
@@ -587,32 +581,28 @@ type trustedPick struct {
 	Picks  []pick
 }
 
-// pickTrusted reads l's pick from dund's record (trusted.go): the
-// investigation l names, this session's, with findings; the pick step one
-// of its steps; the approval of it dund's, its copy's hash dund's. The
-// picks are parsed from that version; each keeps this engine's progress
-// from findings.json where it is of the same finding (progress only:
-// pickExisting asks dund before any act).
+// pickTrusted reads l's pick from dund's decision (trusted.go): the
+// version approved on l's step, its hash dund's, and its subject, the
+// investigation (this session's, with findings, the one l is of) and its
+// folder. The picks are parsed from that version; each keeps this
+// engine's progress from findings.json where it is of the same finding
+// (progress only: pickExisting asks dund before any act).
 func (h *Harness) pickTrusted(ctx context.Context, l pickList) (trustedPick, error) {
-	it, err := h.dundItem(ctx, l.Inv, proto.YoursInvestigation)
-	if err != nil {
-		return trustedPick{}, err
-	}
-	t := trustedPick{Inv: it, Folder: nameOr(it.Folder, it.Workspace)}
-	if len(it.Findings) == 0 {
-		return t, fmt.Errorf("%w: ask:%s has no findings", errNotApproved, it.ID)
-	}
-	if !filepath.IsAbs(t.Folder) {
-		return t, fmt.Errorf("%w: ask:%s has no folder", errNotApproved, it.ID)
-	}
-	if t.Text, err = h.dundApproval(ctx, it, l.Step, l.Approved); err != nil {
+	text, it, folder, err := h.dundApproved(ctx, l.Step, l.Approved, proto.YoursInvestigation)
+	t := trustedPick{Inv: it, Folder: folder, Text: text}
+	switch {
+	case err != nil:
 		return t, err
+	case it.ID != l.Inv:
+		return t, fmt.Errorf("%w: the approval is for ask:%s, not ask:%s", errNotApproved, it.ID, l.Inv)
+	case len(it.Findings) == 0:
+		return t, fmt.Errorf("%w: ask:%s has no findings", errNotApproved, it.ID)
 	}
 	t.Picks = parsePicks(t.Text)
 	for i := range t.Picks {
 		if j := slices.IndexFunc(l.Picks, func(p pick) bool { return p.Finding == t.Picks[i].Finding }); j >= 0 {
 			was := l.Picks[j]
-			t.Picks[i].State, t.Picks[i].Item, t.Picks[i].Why, t.Picks[i].Before = was.State, was.Item, was.Why, was.Before
+			t.Picks[i].State, t.Picks[i].Item, t.Picks[i].Why = was.State, was.Item, was.Why
 		}
 	}
 	return t, nil
@@ -664,10 +654,12 @@ func picksOutcome(l pickList) string {
 	return s + ". Your asks has them under " + proto.KindAsk + ":" + l.Inv + "."
 }
 
-// fixDoneWhen is a picked finding's ask's done when: its measure first,
-// in backticks, so the done check runs it (planfile.CheckCommand).
+// fixDoneWhen is a picked finding's ask's done when: the fix, then its
+// measure in backticks, so the existing done check runs it
+// (planfile.CheckCommand reads the first span in backticks: the fix's
+// own backticks become ').
 func fixDoneWhen(p pick) string {
-	return "`" + p.Measure + "` passes, with the fix: " + p.Fix
+	return strings.ReplaceAll(p.Fix, "`", "'") + "; `" + p.Measure + "` passes"
 }
 
 // pickAct starts one picked finding: a request from the investigation, a
@@ -719,119 +711,7 @@ func fixBrief(t trustedPick, f proto.Finding, p pick) string {
 	return p.Fix + "\n\nDone when: " + fixDoneWhen(p) + "\nFolder: " + t.Folder +
 		"\n\nThe finding (" + p.Finding + " of the investigation " + proto.KindAsk + ":" + t.Inv.ID + ", " + t.Inv.Words + "): " + nameOr(f.Claim, "see the report") +
 		"\nIts evidence:\n- " + nameOr(strings.Join(f.Evidence, "\n- "), "the report's") +
-		"\n\nThe person picked it for a fix. Its measure, `" + p.Measure + "`, runs again when you set the ask done."
-}
-
-// measure runs a picked finding's measure in folder on the session's
-// check runner (measureRunner): its reading (findings.Reading) and
-// whether it passed; "not run: …" when it could not run.
-func (h *Harness) measure(ctx context.Context, folder, cmd string) (string, bool) {
-	r, err := h.measureRunner(folder)
-	if err != nil {
-		return "not run: " + err.Error(), false
-	}
-	c := plansvc.RunCheck(ctx, r, &taskgraph.Node{DoneWhen: "`" + cmd + "`"}, checkTimeoutDefault())
-	if c.Command == "" {
-		return "not run: no command", false
-	}
-	pass := c.Problem == ""
-	if c.TimedOut {
-		return "not run: timed out", false
-	}
-	return findings.Reading(c.Output, pass), pass
-}
-
-// measureRunner runs a measure in folder: the session's check runner (its
-// backend, never its shell) in its own folder; on the host, in folder; a
-// sandboxed backend runs nothing outside its own folder.
-func (h *Harness) measureRunner(folder string) (plansvc.Runner, error) {
-	if filepath.Clean(folder) == filepath.Clean(h.Workspace()) {
-		return h.checkRunner(), nil
-	}
-	switch b := h.ExecBackend().(type) {
-	case *HostShell:
-		return execRunner{HostExec{Dir: folder, Env: b.Env, Live: b.Live}}, nil
-	case nil:
-		return execRunner{HostExec{Dir: folder}}, nil
-	}
-	return nil, errors.New("this session's sandbox runs commands in its own folder only (" + h.Workspace() + ")")
-}
-
-// recordMove puts m on investigation inv's item.
-func (h *Harness) recordMove(ctx context.Context, inv string, m proto.FindingMove) {
-	if link, err := h.yourAsksLink(); err == nil {
-		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv, Moved: []proto.FindingMove{m}}}})
-	}
-}
-
-// findingsRerun is dund's notice that fix, a picked finding's ask, is
-// done: its measure, the one in the version the person approved, runs
-// again, once, in the investigation's folder; the investigation's item and
-// the person get what moved. Every input is dund's (trusted.go): the fix's
-// ask done, the investigation it is from and the finding it fixes, the
-// pick and its approval (pickTrusted), and whether the after was read
-// already (the item's moved).
-func (h *Harness) findingsRerun(ctx context.Context, fix string) {
-	key := "rerun " + fix
-	h.control.mu.Lock()
-	if h.control.findingsRunning == nil {
-		h.control.findingsRunning = map[string]bool{}
-	}
-	if h.control.findingsRunning[key] {
-		h.control.mu.Unlock()
-		return
-	}
-	h.control.findingsRunning[key] = true
-	h.control.mu.Unlock()
-	defer func() {
-		h.control.mu.Lock()
-		delete(h.control.findingsRunning, key)
-		h.control.mu.Unlock()
-	}()
-	addr := proto.KindAsk + ":" + fix
-	all, err := h.dundItems(ctx)
-	if err != nil {
-		h.notify("What moved, after " + addr + ": not run, " + err.Error() + ".")
-		return
-	}
-	i := slices.IndexFunc(all, func(it proto.YourAsk) bool { return it.ID == fix })
-	switch {
-	case i < 0 || all[i].From == "" || all[i].Fixes == "":
-		return // no fix of a finding's in dund's record: nothing of findings'
-	case all[i].State != proto.YoursDone:
-		h.notify("What moved, after " + addr + ": not run, it is " + string(all[i].State) + ", not done.")
-		return
-	}
-	inv, finding := all[i].From, all[i].Fixes
-	l, ok := h.picksOf(inv, "")
-	if !ok {
-		return // another session's investigation
-	}
-	t, err := h.pickTrusted(ctx, l)
-	k := -1
-	if err == nil {
-		k = slices.IndexFunc(t.Picks, func(p pick) bool { return p.Finding == finding && p.Picked })
-		if k < 0 || t.Picks[k].Measure == "" {
-			err = errors.New("the version approved has no measure for " + finding)
-		}
-	}
-	if err != nil {
-		h.notify("What moved, " + l.Words + ": " + finding + "'s measure not run again, " + err.Error() + ".")
-		return
-	}
-	var before string
-	if j := slices.IndexFunc(t.Inv.Moved, func(m proto.FindingMove) bool { return m.Finding == finding }); j >= 0 {
-		if t.Inv.Moved[j].After != "" {
-			return // read already
-		}
-		before = t.Inv.Moved[j].Before
-	}
-	measure := t.Picks[k].Measure
-	after, pass := h.measure(ctx, t.Folder, measure)
-	h.setPick(inv, k, func(x *pick) { x.After, x.Pass, x.Measured = after, pass, true })
-	m := proto.FindingMove{Finding: finding, Fix: addr, Measure: measure, Before: before, After: after, Pass: pass}
-	h.recordMove(ctx, inv, m)
-	h.notify("What moved, " + t.Inv.Words + ": " + findings.MoveLine(m) + " (`" + measure + "`, after " + addr + ").")
+		"\n\nThe person picked it for a fix. Its measure, `" + p.Measure + "`, is the ask's done check: done is refused until it passes."
 }
 
 // lessonStep: step is a lesson's proposal.
@@ -856,39 +736,41 @@ func ruleFile(folder string) string {
 	return "AGENTS.md"
 }
 
-// lessonText is the proposal's text: the lesson, both findings, the rule
-// file and the rule.
-func lessonText(inv proto.YourAsk, folder, file string, f proto.Finding) string {
+// lessonText is the proposal's text: the investigation and its folder
+// (what the approval is for), the lesson, both findings, the rule file and
+// the rule.
+func lessonText(inv proto.YourAsk, sub proto.AskSubject, file string, f proto.Finding) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# A lesson found twice: %s\n\n", f.Lesson)
+	fmt.Fprintf(&b, "# A lesson found twice: %s\n\n%s\n", f.Lesson, subjectLines(sub))
 	fmt.Fprintf(&b, "- %s %s: %s (fix: %s)\n", f.Seen.Item, f.Seen.Finding, f.Seen.Claim, f.Seen.Fix)
 	fmt.Fprintf(&b, "- %s:%s %s: %s (fix: %s)\n\n", proto.KindAsk, inv.ID, f.ID, f.Claim, f.Fix)
-	fmt.Fprintf(&b, "The rule file: %s\n\n", filepath.Join(folder, file))
+	fmt.Fprintf(&b, "The rule file: %s\n\n", filepath.Join(sub.Folder, file))
 	fmt.Fprintf(&b, "The rule, added to it:\n\n- %s: %s. Found twice (%s %s, %s:%s %s).\n", f.Lesson, f.Fix, f.Seen.Item, f.Seen.Finding, proto.KindAsk, inv.ID, f.ID)
 	return b.String()
 }
 
 // lessonPropose proposes the rule change for finding f, whose lesson was
-// seen in another investigation: one proposal for the person, the change
-// not made. Once per key for the person (lessonProposed): a key proposed
-// or applied is not proposed again; a key rejected is again only with
-// another fix. The outcome goes on the investigation's item (Lessons).
-// Proposed false: not proposed, and why.
-func (h *Harness) lessonPropose(ctx context.Context, inv proto.YourAsk, folder string, f proto.Finding) (proposed bool, why string, err error) {
+// seen in another investigation: one proposal for the person, its subject
+// the investigation, the change not made. Once per key for the person
+// (lessonProposed): a key proposed or started is not proposed again; a
+// key rejected is again only with another fix. The outcome goes on the
+// investigation's item (Lessons). Proposed false: not proposed, and why.
+func (h *Harness) lessonPropose(ctx context.Context, inv proto.YourAsk, sub proto.AskSubject, f proto.Finding) (proposed bool, why string, err error) {
 	if l, ok := h.picksOf(inv.ID, ""); ok && slices.ContainsFunc(l.Lessons, func(x lesson) bool { return x.Finding == f.ID }) {
 		return false, "proposed already", nil
 	}
 	if why := h.lessonProposed(ctx, f); why != "" {
 		return false, why, nil
 	}
-	file := ruleFile(folder)
-	text := lessonText(inv, folder, file, f)
+	file := ruleFile(sub.Folder)
+	text := lessonText(inv, sub, file, f)
 	p, err := h.propose(ctx, plansvc.ProposeOpts{
 		Artifacts: []proto.Artifact{{Name: lessonArtifact(f.Lesson), Text: text, Mime: "text/markdown"}},
-		Use:       "dun adds the rule line to " + filepath.Join(folder, file),
+		Use:       "dun starts a fix that adds the rule line to " + filepath.Join(sub.Folder, file),
 		Why:       "the lesson " + f.Lesson + " was found in two investigations: " + f.Seen.Item + " " + f.Seen.Finding + " and " + proto.KindAsk + ":" + inv.ID + " " + f.ID,
 		TLDR:      "Add a rule for " + f.Lesson + " to " + file + ": it was found twice.",
-		Risks:     "a rule every agent in " + folder + " reads; nothing changes until you approve; dun writes the rule line as you approve it, and nothing else",
+		Risks:     "a rule every agent in " + sub.Folder + " reads; nothing changes until you approve; then a fix ask adds the line as you approve it, done when the file has it",
+		Subject:   &sub,
 	})
 	if err != nil {
 		return false, "", err
@@ -898,10 +780,7 @@ func (h *Harness) lessonPropose(ctx context.Context, inv proto.YourAsk, folder s
 			Step: p.Step, Proposal: p.ID, State: intakeAsked})
 		return true
 	})
-	h.lessonOutcome(ctx, inv.ID, proto.LessonOutcome{Key: f.Lesson, Finding: f.ID, Fix: f.Fix, Proposal: p.ID, State: proto.LessonProposed, File: filepath.Join(folder, file)})
-	if link, err := h.yourAsksLink(); err == nil { // the proposal's step on the item: what lessonApproved checks
-		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv.ID, Steps: []string{p.Step}}}})
-	}
+	h.lessonOutcome(ctx, inv.ID, proto.LessonOutcome{Key: f.Lesson, Finding: f.ID, Fix: f.Fix, Proposal: p.ID, State: proto.LessonProposed, File: filepath.Join(sub.Folder, file)})
 	return true, "", nil
 }
 
@@ -910,13 +789,9 @@ func lessonArtifact(key string) string { return "lesson-" + key + ".md" }
 
 // lessonProposed is why f's lesson is not proposed again, from the
 // person's investigations in dund's record (any session's): proposed or
-// applied there, or rejected with the same fix ("" propose it).
+// started there, or rejected with the same fix ("" propose it).
 func (h *Harness) lessonProposed(ctx context.Context, f proto.Finding) string {
-	link, err := h.yourAsksLink()
-	if err != nil {
-		return ""
-	}
-	all, err := link.RecordAsks(ctx, proto.YoursRecord{List: true, All: true, Archived: true})
+	all, err := h.dundItems(ctx)
 	if err != nil {
 		return ""
 	}
@@ -924,8 +799,8 @@ func (h *Harness) lessonProposed(ctx context.Context, f proto.Finding) string {
 		for _, o := range it.Lessons {
 			switch {
 			case o.Key != f.Lesson:
-			case o.State == proto.LessonApplied:
-				return "its rule was applied already (" + proto.KindAsk + ":" + it.ID + " " + o.Finding + ")"
+			case o.State == proto.LessonStarted:
+				return "its rule's fix started already (" + proto.KindAsk + ":" + it.ID + " " + o.Finding + ")"
 			case o.State == proto.LessonProposed:
 				return "its rule is proposed already (" + proto.KindAsk + ":" + it.ID + " " + o.Finding + ")"
 			case o.State == proto.LessonRejected && strings.EqualFold(strings.TrimSpace(o.Fix), strings.TrimSpace(f.Fix)):
@@ -944,9 +819,8 @@ func (h *Harness) lessonOutcome(ctx context.Context, inv string, o proto.LessonO
 }
 
 // lessonAnswered is dund's plan-answer control on a lesson's proposal
-// (answeredCopy's words): approved, dun writes the rule line approved
-// (lessonStart); rejected, nothing changes. False when step is no waiting
-// lesson's.
+// (answeredCopy's words): approved, its fix starts (lessonFix); rejected,
+// nothing changes. False when step is no waiting lesson's.
 func (h *Harness) lessonAnswered(c proto.PlanAnswerCtl) bool {
 	var inv string
 	k := -1
@@ -978,19 +852,19 @@ func (h *Harness) lessonAnswered(c proto.PlanAnswerCtl) bool {
 		})
 		return true
 	}
-	h.offCaller(func() { h.lessonStart(context.Background(), inv, k) })
+	h.offCaller(func() { h.lessonFix(context.Background(), inv, k) })
 	return true
 }
 
-// lessonStart writes an approved rule change: dun appends the rule line
-// itself, no child. The line and the file are read from dund's record of
-// the approval (the proposal's artifact as approved, its revision
-// included), never from findings.json or the first text; the file must
-// be a rule file (AGENTS.md, docs/nudges.md) under the investigation's
-// folder, as dund's record has it. A line the file has already is not
-// written again (a resume). The outcome goes on the item and to the
-// person.
-func (h *Harness) lessonStart(ctx context.Context, inv string, k int) {
+// lessonFix starts an approved rule change as a fix ask: a request from
+// the investigation, its brief the rule line and file approved, its done
+// when the line in the file (ruleDoneWhen), a child in the folder. dun
+// writes no file: the child does, through its own tools, and the grep is
+// the check. The line, the file and the investigation are dund's
+// (lessonApproved); dund's record of an ask from the investigation with
+// the same words stops a second one. The outcome goes on the item and to
+// the person.
+func (h *Harness) lessonFix(ctx context.Context, inv string, k int) {
 	key := fmt.Sprintf("lesson %s %d", inv, k)
 	h.control.mu.Lock()
 	if h.control.findingsRunning == nil {
@@ -1012,89 +886,142 @@ func (h *Harness) lessonStart(ctx context.Context, inv string, k int) {
 		return
 	}
 	x := l.Lessons[k]
-	if x.Key == "" {
-		return
-	}
-	set := func(state, line, why string) {
+	set := func(state, line, item, why string) {
 		h.editPicks(inv, func(p *pickList) bool {
-			p.Lessons[k].State, p.Lessons[k].Line, p.Lessons[k].Why = state, line, why
+			p.Lessons[k].State, p.Lessons[k].Line, p.Lessons[k].Item, p.Lessons[k].Why = state, line, item, why
 			return true
 		})
 	}
-	file, line, f, done, err := h.lessonApproved(ctx, inv, x)
-	if done {
-		set(lineDone, line, "")
-		return
-	}
+	a, err := h.lessonApproved(ctx, inv, x)
 	if errors.Is(err, errNotApproved) {
-		set(lineSkipped, "", err.Error())
-		h.notify("The rule for " + x.Key + ": not written, " + err.Error() + ".")
+		set(lineSkipped, "", "", err.Error())
+		h.notify("The rule for " + x.Key + ": not started, " + err.Error() + ".")
 		return
 	}
 	if err != nil {
-		h.notify("The rule for " + x.Key + ": not written yet, " + err.Error() + "; dun tries again at this session's next turn.")
+		h.notify("The rule for " + x.Key + ": not started yet, " + err.Error() + "; dun tries again at this session's next turn.")
 		return
 	}
-	if err := appendRule(f.folder, file, line); errors.Is(err, errNotApproved) {
-		set(lineSkipped, "", err.Error())
-		h.notify("The rule for " + x.Key + ": not written, " + err.Error() + ".")
+	words := "rule " + x.Key + ": " + a.line
+	if len(words) > 300 {
+		words = words[:300]
+	}
+	if fix, found, err := h.dundFrom(ctx, a.inv.ID, func(it proto.YourAsk) bool { return it.Words == words }); err != nil {
+		h.notify("The rule for " + x.Key + ": not started yet, " + err.Error() + "; dun tries again at this session's next turn.")
 		return
-	} else if err != nil {
-		h.notify("The rule for " + x.Key + ": not written yet, " + err.Error() + "; dun tries again at this session's next turn.")
+	} else if found { // started already, by dund's record: never twice
+		item := proto.KindAsk + ":" + fix.ID
+		h.lessonOutcome(ctx, inv, proto.LessonOutcome{Key: x.Key, Finding: a.finding, State: proto.LessonStarted, File: a.file, Line: a.line, Item: item})
+		set(lineDone, a.line, item, "")
 		return
 	}
-	set(lineDone, line, "")
-	h.lessonOutcome(ctx, inv, proto.LessonOutcome{Key: x.Key, Finding: f.finding, State: proto.LessonApplied, File: file, Line: line})
-	h.notify("The rule for " + x.Key + ": written to " + file + ": " + line)
+	item, why := h.lessonAct(ctx, a, words)
+	if why != "" {
+		set(lineSkipped, a.line, item, why)
+		h.notify("The rule for " + x.Key + ": not started, " + why + ".")
+		return
+	}
+	h.lessonOutcome(ctx, inv, proto.LessonOutcome{Key: x.Key, Finding: a.finding, State: proto.LessonStarted, File: a.file, Line: a.line, Item: item})
+	set(lineDone, a.line, item, "")
+	h.notify("The rule for " + x.Key + ": " + item + " adds it to " + a.file + ", done when the file has the line: " + a.line)
 }
 
-// lessonDund is a lesson's facts as dund's record has them: the
-// investigation's folder and the finding whose lesson it is.
-type lessonDund struct{ folder, finding string }
-
-// lessonApproved is the rule file and line of lesson x as the person
-// approved them, all from dund's record (trusted.go): the investigation
-// x names, this session's; the proposal approved, on one of its steps; the
-// artifact named for the lesson key, a key of one of its findings; the
-// file a rule file under its folder. done: dund's record has the lesson
-// applied already. errNotApproved: dund's record says no.
-func (h *Harness) lessonApproved(ctx context.Context, inv string, x lesson) (file, line string, d lessonDund, done bool, err error) {
-	it, err := h.dundItem(ctx, inv, proto.YoursInvestigation)
+// lessonAct records and spawns a lesson's fix ask: the address, or why
+// it did not start.
+func (h *Harness) lessonAct(ctx context.Context, a approvedLesson, words string) (string, string) {
+	link, err := h.yourAsksLink()
 	if err != nil {
-		return "", "", d, false, err
+		return "", err.Error()
 	}
-	fi := slices.IndexFunc(it.Findings, func(f proto.Finding) bool { return f.Lesson == x.Key })
-	if fi < 0 {
-		return "", "", d, false, fmt.Errorf("%w: ask:%s has no finding with the lesson %s", errNotApproved, it.ID, x.Key)
+	spawn, _ := h.cfg.Peers.(PlanOwnerLink)
+	if spawn == nil {
+		return "", "no dund to start it"
 	}
-	d = lessonDund{folder: filepath.Clean(nameOr(it.Folder, it.Workspace)), finding: it.Findings[fi].ID}
-	if j := slices.IndexFunc(it.Lessons, func(o proto.LessonOutcome) bool { return o.Finding == d.finding && o.State == proto.LessonApplied }); j >= 0 {
-		return it.Lessons[j].File, it.Lessons[j].Line, d, true, nil
+	got, err := link.RecordAsks(ctx, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: words,
+		Message: proto.YourQuote{Text: a.text}, From: a.inv.ID, DoneWhen: ruleDoneWhen(a.file, a.line)}}})
+	if err != nil || len(got) == 0 {
+		return "", fmt.Sprintf("not recorded: %v", err)
 	}
+	id := got[0].ID
+	brief := "Add this line, exactly, as its own line, to " + a.file + ":\n\n" + a.line +
+		"\n\nDone when: " + ruleDoneWhen(a.file, a.line) + "\nFolder: " + a.folder +
+		"\n\nThe person approved this rule (the lesson " + a.key + ", found twice; " + proto.KindAsk + ":" + a.inv.ID + "). Change nothing else in the file." +
+		intakeTail(id, intakeNew)
+	b := 0.0
+	kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + rulesNoticeIn(a.folder), Folder: a.folder, Budget: &b})
+	if err != nil {
+		return proto.KindAsk + ":" + id, "not started: " + err.Error()
+	}
+	_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: id, State: proto.YoursWorking, Agents: []string{kid.ID}}}})
+	return proto.KindAsk + ":" + id, ""
+}
+
+// ruleDoneWhen is a lesson's fix's done when: the line in the file, by
+// grep, in backticks so the existing done check runs it.
+func ruleDoneWhen(file, line string) string {
+	return "`grep -qxF " + shQuote(line) + " " + shQuote(file) + "`"
+}
+
+// shQuote is s in single quotes for a shell.
+func shQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// approvedLesson is a lesson's facts as dund's decision has them: the
+// investigation (its subject), its folder, the finding whose lesson it
+// is, the key, the text approved, the rule file and line.
+type approvedLesson struct {
+	inv                                    proto.YourAsk
+	folder, finding, key, text, file, line string
+}
+
+// lessonApproved is lesson x as the person approved it, all from dund's
+// decision on its proposal (trusted.go): approved, its subject the
+// investigation inv (this session's) and its folder; the artifact named
+// for the lesson key, a key of one of its findings, naming the subject;
+// the file under the folder; a line with no backtick (it would end the
+// check's command). errNotApproved: dund's record says no.
+func (h *Harness) lessonApproved(ctx context.Context, inv string, x lesson) (approvedLesson, error) {
+	var a approvedLesson
 	st, err := h.proposalStatus(ctx, x.Proposal, nil)
 	switch {
 	case err != nil:
-		return "", "", d, false, fmt.Errorf("dund's record of the approval was not read: %v", err)
-	case st.Status == proto.ProposalApproved && st.Step == "":
-		return "", "", d, false, errDundOld
+		return a, fmt.Errorf("dund's record of the approval was not read: %v", err)
+	case st.Status == proto.ProposalApproved && st.Subject == nil:
+		return a, errDundOld
 	case st.Status != proto.ProposalApproved:
-		return "", "", d, false, fmt.Errorf("%w: dund has no approval of proposal %s (%s)", errNotApproved, x.Proposal, st.Status)
-	case !slices.Contains(it.Steps, st.Step):
-		return "", "", d, false, fmt.Errorf("%w: proposal %s is not on ask:%s", errNotApproved, x.Proposal, it.ID)
+		return a, fmt.Errorf("%w: dund has no approval of proposal %s (%s)", errNotApproved, x.Proposal, st.Status)
+	case st.Subject.Item != inv:
+		return a, fmt.Errorf("%w: proposal %s is for ask:%s, not ask:%s", errNotApproved, x.Proposal, st.Subject.Item, inv)
 	}
-	i := slices.IndexFunc(st.Artifacts, func(a proto.Artifact) bool { return a.Name == lessonArtifact(x.Key) })
+	if a.inv, err = h.dundItem(ctx, st.Subject.Item, proto.YoursInvestigation); err != nil {
+		return a, err
+	}
+	a.folder, a.key = filepath.Clean(st.Subject.Folder), x.Key
+	fi := slices.IndexFunc(a.inv.Findings, func(f proto.Finding) bool { return f.Lesson == x.Key })
+	if fi < 0 {
+		return a, fmt.Errorf("%w: ask:%s has no finding with the lesson %s", errNotApproved, a.inv.ID, x.Key)
+	}
+	a.finding = a.inv.Findings[fi].ID
+	i := slices.IndexFunc(st.Artifacts, func(ar proto.Artifact) bool { return ar.Name == lessonArtifact(x.Key) })
 	if i < 0 {
-		return "", "", d, false, fmt.Errorf("%w: the proposal approved has no %s", errNotApproved, lessonArtifact(x.Key))
+		return a, fmt.Errorf("%w: the proposal approved has no %s", errNotApproved, lessonArtifact(x.Key))
 	}
-	file, line = lessonParts(st.Artifacts[i].Text)
-	if line == "" {
-		return "", "", d, false, fmt.Errorf("%w: the text approved has no rule line", errNotApproved)
+	a.text = st.Artifacts[i].Text
+	if !strings.Contains(a.text, subjectLines(*st.Subject)) {
+		return a, fmt.Errorf("%w: the text approved does not name ask:%s in %s", errNotApproved, a.inv.ID, st.Subject.Folder)
 	}
-	rel, err := filepath.Rel(d.folder, file)
-	if !filepath.IsAbs(file) || err != nil || (rel != "AGENTS.md" && rel != filepath.Join("docs", "nudges.md")) {
-		return "", "", d, false, fmt.Errorf("%w: %s is not AGENTS.md or docs/nudges.md in %s", errNotApproved, file, d.folder)
+	a.file, a.line = lessonParts(a.text)
+	rel, err := filepath.Rel(a.folder, a.file)
+	switch {
+	case a.line == "":
+		return a, fmt.Errorf("%w: the text approved has no rule line", errNotApproved)
+	case strings.Contains(a.line, "`"):
+		return a, fmt.Errorf("%w: the rule line has a backtick: a check in backticks cannot hold it", errNotApproved)
+	case !filepath.IsAbs(a.file) || err != nil || rel == "." || strings.HasPrefix(rel, ".."):
+		return a, fmt.Errorf("%w: %s is not under %s", errNotApproved, a.file, a.folder)
 	}
-	return filepath.Join(d.folder, rel), line, d, false, nil
+	return a, nil
 }
 
 // lessonParts reads a lesson's text (lessonText, as the person left it):
@@ -1114,57 +1041,4 @@ func lessonParts(text string) (file, line string) {
 		}
 	}
 	return file, ""
-}
-
-// appendRule adds line to the end of file under folder (made when there
-// is none), once: a file with that line already is left as it is. No part
-// of the path from folder down may be a symlink (noLinkUnder): a link
-// would write outside what the person approved.
-func appendRule(folder, file, line string) error {
-	if err := noLinkUnder(folder, file); err != nil {
-		return err
-	}
-	b, err := os.ReadFile(file)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if slices.Contains(strings.Split(string(b), "\n"), line) {
-		return nil
-	}
-	s := string(b)
-	if s != "" && !strings.HasSuffix(s, "\n") {
-		s += "\n"
-	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	if err := noLinkUnder(folder, file); err != nil { // made since the check above
-		return err
-	}
-	return fsutil.WriteAtomic(file, []byte(s+line+"\n"), 0o644)
-}
-
-// noLinkUnder: file is under folder, and no part of its path from folder
-// down is a symlink (Lstat each; a part not there yet is none).
-// errNotApproved, naming the link, when one is.
-func noLinkUnder(folder, file string) error {
-	rel, err := filepath.Rel(folder, file)
-	if folder == "" || err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		return fmt.Errorf("%w: %s is not under %s", errNotApproved, file, folder)
-	}
-	cur := folder
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if os.IsNotExist(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%w: %s is a symlink: dun writes no rule through a link", errNotApproved, cur)
-		}
-	}
-	return nil
 }

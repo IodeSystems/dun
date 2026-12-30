@@ -77,6 +77,7 @@ func (s *Service) initPlans() {
 	s.asks = plansvc.OpenAsks(dundState{s.dir}, s.dir)
 	s.asks.Edited = s.proposalEdited
 	s.yours = yourasks.Open(dundState{s.dir}) // yourasks.go
+	s.yours.Decided = s.asks.Decided          // a decided subject's steps stay; it is never merged
 	s.xneeds = &plansvc.XNeeds{Plans: dundPlans{s}, Writer: h, Waker: h, State: dundState{s.dir}}
 	s.live = s.newLive() // live.go
 }

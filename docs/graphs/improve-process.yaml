@@ -1,6 +1,6 @@
 name: improve-process
 kind: structure
-title: "Improve the process (F20): findings, picks, what moved, lessons"
+title: "Improve the process (F20): findings, picks, fixes checked by their measure, lessons"
 summary: >-
   Today (current): an investigation (F19) closes on --report <file>; dun
   checks the file exists and is not empty, Your asks shows it, and its
@@ -9,11 +9,11 @@ summary: >-
   measure, lesson) that dund reads when the report is set, refusing a
   report with none; the person picks findings on one approve ask (the
   intake shape: a raw artifact with a box per finding, dund's copy of the
-  version approved); each pick becomes an ask whose done when runs its
-  measure; the measure runs before and again when each fix is done, and
-  the investigation's item says what moved; a lesson key found in a
-  second investigation becomes a proposal of a rule change, applied only
-  as an ask after the person approves it.
+  version approved, its subject the investigation, checked by dund and
+  frozen once decided); each pick becomes an ask whose done when is
+  its measure, so the existing done check runs it; a lesson key found in
+  a second investigation becomes a proposal of a rule change, a fix ask
+  checked by grep only after the person approves it.
 
 nodes:
   # ---- the engine
@@ -46,9 +46,11 @@ nodes:
     status: changed
     group: "dund"
     title: "Your asks: an investigation's findings"
-    summary: "A report set on an investigation is read: no findings, more than 20, or one that lacks a part, refused with the format; the findings and the setter's folder go on the item, kept in your-asks-findings.json (an older dund rewrites your-asks.json without them)."
+    summary: "A report set on an investigation is read, once, by its own session or the agent on it: no findings, more than 20, or one that lacks a part, refused with the format; the findings and the setter's folder go on the item, kept in your-asks-findings.json (an older dund rewrites your-asks.json without them). A decided subject's steps stay, and it is never merged (Decided)."
     source:
       - {file: internal/yourasks/yourasks.go, text: "findings.ParseFile(rep)"}
+      - {file: internal/yourasks/yourasks.go, text: "a report is set once"}
+      - {file: internal/yourasks/yourasks.go, text: "its steps stay as they are"}
       - {file: proto/yourasks.go, symbol: Finding}
       - {file: internal/yourasks/side.go, symbol: SideFile}
     artifacts:
@@ -98,10 +100,12 @@ nodes:
     status: added
     group: "The engine"
     title: "findingsPick: one approve ask, a box per finding"
-    summary: "findings-<item>.md, - [x] f1: <claim> | fix: … | measure: `…`, every box ticked; a [!] step whose approve ask's doc is the file, its raw artifact (docBlock, intake's)."
+    summary: "findings-<item>.md: Item: ask:<id>, Folder: <folder>, then - [x] f1: <claim> | fix: … | measure: `…`, every box ticked; a [!] step whose approve ask's doc is the file, its raw artifact (docBlock, intake's), its subject the investigation and its folder (docAsk)."
     source:
       - {file: internal/harness/findings.go, symbol: findingsPick}
       - {file: internal/harness/findings.go, symbol: pickText}
+      - {file: internal/harness/trusted.go, symbol: subjectLines}
+      - {file: internal/harness/intake.go, symbol: docAsk}
       - {file: internal/harness/intake.go, symbol: docBlock}
     artifacts:
       - {type: decision, target: "docs/decisions.md#improve-the-process-the-pick-is-intakes-shape-2026-12-29", title: "The pick is intake's shape",
@@ -124,12 +128,12 @@ nodes:
     status: added
     group: "The engine"
     title: "findingsStart, pickAct: an ask per picked finding"
-    summary: "Every input from dund's record at the act (trusted.go): the investigation, this session's, its folder, the pick step one of its steps, the approval and its hash (pickTrusted); the picks parsed from that version. Before each spawn, dund's record of a fix for the finding (pickExisting): never a second child. Each pick's state in findings.json before and after its act, the fix's ask before its child; a pick found starting goes on from dund's records (pickResumed). A request from the investigation, fixes f1, its done when the measure in backticks with the fix; a child in the folder, its brief completed by the F22 check."
+    summary: "Every input from dund's decision (trusted.go): the version approved, its hash, and its subject, the investigation (this session's) and its folder, named in the text (pickTrusted, dundApproved); never the item's steps or findings.json. Before each spawn, dund's record of a fix for the finding (pickExisting): never a second child. Each pick's state in findings.json before and after its act, the fix's ask before its child. A request from the investigation, fixes f1, its done when <fix>; `<measure>` passes, so the existing done check is the measure; a child in the folder, its brief completed by the F22 check."
     source:
       - {file: internal/harness/findings.go, symbol: findingsStart}
       - {file: internal/harness/findings.go, symbol: pickTrusted}
       - {file: internal/harness/findings.go, symbol: pickExisting}
-      - {file: internal/harness/trusted.go, symbol: dundApproval}
+      - {file: internal/harness/trusted.go, symbol: dundApproved}
       - {file: internal/harness/intake.go, symbol: approvedText}
       - {file: internal/harness/findings.go, symbol: pickAct}
       - {file: internal/harness/findings.go, symbol: fixDoneWhen}
@@ -158,45 +162,18 @@ nodes:
     artifacts:
       - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "Sub-agents are sessions",
          relevance: "a child is a session", implies: "no new op"}
-  - id: rerun
-    kind: service
-    status: added
-    group: "The engine"
-    title: "findingsRerun: what moved"
-    summary: "dund's notice, by dund's frame, that a fix's ask is done, checked against dund's record (the fix's ask done, the investigation it is from, its moved not yet read): the measure of the version approved (approvedPicks) runs once more; moved on the investigation's item, with the command; the person told f1: 2 → 1, pass."
-    source:
-      - {file: internal/harness/findings.go, symbol: findingsRerun}
-      - {file: internal/harness/trusted.go, symbol: dundItems}
-      - {file: internal/harness/findings.go, symbol: recordMove}
-      - {file: internal/findings/findings.go, symbol: DoneLine}
-    artifacts:
-      - {type: decision, target: "docs/decisions.md#improve-the-process-the-measure-runs-what-was-approved-2026-12-29", title: "The measure runs what was approved",
-         relevance: "only the approved command", implies: "a later edit of the file or the report runs nothing"}
-  - id: measure
-    kind: service
-    status: added
-    group: "The engine"
-    title: "measure: the session's check runner, in the folder"
-    summary: "RunCheck on the check runner (the backend, never the shell): its own folder, or the folder on a host backend; a sandbox elsewhere: not run. The reading: the last number of the last line, else pass or fail."
-    source:
-      - {file: internal/harness/findings.go, symbol: measure}
-      - {file: internal/harness/findings.go, symbol: measureRunner}
-      - {file: internal/findings/findings.go, symbol: Reading}
-    artifacts:
-      - {type: doc, target: "docs/notes/improve-process.md#what-moved-increment-3", title: "What moved",
-         relevance: "where and how the measure runs", implies: "under the session's sandbox"}
   - id: deskItem
     kind: component
     status: changed
     group: "Desk"
     title: "Your asks: an investigation's findings"
-    summary: "Each finding a plain line (f1: claim), its fix and the measure approved, moved: 2 → 1, pass · the fix: done (a link to the fix's ask), and a lesson found before. The fixes are under led to too."
+    summary: "Each finding a plain line (f1: claim), its fix and measure, the fix: done · `<measure>` passed, or the fix: not done · its progress (a link to the fix's ask), and a lesson found before. The fixes are under led to too."
     source:
       - {file: desk/src/yourasks/AskItemView.tsx, text: "it.findings.map((f) => {"}
-      - {file: desk/src/yourasks/yourasks.ts, symbol: movedWords}
+      - {file: desk/src/yourasks/yourasks.ts, symbol: fixWords}
     artifacts:
-      - {type: doc, target: "docs/notes/improve-process.md#what-moved-increment-3", title: "What moved (the walk: ux/walks/desk-findings.json)",
-         relevance: "the person reads what moved", implies: "plain lines, no chips"}
+      - {type: doc, target: "docs/notes/improve-process.md#did-the-fix-work-increment-3", title: "Did the fix work (the walk: ux/walks/desk-findings.json)",
+         relevance: "the person reads whether each fix passed its check", implies: "plain lines, no chips"}
   - id: seen
     kind: service
     status: added
@@ -214,7 +191,7 @@ nodes:
     status: added
     group: "The engine"
     title: "lessonPropose: the rule change, proposed"
-    summary: "One proposal per repeated lesson, once per key for the person (lessonProposed: proposed or applied, not again; rejected, only with another fix): lesson-<key>.md naming both findings, the rule file (AGENTS.md, else docs/nudges.md) and the rule; nothing changes. The outcome on the item (lessons)."
+    summary: "One proposal per repeated lesson, once per key for the person (lessonProposed: proposed or started, not again; rejected, only with another fix): lesson-<key>.md, its subject the investigation, naming it, both findings, the rule file (AGENTS.md, else docs/nudges.md) and the rule; nothing changes. The outcome on the item (lessons)."
     source:
       - {file: internal/harness/findings.go, symbol: lessonPropose}
       - {file: internal/harness/findings.go, symbol: lessonProposed}
@@ -239,17 +216,30 @@ nodes:
     kind: service
     status: added
     group: "The engine"
-    title: "lessonAnswered, lessonStart: dun writes the line approved"
-    summary: "The proposal's control (answeredCopy's words): approved, dun appends the rule line itself, no child, the line and file from dund's record of the decision (the revision approved), the file AGENTS.md or docs/nudges.md under the investigation's folder; rejected, nothing. Resumed after a restart; the outcome on the item. Its wake runs no turn."
+    title: "lessonAnswered, lessonFix: the rule a fix ask"
+    summary: "The proposal's control (answeredCopy's words): approved, a fix ask from the investigation, its brief the line approved, its done when grep -qxF '<line>' '<file>'; the line, file and investigation from dund's decision (lessonApproved: the revision approved, its subject); the child writes the file. Rejected, nothing. Resumed after a restart; never twice (dundFrom); the outcome on the item. Its wake runs no turn."
     source:
       - {file: internal/harness/findings.go, symbol: lessonAnswered}
-      - {file: internal/harness/findings.go, symbol: lessonStart}
+      - {file: internal/harness/findings.go, symbol: lessonFix}
       - {file: internal/harness/findings.go, symbol: lessonApproved}
-      - {file: internal/harness/findings.go, symbol: appendRule}
+      - {file: internal/harness/findings.go, symbol: ruleDoneWhen}
       - {file: internal/harness/findings.go, symbol: lessonStep}
     artifacts:
       - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F20",
-         relevance: "the person approves it", implies: "never applied without it"}
+         relevance: "the person approves it", implies: "never applied without it; dun writes no file"}
+  - id: subject
+    kind: service
+    status: added
+    group: "dund"
+    title: "askSubject, Decided: what an approval is for"
+    summary: "An ask's subject (an item of the asking session's, its folder) checked at the ask; copied onto the decision at the person's answer (ProposalStatus.Subject); a decided subject's steps stay and it is never merged."
+    source:
+      - {file: internal/dund/planasks.go, symbol: askSubject}
+      - {file: internal/plansvc/asks.go, symbol: Decided}
+      - {file: proto/planasks.go, symbol: AskSubject}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#an-approval-names-its-subject-the-engine-runs-no-command-of-its-own-2026-12-30", title: "An approval names its subject",
+         relevance: "the shared cause of three rounds", implies: "the engine joins nothing it does not own"}
 edges:
   - from: reportFile
     to: store
@@ -267,10 +257,6 @@ edges:
   - {from: start, to: completeBrief, kind: calls, status: added}
   - {from: start, to: spawn, kind: calls, status: added}
   - {from: start, to: store, kind: uses, status: added}
-  - {from: tell, to: rerun, kind: calls, status: added, wire: [{file: internal/dund/yourasks.go, text: "findings.DoneLine(it.ID, it.From, it.Fixes)"}, {file: internal/harness/findings.go, text: "h.findingsRerun(ctx, fix)"}]}
-  - {from: start, to: measure, kind: calls, status: added}
-  - {from: rerun, to: measure, kind: calls, status: added}
-  - {from: rerun, to: store, kind: uses, status: added}
   - {from: deskItem, to: store, kind: reads, status: added}
   - {from: store, to: seen, kind: calls, status: added}
   - {from: pick, to: lessonPropose, kind: calls, status: added}
@@ -279,3 +265,6 @@ edges:
   - {from: lessonAnswered, to: propose, kind: uses, status: added}
   - {from: lessonAnswered, to: store, kind: uses, status: added}
   - {from: lessonPropose, to: store, kind: uses, status: added}
+  - {from: pick, to: subject, kind: calls, status: added, wire: [{file: internal/harness/intake.go, text: "ask.Goal, ask.Subject = cur.Goal, &sub"}, {file: internal/dund/planasks.go, text: "s.askSubject(from, a.Subject)"}]}
+  - {from: start, to: subject, kind: reads, status: added}
+  - {from: subject, to: store, kind: calls, status: added}

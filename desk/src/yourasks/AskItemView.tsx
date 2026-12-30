@@ -41,7 +41,7 @@ import { baseName } from "../artifact/diff";
 import { openFile } from "../editor/open";
 import { openAsker } from "../plans/AskCard";
 import { ItemDiscussion, toItem, useAway } from "../plans/Discussion";
-import { actOn, ago, clock, keyOf, met, movedWords, lessonWords, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
+import { actOn, ago, clock, fixWords, keyOf, met, lessonWords, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
 import "./yourasks.css";
 
 type Edit = "" | "reword" | "split" | "merge" | "drop" | "doneWhen";
@@ -232,23 +232,18 @@ export function AskItemView({ host, id, back }: { host: string; id: string; back
       )}
       {it.refused && <p className="yaMeta">{"refused: " + it.refused}</p>}
       {it.findings.map((f) => {
-        const m = it.moved.find((x) => x.finding === f.id);
-        const fix = m?.fix ? all.find((y) => y.host === host && "ask:" + y.id === m.fix) : undefined;
+        const fix = all.find((y) => y.host === host && y.from === it.id && y.fixes === f.id);
+        const w = fix && fixWords(fix);
         return (
           <div key={f.id} className="yaFinding">
             <p className="yaRel">{f.id + ": " + f.claim}</p>
-            <p className="yaMeta">{"fix: " + f.fix + " · measure: " + (m?.measure || f.measure)}</p>
-            {m && (
+            <p className="yaMeta">{"fix: " + f.fix + " · measure: " + f.measure}</p>
+            {fix && w && (
               <p className="yaMeta">
-                {"moved: " + movedWords(m)}
-                {fix && (
-                  <>
-                    {" · "}
-                    <button type="button" className="yaLink" onClick={() => open(fix)}>
-                      {"the fix: " + fix.state}
-                    </button>
-                  </>
-                )}
+                <button type="button" className="yaLink" onClick={() => open(fix)}>
+                  {w.state}
+                </button>
+                {w.result && " · " + w.result}
               </p>
             )}
             {f.seen && <p className="yaMeta">{"lesson " + f.lesson + ", found before: " + f.seen.claim + " (" + f.seen.item + " " + f.seen.finding + "); " + lessonWords(it.lessons.find((l) => l.finding === f.id))}</p>}

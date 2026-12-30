@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/iodesystems/std/testwait"
 
 	"github.com/iodesystems/dun/internal/findings"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/yourasks"
 	"github.com/iodesystems/dun/proto"
@@ -122,7 +122,7 @@ func TestFindings_PicksSpawnAsks(t *testing.T) {
 	if len(sp) != 1 || sp[0].Folder != h.Workspace() {
 		t.Fatalf("spawned: %+v", sp)
 	}
-	if !strings.Contains(sp[0].Brief, "Done when: `grep -c refund crontab.txt` passes, with the fix: drop the second cron line") ||
+	if !strings.Contains(sp[0].Brief, "Done when: drop the second cron line; `grep -c refund crontab.txt` passes") ||
 		!strings.Contains(sp[0].Brief, "crontab.txt has two refund lines") || !strings.Contains(sp[0].Brief, "dunctl asks set ya") {
 		t.Errorf("the brief:\n%s", sp[0].Brief)
 	}
@@ -138,7 +138,7 @@ func TestFindings_PicksSpawnAsks(t *testing.T) {
 			fix = &it
 		}
 	}
-	if fix == nil || fix.Fixes != "f1" || fix.Kind != proto.YoursRequest || fix.DoneWhen != "`grep -c refund crontab.txt` passes, with the fix: drop the second cron line" || len(fix.Agents) != 1 {
+	if fix == nil || fix.Fixes != "f1" || fix.Kind != proto.YoursRequest || fix.DoneWhen != "drop the second cron line; `grep -c refund crontab.txt` passes" || len(fix.Agents) != 1 {
 		t.Fatalf("the fix's ask: %+v", fix)
 	}
 	ps := h.readFindings().Lists[0].Picks
@@ -213,11 +213,15 @@ func TestFindings_ADigestRunsTheRest(t *testing.T) {
 	}
 }
 
-// A measure with a pipe in it is kept whole.
+// A measure with a pipe in it is kept whole, and it is the fix's done
+// check, a fix with backticks of its own included.
 func TestFindings_AMeasureWithAPipe(t *testing.T) {
-	ps := parsePicks("- [x] f1: a | b claim | fix: drop it | measure: `grep x f | wc -l`\n")
-	if len(ps) != 1 || ps[0].Measure != "grep x f | wc -l" || ps[0].Fix != "drop it" {
+	ps := parsePicks("- [x] f1: a | b claim | fix: drop `it` | measure: `grep x f | wc -l`\n")
+	if len(ps) != 1 || ps[0].Measure != "grep x f | wc -l" || ps[0].Fix != "drop `it`" {
 		t.Fatalf("%+v", ps)
+	}
+	if cmd := planfile.CheckCommand(fixDoneWhen(ps[0])); cmd != "grep x f | wc -l" {
+		t.Fatalf("the done check runs %q", cmd)
 	}
 }
 
@@ -275,66 +279,6 @@ func TestFindings_AStartingPickResumesFromTheSpawn(t *testing.T) {
 	}
 }
 
-// The measures run at the approval (before) and again when a fix's ask is
-// done (after), once, in the folder; only the command in the version
-// approved runs, never one written after it; the item and the person get
-// what moved.
-func TestFindings_TheMeasureRunsAgainWhenTheFixIsDone(t *testing.T) {
-	parallel(t)
-	h, link, _, told, id := findingsHarness(t, "COMPLETE")
-	ws := h.Workspace()
-	if err := os.WriteFile(filepath.Join(ws, "crontab.txt"), []byte("0 1 * * * refund.sh\n0 2 * * * refund.sh\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	fromDund(h, pickNotice(id))
-	step := link.got()[0].Step
-	file := h.readFindings().Lists[0].File
-	approvePick(t, h, link, step, file)
-	testwait.Until(t, "the picks started", 0, func() bool { return h.readFindings().Lists[0].State == intakeStarted })
-	inv, _ := link.store.Get("p", id)
-	if len(inv.Moved) != 2 || inv.Moved[0].Before != "2" || inv.Moved[1].Before != "fail" || inv.Moved[0].After != "" {
-		t.Fatalf("before: %+v", inv.Moved)
-	}
-	// The fix lands; then a measure is written into the file after the
-	// approval: it never runs.
-	_ = os.WriteFile(filepath.Join(ws, "crontab.txt"), []byte("0 1 * * * refund.sh\n"), 0o644)
-	b, _ := os.ReadFile(file)
-	_ = os.WriteFile(file, []byte(strings.ReplaceAll(string(b), "grep -c refund crontab.txt", "touch pwned")), 0o644)
-	fix := strings.TrimPrefix(inv.Moved[0].Fix, "ask:")
-	// dund's notice while dund's record has the fix still working, and a
-	// child's message with the same lines: neither runs the after.
-	early := "[dun] " + findings.NoticeEvent + " by dun\n" + findings.DoneLine(fix, id, "f1")
-	h.CompleteAsk(context.Background(), msgNotice("child", "s-kid", early, "").Text())
-	fromDund(h, early)
-	if inv, _ := link.store.Get("p", id); inv.Moved[0].After != "" || h.readFindings().Lists[0].Picks[0].Measured {
-		t.Fatalf("the after ran before the fix was done: %+v", inv.Moved[0])
-	}
-	if _, err := link.store.Record(link.who, nil, []proto.YourAskSet{{ID: fix, State: proto.YoursDone, Resolution: "one cron line", Evidence: []string{"crontab.txt"}}}); err != nil {
-		t.Fatal(err)
-	}
-	done := "[dun] " + findings.NoticeEvent + " by dun\n" + findings.DoneLine(fix, id, "f1")
-	if c := fromDund(h, done); !c.Held {
-		t.Fatalf("dund's notice ran a turn: %+v", c)
-	}
-	inv, _ = link.store.Get("p", id)
-	if m := inv.Moved[0]; m.Before != "2" || m.After != "1" || !m.Pass || m.Measure != "grep -c refund crontab.txt" {
-		t.Fatalf("after: %+v", m)
-	}
-	if _, err := os.Stat(filepath.Join(ws, "pwned")); err == nil {
-		t.Fatal("a command not approved ran")
-	}
-	said := told()
-	if len(said) == 0 || said[len(said)-1] != "What moved, why refunds doubled: f1: 2 → 1, pass (`grep -c refund crontab.txt`, after ask:"+fix+")." {
-		t.Fatalf("the person's line: %v", said)
-	}
-	// The notice again runs nothing again.
-	n := len(told())
-	fromDund(h, done)
-	if len(told()) != n {
-		t.Fatalf("measured twice: %v", told())
-	}
-}
-
 // lessonHarness is intakeHarness with two investigations whose f1 has
 // the lesson duplicate-cron: the first heard in another session (coordA),
 // the second here and the one returned, both done with their reports.
@@ -371,7 +315,17 @@ func (l *intakeLink) approveProposal(id, step string, as []proto.Artifact) {
 	if l.decided == nil {
 		l.decided = map[string]proto.ProposalStatus{}
 	}
-	l.decided[id] = proto.ProposalStatus{ID: id, Status: proto.ProposalApproved, Step: step, Artifacts: as}
+	l.decided[id] = proto.ProposalStatus{ID: id, Status: proto.ProposalApproved, Step: step, Artifacts: as, Subject: l.subjectOf(id)}
+}
+
+// fixOf is the ask in the store from item from with words w.
+func fixOf(link *intakeLink, from, w string) *proto.YourAsk {
+	for _, it := range link.store.List("p") {
+		if it.From == from && it.Words == w {
+			return &it
+		}
+	}
+	return nil
 }
 
 // files is every file under dir and its text.
@@ -391,9 +345,9 @@ func files(t *testing.T, dir string) map[string]string {
 // A lesson key in a second investigation (another session's first) is a
 // proposed rule change: its text names both findings and the rule file;
 // nothing is applied, nothing starts, and its wake runs no turn, until the
-// person approves. Approved as revised (v2), dun writes v2's rule line into
-// the rule file itself: no child, no other file changed; the item has the
-// outcome.
+// person approves. Approved as revised (v2), v2's rule line is a fix ask:
+// its brief the line, its done when the grep; dun writes no file; the
+// item has the outcome.
 func TestFindings_ALessonFoundTwiceIsProposed(t *testing.T) {
 	parallel(t)
 	h, link, first, id := lessonHarness(t)
@@ -410,7 +364,7 @@ func TestFindings_ALessonFoundTwiceIsProposed(t *testing.T) {
 	}
 	text := asks[1].Artifacts[0].Text
 	agents := filepath.Join(h.Workspace(), "AGENTS.md")
-	for _, want := range []string{"ask:" + first + " f1: the refund job runs twice a night", "ask:" + id + " f1:", "The rule file: " + agents, "- duplicate-cron: drop the second cron line."} {
+	for _, want := range []string{"Item: ask:" + id + "\nFolder: " + h.Workspace() + "\n", "ask:" + first + " f1: the refund job runs twice a night", "ask:" + id + " f1:", "The rule file: " + agents, "- duplicate-cron: drop the second cron line."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the proposal has no %q:\n%s", want, text)
 		}
@@ -431,23 +385,33 @@ func TestFindings_ALessonFoundTwiceIsProposed(t *testing.T) {
 	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: step, Line: `step ` + step + ` (asked "…"): you approved proposal ` + asks[1].ID + ` (dun adds the rule line): v2.`, Closes: string(taskgraph.Done)}); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the rule written", 0, func() bool { return h.readFindings().Lists[0].Lessons[0].State == lineDone })
-	after := files(t, h.Workspace())
+	testwait.Until(t, "the rule's fix", 0, func() bool { return h.readFindings().Lists[0].Lessons[0].State == lineDone })
 	want := "- duplicate-cron: one line per job in a crontab; check with grep -c. Found twice (ask:" + first + " f1, ask:" + id + " f1)."
-	if after[agents] != want+"\n" || len(link.spawns()) != 0 {
-		t.Fatalf("AGENTS.md %q, %d spawns", after[agents], len(link.spawns()))
+	sp := link.spawns()
+	if len(sp) != 1 || sp[0].Folder != h.Workspace() || !strings.Contains(sp[0].Brief, want) {
+		t.Fatalf("the fix's child: %+v", sp)
 	}
-	delete(after, agents)
+	fix := fixOf(link, id, "rule duplicate-cron: "+want)
+	if fix == nil || fix.DoneWhen != "`grep -qxF '"+want+"' '"+agents+"'`" || planfile.CheckCommand(fix.DoneWhen) != "grep -qxF '"+want+"' '"+agents+"'" {
+		t.Fatalf("the fix's ask: %+v", fix)
+	}
+	after := files(t, h.Workspace())
 	for f, b := range after {
 		if before[f] != b {
 			t.Errorf("%s changed", f)
 		}
 	}
 	if len(after) != len(before) {
-		t.Errorf("%d files before, %d after AGENTS.md", len(before), len(after))
+		t.Errorf("%d files before, %d after", len(before), len(after))
 	}
-	if inv, _ := link.store.Get("p", id); inv.Lessons[0].State != proto.LessonApplied || inv.Lessons[0].Line != want || inv.Lessons[0].File != agents {
+	if inv, _ := link.store.Get("p", id); inv.Lessons[0].State != proto.LessonStarted || inv.Lessons[0].Line != want || inv.Lessons[0].File != agents || inv.Lessons[0].Item != "ask:"+fix.ID {
 		t.Fatalf("the outcome: %+v", inv.Lessons)
+	}
+	// The approval again starts no second fix.
+	h.editPicks(id, func(l *pickList) bool { l.Lessons[0].State = intakeApproved; return true })
+	h.lessonFix(context.Background(), id, 0)
+	if len(link.spawns()) != 1 {
+		t.Fatalf("%d spawns", len(link.spawns()))
 	}
 }
 
@@ -472,8 +436,8 @@ func TestFindings_ARejectedLessonStartsNothing(t *testing.T) {
 	}
 }
 
-// A lesson approved while the engine stopped is written at the next turn;
-// one approved in findings.json and not in dund's record is not.
+// A lesson approved while the engine stopped starts its fix at the next
+// turn; one approved in findings.json and not in dund's record does not.
 func TestFindings_AnApprovedLessonResumes(t *testing.T) {
 	parallel(t)
 	for _, name := range []string{"dund approved", "findings.json only"} {
@@ -486,23 +450,22 @@ func TestFindings_AnApprovedLessonResumes(t *testing.T) {
 			}
 			h.editPicks(id, func(l *pickList) bool { l.Lessons[0].State = intakeApproved; return true })
 			h.CompleteAsk(context.Background(), "the person's next message")
-			agents := filepath.Join(h.Workspace(), "AGENTS.md")
 			if name == "dund approved" {
-				testwait.Until(t, "the rule written", 0, func() bool {
-					b, _ := os.ReadFile(agents)
-					return strings.Contains(string(b), "- duplicate-cron: drop the second cron line.")
-				})
+				testwait.Until(t, "the rule's fix", 0, func() bool { return h.readFindings().Lists[0].Lessons[0].State == lineDone })
+				if sp := link.spawns(); len(sp) != 1 || !strings.Contains(sp[0].Brief, "- duplicate-cron: drop the second cron line.") {
+					t.Fatalf("spawned: %+v", sp)
+				}
 				return
 			}
 			testwait.Until(t, "refused", 0, func() bool { return h.readFindings().Lists[0].Lessons[0].State == lineSkipped })
-			if _, err := os.Stat(agents); err == nil {
-				t.Fatal("written without dund's approval")
+			if len(link.spawns()) != 0 {
+				t.Fatal("a fix started without dund's approval")
 			}
 		})
 	}
 }
 
-// A lesson's key is proposed once for the person: proposed or applied in
+// A lesson's key is proposed once for the person: proposed or started in
 // any investigation of theirs, not again; rejected, again only with
 // another fix.
 func TestFindings_ALessonIsProposedOncePerKey(t *testing.T) {
@@ -519,7 +482,7 @@ func TestFindings_ALessonIsProposedOncePerKey(t *testing.T) {
 		again      bool
 	}{
 		{proto.LessonProposed, "", false},
-		{proto.LessonApplied, "", false},
+		{proto.LessonStarted, "", false},
 		{proto.LessonRejected, "drop the second cron line", false},
 		{proto.LessonRejected, "a lock file", true},
 	} {
@@ -544,9 +507,10 @@ func startedPick(t *testing.T) (*Harness, *intakeLink, func() []string, string) 
 	return h, link, told, id
 }
 
-// Replay: a list forged in findings.json for another investigation, with
-// the first one's old approved step and copy, starts nothing: dund's
-// record of the second has no such step.
+// Replay: the second investigation given the first's approved step in
+// dund's record (asks set B --step <A's>), and a list forged in
+// findings.json for it with the first's copy, starts nothing: the
+// approval's subject is the first. The first's steps, decided, stay.
 func TestFindings_AReplayedStepStartsNothing(t *testing.T) {
 	parallel(t)
 	h, link, told, _ := startedPick(t)
@@ -562,6 +526,12 @@ func TestFindings_AReplayedStepStartsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := h.readFindings().Lists[0]
+	if _, err := link.store.Record(link.who, nil, []proto.YourAskSet{{ID: other, Steps: []string{first.Step}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link.store.Record(link.who, nil, []proto.YourAskSet{{ID: first.Inv, Steps: []string{"99"}}}); err == nil {
+		t.Fatal("a decided item's steps changed")
+	}
 	h.control.findingsMu.Lock()
 	r := h.readFindings()
 	r.Lists = append(r.Lists, pickList{Inv: other, Words: "why the cache is cold", Step: first.Step, File: first.File, State: intakeApproved, Approved: first.Approved})
@@ -571,7 +541,7 @@ func TestFindings_AReplayedStepStartsNothing(t *testing.T) {
 	if len(link.spawns()) != n {
 		t.Fatalf("%d spawns, then %d", n, len(link.spawns()))
 	}
-	if said := told(); !strings.Contains(said[len(said)-1], "has no step "+first.Step) {
+	if said := told(); !strings.Contains(said[len(said)-1], "the approval is for ask:"+first.Inv+", not ask:"+other) {
 		t.Fatalf("told: %v", said)
 	}
 	if it, _ := link.store.Get("p", other); !strings.Contains(it.Refused, "nothing started") {
@@ -624,38 +594,6 @@ func TestFindings_AResetRecordStartsNothingTwice(t *testing.T) {
 	}
 }
 
-// A rule file that is a symlink, or under a docs/ that is one, is not
-// written: nothing outside the folder changes, and the reason names it.
-func TestFindings_ARuleThroughASymlinkIsRefused(t *testing.T) {
-	parallel(t)
-	folder, out := t.TempDir(), t.TempDir()
-	target := filepath.Join(out, "elsewhere.md")
-	_ = os.WriteFile(target, []byte("theirs\n"), 0o644)
-	if err := os.Symlink(target, filepath.Join(folder, "AGENTS.md")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(out, filepath.Join(folder, "docs")); err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range []string{filepath.Join(folder, "AGENTS.md"), filepath.Join(folder, "docs", "nudges.md")} {
-		err := appendRule(folder, file, "- dup: x")
-		if !errors.Is(err, errNotApproved) || !strings.Contains(err.Error(), "is a symlink") {
-			t.Errorf("%s: %v", file, err)
-		}
-	}
-	if b, _ := os.ReadFile(target); string(b) != "theirs\n" {
-		t.Fatalf("written through the link: %q", b)
-	}
-	if _, err := os.Stat(filepath.Join(out, "nudges.md")); err == nil {
-		t.Fatal("docs/nudges.md written through the linked docs/")
-	}
-	// A plain file under the folder is written.
-	plain := t.TempDir()
-	if err := appendRule(plain, filepath.Join(plain, "AGENTS.md"), "- dup: x"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // The dedupe reads the person's investigations, archived ones too, and
 // never another person's.
 func TestFindings_ALessonsDedupeSeesArchivedNotOthers(t *testing.T) {
@@ -664,7 +602,7 @@ func TestFindings_ALessonsDedupeSeesArchivedNotOthers(t *testing.T) {
 	other := link.who
 	other.Session = "coordA"
 	f := proto.Finding{ID: "f1", Lesson: "duplicate-cron", Fix: "drop the second cron line"}
-	if _, err := link.store.Record(other, nil, []proto.YourAskSet{{ID: first, Lessons: []proto.LessonOutcome{{Key: f.Lesson, Finding: "f1", State: proto.LessonApplied}}}}); err != nil {
+	if _, err := link.store.Record(other, nil, []proto.YourAskSet{{ID: first, Lessons: []proto.LessonOutcome{{Key: f.Lesson, Finding: "f1", State: proto.LessonStarted}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := link.store.Person("p", proto.YourAsks{Op: proto.YoursAccept, Item: first}); err != nil {
@@ -673,10 +611,10 @@ func TestFindings_ALessonsDedupeSeesArchivedNotOthers(t *testing.T) {
 	if it, _ := link.store.Get("p", first); it.Archived == nil {
 		t.Fatal("not archived")
 	}
-	if why := h.lessonProposed(context.Background(), f); !strings.Contains(why, "applied already") {
+	if why := h.lessonProposed(context.Background(), f); !strings.Contains(why, "started already") {
 		t.Fatalf("an archived investigation's outcome: %q", why)
 	}
-	// Another person's applied lesson of the same key is not this person's.
+	// Another person's started lesson of the same key is not this person's.
 	h2, link2, _, _ := lessonHarness(t)
 	q := yourasks.Who{Owner: "q", Session: "qs", Workspace: t.TempDir()}
 	got, err := link2.store.Record(q, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "q's", Message: proto.YourQuote{Text: "x"}}}, nil)
@@ -688,10 +626,10 @@ func TestFindings_ALessonsDedupeSeesArchivedNotOthers(t *testing.T) {
 	if _, err := link2.store.Record(q, nil, []proto.YourAskSet{{ID: got[0].ID, State: proto.YoursDone, Resolution: "x", Report: rep}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := link2.store.Record(q, nil, []proto.YourAskSet{{ID: got[0].ID, Lessons: []proto.LessonOutcome{{Key: f.Lesson, Finding: "f1", State: proto.LessonApplied}}}}); err != nil {
+	if _, err := link2.store.Record(q, nil, []proto.YourAskSet{{ID: got[0].ID, Lessons: []proto.LessonOutcome{{Key: f.Lesson, Finding: "f1", State: proto.LessonStarted}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if why := h2.lessonProposed(context.Background(), f); why != "" {
-		t.Fatalf("another person's applied lesson counted: %q", why)
+		t.Fatalf("another person's started lesson counted: %q", why)
 	}
 }

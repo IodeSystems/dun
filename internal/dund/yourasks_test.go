@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
@@ -246,10 +247,9 @@ func TestYourAsks_ToldOnConfirmAndCorrection(t *testing.T) {
 	}
 }
 
-// An investigation set done with findings, and a picked finding's fix set
-// done: dund tells the item's session, a waking notice that names it, so
-// the session lists the findings for the person, or runs the measure
-// again (F20, docs/notes/improve-process.md).
+// An investigation set done with findings: dund tells the item's session,
+// a waking notice that names it, so the session lists the findings for
+// the person (F20, docs/notes/improve-process.md).
 func TestYourAsks_FindingsTellTheSession(t *testing.T) {
 	sp := &fakeSpawner{}
 	svc, err := New(t.TempDir(), sp)
@@ -269,15 +269,59 @@ func TestYourAsks_FindingsTellTheSession(t *testing.T) {
 	if !strings.Contains(n, "[dun] findings by dun") || !strings.Contains(n, "ask:"+inv.ID+" has 1 findings") {
 		t.Fatalf("the notice: %q", n)
 	}
-	// A picked finding's fix set done: told, so its measure runs again.
-	fix := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "f1: drop a line", Message: m, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}})[0]
-	yoursOn(t, svc, from, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: fix.ID, State: proto.YoursDone, Resolution: "dropped", Evidence: []string{"crontab.txt"}}}})
-	testwait.Until(t, "the fix's notice", 0, func() bool {
-		for _, r := range sp.received() {
-			if strings.HasPrefix(r, "waking notice "+a1+": ") && strings.Contains(r, "ask:"+fix.ID+" is done, the fix of ask:"+inv.ID+" f1") {
-				return true
-			}
-		}
-		return false
-	})
+}
+
+// An ask names its subject, an item of the asking session's in its folder:
+// dund refuses another session's item or another folder, and copies the
+// subject onto its decision when the person answers. The item's steps
+// then stay, and the person's merge of it is refused
+// (docs/notes/improve-process.md "What is trusted").
+func TestYourAsks_AnAskNamesItsSubject(t *testing.T) {
+	sp := &fakeSpawner{}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	ws := t.TempDir()
+	a1, _ := svc.Create(alice, ws, nil, "")
+	a2, _ := svc.Create(alice, t.TempDir(), nil, "")
+	from, _ := svc.Get(alice, a1)
+	other, _ := svc.Get(alice, a2)
+	m := proto.YourQuote{ID: "m1", At: time.Now(), Text: "why did refunds double?"}
+	got := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why did refunds double?", Message: m}, {Kind: proto.YoursQuestion, Words: "and the cache?", Message: m}}})
+	inv, q := got[0], got[1]
+	ask := func(by *session, sub proto.AskSubject) proto.PeerReply {
+		a := proto.StepAsk{Step: "2", Kind: proto.AskApprove, Question: "start the fixes?", Use: "fixes",
+			Artifacts: []proto.Artifact{{Name: "pick", Text: "f1"}}, Subject: &sub}
+		return svc.peerOp(by, nil, proto.PeerRequest{Op: "plan_ask", Ask: &a})
+	}
+	if r := ask(from, proto.AskSubject{Item: inv.ID, Folder: "/elsewhere"}); !strings.Contains(r.Error, "is not ask:"+inv.ID+"'s") {
+		t.Fatalf("another folder: %+v", r)
+	}
+	if r := ask(other, proto.AskSubject{Item: inv.ID, Folder: ws}); !strings.Contains(r.Error, "another session's") {
+		t.Fatalf("another session's item: %+v", r)
+	}
+	r := ask(from, proto.AskSubject{Item: inv.ID, Folder: ws})
+	if r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	yoursOn(t, svc, from, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv.ID, Steps: []string{"2"}}}})
+	yes := true
+	rec, ok := svc.asks.Get(alice, r.ID)
+	if !ok {
+		t.Fatal("no ask kept")
+	}
+	if _, err := svc.asks.Answer(alice, rec, proto.PlanAnswer{ID: r.ID, Approve: &yes}, plansvc.AnswerTo{Writer: planHost{svc}}); err != nil {
+		t.Fatal(err)
+	}
+	if st := svc.asks.Status(a1, r.ID, nil); st.Subject == nil || st.Subject.Item != inv.ID || st.Subject.Folder != ws {
+		t.Fatalf("the decision's subject: %+v", st)
+	}
+	if rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "your_asks", Yours: &proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv.ID, Steps: []string{"9"}}}}}); !strings.Contains(rep.Error, "its steps stay") {
+		t.Fatalf("a decided item's steps: %+v", rep)
+	}
+	if _, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursMerge, Item: q.ID, Into: inv.ID}); err == nil || !strings.Contains(err.Error(), "you answered an ask") {
+		t.Fatalf("merged into a decided item: %v", err)
+	}
 }

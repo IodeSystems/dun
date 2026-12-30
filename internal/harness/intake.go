@@ -95,6 +95,7 @@ type intakeList struct {
 	Ask      string       `json:"ask,omitempty"`
 	File     string       `json:"file"`
 	Meeting  string       `json:"meeting,omitempty"`
+	Folder   string       `json:"folder,omitempty"` // the meeting's, as dund had it: the ask's subject
 	Title    string       `json:"title"`
 	Notes    string       `json:"notes"`
 	State    string       `json:"state"`
@@ -410,10 +411,11 @@ func (l intakeLine) lineText(self string) string {
 	return s
 }
 
-// intakeText is the list's file: the lines, how to fix them, the notes.
-func intakeText(meeting string, lines []intakeLine, notes, self string) string {
+// intakeText is the list's file: the meeting it is for (sub), the lines,
+// how to fix them, the notes.
+func intakeText(sub proto.AskSubject, meeting string, lines []intakeLine, notes, self string) string {
 	var b strings.Builder
-	b.WriteString("# Intake: " + meeting + "\n\n")
+	b.WriteString("# Intake: " + meeting + "\n\n" + subjectLines(sub) + "\n")
 	b.WriteString("Fix a line in place: its words, its target (a move: an ask, or a folder), or delete it (a drop). Approve starts the list as it is then.\n\n")
 	for i, l := range lines {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, l.lineText(self))
@@ -485,14 +487,15 @@ func (h *Harness) intakeList(ctx context.Context, meeting, notes, text string) (
 	rec := h.readIntake()
 	n := len(rec.Lists) + 1
 	file := filepath.Join(h.sessionDir(), "intake-"+strconv.Itoa(n)+".md")
-	if err := writePlanFile(file, intakeText(meeting, lines, notes, self)); err != nil {
-		return "", err
-	}
 	got, err := link.RecordAsks(ctx, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursMeeting, Words: meeting, Message: proto.YourQuote{Text: text}}}})
 	if err != nil || len(got) == 0 {
 		return "", fmt.Errorf("the meeting was not recorded: %v", err)
 	}
-	l := intakeList{N: n, File: file, Meeting: got[0].ID, Title: meeting, Notes: notes, State: intakeAsked}
+	sub := subjectOf(got[0])
+	if err := writePlanFile(file, intakeText(sub, meeting, lines, notes, self)); err != nil {
+		return "", err
+	}
+	l := intakeList{N: n, File: file, Meeting: got[0].ID, Folder: sub.Folder, Title: meeting, Notes: notes, State: intakeAsked}
 	var step string
 	if err := h.planEdit(func(g *taskgraph.Graph) error {
 		if g.Goal == "" {
@@ -509,7 +512,7 @@ func (h *Harness) intakeList(ctx context.Context, meeting, notes, text string) (
 	}
 	h.settlePlan()
 	l.Step = step
-	if l.Ask, err = h.docAsk(ctx, step); err != nil {
+	if l.Ask, err = h.docAsk(ctx, step, sub); err != nil {
 		return "", err
 	}
 	_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: l.Meeting, Steps: []string{step}}}})
@@ -544,8 +547,9 @@ func docBlock(g *taskgraph.Graph, step, question, why, file string) error {
 }
 
 // docAsk asks the person on step as its fields hold it (the file read
-// now): dund keeps one ask per step, so a second replaces the first.
-func (h *Harness) docAsk(ctx context.Context, step string) (string, error) {
+// now), for sub (what the approval is for; dund checks it): dund keeps
+// one ask per step, so a second replaces the first.
+func (h *Harness) docAsk(ctx context.Context, step string, sub proto.AskSubject) (string, error) {
 	cur := h.currentPlan()
 	nd := cur.Get(step)
 	if nd == nil {
@@ -555,7 +559,7 @@ func (h *Harness) docAsk(ctx context.Context, step string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ask.Goal = cur.Goal
+	ask.Goal, ask.Subject = cur.Goal, &sub
 	got, err := h.askNodeLink().Ask(ctx, ask)
 	if err != nil {
 		return "", fmt.Errorf("the list was not asked: %w", err)
@@ -587,7 +591,7 @@ func (h *Harness) intakeEdited(ctx context.Context, step string) {
 	}
 	self := h.SessionID()
 	lines := resolveIntake(parseIntakeFile(string(b)), open, self)
-	if t := intakeText(l.Title, lines, l.Notes, self); t != string(b) {
+	if t := intakeText(l.subject(), l.Title, lines, l.Notes, self); t != string(b) {
 		if writePlanFile(l.File, t) != nil {
 			return
 		}
@@ -599,9 +603,14 @@ func (h *Harness) intakeEdited(ctx context.Context, step string) {
 		return nil
 	})
 	h.settlePlan()
-	if id, err := h.docAsk(ctx, step); err == nil {
+	if id, err := h.docAsk(ctx, step, l.subject()); err == nil {
 		h.editIntake(l.N, func(x *intakeList) bool { x.Ask = id; return x.State == intakeAsked })
 	}
+}
+
+// subject is what l's ask is for: its meeting and the meeting's folder.
+func (l intakeList) subject() proto.AskSubject {
+	return proto.AskSubject{Item: l.Meeting, Folder: l.Folder}
 }
 
 // versionAnswered is the copy dund wrote of the version the person
@@ -632,33 +641,33 @@ func sameAsShown(copyOf, hash, file string) bool {
 	return string(shown) == readOr(file)
 }
 
-// approvedText is the version the person approved on step: dund's copy,
-// checked against dund's record of the approval (plansvc.DocHash, kept by
-// dund, read through ProposalStatus): the ask the copy is of
-// (answers/<ask>-r0-<file>), approved, on step, with the copy's hash. The
-// session's own records (its plan dir, intake.json, findings.json) can be
-// written by its model: none of them starts work on its own.
-func (h *Harness) approvedText(ctx context.Context, step, copyOf string) (string, error) {
+// approvedText is the version the person approved on step, and what for:
+// dund's copy, checked against dund's decision (read through
+// ProposalStatus): the ask the copy is of (answers/<ask>-r0-<file>),
+// approved, on step, with the copy's hash (plansvc.DocHash) and a
+// subject. The session's own records (its plan dir, intake.json,
+// findings.json) can be written by its model: none of them starts work.
+func (h *Harness) approvedText(ctx context.Context, step, copyOf string) (string, proto.AskSubject, error) {
 	ask, _, ok := strings.Cut(filepath.Base(copyOf), "-r0-")
 	if !ok || ask == "" {
-		return "", fmt.Errorf("%w: %s is not dund's copy of an answer", errNotApproved, copyOf)
+		return "", proto.AskSubject{}, fmt.Errorf("%w: %s is not dund's copy of an answer", errNotApproved, copyOf)
 	}
 	b, err := os.ReadFile(copyOf)
 	if err != nil {
-		return "", fmt.Errorf("%w: the version you approved was not found (%s)", errNotApproved, copyOf)
+		return "", proto.AskSubject{}, fmt.Errorf("%w: the version you approved was not found (%s)", errNotApproved, copyOf)
 	}
 	st, err := h.proposalStatus(ctx, ask, nil)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("dund's record of the approval was not read: %v", err)
-	case st.Status == proto.ProposalApproved && (st.Step == "" || st.Hash == ""):
-		return "", errDundOld
+		return "", proto.AskSubject{}, fmt.Errorf("dund's record of the approval was not read: %v", err)
+	case st.Status == proto.ProposalApproved && (st.Step == "" || st.Hash == "" || st.Subject == nil):
+		return "", proto.AskSubject{}, errDundOld
 	case st.Status != proto.ProposalApproved || st.Step != step:
-		return "", fmt.Errorf("%w: dund has no approval of ask %s on step %s", errNotApproved, ask, step)
-	case st.Hash == "" || st.Hash != plansvc.DocHash(string(b)):
-		return "", fmt.Errorf("%w: the copy %s is not the version dund recorded as approved", errNotApproved, copyOf)
+		return "", proto.AskSubject{}, fmt.Errorf("%w: dund has no approval of ask %s on step %s", errNotApproved, ask, step)
+	case st.Hash != plansvc.DocHash(string(b)):
+		return "", proto.AskSubject{}, fmt.Errorf("%w: the copy %s is not the version dund recorded as approved", errNotApproved, copyOf)
 	}
-	return string(b), nil
+	return string(b), *st.Subject, nil
 }
 
 // errNotApproved: dund's record has no such approval; an error without
@@ -767,18 +776,16 @@ func (h *Harness) intakeStart(ctx context.Context, n int) {
 	if l.State != intakeApproved {
 		return
 	}
-	// What drives the start is dund's (trusted.go): the meeting, this
-	// session's, its words and notes; the list's step one of its steps; the
-	// approval dund's, the copy's hash dund's. intake.json says only where
-	// this engine got to.
-	mt, err := h.dundItem(ctx, l.Meeting, proto.YoursMeeting)
-	var approved string
-	if err == nil {
-		approved, err = h.dundApproval(ctx, mt, l.Step, l.Approved) // the version the person saw, never the file now
+	// What drives the start is dund's (trusted.go): the approval and the
+	// copy's hash, and the meeting, its subject, this session's, its words
+	// and notes. intake.json says only where this engine got to.
+	approved, mt, _, err := h.dundApproved(ctx, l.Step, l.Approved, proto.YoursMeeting) // the version the person saw, never the file now
+	if err == nil && mt.ID != l.Meeting {
+		err = fmt.Errorf("%w: the approval is for ask:%s, not ask:%s", errNotApproved, mt.ID, l.Meeting)
 	}
 	if errors.Is(err, errNotApproved) {
 		h.editIntake(n, func(x *intakeList) bool { x.State = intakeRefused; return true })
-		h.refusedOn(ctx, mt.ID, "nothing started: "+err.Error())
+		h.refusedOn(ctx, nameOr(mt.ID, l.Meeting), "nothing started: "+err.Error())
 		h.notify("Intake " + l.Title + ": nothing started, " + err.Error() + ".")
 		return
 	}
@@ -894,7 +901,7 @@ func (h *Harness) notify(s string) {
 // intakeAgain asks the person again on list l's step (blocked again by
 // the control), with why: nothing of it started.
 func (h *Harness) intakeAgain(ctx context.Context, l intakeList, why string) {
-	if id, err := h.docAsk(ctx, l.Step); err == nil {
+	if id, err := h.docAsk(ctx, l.Step, l.subject()); err == nil {
 		h.editIntake(l.N, func(x *intakeList) bool { x.Ask = id; return true })
 	}
 	h.notify("Intake " + l.Title + ": nothing started, " + why + ": approve it again as it is now (" + l.File + ").")

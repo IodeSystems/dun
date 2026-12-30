@@ -597,18 +597,19 @@ of item, both written by dun, never by the agent's `asks add`:
   fixed. `dunctl asks set <id> --state done --report <file>`: dun checks
   the file exists and is not empty, and the item keeps it (`report`, and
   its evidence, "the report: <path>"). Set done with no report is
-  refused. The item shows the report, and opens it. dund reads the
+  refused. The item shows the report, and opens it. A report is set
+  once, by the item's own session or the agent on it. dund reads the
   report's findings (F20, docs/notes/improve-process.md): a report with
   none is refused with the format; the item keeps them (`findings`) and
   the folder of the session that set it (`folder`). Each picked finding's
-  fix is a request `from` it (`fixes`: the finding), and the item keeps
-  what its measure moved (`moved`: the command approved, before, after,
-  pass), each shown with its finding; only the investigation's own
-  session sets `moved`. A finding whose `lesson` is in another
-  investigation of the person's has `seen`, the first one: its rule change
-  is proposed, and the item keeps its outcome (`lessons`: proposed,
-  applied with the line written, or rejected), set by its own session
-  only.
+  fix is a request `from` it (`fixes`: the finding), its done when the
+  finding's measure; the item shows each fix done or not with its check's
+  result. A finding whose `lesson` is in another investigation of the
+  person's has `seen`, the first one: its rule change is proposed, and
+  the item keeps its outcome (`lessons`: proposed, started with the fix
+  ask that adds the line, or rejected), set by its own session only.
+  Once the person answers an ask whose subject is the item (a pick, a
+  lesson, a meeting's list), its steps stay and it is never merged.
 - **Every session's open items:** `dunctl asks ls --all` (op your_asks,
   `all`), each with its session and folder. Reading is open; `asks set`
   still changes only this session's tree's items.

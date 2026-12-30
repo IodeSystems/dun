@@ -106,7 +106,7 @@ func (h *Harness) propose(ctx context.Context, o plansvc.ProposeOpts) (proto.Pro
 	}
 	ask, err := plansvc.StepAsk(n, r.cfg.Workspace, r.planAskRoots())
 	if err == nil {
-		ask.Goal = cur.Goal
+		ask.Goal, ask.Subject = cur.Goal, o.Subject
 		ask, err = link.Ask(ctx, ask)
 	}
 	if err != nil {

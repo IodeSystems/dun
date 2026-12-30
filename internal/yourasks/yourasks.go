@@ -61,6 +61,10 @@ type Store struct {
 	st State
 	// Now is the clock (tests set it).
 	Now func() time.Time
+	// Decided: the person answered an ask whose subject is item id
+	// (plansvc.Asks.Decided; nil none). Its steps then stay as they are,
+	// and the person's merge of it is refused.
+	Decided func(id string) bool
 
 	mu    sync.Mutex
 	next  int
@@ -357,8 +361,13 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			what = append(what, "done when: "+dw)
 		}
 		if rep := strings.TrimSpace(c.Report); rep != "" && rep != it.Report {
-			if it.Kind != proto.YoursInvestigation {
+			switch {
+			case it.Kind != proto.YoursInvestigation:
 				return nil, fmt.Errorf("item %s: a report is an investigation's; this is a %s", it.ID, it.Kind)
+			case it.Report != "":
+				return nil, fmt.Errorf("item %s: its report is set (%s): a report is set once; a new report is a new investigation", it.ID, it.Report)
+			case w.Session != it.Session && !slices.Contains(it.Agents, w.Session):
+				return nil, fmt.Errorf("item %s: its report is set by its own session (%s) or the agent on it, not by another (a fix's child included)", it.ID, it.Session)
 			}
 			fs, err := findings.ParseFile(rep) // dund reads the report: an investigation returns findings (F20)
 			if err != nil {
@@ -395,8 +404,8 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			it.Resolution = res
 			what = append(what, "resolution: "+res)
 		}
-		if (len(c.Moved) > 0 || len(c.Lessons) > 0 || c.Refused != "") && w.Session != it.Session {
-			return nil, fmt.Errorf("item %s: what moved, a lesson's outcome and a refusal are set by the item's own session (%s), which runs the measures, the rule changes and the starts; not by a fix's", it.ID, it.Session)
+		if (len(c.Lessons) > 0 || c.Refused != "") && w.Session != it.Session {
+			return nil, fmt.Errorf("item %s: a lesson's outcome and a refusal are set by the item's own session (%s), which starts the work approved on it; not by a fix's", it.ID, it.Session)
 		}
 		if r := strings.TrimSpace(c.Refused); r != "" && r != it.Refused {
 			if err := checkResolution(r); err != nil {
@@ -410,19 +419,11 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			switch {
 			case it.Kind != proto.YoursInvestigation || !slices.ContainsFunc(it.Findings, func(f proto.Finding) bool { return f.ID == l.Finding && f.Lesson == l.Key }):
 				return nil, fmt.Errorf("item %s: lesson %s of %s: a finding of an investigation's, with that lesson", it.ID, l.Key, l.Finding)
-			case l.State != proto.LessonProposed && l.State != proto.LessonApplied && l.State != proto.LessonRejected:
-				return nil, fmt.Errorf("item %s: lesson %s: state %q (proposed, applied or rejected)", it.ID, l.Key, l.State)
+			case l.State != proto.LessonProposed && l.State != proto.LessonStarted && l.State != proto.LessonRejected:
+				return nil, fmt.Errorf("item %s: lesson %s: state %q (proposed, started or rejected)", it.ID, l.Key, l.State)
 			}
 			it.Lessons = lessonInto(it.Lessons, l)
 			what = append(what, "lesson "+l.Key+": "+l.State)
-		}
-		for _, m := range c.Moved {
-			m.Finding = strings.ToLower(strings.TrimSpace(m.Finding))
-			if it.Kind != proto.YoursInvestigation || !slices.ContainsFunc(it.Findings, func(f proto.Finding) bool { return f.ID == m.Finding }) {
-				return nil, fmt.Errorf("item %s: moved %s: a finding of an investigation's", it.ID, m.Finding)
-			}
-			it.Moved = moveInto(it.Moved, m)
-			what = append(what, "moved: "+findings.MoveLine(m))
 		}
 		if len(c.Items) > 0 && it.Kind != proto.YoursMeeting {
 			return nil, fmt.Errorf("item %s: items are a meeting's; this is a %s", it.ID, it.Kind)
@@ -430,6 +431,9 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 		if items := union(it.Items, c.Items); len(items) != len(it.Items) {
 			it.Items = items
 			what = append(what, "items: "+strings.Join(c.Items, ", "))
+		}
+		if steps := union(it.Steps, c.Steps); len(steps) != len(it.Steps) && s.Decided != nil && s.Decided(it.ID) {
+			return nil, fmt.Errorf("item %s: the person answered the ask on its step: its steps stay as they are", it.ID)
 		}
 		it.Sources, it.Steps, it.Agents = union(it.Sources, c.Sources), union(it.Steps, c.Steps), union(it.Agents, c.Agents)
 		if st != it.State || len(what) > 0 {
@@ -677,6 +681,9 @@ func (s *Store) Person(owner string, q proto.YourAsks) ([]proto.YourAsk, error) 
 		if it.Archived != nil || into.Archived != nil {
 			return nil, errors.New("merge: two open items")
 		}
+		if s.Decided != nil && (s.Decided(it.ID) || s.Decided(into.ID)) {
+			return nil, errors.New("merge: you answered an ask on one of them: what you approved is for that item alone")
+		}
 		into.More = append(into.More, proto.YourQuote{ID: it.Message.ID, At: it.Message.At, Text: it.Words})
 		into.More = append(into.More, it.More...)
 		into.Merged = union(into.Merged, append([]string{it.ID}, it.Merged...))
@@ -744,7 +751,7 @@ func lessonInto(ls []proto.LessonOutcome, l proto.LessonOutcome) []proto.LessonO
 		for _, f := range []struct {
 			to *string
 			v  string
-		}{{&o.Fix, l.Fix}, {&o.Proposal, l.Proposal}, {&o.File, l.File}, {&o.Line, l.Line}} {
+		}{{&o.Fix, l.Fix}, {&o.Proposal, l.Proposal}, {&o.File, l.File}, {&o.Line, l.Line}, {&o.Item, l.Item}} {
 			if f.v != "" {
 				*f.to = f.v
 			}
@@ -752,31 +759,6 @@ func lessonInto(ls []proto.LessonOutcome, l proto.LessonOutcome) []proto.LessonO
 		return ls
 	}
 	return append(ls, l)
-}
-
-// moveInto merges m into moved by its finding: a field m leaves "" keeps
-// the one kept; Pass is m's once m has an After.
-func moveInto(moved []proto.FindingMove, m proto.FindingMove) []proto.FindingMove {
-	for i := range moved {
-		if moved[i].Finding != m.Finding {
-			continue
-		}
-		o := &moved[i]
-		if m.Fix != "" {
-			o.Fix = m.Fix
-		}
-		if m.Measure != "" {
-			o.Measure = m.Measure
-		}
-		if m.Before != "" {
-			o.Before = m.Before
-		}
-		if m.After != "" {
-			o.After, o.Pass = m.After, m.Pass
-		}
-		return moved
-	}
-	return append(moved, m)
 }
 
 // seenBefore is the first finding with lesson in it's owner's other

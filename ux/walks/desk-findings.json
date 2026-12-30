@@ -8,12 +8,12 @@
     "findings"
   ],
   "role": "the owner of homelab-horizon, at the desk in your browser; you have used it before",
-  "goal": "See what the investigation found, which fixes landed, and what each one moved.",
+  "goal": "See what the investigation found, and which fixes are done by their check.",
   "sizes": [
     "390x844",
     "1440x900"
   ],
-  "about": "Improve the process (F20, docs/notes/improve-process.md): an investigation's item lists its findings, each with its fix, its measure and what moved; a fix's ask opens from its finding's moved line. An investigation whose start dun refused shows why.",
+  "about": "Improve the process (F20, docs/notes/improve-process.md): an investigation's item lists its findings, each with its fix, its measure and its fix's ask, done or not with the check's result; a fix's ask opens from its finding. An investigation whose start dun refused shows why.",
   "steps": [
     {
       "id": "list",
@@ -58,7 +58,7 @@
     },
     {
       "id": "findings",
-      "promise": "The investigation shows each finding: its claim, its fix and measure, and what moved: f1 2 → 1, pass; f2 fail before the fix, and its lesson found before, a rule change proposed.",
+      "promise": "The investigation shows each finding: its claim, its fix and measure, and its fix: f1 done, its check passed; f2 not done, with its progress; and f2's lesson found before, a rule change proposed.",
       "actions": [
         {
           "click": "why do the site's pages load slowly?",
@@ -68,10 +68,10 @@
           "wait_for": "f1: index.html links style.css twice"
         },
         {
-          "wait_for": "moved: 2 → 1, pass"
+          "wait_for": "`grep -c style.css index.html` passed"
         },
         {
-          "wait_for": "moved: fail before the fix"
+          "wait_for": "the fix: not done"
         },
         {
           "wait_for": "lesson uncached-page, found before"
@@ -80,7 +80,7 @@
     },
     {
       "id": "fix",
-      "promise": "The first finding's fix opens from its moved line: its ask, done, its done when its measure.",
+      "promise": "The first finding's fix opens from its line: its ask, done, its done when the fix and its measure.",
       "actions": [
         {
           "click": {
@@ -90,7 +90,7 @@
           "say": "opened f1's fix"
         },
         {
-          "wait_for": "passes, with the fix: drop the second link"
+          "wait_for": "drop the second link; "
         }
       ]
     },
@@ -110,7 +110,7 @@
           "say": "opened the second investigation"
         },
         {
-          "wait_for": "refused: nothing started: dund's ask:ya4 has no step 7"
+          "wait_for": "refused: nothing started: not approved: the approval is for ask:ya1, not ask:ya4"
         }
       ]
     }

@@ -50,6 +50,9 @@ type ProposeOpts struct {
 	// The briefing (docs/asks.md): what is proposed in two lines, and
 	// what could go wrong once it is approved.
 	TLDR, Risks string
+	// Subject is what the proposal is for (proto.AskSubject), nil none:
+	// dund checks it at the ask and keeps it on its decision.
+	Subject *proto.AskSubject
 }
 
 // ProposalDoneWhen is a proposal step's done when: dun closes it on the

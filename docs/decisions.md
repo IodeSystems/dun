@@ -15351,3 +15351,37 @@ trusted"):
   is named, and nothing starts until it is updated.
 - **One digest rule**: dun's notices it acted on leave the digest, intake's
   and findings' through one helper (takeNotices), and the rest runs.
+
+## An approval names its subject; the engine runs no command of its own (2026-12-30)
+
+F20 (docs/notes/improve-process.md "What is trusted"). Three review rounds
+found one class of bug, each round in a new place:
+
+- round 1: a findings notice faked by a peer, an approval record in
+  findings.json the model writes, a lesson approval not matched to its
+  rule;
+- round 2: every act driven by a field of findings.json or intake.json;
+- round 3: `asks set B --step <A's step>` replayed A's approval on B, a
+  fix child's `--report` reset the folder and findings, intake's extend
+  lines sent twice, a symlink swapped under the rule file.
+
+The shared cause: the engine, inside the model's reach, put together
+"approved for what" at each act by joining three records it does not own:
+the approval (no subject), the item's steps and folder (any agent writes
+them through dund's ops), and its own files. Patching each join left the
+next. Decided (an architecture review's design):
+
+- **Bind**: the ask carries its subject, the item and folder; dund checks
+  it at the ask (the asking session's item, the item's folder) and copies
+  it onto its decision. The text names both, so the hash covers them. The
+  engine reads the item and folder from the decision only.
+- **Freeze**: a report is set once, by the item's own session or its
+  agent. dund refuses a change to a decided item's steps, and the
+  person's merge of it (meetings too).
+- **Cut the engine's acts**: a pick is a fix ask whose done when is
+  `<fix>; \`<measure>\` passes`, so the existing done check is the
+  measure. The before/after runs, the second check runner and `moved` are
+  deleted; no number moves on the item.
+- **A lesson is a fix**: on approval, a fix ask with the approved line as
+  its brief and `grep -qxF '<line>' <file>` as its done when. dun writes no
+  rule file; the symlink check goes with the write.

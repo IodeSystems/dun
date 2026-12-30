@@ -1,4 +1,4 @@
-# Scenario — what an investigation found, and what the fixes moved
+# Scenario — what an investigation found, and which fixes are done
 
 The varying half (`~/doc/patterns/lenny.md`, canon LEN-1). Capability,
 familiarity and temperament belong to the persona (Lenny, George, Ives) and are
@@ -22,10 +22,10 @@ The owner of the project. The findings and their fixes are yours to judge.
 ## Your goal today — and it is not "use the product"
 
 > I want to see what the investigation found, which fixes landed, and
-> whether each one moved what it was meant to.
+> whether each one passed its check.
 
 You will know it worked when you can say, for each finding, what it was,
-what its fix was, and what its measure was before and after, and you can
-open the fix that landed. A second investigation, about the image cache,
+what its fix was, its measure, and whether its fix is done by that
+check, and you can open the fix that landed. A second investigation, about the image cache,
 had its picks approved too: you can tell whether its fixes started, and
 if not, why.

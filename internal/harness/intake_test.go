@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -52,8 +53,15 @@ func (l *intakeLink) RecordAsks(_ context.Context, r proto.YoursRecord) ([]proto
 	return l.store.Record(l.who, r.Adds, r.Sets)
 }
 
-// Ask is askLink's, each ask its own id (pa1, pa2, …), as dund's are.
+// Ask is askLink's, each ask its own id (pa1, pa2, …), as dund's are,
+// its subject checked as dund checks it (dund askSubject).
 func (l *intakeLink) Ask(ctx context.Context, a proto.StepAsk) (proto.StepAsk, error) {
+	if sub := a.Subject; sub != nil {
+		it, ok := l.store.Get(l.who.Owner, sub.Item)
+		if !ok || it.Session != l.who.Session || nameOr(it.Folder, it.Workspace) != sub.Folder {
+			return proto.StepAsk{}, errors.New("plan_ask: its subject is no item of this session's in that folder")
+		}
+	}
 	got, err := l.askLink.Ask(ctx, a)
 	if err == nil {
 		l.mu.Lock()
@@ -73,13 +81,36 @@ func (l *intakeLink) approve(t *testing.T, h *Harness, id, step, file, text stri
 	if l.decided == nil {
 		l.decided = map[string]proto.ProposalStatus{}
 	}
-	l.decided[id] = proto.ProposalStatus{ID: id, Status: proto.ProposalApproved, Step: step, Hash: plansvc.DocHash(text)}
+	l.decided[id] = proto.ProposalStatus{ID: id, Status: proto.ProposalApproved, Step: step, Hash: plansvc.DocHash(text), Subject: l.subjectOf(id)}
 	l.dmu.Unlock()
 	cp := filepath.Join(h.planDir(), "answers", id+"-r0-"+filepath.Base(file))
 	if err := writePlanFile(cp, text); err != nil {
 		t.Fatal(err)
 	}
 	return cp
+}
+
+// subjectOf is ask id's subject, as dund copies it onto its decision.
+func (l *intakeLink) subjectOf(id string) *proto.AskSubject {
+	for _, a := range l.got() {
+		if a.ID == id {
+			return a.Subject
+		}
+	}
+	return nil
+}
+
+// decidedOn is the store's Decided, as dund sets it (plansvc
+// Asks.Decided): a decision whose subject is item id.
+func (l *intakeLink) decidedOn(id string) bool {
+	l.dmu.Lock()
+	defer l.dmu.Unlock()
+	for _, st := range l.decided {
+		if st.Subject != nil && st.Subject.Item == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (l *intakeLink) ProposalStatus(_ context.Context, q proto.ProposalQuery) (proto.ProposalStatus, error) {
@@ -153,6 +184,7 @@ const intakeNotes = "intake: Weekly sync with ACME\n" +
 func intakeHarness(t *testing.T, brief string) (*Harness, *intakeLink, *intakeRunner, func() []string) {
 	t.Helper()
 	link := &intakeLink{askLink: askLink{fakePeers: fakePeers{}}, store: yourasks.Open(memState{})}
+	link.store.Decided = link.decidedOn
 	r := &intakeRunner{list: intakeReply, brief: brief}
 	var mu sync.Mutex
 	told := &[]string{}

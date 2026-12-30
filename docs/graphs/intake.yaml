@@ -75,12 +75,12 @@ nodes:
     status: added
     group: "The engine"
     title: "intakeStart: one line at a time"
-    summary: "The copy approved, compared with the file (changed: asked again), and checked against dund's record (dundApproval: the meeting, this session's, the step one of its steps, the approval and its hash); a line's ask in dund's record already starts no second child (intakeExisting). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
+    summary: "The copy approved, compared with the file (changed: asked again), and checked against dund's decision (dundApproved: the approval, its hash and its subject, the meeting, this session's, named in the file); a line's ask in dund's record already starts no second child (intakeExisting). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
     source:
       - {file: internal/harness/intake.go, symbol: intakeStart}
       - {file: internal/harness/intake.go, symbol: intakeAct}
       - {file: internal/harness/intake.go, symbol: intakeResume}
-      - {file: internal/harness/trusted.go, symbol: dundApproval}
+      - {file: internal/harness/trusted.go, symbol: dundApproved}
       - {file: internal/harness/intake.go, symbol: intakeExisting}
       - {file: internal/harness/intake.go, symbol: approvedText}
     artifacts:

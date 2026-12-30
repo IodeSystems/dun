@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -49,6 +50,9 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 	if err != nil {
 		return proto.PeerReply{}, err
 	}
+	if err := s.askSubject(from, a.Subject); err != nil {
+		return proto.PeerReply{}, err
+	}
 	a.To, a.ToName, a.ToWhy = "", "", ""
 	if strings.TrimSpace(a.Revises) == "" && a.Owner == nil {
 		a.To, a.ToWhy = s.askHop(from.id)
@@ -63,6 +67,27 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 	}
 	s.modelNow(from.owner) // the question, in the model as it is kept (model.go)
 	return proto.PeerReply{ID: got.ID, Asked: &got}, nil
+}
+
+// askSubject checks an ask's subject (nil none) against dund's record: an
+// item of the asking session's, its folder the item's (Folder, else its
+// session's folder). dund copies it onto its decision at the person's
+// answer: what the approval is for (docs/notes/improve-process.md "What
+// is trusted").
+func (s *Service) askSubject(from *session, sub *proto.AskSubject) error {
+	if sub == nil {
+		return nil
+	}
+	it, ok := s.yours.Get(from.owner, sub.Item)
+	switch {
+	case !ok:
+		return fmt.Errorf("plan_ask: its subject ask:%s is no item of yours", sub.Item)
+	case it.Session != from.id:
+		return fmt.Errorf("plan_ask: its subject ask:%s is another session's", sub.Item)
+	case filepath.Clean(nameOr(it.Folder, it.Workspace)) != filepath.Clean(sub.Folder):
+		return fmt.Errorf("plan_ask: its subject's folder %s is not ask:%s's (%s)", sub.Folder, sub.Item, nameOr(it.Folder, it.Workspace))
+	}
+	return nil
 }
 
 // askRecord is op ask_record: from's asks as a close reads them. It

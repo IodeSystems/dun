@@ -440,10 +440,9 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	rep := filepath.Join(t.TempDir(), "r.md")
 	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\nlesson: dup-cron\n"), 0o644)
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
-	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonApplied}}}})
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonStarted}}}})
 	fix := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil)[0]
-	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", Fix: "ask:" + fix.ID, Before: "2"}}}})
-	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) || strings.Contains(string(st[File]), `"moved"`) || strings.Contains(string(st[File]), `"lessons"`) {
+	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) || strings.Contains(string(st[File]), `"lessons"`) {
 		t.Fatalf("%s has the findings: an older dund would drop them", File)
 	}
 	// The older dund's shape: the item as it knows it, no F20 field.
@@ -465,7 +464,7 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	b, _ := json.Marshal(old)
 	st[File] = b
 	got, ok := Open(st).Get("carl", inv.ID)
-	if !ok || got.Words != "why, as the older dund left it" || len(got.Findings) != 1 || got.Findings[0].Measure != "true" || got.Folder != w.Workspace || len(got.Moved) != 1 || len(got.Lessons) != 1 {
+	if !ok || got.Words != "why, as the older dund left it" || len(got.Findings) != 1 || got.Findings[0].Measure != "true" || got.Folder != w.Workspace || len(got.Lessons) != 1 {
 		t.Fatalf("after the rollback: %+v", got)
 	}
 	if f, _ := Open(st).Get("carl", fix.ID); f.Fixes != "f1" {
@@ -473,31 +472,61 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	}
 }
 
-// What moved: merged by finding, a finding of the investigation's only.
-func TestRecord_Moved(t *testing.T) {
+// A report is set once, by the item's own session or the agent on it:
+// a fix's child, under the investigation's session, sets none, and a
+// second report is refused (its findings and folder stay).
+func TestRecord_AReportIsSetOnceByItsOwn(t *testing.T) {
 	s := Open(memState{})
 	clock(s)
 	w := main1()
 	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
-	rep := filepath.Join(t.TempDir(), "r.md")
+	dir := t.TempDir()
+	rep := filepath.Join(dir, "r.md")
 	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\n"), 0o644)
-	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
-	if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f9", Before: "1"}}}}); err == nil {
-		t.Error("a finding it does not have")
+	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}, Workspace: t.TempDir()}
+	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Report: rep}}); err == nil || !strings.Contains(err.Error(), "its own session") {
+		t.Fatalf("a child set the report: %v", err)
 	}
-	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", Fix: "ask:ya9", Before: "3"}}}})
-	got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", After: "1", Pass: true}}}})[0]
-	if len(got.Moved) != 1 || got.Moved[0] != (proto.FindingMove{Finding: "f1", Fix: "ask:ya9", Before: "3", After: "1", Pass: true}) {
-		t.Fatalf("moved: %+v", got.Moved)
+	// The agent on it (an investigator spawned for it) sets it.
+	agent := Who{Owner: w.Owner, Session: w.Session + ".2", Chain: []string{w.Session}, Workspace: dir}
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Agents: []string{agent.Session}}})
+	got := mustRecord(t, s, agent, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})[0]
+	if got.Report != rep || got.Folder != dir {
+		t.Fatalf("the report: %+v", got)
+	}
+	again := filepath.Join(t.TempDir(), "again.md")
+	_ = os.WriteFile(again, []byte("### f1: y\nevidence: a\nfix: c\nmeasure: `false`\n"), 0o644)
+	if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: inv.ID, Report: again}}); err == nil || !strings.Contains(err.Error(), "set once") {
+		t.Fatalf("a second report: %v", err)
+	}
+	if it, _ := s.Get("carl", inv.ID); it.Report != rep || it.Findings[0].Fix != "b" || it.Folder != dir {
+		t.Fatalf("after: %+v", it)
 	}
 	if _, err := s.Record(w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f2", Message: msg, From: inv.ID, Fixes: "f2", DoneWhen: "x"}}, nil); err == nil {
 		t.Error("a fix of a finding it does not have")
 	}
-	// A fix's child, under the investigation's session, sets no moved: the
-	// investigation's own session runs the measures.
-	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
-	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", After: "0", Pass: true}}}}); err == nil || !strings.Contains(err.Error(), "item's own session") {
-		t.Errorf("a child set moved: %v", err)
+}
+
+// Once the person answered an ask whose subject is an item (Decided), its
+// steps stay as they are and the person's merge of it, either way, is
+// refused; another item's steps still change.
+func TestRecord_ADecidedItemIsFrozen(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	w := main1()
+	got := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursMeeting, Words: "sync", Message: msg}, {Kind: proto.YoursQuestion, Words: "why", Message: msg}}, nil)
+	a, b := got[0].ID, got[1].ID
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: a, Steps: []string{"3"}}})
+	s.Decided = func(id string) bool { return id == a }
+	if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: a, Steps: []string{"7"}}}); err == nil || !strings.Contains(err.Error(), "its steps stay") {
+		t.Fatalf("a decided item's steps: %v", err)
+	}
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: a, Steps: []string{"3"}, Items: []string{"ask:ya9"}}}) // the same steps, and its items, change
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: b, Steps: []string{"3"}}})
+	for _, q := range []proto.YourAsks{{Op: proto.YoursMerge, Item: a, Into: b}, {Op: proto.YoursMerge, Item: b, Into: a}} {
+		if _, err := s.Person("carl", q); err == nil || !strings.Contains(err.Error(), "you answered an ask") {
+			t.Errorf("merge %s into %s: %v", q.Item, q.Into, err)
+		}
 	}
 }
 
@@ -551,8 +580,8 @@ func TestRecord_ALessonsOutcome(t *testing.T) {
 		}
 	}
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", Fix: "b", Proposal: "pa2", State: proto.LessonProposed}}}})
-	got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonApplied, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"}}}})[0]
-	if len(got.Lessons) != 1 || got.Lessons[0] != (proto.LessonOutcome{Key: "dup-cron", Finding: "f1", Fix: "b", Proposal: "pa2", State: proto.LessonApplied, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"}) {
+	got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonStarted, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"}}}})[0]
+	if len(got.Lessons) != 1 || got.Lessons[0] != (proto.LessonOutcome{Key: "dup-cron", Finding: "f1", Fix: "b", Proposal: "pa2", State: proto.LessonStarted, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"}) {
 		t.Fatalf("lessons: %+v", got.Lessons)
 	}
 	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}

@@ -136,7 +136,7 @@ func Command(v string) string {
 }
 
 // NoticeEvent is the event of dund's notice to an investigation's session
-// ("[dun] findings by dun"): its body is PickLine and DoneLine lines.
+// ("[dun] findings by dun"): its body is PickLine lines.
 const NoticeEvent = "findings"
 
 // PickLine is the notice's line for investigation id, set done with n
@@ -162,62 +162,4 @@ func Picks(text string) []string {
 // IsNotice is whether line is the head of dund's findings notice.
 func IsNotice(line string) bool {
 	return strings.HasPrefix(strings.TrimSpace(line), "[dun] "+NoticeEvent+" by ")
-}
-
-// numRe is a number in a measure's output.
-var numRe = regexp.MustCompile(`-?\d+(?:\.\d+)?`)
-
-// Reading is a measure's run as a "what moved" side reads it: the last
-// number in its output's last line, else "pass" or "fail" by its exit.
-func Reading(output string, passed bool) string {
-	lines := strings.Split(strings.TrimSpace(output), "\n")
-	if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
-		if ns := numRe.FindAllString(last, -1); len(ns) > 0 {
-			return ns[len(ns)-1]
-		}
-	}
-	if passed {
-		return "pass"
-	}
-	return "fail"
-}
-
-// MoveLine is a finding's "what moved" line: "f1: 2 → 1, pass"; before the
-// fix's done, "f1: 2 before the fix".
-func MoveLine(m proto.FindingMove) string {
-	if m.After == "" {
-		return m.Finding + ": " + nameOr(m.Before, "?") + " before the fix"
-	}
-	v := "fail"
-	if m.Pass {
-		v = "pass"
-	}
-	return m.Finding + ": " + nameOr(m.Before, "?") + " → " + m.After + ", " + v
-}
-
-func nameOr(s, or string) string {
-	if s == "" {
-		return or
-	}
-	return s
-}
-
-// DoneLine is dund's notice line for fix, the ask of investigation inv's
-// finding f, set done: its session runs the measure again.
-func DoneLine(fix, inv, f string) string {
-	return "ask:" + fix + " is done, the fix of ask:" + inv + " " + f + ": dun runs its measure again."
-}
-
-// doneRe reads a DoneLine.
-var doneRe = regexp.MustCompile(`^ask:(\S+) is done, the fix of `)
-
-// Dones are the fixes a notice's text names in its DoneLines.
-func Dones(text string) []string {
-	var out []string
-	for _, l := range strings.Split(text, "\n") {
-		if m := doneRe.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
-			out = append(out, m[1])
-		}
-	}
-	return out
 }

@@ -122,9 +122,6 @@ type YourAsk struct {
 	// written, the investigator's folder (F20, docs/notes/improve-process.md).
 	Findings []Finding `json:"findings,omitempty"`
 	Folder   string    `json:"folder,omitempty"`
-	// Moved is an investigation's: per finding picked, its measure before
-	// the fix and after it (F20 "what moved").
-	Moved []FindingMove `json:"moved,omitempty"`
 	// Lessons are an investigation's: each rule change proposed for a
 	// finding whose lesson was found before, and its outcome (F20 lessons).
 	Lessons []LessonOutcome `json:"lessons,omitempty"`
@@ -187,25 +184,11 @@ type FindingSeen struct {
 	Fix     string `json:"fix"`
 }
 
-// FindingMove is a picked finding's measure, run at the pick's approval
-// (Before) and again when its fix's ask is done (After, Pass): each a
-// reading, a number or pass or fail ("not run: …" when it could not run).
-// Fix is the fix's ask (ask:ya7).
-type FindingMove struct {
-	Finding string `json:"finding"`
-	Fix     string `json:"fix,omitempty"`
-	// Measure is the command run, as the person approved it.
-	Measure string `json:"measure,omitempty"`
-	Before  string `json:"before,omitempty"`
-	After   string `json:"after,omitempty"`
-	Pass    bool   `json:"pass,omitempty"`
-}
-
 // LessonOutcome is a rule change proposed for an investigation's finding
 // whose lesson was found before: its key, the finding, the fix it names,
-// the proposal (ask id), its state (LessonProposed, LessonApplied,
-// LessonRejected), the rule file and the line the person approved, as
-// written there.
+// the proposal (ask id), its state (LessonProposed, LessonStarted,
+// LessonRejected), the rule file and the line the person approved, and
+// Item, the fix ask that writes it (ask:ya9).
 type LessonOutcome struct {
 	Key      string `json:"key"`
 	Finding  string `json:"finding"`
@@ -214,12 +197,13 @@ type LessonOutcome struct {
 	State    string `json:"state"`
 	File     string `json:"file,omitempty"`
 	Line     string `json:"line,omitempty"`
+	Item     string `json:"item,omitempty"`
 }
 
 // A LessonOutcome's states.
 const (
 	LessonProposed = "proposed"
-	LessonApplied  = "applied"
+	LessonStarted  = "started" // approved: its fix ask started
 	LessonRejected = "rejected"
 )
 
@@ -270,9 +254,6 @@ type YourAskSet struct {
 	// path (required to set one done).
 	Items  []string `json:"items,omitempty"`
 	Report string   `json:"report,omitempty"`
-	// Moved, on an investigation: each picked finding's measure, merged
-	// by finding (a field left "" keeps the one kept).
-	Moved []FindingMove `json:"moved,omitempty"`
 	// Lessons, on an investigation: each lesson's outcome, merged by
 	// finding (a field left "" keeps the one kept).
 	Lessons []LessonOutcome `json:"lessons,omitempty"`

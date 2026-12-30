@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/iodesystems/dun/proto"
 )
@@ -12,14 +14,14 @@ import (
 // What drives an act is dund's (docs/notes/improve-process.md "What is
 // trusted"). findings.json, intake.json and the plan dir's answers/
 // copies are the session's: its model can write them. They are a cache
-// for the engine's own reading and hold nothing trusted. Every field that
-// drives an act (which item, which step, the folder, the picks, approved
-// or not, whether a fix exists) is read from dund's record at the act:
-// the item (dundItem), the item's steps and the approval (dundApproval),
-// the asks made from it (dundFrom).
+// for the engine's own reading and hold nothing trusted. What an approval
+// is for is its subject, on dund's decision (dundApproved): the item and
+// its folder, checked by dund at the ask; never the item's steps or the
+// session's files. Whether an act happened is the asks made from the item
+// in dund's record (dundFrom).
 
-// errDundOld: dund's record has no step or hash on its approvals (a dund
-// before them). Nothing starts; it is tried again at the next turn, after
+// errDundOld: dund's record has no step, hash or subject on its approvals
+// (a dund before them). Nothing starts; it is tried again at the next turn, after
 // dund's update.
 var errDundOld = errors.New("dund is too old to check this approval; update dund")
 
@@ -70,16 +72,36 @@ func (h *Harness) dundFrom(ctx context.Context, from string, match func(proto.Yo
 	return all[i], true, nil
 }
 
-// dundApproval is the version the person approved on step of item it:
-// step must be one of it's steps in dund's record, and the approval
-// dund's (approvedText). copyOf names dund's copy; its hash is checked
-// against dund's decision, so a copy of another step's, or one written
-// since, starts nothing.
-func (h *Harness) dundApproval(ctx context.Context, it proto.YourAsk, step, copyOf string) (string, error) {
-	if step == "" || !slices.Contains(it.Steps, step) {
-		return "", fmt.Errorf("%w: dund's ask:%s has no step %s", errNotApproved, it.ID, step)
+// dundApproved is the version the person approved on step (dund's copy
+// copyOf, approvedText) and what for, by dund's decision: its subject's
+// item, this session's, of kind (dundItem), and its folder. The text names
+// both (subjectLines), so the hash the person approved covers them.
+func (h *Harness) dundApproved(ctx context.Context, step, copyOf, kind string) (string, proto.YourAsk, string, error) {
+	text, sub, err := h.approvedText(ctx, step, copyOf)
+	if err != nil {
+		return "", proto.YourAsk{}, "", err
 	}
-	return h.approvedText(ctx, step, copyOf)
+	it, err := h.dundItem(ctx, sub.Item, kind)
+	switch {
+	case err != nil:
+		return "", it, "", err
+	case !filepath.IsAbs(sub.Folder):
+		return "", it, "", fmt.Errorf("%w: the approval of ask:%s names no folder", errNotApproved, sub.Item)
+	case !strings.Contains(text, subjectLines(sub)):
+		return "", it, "", fmt.Errorf("%w: the version approved does not name ask:%s in %s", errNotApproved, sub.Item, sub.Folder)
+	}
+	return text, it, sub.Folder, nil
+}
+
+// subjectLines name an ask's subject in its text, the item and its folder.
+func subjectLines(sub proto.AskSubject) string {
+	return "Item: " + proto.KindAsk + ":" + sub.Item + "\nFolder: " + sub.Folder + "\n"
+}
+
+// subjectOf is item it's subject: it and its folder (Folder, else its
+// session's).
+func subjectOf(it proto.YourAsk) proto.AskSubject {
+	return proto.AskSubject{Item: it.ID, Folder: nameOr(it.Folder, it.Workspace)}
 }
 
 // refusedOn puts why dun refused to start an approved act on item id in
