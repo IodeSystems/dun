@@ -157,7 +157,9 @@ export function formOf(params: any): Form {
  * A form that is the person's question (dun's ask_user, dunctl ask:
  * internal/acp/elicit.go, its "answer" field), not a form the turn needs
  * typed into (a key, /login's fields: internal/acp/form.go) nor dun's own
- * file-access question (its "answer" is the allow scopes). The person's
+ * file-access question (its "answer" is the allow scopes) or model
+ * approval (Allow once, Allow for this session, Deny: harness
+ * modelgate.go), which are cards in the chat while open. The person's
  * question goes to Waiting on you, not the chat (docs/asks.md "Where an
  * ask renders"). schema: the request's requestedSchema, or a log line's.
  */
@@ -167,7 +169,9 @@ export function isPersonAsk(schema: any): boolean {
   if (!props || !ans) return false;
   if (Object.values(props).some(isSecret)) return false;
   const opts = Array.isArray(ans.enum) ? ans.enum : Array.isArray(obj(ans.items)?.enum) ? ans.items.enum : [];
-  return !opts.includes("yes, this session"); // the file-access allow (internal/acp/elicit.go allowChoices)
+  // The file-access allow (internal/acp/elicit.go allowChoices); a model
+  // approval (internal/modelperm Options).
+  return !opts.includes("yes, this session") && !opts.includes("Allow for this session");
 }
 
 /** The values a form starts with: its defaults. */

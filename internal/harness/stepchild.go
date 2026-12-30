@@ -260,8 +260,9 @@ type childWho struct {
 
 // childModel is the model a spawned child runs on, as the call's tier,
 // model and provider and the step's effort resolve it (the child role,
-// roles.go), and the effort it runs at. A move to a costlier model waits
-// on the person (modelgate.go); a loop's firing refuses it.
+// roles.go), and the effort it runs at. A move to a costlier model asks
+// the person, past moveWait as a question that outlives the call
+// (modelgate.go); a loop's firing refuses it.
 func (h *Harness) childModel(ctx context.Context, stepEffort string, d stepDispatch) (childWho, error) {
 	tier, prov, model, eff := h.spawnChoice(stepEffort, d)
 	if tier == "" && eff != "" {
@@ -276,7 +277,7 @@ func (h *Harness) childModel(ctx context.Context, stepEffort string, d stepDispa
 		return w, nil
 	}
 	if err := h.approveMove(ctx, moveReq{who: "The main agent", what: "a sub-agent", why: role.Note,
-		provider: role.Provider, model: role.Model}); err != nil {
+		provider: role.Provider, model: role.Model, detach: true}); err != nil {
 		return w, err
 	}
 	w.ask.Model, w.ask.Provider = role.Model, role.Provider

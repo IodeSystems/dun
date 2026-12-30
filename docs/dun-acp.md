@@ -7322,8 +7322,35 @@ decisions.md "Model approvals: what the issues left open".
   printed twice. The options are `Allow once`, `Allow for this session`,
   `Deny` (recommended: Allow once). Over ACP they are a kind each,
   primary on the right: Deny (`reject_once`), Allow for this session
-  (`allow_always`), Allow once (`allow_once`). The spawn waits on the
-  answer. A sub-agent's question is the root's (a child has no ask).
+  (`allow_always`), Allow once (`allow_once`). A sub-agent's question is
+  its own session's.
+- **A spawn's question waits on the person's answer, past its call and its
+  turn** (Carl 2026-12-30: "I'm in a bad loop, asking for a more expensive
+  model, and not being able to approve it"). `dunctl agent run` runs in
+  bash, which hands a command past 30s to a background job: the call
+  returned, the turn ended, the ACP bridge withdrew the turn's form ("no
+  longer asked"), and the engine's question was left open with nothing to
+  answer it. Now:
+  - the spawn's call waits up to `moveWait` (20s, under bash's 30s) for
+    the answer; an answer in that time runs or refuses it as before;
+  - past that, the call returns "waiting on the person to allow <model>;
+    don't retry until told", and the question stays open, keyed by its
+    moves (`moveKey`). Only the person's answer, their Stop, or the
+    session's end closes it. A turn's end, a client gap or the call's end
+    does not;
+  - the ACP bridge does not withdraw a model approval at its turn's end
+    (`endPrompts`): the form or permission stays open in every desk;
+  - a retry while it is open asks nothing and gets the same words;
+  - the answer is kept: Allow once lets the next retry of that move pass,
+    Allow for this session every one; Deny refuses every retry of that
+    move this session, with no new question. The model is told the answer
+    in a notice that wakes the session (the person's turn): "run the same
+    dunctl agent run again", or "use this session's own model";
+  - a pending or refused move tells the model to use the session's model
+    (leave `--model` and `--tier` out), or wait.
+  In the desk the open question is a card in its chat (not a line whose
+  "answer" opens Waiting on you): `isPersonAsk` is false for it, as for
+  the file-access allow. Closed, its line says how it ended, with no link.
 - **A yes** runs it: once, or for the session for that model (a cost yes
   is for that move, from that model; a ZDR yes for that model). A no-ZDR
   yes builds the child's client without the policy
@@ -7336,7 +7363,8 @@ decisions.md "Model approvals: what the issues left open".
   session's own model." The person's own words after a no ride along.
   Nobody to ask is a session without an Ask (`-p`, `--non-interactive`) or
   a round dun added (`autoRound`): never allowed. A side call's no fails
-  the call and lasts the session (it would ask again on every call).
+  the call and lasts the session (it would ask again on every call); a
+  side call's question waits in its call, as before.
 - **A tier on a model without ZDR, nobody to ask:** it falls to the child
   default as before (that is checked in turn). With a person there, the
   tier's model is asked about; a no fails the spawn.

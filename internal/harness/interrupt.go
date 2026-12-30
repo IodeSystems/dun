@@ -159,6 +159,11 @@ type interruptState struct {
 // reason names what stopped it, for the note the model reads (e.g. "dund
 // restarted into build X while this turn was running"); "" means the user.
 func (h *Harness) Interrupt(reason string) bool {
+	if reason == "" {
+		// The person's Stop ends a spawn's model question that outlived
+		// its call (modelgate.go), a turn running or not.
+		h.moves.stopAll(moveStopped)
+	}
 	h.intMu.Lock()
 	defer h.intMu.Unlock()
 	if h.intCancel == nil {

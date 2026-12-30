@@ -1457,6 +1457,7 @@ func (h *Harness) WaitTriggers() {
 // Close shuts down the MCP servers.
 func (h *Harness) Close() {
 	h.markClosed()
+	h.moves.stopAll(moveClosed) // a spawn's open model question (modelgate.go)
 	h.infoMu.Lock()
 	h.infoClosed = true // writeHarnessInfo writes nothing from here on
 	h.infoMu.Unlock()

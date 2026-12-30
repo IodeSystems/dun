@@ -47,6 +47,8 @@ const askSchema = {
 const loginSchema = { type: "object", title: "dun asks", properties: { url: { type: "string", title: "Address" }, key: { type: "string", title: "API key", _meta: { secret: true } } } };
 // The file-access question (internal/acp/elicit.go allowRequest).
 const allowSchema = { type: "object", title: "dun asks", properties: { answer: { type: "string", title: "Allow", enum: ["yes, this session", "yes, this project", "yes, everywhere (every project)", "no"] } } };
+// A model approval (harness modelgate.go) as internal/acp/elicit.go asks it.
+const moveSchema = { type: "object", title: "dun asks", properties: { answer: { type: "string", title: "Choose one (recommended: Allow once)", enum: ["Allow once", "Allow for this session", "Deny"], default: "Allow once" }, other: { type: "string", title: "Other" } } };
 
 const row = (id: string, sessionId: string, more: object = {}) => ({
   id,
@@ -100,6 +102,7 @@ describe("which forms are the person's question", () => {
     expect(isPersonAsk({ properties: { answer: { type: "string" } } })).toBe(true); // a question with no options
     expect(isPersonAsk(loginSchema)).toBe(false);
     expect(isPersonAsk(allowSchema)).toBe(false);
+    expect(isPersonAsk(moveSchema)).toBe(false);
     expect(isPersonAsk(undefined)).toBe(false);
   });
 });
@@ -164,6 +167,22 @@ describe("the chat", () => {
     act(() => hold({ ...sess("d0"), ask: { method: "session/request_permission", rid: "2", answer: () => {}, params: { sessionId: "d0", toolCall: { title: "Run rm -rf build" }, options: [{ optionId: "a", name: "Allow", kind: "allow_once" }] } } }));
     expect(host.querySelector(".chQ")!.textContent).toBe("Run rm -rf build");
     expect(lines()).toEqual([]);
+  });
+
+  // Carl 2026-12-30: a model approval's line said "answer", which opened
+  // Waiting on you with nothing to answer, then "no longer asked".
+  it("shows an open model approval as a card in the chat; closed, its line says how it ended, with no link", () => {
+    const s = applyNotes(sess("d0"), [asked("f1", "The main agent wants a sub-agent on big …", moveSchema)], 0);
+    hold({ ...s, ask: ask({ sessionId: "d0", message: "The main agent wants a sub-agent on big …", requestedSchema: moveSchema }) });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    const opts = () => [...host.querySelectorAll<HTMLInputElement>(".ffAsk input[type=radio]")].map((i) => i.value);
+    expect(opts()).toEqual(["Allow once", "Allow for this session", "Deny"]);
+    expect(btn(".ffAsk .askButtons button", "Send").className).toBe("primary"); // the primary on the right
+    expect(lines()).toEqual([]);
+    act(() => hold(applyNotes(sess("d0"), [asked("f1", "The main agent wants a sub-agent on big …", moveSchema), { method: "_dunacp/form_done", params: { formId: "f1", action: "accept", content: { answer: "Deny" } } }], 0)));
+    expect(opts()).toEqual([]);
+    expect(host.querySelector(".askLine button, .formLog button.linkish")).toBeNull();
+    expect(host.querySelector(".formLog")!.textContent).toContain("Deny");
   });
 
   it("has a line for each kept ask and sub-agent proposal, none for another session's; an answered one keeps its line", () => {
