@@ -92,6 +92,14 @@ func TestStoreMarks(t *testing.T) {
 	if b := s.Set([]proto.Record{rec("q", `{"state":"open"}`)}); len(b) != 0 {
 		t.Fatalf("a derivation before the change holds keeps it pending: %+v", b)
 	}
+	if b := s.Set([]proto.Record{rec("q", `{"state":"answered"}`)}); len(b) != 0 {
+		t.Fatalf("a derivation while the change is under way (half made) puts nothing: %+v", b)
+	}
+	again := *asked
+	again.What = "reject"
+	if b := s.SetMarks(map[string]*Mark{"q": {State: proto.RecPending, Pending: &again}}); len(b) != 1 || b[0].Put.Pending.What != "reject" || string(b[0].Put.Body) != `{"state":"open"}` {
+		t.Fatalf("asked again while pending: the new ask, on the body drawn: %+v", b)
+	}
 	b = s.Update([]proto.Record{rec("q", `{"state":"answered"}`)}, map[string]*Mark{"q": nil})
 	if len(b) != 1 || b[0].Put.State != "" || b[0].Put.Pending != nil || string(b[0].Put.Body) != `{"state":"answered"}` {
 		t.Fatalf("confirmed in one change: %+v", b)

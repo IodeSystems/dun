@@ -67,7 +67,10 @@ and a record says how far it holds.
   withdrawal comes in, and a request pending on a change to one of the
   person's asks; when the change holds, the record's confirmed version and
   the mark's end are one change (hostmodel `Store.Update`), so no reader
-  draws the record as it was between the two.
+  draws the record as it was between the two. A record drawn pending keeps
+  the body it was drawn with until its mark changes: a derivation run while
+  the change is half made (the hub's, poked by the session it woke) puts
+  nothing, so a reader never sees it pending twice.
 - **failed**: asked for and refused: the mark stays in place with
   `pending.error`, until it is asked again (pending again) or the record is
   gone.

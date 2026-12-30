@@ -105,9 +105,18 @@ type Mark struct {
 
 // effectiveLocked is record id as drawn: the derived one, or the mark's
 // shape, with the mark's state. ok false: no such record.
+//
+// A record already drawn pending keeps the body it was drawn with until
+// its mark changes: a derivation that runs while the change is under way
+// (the change half made) puts nothing, so the confirmed body and the
+// mark's end are one change (Update), never pending twice.
 func (s *Store) effectiveLocked(id string) (proto.Record, bool) {
 	r, ok := s.derived[id]
 	m, marked := s.marks[id]
+	if was, drawn := s.recs[id]; ok && marked && m.State == proto.RecPending && drawn && was.State == proto.RecPending {
+		was.Pending = m.Pending
+		return was, true
+	}
 	if !ok {
 		if !marked || m.Shape == nil {
 			return proto.Record{}, false
