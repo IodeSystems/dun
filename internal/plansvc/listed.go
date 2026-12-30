@@ -107,6 +107,9 @@ func Listing(src ListingSource) proto.PlanListing {
 			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: StepStatus(n.Status), Needs: slices.Clone(n.Needs),
 				Ask: byStep[p.Session][n.ID], DoneWhen: n.DoneWhen, Body: n.Details, Files: planfile.Files(n), Result: n.Result,
 				XNeeds: OpenXNeeds(n), Delegate: planfile.Delegate(n)}
+			if o, ok := ReadOutcome(n.Result); ok { // its report's line and check, not its text
+				st.Summary, st.Check = o.Summary, o.Check
+			}
 			if planfile.IsAskStep(n) {
 				st.AskStep = planfile.Ask(n)
 			}

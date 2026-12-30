@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -574,6 +576,8 @@ func (r *Harness) saveStepReport(step, report string) string {
 	if writePlanFile(abs, report+"\n") != nil {
 		return ""
 	}
+	// Its outcome beside it, a new report's: its line; its check comes at the join (noteCheck).
+	_ = plansvc.WriteOutcome(abs, proto.StepOutcome{Summary: plansvc.ReportSummary(report)})
 	_ = r.planEdit(func(p *taskgraph.Graph) error {
 		if n := p.Get(step); n != nil {
 			n.Result = abs
@@ -581,6 +585,22 @@ func (r *Harness) saveStepReport(step, report string) string {
 		return nil
 	})
 	return abs
+}
+
+// noteCheck keeps done when's check c in the outcome beside step's report
+// (plansvc.WriteOutcome), for the listing; a step with no report, or a
+// check that ran no command, changes nothing.
+func (r *Harness) noteCheck(step string, c stepCheck) {
+	abs := r.reportPath(step)
+	if c.Command == "" || c.Exit == nil {
+		return
+	}
+	if _, err := os.Stat(abs); err != nil {
+		return
+	}
+	o, _ := plansvc.ReadOutcome(abs)
+	o.Check = &proto.StepCheck{Command: c.Command, Exit: *c.Exit, OK: c.OK}
+	_ = plansvc.WriteOutcome(abs, o)
 }
 
 // stepReportBody is a step's child's report as the model reads it: its

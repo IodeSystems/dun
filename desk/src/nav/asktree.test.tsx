@@ -96,6 +96,16 @@ describe("askTree", () => {
     expect(t[1].box).toEqual({ started: "2026-12-21T11:48:00Z", boxAt: "2026-12-21T12:08:00Z" });
   });
 
+  it("a reported step's tip leads with its outcome: its summary and its check, not its report", () => {
+    const rs = recs().map((r) =>
+      r.id === "plan:s1"
+        ? planRec("s1", "/w/api", [{ id: "1", title: "Read the sign-in code", status: "done", owner: "child 1", result: "/d/1.report.md", summary: "Read it all", check: { command: "go test ./auth", exit: 0, ok: true } }])
+        : r,
+    );
+    const a = asksOfRecs([], rs, H).find((x) => x.root.id === "s1")!;
+    expect(askTree(a, byChat)[0].about).toEqual(["Done: Read it all. Check `go test ./auth` passed."]);
+  });
+
   it("carries a step for review's critic verdict as its line (docs/product.md F21)", () => {
     const t = askTree(s1, byChat);
     expect(t[1].critic).toBe("critic: 1 finding, sent back (round 1)");

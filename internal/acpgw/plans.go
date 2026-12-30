@@ -66,6 +66,10 @@ type planStepRow struct {
 	Body      string   `json:"body,omitempty"`
 	Files     []string `json:"files,omitempty"`
 	Result    string   `json:"result,omitempty"`
+	// Summary and Check are its report's line and done when's last check
+	// (proto.OpenPlanStep), never the report's text.
+	Summary string           `json:"summary,omitempty"`
+	Check   *proto.StepCheck `json:"check,omitempty"`
 	// XNeeds are its needs on other plans' steps: the plan (dund's session
 	// id, a plan row's session), its step, their titles, and the state.
 	XNeeds []planXNeedRow `json:"xneeds,omitempty"`
@@ -405,7 +409,7 @@ func (s *Server) plansOf(r *http.Request) (plansReply, error) {
 		for _, st := range p.Steps {
 			sr := planStepRow{ID: st.ID, Title: st.Title, Status: st.Status, BlockedBy: st.BlockedBy,
 				ReadyWhen: st.ReadyWhen, Reason: st.Reason, Needs: st.Needs, Owner: st.Owner, Ask: st.Ask,
-				DoneWhen: st.DoneWhen, Body: st.Body, Files: st.Files, Result: st.Result}
+				DoneWhen: st.DoneWhen, Body: st.Body, Files: st.Files, Result: st.Result, Summary: st.Summary, Check: st.Check}
 			for _, x := range st.XNeeds {
 				sr.XNeeds = append(sr.XNeeds, planXNeedRow{Plan: x.Plan, Step: x.Step, Title: x.Title, StepTitle: x.StepTitle, State: x.State})
 			}

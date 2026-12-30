@@ -73,6 +73,9 @@ export interface PlanStep {
   files: string[];
   /** Its report's absolute path, once a report came. */
   result?: string;
+  /** Its report's first line, and done when's last check (proto.OpenPlanStep): never the report's text. */
+  summary?: string;
+  check?: StepCheck;
   /** Its needs on other plans' steps (docs/sessions.md "Plans that need other plans"). */
   xneeds?: XNeed[];
   /** A running step's clock, the host's (docs/product.md "Every task is time-boxed"): when it started and when its time box ends, RFC3339. */
@@ -80,6 +83,13 @@ export interface PlanStep {
   boxAt?: string;
   /** A step for review's latest critic verdict (docs/plan-format.md "review"): "pass (round 1)", "2 findings, sent back (round 1)". */
   critic?: string;
+}
+
+/** Done when's check as it last ran (proto.StepCheck): its command, its exit, and whether it passed. */
+export interface StepCheck {
+  command: string;
+  exit: number;
+  ok: boolean;
 }
 
 /** A step's need on another plan's step: that plan's session (a plan row's session on the same host), its step, their titles, and "waiting", "met" or "lost". */
@@ -511,7 +521,8 @@ function toSession(r: any): PlanSession | undefined {
 function toStep(r: any): PlanStep | undefined {
   if (!r || typeof r !== "object" || !str(r.id)) return undefined;
   const s: PlanStep = { id: r.id, title: str(r.title) ?? "", status: STATUSES.includes(r.status) ? r.status : "todo", needs: strs(r.needs), files: strs(r.files) };
-  for (const k of ["blockedBy", "readyWhen", "reason", "owner", "doneWhen", "body", "result", "started", "boxAt", "critic"] as const) if (str(r[k])) s[k] = r[k];
+  for (const k of ["blockedBy", "readyWhen", "reason", "owner", "doneWhen", "body", "result", "summary", "started", "boxAt", "critic"] as const) if (str(r[k])) s[k] = r[k];
+  if (r.check && str(r.check.command) && typeof r.check.exit === "number") s.check = { command: r.check.command, exit: r.check.exit, ok: r.check.ok === true };
   if (KINDS.includes(r.ask)) s.ask = r.ask;
   const xs = (Array.isArray(r.xneeds) ? r.xneeds : [])
     .filter((x: any) => x && str(x.plan) && str(x.step))

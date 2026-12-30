@@ -885,6 +885,7 @@ func (r *Harness) join(jc *joinCtx) {
 	c := jc.check
 	r.stat(jc.step).check = &c
 	r.control.mu.Unlock()
+	r.noteCheck(jc.step, c)
 	ok := jc.check.OK
 	r.control.mu.Lock()
 	for _, x := range r.stat(jc.step).runs {
@@ -1008,8 +1009,10 @@ func (h *Harness) closeCheck(ctx context.Context, id string, timeout time.Durati
 	return plansvc.CloseCheck(ctx, &h.control.checks, id, h.checkRunner(), n, timeout,
 		func(id string, c plansvc.CheckResult, ok bool, problems []string) {
 			h.control.mu.Lock()
-			h.stat(id).check = &stepCheck{Command: c.Command, Exit: c.Exit, Output: c.Output, OK: ok, Problems: problems, At: time.Now().UTC()}
+			sc := stepCheck{Command: c.Command, Exit: c.Exit, Output: c.Output, OK: ok, Problems: problems, At: time.Now().UTC()}
+			h.stat(id).check = &sc
 			h.control.mu.Unlock()
+			h.noteCheck(id, sc)
 			h.stepNote(PlanStepNote{Kind: stepJoined, Step: id, Command: c.Command, Exit: c.Exit, Output: c.Output, OK: &ok, Problems: problems})
 		})
 }

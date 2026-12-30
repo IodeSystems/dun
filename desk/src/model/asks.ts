@@ -46,6 +46,8 @@ const camelStep = (s: any) => ({
   body: s.body,
   files: s.files,
   result: s.result,
+  summary: s.summary,
+  check: s.check,
   xneeds: (s.xneeds ?? []).map((x: any) => ({ plan: x.plan, step: x.step, title: x.title, stepTitle: x.step_title, state: x.state })),
   started: s.started,
   boxAt: s.box_at,

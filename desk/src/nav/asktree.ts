@@ -21,6 +21,7 @@ import type { Activity } from "../recent";
 import { stepsOf, type Ask, type Node, type StepView } from "../asks/model";
 import { closedLine } from "../plans/ProposalEdits";
 import { stepWorker } from "../plans/plans";
+import { reportLead } from "../plans/reportlead";
 import { distinctTitles, threeWords, type TreeItem } from "./tree";
 
 const markOf: Record<Ask["state"], Activity> = { needs: "waiting", working: "working", planning: "plan-working", done: "done" };
@@ -83,7 +84,8 @@ function aboutStep(s: StepView): string[] {
   if (s.step.reason && !out.some((w) => w.includes(s.step.reason!))) out.push(s.step.reason);
   const wrote = s.items.filter((i) => i.made === "wrote" && i.kind === "file").map((i) => i.title);
   if (wrote.length) out.push("wrote " + wrote.join(", "));
-  if (s.items.some((i) => i.kind === "report")) out.push("wrote its report");
+  if (s.step.summary || s.step.check) out.push(reportLead(s.step)); // "Done: <summary>. Check `<cmd>` passed."
+  else if (s.items.some((i) => i.kind === "report")) out.push("wrote its report");
   return out;
 }
 

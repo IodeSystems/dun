@@ -599,6 +599,25 @@ type Retarget struct {
 	Note string `json:"note,omitempty"`
 }
 
+// StepOutcome is a step's report's outcome, kept beside the report
+// (<step>.outcome.json, plansvc.ReadOutcome): its resolution line
+// (docs/plan-format.md "Sub-agent report") and done when's last check.
+// The desk leads a report with it: "Done: <summary>. Check `<command>`
+// passed." (desk/src/plans/ReportView.tsx).
+type StepOutcome struct {
+	Summary string     `json:"summary,omitempty"`
+	Check   *StepCheck `json:"check,omitempty"`
+}
+
+// StepCheck is done when's check as it last ran: its command, its exit,
+// and whether the join or the close found no problem (a passing exit and
+// a conforming change).
+type StepCheck struct {
+	Command string `json:"command"`
+	Exit    int    `json:"exit"`
+	OK      bool   `json:"ok"`
+}
+
 // OpenOpenPlanStep is a step as a plan's summary shows it. Ask is the kind of
 // the open ask on it ("" none).
 type OpenPlanStep struct {
@@ -617,6 +636,11 @@ type OpenPlanStep struct {
 	Body     string   `json:"body,omitempty"`
 	Files    []string `json:"files,omitempty"`
 	Result   string   `json:"result,omitempty"`
+	// Summary and Check are its report's outcome (StepOutcome), never the
+	// report's text: the first line of the report, and done when's last
+	// check. Absent: no report, or a dun from before them.
+	Summary string     `json:"summary,omitempty"`
+	Check   *StepCheck `json:"check,omitempty"`
 	// XNeeds are its needs on other plans' steps ("<session>#<step>").
 	XNeeds []OpenPlanXNeed `json:"xneeds,omitempty"`
 	// Watch is its watch: command ("" none), and Retargeted that watch's
