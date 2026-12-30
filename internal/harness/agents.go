@@ -94,8 +94,9 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 
 // briefModel is the model a brief's child runs on, as the call's tier,
 // model and provider resolve it (the child role, roles.go): "" "" for this
-// session's own. A move to a costlier model asks the person; past
-// moveWait the call returns "waiting on the person" (modelgate.go).
+// session's own. A move to a costlier model is dund's ask, the call
+// returning "waiting on the person" at once (modelask.go); asker is the
+// brief's (BriefAsker).
 func (h *Harness) briefModel(ctx context.Context, d stepDispatch, asker string) (provider, model string, err error) {
 	tier, prov, model, eff := h.spawnChoice("", d)
 	if tier == "" && eff != "" {
@@ -109,7 +110,7 @@ func (h *Harness) briefModel(ctx context.Context, d stepDispatch, asker string) 
 		return "", "", nil
 	}
 	if err := h.approveMove(ctx, moveReq{who: "The main agent", what: "a sub-agent on a brief", why: role.Note,
-		provider: role.Provider, model: role.Model, detach: true, asker: asker}); err != nil {
+		provider: role.Provider, model: role.Model, spawn: true, asker: asker}); err != nil {
 		return "", "", err
 	}
 	return role.Provider, role.Model, nil

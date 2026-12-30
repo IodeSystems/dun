@@ -1104,7 +1104,6 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	h.applyCostBudget() // its cost on the meter
 	h.untilWrapAsk()
 	h.pendingWrapAsk() // a question asked again after a restart (replay.go)
-	h.movesLost()      // a model question the last engine left open (modelgate.go)
 	// Saved output readable by path again, after a reboot wiped /tmp (isotmp.go).
 	h.restoreIsoTmp()
 	// Every response the engine's clients get reaches the root session's
@@ -1458,7 +1457,6 @@ func (h *Harness) WaitTriggers() {
 // Close shuts down the MCP servers.
 func (h *Harness) Close() {
 	h.markClosed()
-	h.moves.stopAll(moveClosed) // a spawn's open model question (modelgate.go)
 	h.infoMu.Lock()
 	h.infoClosed = true // writeHarnessInfo writes nothing from here on
 	h.infoMu.Unlock()

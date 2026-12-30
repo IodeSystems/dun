@@ -7369,12 +7369,18 @@ decisions.md "Model approvals: what the issues left open".
     itself never leaves dund: each spawn asks `move_ask`, and dund spends
     an Allow once there, so an engine restart keeps nothing stale.
   - **Fallback.** A dund without `move_ask` ("unknown peer op") or no dund:
-    the engine asks in the call, as before this change (the side call's
-    path, `askMove`).
+    the engine asks in the call, through the session's one question, as a
+    side call does; a no lasts the session. Past bash's 30s the call is a
+    background job and the turn's end withdraws the question, as before
+    this change: only a dund with `move_ask` keeps it.
   - **The desk** renders the ask on the ask card: Deny left, Allow for
-    this session and Allow once on the right.
+    this session and Allow once on the right. The fallback's form is a
+    card in its chat too (`isPersonAsk` is false for it, as for the
+    file-access allow).
   Built in increments: dund's kind (1), the engine on it (2), the desk
-  (3), the first fix's stores deleted (4).
+  (3), the first fix's stores deleted (4): the engine's open questions and
+  their answer routes, the bridge's `moveForms`, `<session>.moves.json`.
+  No release had them.
 - **A yes** runs it: once, or for the session for that model (a cost yes
   is for that move, from that model; a ZDR yes for that model). A no-ZDR
   yes builds the child's client without the policy

@@ -83,15 +83,9 @@ type session struct {
 	open     *proto.Ask // the question the engine waits on now (askagain.go)
 	permOf   *proto.Ask // the ask it was raised from: a re-raise (askagain.go) is another
 	permStop context.CancelFunc
-	// moveForms are the model approvals open now (harness modelgate.go),
-	// by ask id: each its form's or permission's stop. Apart from the
-	// turn's slot (perm), so a turn's end or the next turn's question
-	// leaves them open; their answered event (onAnswered) or the
-	// session's end closes them.
-	moveForms map[string]context.CancelFunc
-	seq       uint64 // the last event seen, to resubscribe after
-	epoch     string
-	snapped   bool // the first snapshot is in
+	seq      uint64 // the last event seen, to resubscribe after
+	epoch    string
+	snapped  bool // the first snapshot is in
 	// openTiming is the bridge's part of session/new, by phase; phasesHeld
 	// the engine's phases that came before the response (phases.go).
 	openTiming *proto.Timing

@@ -52,7 +52,7 @@ func (h *Harness) moveAskDund(ctx context.Context, link MoveAskLink, m modelperm
 	case errors.Is(err, ErrNoMoveAsk):
 		return err
 	case err != nil:
-		return &moveError{msg: refusedWords(m, "dun could not ask the person ("+err.Error()+"); try again in a moment", r.instead), cause: err}
+		return &moveError{msg: refusedWords(m, "dun could not ask the person ("+err.Error()+"); try again in a moment", r.instead)}
 	}
 	switch verdict {
 	case proto.ModelAllow:

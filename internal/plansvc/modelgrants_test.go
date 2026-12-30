@@ -132,3 +132,16 @@ func TestEngine_RefusesAModelAsk(t *testing.T) {
 		}
 	}
 }
+
+// A model ask is kept at load; a kind this host does not know goes (as an
+// older host drops a model ask).
+func TestOpenAsks_KeepsModelDropsUnknown(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	a.Put("alice", proto.StepAsk{Session: "s1", Kind: proto.AskModel, Question: "q", Move: &proto.ModelMove{Fingerprint: "f"}})
+	a.Put("alice", proto.StepAsk{Session: "s1", Step: "1", Kind: "someday", Question: "q"})
+	got := OpenAsks(DirState(dir), dir).All()
+	if len(got) != 1 || got[0].Kind != proto.AskModel {
+		t.Fatalf("at load: %+v", got)
+	}
+}

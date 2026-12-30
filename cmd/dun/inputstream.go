@@ -54,10 +54,6 @@ type inputStream struct {
 	// because it is set after the harness exists, while the scanner already runs.
 	mu  sync.Mutex
 	mid func(userMsg) bool
-	// routes take the answers to the questions asked outside the one open
-	// slot (a model approval, engineAsk), by ask id: their answers never
-	// reach answers, where the slot's question would drop them.
-	routes map[string]chan proto.Answer
 	// srv handles a `server` event (/rag, /lsp) inline, for the same reason as
 	// mid: it must work while a turn is running.
 	srv func(alias, action string)
@@ -494,16 +490,6 @@ const keptAnswers = 8
 // Full, the oldest kept goes: a question takes only its own id's answer
 // (awaitAnswer), so the old ones are the stale ones.
 func (s *inputStream) answer(a proto.Answer) {
-	s.mu.Lock()
-	ch := s.routes[a.AskID]
-	s.mu.Unlock()
-	if ch != nil {
-		select {
-		case ch <- a:
-		default: // answered already: the first answer wins
-		}
-		return
-	}
 	for {
 		select {
 		case s.answers <- a:
@@ -514,23 +500,6 @@ func (s *inputStream) answer(a proto.Answer) {
 		case <-s.answers:
 		default:
 		}
-	}
-}
-
-// route takes the answers to question id off answers, onto its own
-// channel, until done.
-func (s *inputStream) route(id string) (<-chan proto.Answer, func()) {
-	ch := make(chan proto.Answer, 1)
-	s.mu.Lock()
-	if s.routes == nil {
-		s.routes = map[string]chan proto.Answer{}
-	}
-	s.routes[id] = ch
-	s.mu.Unlock()
-	return ch, func() {
-		s.mu.Lock()
-		delete(s.routes, id)
-		s.mu.Unlock()
 	}
 }
 

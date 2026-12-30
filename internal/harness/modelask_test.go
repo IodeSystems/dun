@@ -8,10 +8,49 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/dun/internal/modelperm"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
+
+// lateAsker is a desk-like person: each question waits until the test
+// answers it, or its ctx ends.
+type lateAsker struct {
+	asked   chan string
+	answers chan string
+}
+
+func newLateAsker() *lateAsker {
+	return &lateAsker{asked: make(chan string, 8), answers: make(chan string)}
+}
+
+func (a *lateAsker) ask(ctx context.Context, q string, _ []string, _, _ bool, _ []string) (string, error) {
+	a.asked <- q
+	select {
+	case ans := <-a.answers:
+		return ans, nil
+	case <-ctx.Done():
+		return "", context.Cause(ctx)
+	}
+}
+
+func noticeText(h *Harness) string {
+	t, _ := notice(h)
+	return t
+}
+
+// notice is dun's notice item's text, and whether it wakes the session.
+func notice(h *Harness) (string, bool) {
+	h.noteMu.Lock()
+	defer h.noteMu.Unlock()
+	for _, q := range h.queue {
+		if q.key == noticeKey {
+			return q.text, q.kind == queuedNotice
+		}
+	}
+	return "", false
+}
 
 // dundLink is dund's spawn and its move_ask, on plansvc's real grants.
 type dundLink struct {
@@ -177,14 +216,55 @@ func TestModelAsk_DenyAndStop(t *testing.T) {
 	}
 }
 
-// An older dund (no move_ask): the engine asks the person itself.
+// An older dund (no move_ask): the engine asks the person itself, in the
+// call, and a no lasts the session.
 func TestModelAsk_OldDundAsksInTheEngine(t *testing.T) {
 	parallel(t)
 	h, link, a := dundGate(t)
 	link.old = true
-	h.moves.wait = time.Nanosecond
-	if msg := agentRun(t, h, "do x"); !strings.Contains(msg, "waiting on the person") {
-		t.Fatalf("first call: %q", msg)
+	done := make(chan string, 1)
+	go func() { done <- agentRun(t, h, "do x") }()
+	if q := testwait.Recv(t, "the engine's question", 0, a.asked); !strings.Contains(q, "a sub-agent on a brief on gem") {
+		t.Fatalf("question %q", q)
 	}
-	testwait.Recv(t, "the engine's question", 0, a.asked)
+	a.answers <- modelperm.AllowOnce
+	if msg := testwait.Recv(t, "the call", 0, done); msg != "" {
+		t.Fatalf("after the yes: %q", msg)
+	}
+	if spawns, _ := link.got(); len(spawns) != 1 {
+		t.Fatalf("spawns %+v", spawns)
+	}
+	go func() { done <- agentRun(t, h, "do x") }()
+	testwait.Recv(t, "asked again: once was for one spawn", 0, a.asked)
+	a.answers <- modelperm.Deny
+	if msg := testwait.Recv(t, "the call", 0, done); !strings.Contains(msg, "the person said no") {
+		t.Fatalf("after the no: %q", msg)
+	}
+	if msg := agentRun(t, h, "do x"); !strings.Contains(msg, "refused it earlier this session") {
+		t.Fatalf("a retry after the no: %q", msg)
+	}
+}
+
+// An engine restart keeps nothing of the move: the next engine asks dund,
+// which has the open ask (the same id) and, once answered, the Allow once
+// for it.
+func TestModelAsk_EngineRestart(t *testing.T) {
+	parallel(t)
+	h, link, a := dundGate(t)
+	id := askIDIn(agentRun(t, h, "do x"))
+	h.Close()
+	h2, _ := harness(t, func(c *Config) {
+		c.Peers, c.Ask, c.PriceOf, c.NonInteractive = link, a.ask, testPriceOf, false
+		c.Endpoint = Endpoint{Model: "picked"}
+	})
+	if again := agentRun(t, h2, "do x"); askIDIn(again) != id {
+		t.Fatalf("after a restart: %q", again)
+	}
+	link.answer(t, h2, id, proto.ModelAllowOnce, "")
+	if text := noticeText(h2); !strings.Contains(text, "The person allowed a sub-agent on a brief on gem") {
+		t.Fatalf("an answer to the last engine's ask: %q", text)
+	}
+	if msg := agentRun(t, h2, "do x"); msg != "" {
+		t.Fatalf("the once after a restart: %q", msg)
+	}
 }
