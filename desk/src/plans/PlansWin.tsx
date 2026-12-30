@@ -30,7 +30,7 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   const st = store.useStore((s) => s);
   const { plans, asks, elsewhere, finished } = usePlans(st);
   const models = useModels(st.hosts.filter((h) => h.reachable).map((h) => h.name));
-  if ("queue" in view) return <QueueView at={view.queue || undefined} of={view.of} />;
+  if ("queue" in view) return <QueueView at={view.queue || undefined} of={view.of} after={view.after} />;
   // Keyed by the ask: a view's state (what was said, the pick, the draft) is one ask's, never the next one's (Carl 2026-12-29).
   if ("ask" in view) return <AskFullView key={view.host + "\n" + view.ask} host={view.host} id={view.ask} />;
   if ("yours" in view) return <YourAsksView view={view.yours} of={view.of} kept={view.kept} />;

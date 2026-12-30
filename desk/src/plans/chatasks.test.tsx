@@ -116,7 +116,7 @@ describe("the chat", () => {
     expect(log.indexOf("msg askLine")).toBeLessThan(log.indexOf("msg agent"));
     act(() => btn(".askLine button", "answer").click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\nlive:dun:g1", of: "hz/dun/d0" } });
-    expect(wm.zoomed(store.get().layout, store.PLANS_WIN)).toBe(true);
+    expect(store.get().layout.zoom).toBeNull(); // the item pane, beside the chat
   });
 
   it("keeps the line of an answered question, with what was picked or said", () => {
@@ -222,12 +222,12 @@ describe("Waiting on you, filtered to a chat", () => {
     expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ queue: "hz\nk1", of: "hz/dun/d0" });
   });
 
-  it("leads back: Back to the chat brings the session's window up, the queue no longer full screen; open the chat opens a sub-agent's", () => {
+  it("leads back: Back to the chat brings the session's window up, the queue never full screen; open the chat opens a sub-agent's", () => {
     hold(sess("d0"), sess("d0.2"));
     plans();
     act(() => store.openQueue("hz\np2", "new", "hz/dun/d0"));
     view((store.get().wins[store.PLANS_WIN] as any).view);
-    expect(wm.zoomed(store.get().layout, store.PLANS_WIN)).toBe(true);
+    expect(store.get().layout.zoom).toBeNull();
     act(() => btn(".plQBar button", "open the chat").click()); // the proposal's: sub-agent 2's chat
     expect(store.get().layout.zoom).toBeNull();
     expect(Object.values(store.get().wins).some((w) => w.kind === "session" && w.sessionId === "d0.2")).toBe(true);

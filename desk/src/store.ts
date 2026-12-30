@@ -2002,7 +2002,7 @@ export function openNewHost(how: wm.How = "new") {
 export type PlansView =
   | { host: string; session: string; step?: string }
   | { host: string; ask: string }
-  | { queue: string; of?: string }
+  | { queue: string; of?: string; after?: boolean } // after: opened by an answer in the item pane, which closes once nothing is left
   | YoursList // yourasks/YourAsksView.tsx: Your asks, or its journal
   | { host: string; yourAsk: string; back?: YoursList }; // yourasks/AskItemView.tsx: one of your asks; back: the list it was opened from
 
@@ -2090,10 +2090,35 @@ export function openPlans(view: PlansView, how: wm.How = "new", back = false) {
   set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w }, layout: placed(st, PLANS_WIN, how) }));
 }
 
-/** One ask full screen (plans/AskFullView.tsx): one column, its document, then its own discussion once asked for, the answer at the bottom; the Plans window, zoomed. */
+/**
+ * One ask (plans/AskFullView.tsx): one column, its document, then its own
+ * discussion once asked for, the answer at the bottom; in the item pane
+ * (openItemPane), the phone's whole screen.
+ */
 export function openAskFull(host: string, ask: string) {
-  openPlans({ host, ask }, "new");
-  if (!state.phone) layout((l) => wm.lendZoom(l, PLANS_WIN)); // the phone's window is the whole screen already
+  openItemPane({ host, ask });
+}
+
+/**
+ * The item pane (docs/dun-acp.md "The queue"): on the desktop the Plans
+ * window, reused, beside what it was opened from (right of the focused
+ * pane when it is not in the layout), never zoomed: the side bar's list
+ * and the chat stay in view (Carl 2026-12-30: the zoom hid them). The
+ * phone: its window, the whole screen.
+ */
+function openItemPane(view: PlansView) {
+  openPlans(view, state.wins[PLANS_WIN] && wm.leafOf(state.layout, PLANS_WIN) ? "new" : "right"); // the phone places every window as its screen (placed)
+}
+
+/** After an answer in the item pane (the desktop): the queue there, at its next item; it closes the pane once nothing is left (QueueView). */
+export function itemAnswered() {
+  if (state.phone || !wm.leafOf(state.layout, PLANS_WIN)) return;
+  openPlans({ queue: "", after: true }, "new");
+}
+
+/** The item pane has nothing left to show (QueueView): it closes on the desktop; the phone shows that nothing waits. */
+export function itemPaneEmpty() {
+  if (!state.phone) closeWin(PLANS_WIN);
 }
 
 /**
@@ -2203,8 +2228,9 @@ export function queueShows(key: string) {
  * and its sub-agents' (a chat's "N waiting on you", its "open" lines).
  */
 export function openQueue(key = "", how: wm.How = "new", of?: string) {
-  openPlans(of ? { queue: key, of } : { queue: key }, how);
-  if (!state.phone) layout((l) => wm.lendZoom(l, PLANS_WIN));
+  const view: PlansView = of ? { queue: key, of } : { queue: key };
+  if (how === "new") openItemPane(view);
+  else openPlans(view, how); // a place the person chose (a drag, a menu's "to the right")
 }
 
 /** Back from the queue to session key's chat (its "Back to the chat"): the queue is no longer full screen, the session's window comes up. */

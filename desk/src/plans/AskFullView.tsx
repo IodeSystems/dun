@@ -139,7 +139,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
               )}
             </div>
           ) : (
-            <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={talk ? undefined : discuss} unread={unread} />
+            <AskAnswerBar a={a} pick={pick} onSent={(w) => (setSaid(w), store.itemAnswered())} onDiscuss={talk ? undefined : discuss} unread={unread} />
           )}
         </div>
       )}

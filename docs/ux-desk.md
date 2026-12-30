@@ -119,9 +119,10 @@ ux/scenarios/desk-asks.md: Sam, the owner of greet, on the day before a
 release. The walk: the desk; a folder that is not there (`greet-notes`:
 asked about, the footer's Create directories and start session here,
 then Cancel); a new session in `greet`; the request; the question waiting in Waiting on you (on the phone, behind the menu); the
-question opened; one question asked about it (Discuss, a sub-agent of its
-own); the answer picked and sent; the queue empty; main's chat with the
-answer and what it did next.
+question opened (on the desktop, in the item pane beside the side bar
+and the chat, never zoomed); one question asked about it (Discuss, a
+sub-agent of its own); the answer picked and sent; the queue empty, the
+item pane closed; main's chat with the answer and what it did next.
 
 ### desk-ask-full (Carl 2026-12-29)
 

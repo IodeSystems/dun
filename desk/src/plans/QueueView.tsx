@@ -47,7 +47,7 @@ export const resetLaterForTest = () => {
   lastAnswered = undefined;
 };
 
-export function QueueView({ at, of }: { at?: string; /** A session's key: only its items and its sub-agents'. */ of?: string }) {
+export function QueueView({ at, of, after }: { at?: string; /** A session's key: only its items and its sub-agents'. */ of?: string; /** Opened by an answer: close once nothing is left. */ after?: boolean }) {
   const hosts = store.useStore((s) => s.hosts);
   const { plans, asks, askSteps, answered, slow } = usePlans({ hosts });
   const pins = usePinned(PIN_SECTION).map((p) => p.key);
@@ -66,6 +66,8 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
   if (i < 0) i = Math.min(place.current, q.length - 1); // resolved (or answered here): the next takes its place
   place.current = Math.max(0, i);
   const it = i >= 0 ? q[i] : undefined;
+  const had = useRef(false); // an item shown here: the pane closes once none is left
+  if (it) had.current = true;
   // The latest answered here, while its owner closes the step: said in
   // the bar, or shown itself when nothing else waits.
   const closing = answered[0];
@@ -82,6 +84,9 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
       {h} is slow to answer; showing what it last said.
     </p>
   ));
+  // The item pane with nothing left after an item it showed, or opened by an answer: it closes (docs/dun-acp.md "The queue"). The phone shows that nothing waits.
+  const empty = !it && !closing && (!!after || had.current);
+  useEffect(() => void (empty && store.itemPaneEmpty()), [empty]);
   const head = (
     <>
       {slowLine}

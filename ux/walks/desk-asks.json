@@ -292,7 +292,14 @@
         },
         {
           "wait_for": "Nothing else is waiting",
+          "if": "phone",
           "timeout_ms": 60000
+        },
+        {
+          "wait_gone": "Nothing in greet changes until you answer",
+          "if": "desktop",
+          "timeout_ms": 60000,
+          "say": "the question's pane closed: nothing else is waiting"
         }
       ]
     }

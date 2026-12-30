@@ -222,22 +222,33 @@ describe("the side bar's rows", () => {
   });
 });
 
-describe("the queue's zoom", () => {
-  // Carl 2026-12-28: "when dealing with asks, and then clicking on a pane, it full screens the pane (on desktop)".
-  it("fills the desk while it is open; a click on another pane restores the layout, that pane not zoomed", () => {
-    setPlansForTest("hz", { plans: [], asks: [keptAsk("a")] });
+describe("the item pane", () => {
+  // Carl 2026-12-30: the zoom hid the list and the chat he came from, "very annoying on desktop".
+  it("opens beside the chat, never zoomed, one pane reused for every item", () => {
+    setPlansForTest("hz", { plans: [], asks: [keptAsk("a"), keptAsk("b")] });
     const chat = sessionKey("hz", "dun", "d0");
     act(() => store.reopenSession(chat));
     const chatWin = Object.values(store.get().wins).find((w) => w.kind === "session")!.id;
-    for (const open of [() => store.openQueue("hz\na"), () => store.openAskFull("hz", "a")]) {
+    for (const open of [() => store.openQueue("hz\na"), () => store.openAskFull("hz", "b"), () => store.openQueue("hz\nb")]) {
       act(open);
-      let l = store.get().layout;
-      expect(l.zoom).toBe(wm.leafOf(l, store.PLANS_WIN)!.id);
-      act(() => store.layout((x) => wm.focus(x, wm.leafOf(x, chatWin)!.id))); // a click on the chat's pane (App.tsx Tile)
-      l = store.get().layout;
+      const l = store.get().layout;
       expect(l.zoom).toBeNull();
-      expect(l.focus).toBe(wm.leafOf(l, chatWin)!.id);
+      expect(wm.leafOf(l, chatWin)).toBeTruthy(); // the chat stays in view
+      expect(wm.leafOf(l, store.PLANS_WIN)).toBeTruthy();
+      expect(Object.values(store.get().wins).filter((w) => w.kind === "plans").length).toBe(1);
     }
+  });
+
+  it("after an answer shows the next item, and closes once none is left", () => {
+    setPlansForTest("hz", { plans: [], asks: [keptAsk("a")] });
+    act(() => store.openAskFull("hz", "a"));
+    act(() => store.itemAnswered());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ queue: "", after: true });
+    act(() => root.render(<PlansWin view={(store.get().wins[store.PLANS_WIN] as any).view} />));
+    expect(host.textContent).toContain("Send it?"); // the next waiting item
+    act(() => setPlansForTest("hz", { plans: [], asks: [] })); // answered: nothing left
+    expect(wm.leafOf(store.get().layout, store.PLANS_WIN)).toBeFalsy();
+    expect(store.get().wins[store.PLANS_WIN]).toBeUndefined();
   });
 });
 

@@ -644,7 +644,8 @@ describe("an ask full screen", () => {
     }
     act(() => store.openAskFull("hz", (a as any).id));
     const w = store.get().wins[store.PLANS_WIN];
-    expect(wm.zoomed(store.get().layout, store.PLANS_WIN)).toBe(true); // full screen
+    expect(wm.leafOf(store.get().layout, store.PLANS_WIN)).toBeTruthy(); // the item pane, beside
+    expect(store.get().layout.zoom).toBeNull(); // never zoomed on the desktop (Carl 2026-12-30)
     act(() => root.render(<PlansWin view={(w as any).view} />));
   };
 
