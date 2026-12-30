@@ -768,9 +768,9 @@ func TestSchedToAnotherSession(t *testing.T) {
 	if _, err := svc.Get(alice, b); err != nil {
 		t.Fatalf("a session with a message on its way was forgotten: %v", err)
 	}
-	// The scheduler's own look may have fired it during the stop: refused
-	// (errEngineStopping), it is put back schedRetry later. Brought
-	// forward here, once that firing is over; delivered, it is gone.
+	// The scheduler's own look may have fired it during the stop: saved for
+	// the next engine (keepForNext). Else brought forward here, once that
+	// look is over; delivered either way.
 	id := rep.Sched.Entry.ID
 	testwait.Until(t, "the firing under way", 0, func() bool { return !svc.sched.eng.InFlight(id) })
 	_, _ = svc.sched.push(alice, id, time.Now(), 0)
@@ -785,23 +785,42 @@ func TestSchedToAnotherSession(t *testing.T) {
 }
 
 // A user message put after a stop's stop line would be lost: the engine
-// that reads the stop never reads it. It is refused, not told sent.
-func TestSendWhileStoppingIsRefused(t *testing.T) {
-	svc, sp, _ := newSvc(t)
+// that reads the stop never reads it. It is saved for the next engine
+// (keepForNext), in the registry before the send returns, and the exit
+// starts that engine, which reads it.
+func TestSendWhileStoppingIsKept(t *testing.T) {
+	svc, sp, dir := newSvc(t)
 	b, _ := svc.Create(alice, t.TempDir(), nil, "")
 	ses, _ := svc.Get(alice, b)
-	// The engine reads the stop and goes on (stuck): the window stays
-	// open. Ended, the next send would start the next engine, rightly.
+	// The engine reads the stop and goes on (stuck) until the test ends it.
 	sp.stuck.Store(true)
 	t.Cleanup(func() { sp.stuck.Store(false) })
 	readyRead(t, ses) // an older engine, on push
 	ses.mu.Lock()
 	ses.stopping = true
 	_ = ses.writer().put(engLine{b: []byte(`{"type":"stop"}` + "\n"), kind: "Stop"})
+	eng := ses.eng
 	ses.mu.Unlock()
-	if err := ses.send(proto.NewCommand("", &proto.User{Content: "x"})); err == nil {
-		t.Error("a user message after the stop line was told sent")
+	if err := ses.send(proto.NewCommand("", &proto.User{Content: "x"})); err != nil {
+		t.Fatal(err)
 	}
+	saved := false
+	for _, c := range recordOf(t, dir, b).Held {
+		if u, ok := c.Payload.(*proto.User); ok && u.Content == "x" {
+			saved = true
+		}
+	}
+	if !saved {
+		t.Fatal("the message is not in the registry")
+	}
+	sp.stuck.Store(false)
+	eng.Kill() // the stop's end
+	waitRecord(t, sp, "user "+b+": x")
+	testwait.Until(t, "the queue empty", 0, func() bool {
+		ses.actMu.Lock()
+		defer ses.actMu.Unlock()
+		return len(ses.queued) == 0
+	})
 }
 
 // An engine stopped mid-turn sends no done; the session is not left "in a
@@ -1055,5 +1074,56 @@ func TestPersonLoopStandsAgainstModel(t *testing.T) {
 	}
 	if !cur.At.After(time.Now()) {
 		t.Errorf("next %v, want the pace's own", cur.At)
+	}
+}
+
+// A queued command pushed to an engine without CapPull that its writer
+// fails late (the put went, the write did not) goes back to the head of
+// the queue, once, and the next flush sends it.
+func TestFlushPutsBackWhatTheWriterFailed(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	b, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, b)
+	readyRead(t, ses) // an older engine, on push
+	c := proto.NewCommand("", &proto.User{Content: "late", Auto: true})
+	c.WorkItem = newWorkItem()
+	ses.actMu.Lock()
+	ses.queued = []proto.Command{c}
+	ses.actMu.Unlock()
+	ses.mu.Lock()
+	ew := ses.ew
+	ses.ew = newEngWriter(brokenWriter{}, ses.id) // the write fails in the writer, after the put went
+	ses.mu.Unlock()
+	ses.flushQueued()
+	ses.mu.Lock()
+	ses.ew.close(errEngineGone)
+	ses.ew = ew
+	ses.mu.Unlock()
+	testwait.Until(t, "the command back in the queue", 0, func() bool {
+		ses.actMu.Lock()
+		defer ses.actMu.Unlock()
+		return len(ses.queued) == 1 && ses.queued[0].WorkItem == c.WorkItem
+	})
+	ses.flushQueued()
+	waitRecord(t, sp, "user "+b+": late")
+	if n := countRec(sp, "user "+b+": late"); n != 1 {
+		t.Fatalf("sent %d times", n)
+	}
+}
+
+// A flush with nothing owed starts no engine: an older engine's Ready
+// flush that runs after its stop leaves the session stopped.
+func TestFlushWithNothingOwedStartsNothing(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	b, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, b)
+	readyRead(t, ses)
+	if err := svc.Stop(alice, b); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the engine gone", 0, func() bool { return !ses.loaded() })
+	ses.flushQueued()
+	if n := len(sp.spawnArgs()); n != 1 || ses.loaded() {
+		t.Fatalf("%d spawns, loaded %v: want 1, false", n, ses.loaded())
 	}
 }

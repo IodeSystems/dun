@@ -524,7 +524,7 @@ func (s *session) holdingQuestion() bool {
 // replayable call (ask_user, dunctl ask, a file tool's file-access
 // question: the engine keeps it in <session>.pending.json) is carried: the
 // stop suspends it, the new engine asks it again with the same ask id and
-// waits on it (an answer sent meanwhile is held for it: heldAnswers), and
+// waits on it (an answer sent meanwhile is saved for it: keepForNext), and
 // the turn goes on only with its answer. A proposal is the gateway's and
 // dund's record, not the engine's: a restart does not touch it. What
 // cannot be carried waits for its answer: a mount question, or a question

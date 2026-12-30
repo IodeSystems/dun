@@ -87,7 +87,8 @@ func TestPull_AnAnswerToAnEngineWithPullAloneIsPushed(t *testing.T) {
 // asks the question again and reads it, once, after the re-ask. pullOnly:
 // the next engine lists CapPull alone (v0.26's, a rollback): the item is
 // pushed to it raw, on the Next its replay sends (cmd/dun's replay waits
-// for its slot; v0.26 sends a Next there too), not on the push path.
+// for its slot; v0.26 sends a Next there too), not on the push path. The push side:
+// TestAnswerInTheStopIsSavedForTheNextEngine.
 func TestPull_AnAnswerInTheStopIsReadByTheNextEngine(t *testing.T) {
 	for _, pullOnly := range []bool{false, true} {
 		t.Run(map[bool]string{false: "items", true: "pull-only"}[pullOnly], func(t *testing.T) { answerInTheStop(t, pullOnly) })

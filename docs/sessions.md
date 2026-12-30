@@ -869,18 +869,20 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   ends with lines queued is the same as one that ends with them in its
   pipe: they are lost, and the engine's end (`EngineState`) resets the
   session's activity. A line the writer cannot write is logged with its
-  kind and undoes what a failed write undid, under mu and only while its
-  engine is still the session's: a late failure of the last engine
-  leaves the next one's marks alone.
-  Once a stop has put its `stop` line, a user message or a loop firing
-  would go after it and be lost. It is refused ("the engine is stopping:
-  not sent; send again"); the scheduler's act retries an error, so a
-  firing that races a stop goes again `schedRetry` later. An answer then
-  dund stores it for the next engine (`heldAnswers`). On pull, a notice and a
-  peer report are items (The queue), saved before the send returns; on
-  push they are still lost then. docs/notes/work-queue-pull.md is the
-  design that ends this. An AgentCmd tell is refused ("tell is gone"):
-  no engine runs an in-process child since 6e.
+  kind and undoes its marks (the idle rule's), under mu and only while
+  its engine is still the session's: a late failure of the last engine
+  leaves the next one's marks alone. A queued command pushed to an
+  engine without CapPull (flushQueued) that the writer fails, at once or
+  late, goes back to the head of the queue, once, for the next engine.
+  Once a stop has put its `stop` line, a message, an answer, a loop
+  firing, a peer's message or dund's notice would go after it and be
+  lost. It is saved instead (`keepForNext`): an item in the queue, in the
+  registry before the send returns, the person's ahead. The engine's
+  exit starts the next one for it (exited, startOwed), which pulls it,
+  or is pushed it at its Ready; an answer goes to the question it asks
+  again. A control is the running engine's alone and is not saved. An
+  AgentCmd tell is refused ("tell is gone"): no engine runs an
+  in-process child since 6e.
   An upgrade's Detach first closes every adoptable session's input: a
   send from then on is refused ("dund is restarting: the command was not
   sent"), never shown sent and lost with the engine handed on (the next

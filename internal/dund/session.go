@@ -289,9 +289,6 @@ type session struct {
 	// said.
 	cfgWait, cfgAsking bool
 	cfgWhy             string
-	// heldAnswers are answers sent while the engine stopped, for the next
-	// one (sendNow, attach). Under mu.
-	heldAnswers []proto.Command
 	// cfgSeen: the config files' parse this engine started on (nil: not
 	// known, as for an adopted one), so a change it already read restarts
 	// nothing (configwatch.go mark).
@@ -1207,16 +1204,6 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner, seen *cfgSeen) {
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "started"}))
 	s.svc.bg.Go(s.configStarted) // it reads the config as it is now (configwatch.go)
 	go s.readEvents(eng, s.engDone, sc, s.historyReason())
-	// The answers sent while the last engine stopped: this one asks the
-	// question again and takes its own (cmd/dun awaitAnswer keeps an early
-	// answer, drops one to another question). Put now, under mu: the
-	// writer writes them in order (enginewriter.go).
-	if held := s.heldAnswers; len(held) > 0 {
-		s.heldAnswers = nil
-		for _, c := range held {
-			_ = s.write(c)
-		}
-	}
 	if _, linked := eng.(*linkEngine); linked {
 		return // not held: an upgrade adopts it (docs/engine-adoption.md)
 	}
@@ -1356,47 +1343,34 @@ func (s *session) sendNow(c proto.Command) error {
 		return err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.eng == nil && !s.deleting {
+		s.mu.Unlock()
 		return errors.New("engine not running")
 	}
-	if _, ok := c.Payload.(*proto.Answer); ok && s.stopping && !s.deleting {
-		// The engine is stopping: an answer now would reach an engine that
-		// suspended its question (or is about to), and be lost. It is held
-		// for the next engine, which asks the question again with the same
-		// id and takes it (heldAnswers): the answer lands once.
-		s.heldAnswers = append(s.heldAnswers, c)
-		if len(s.heldAnswers) > maxHeldAnswers {
-			s.heldAnswers = s.heldAnswers[1:]
-		}
-		done := s.engDone
-		go func() { <-done; _ = s.ensureRunning() }() // a stop with no restart after: the answer starts one
-		return nil
-	}
-	if s.stopping && !s.deleting && workCmd(c) {
+	if s.stopping && !s.deleting && mustDeliver(c) {
 		// The stop line is put: a line now goes after it, and the engine
-		// that reads the stop never reads it. Refused, not told sent: the
-		// sender sends again (the scheduler's act retries an error).
-		return errEngineStopping
+		// that reads the stop never reads it. Saved for the next engine
+		// instead (keepForNext), which the exit starts (exited, startOwed):
+		// an answer goes to the question it asks again.
+		s.mu.Unlock()
+		return s.svc.keepForNext(s, c)
 	}
-	return s.write(c)
+	err := s.write(c)
+	s.mu.Unlock()
+	return err
 }
 
-// errEngineStopping refuses a workCmd to an engine whose stop is put.
-var errEngineStopping = errors.New("the engine is stopping: not sent; send again")
-
-// workCmd reports whether c is work for a turn the stopping engine would
-// lose: a user message, a loop firing.
-func workCmd(c proto.Command) bool {
+// mustDeliver reports whether c is work a stopping engine would lose and
+// the next one is sent (keepForNext): a message, an answer, a loop's
+// firing, a peer's message, dund's notice. A control is the running
+// engine's alone.
+func mustDeliver(c proto.Command) bool {
 	switch c.Payload.(type) {
-	case *proto.User, *proto.LoopFire:
+	case *proto.User, *proto.Answer, *proto.LoopFire, *proto.PeerMsg, *proto.ServiceNotice:
 		return true
 	}
 	return false
 }
-
-// maxHeldAnswers bounds heldAnswers: an engine takes only its question's.
-const maxHeldAnswers = 8
 
 // errDeleted refuses a command for a session DeleteEmpty deleted.
 var errDeleted = errors.New("the session was deleted: nothing was asked in it")
@@ -1457,10 +1431,7 @@ func (s *session) writeOr(c proto.Command, failed func()) error {
 		}
 	}
 	s.pullPerson(c)
-	undo := func() {
-		if failed != nil {
-			failed()
-		}
+	marks := func() {
 		if pending {
 			s.actMu.Lock()
 			act.Wrote(false)
@@ -1475,12 +1446,21 @@ func (s *session) writeOr(c proto.Command, failed func()) error {
 	// neither says the engine read it. A line the writer fails later is
 	// undone under mu, and only while its engine is still this session's:
 	// the next engine's marks are its own.
+	undo := func() {
+		if failed != nil {
+			failed()
+		}
+		marks()
+	}
 	eng := s.eng
 	late := func() {
+		if failed != nil {
+			failed() // the command's, engine or none (flushQueued puts it back)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.eng == eng {
-			undo()
+			marks()
 		}
 	}
 	ew := s.writer()

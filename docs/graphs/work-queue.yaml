@@ -12,9 +12,9 @@ summary: >-
   architecture review of b79ceb87): every session pulls, and every
   must-deliver kind is an item in ses.queued: sent means kept for this
   session; delivered is the engine's own event (its Next naming the id,
-  or its ledger). heldAnswers and the stop refusal go. An engine without
-  CapPull is pushed from ses.queued, an item put back at the head until
-  the engine's ledger names it. docs/notes/work-queue-pull.md "Sent
+  or its ledger). heldAnswers and the stop refusal are gone (increment
+  4). An engine without CapPull is pushed from ses.queued, an item put
+  back at the head until the engine's ledger names it. docs/notes/work-queue-pull.md "Sent
   means kept".
 nodes:
   # ---- the engine
@@ -200,17 +200,6 @@ nodes:
          relevance: "a put is told sent before the engine reads it", implies: "no must-deliver kind may rest only here"}
     source:
       - {file: internal/dund/enginewriter.go, symbol: engWriter}
-  - id: heldAnswers
-    kind: store
-    status: removed
-    group: "dund"
-    title: "heldAnswers: answers kept for the next engine"
-    summary: "An answer sent while the engine stops, kept in memory for the next one. A second store beside ses.queued, lost at Close and at a restart. Goes: an answer is an item (open question in the note)."
-    artifacts:
-      - {type: doc, target: "docs/notes/work-queue-pull.md#sent-means-kept", title: "Sent means kept",
-         relevance: "one durable store per session", implies: "no hold per lifecycle edge"}
-    source:
-      - {file: internal/dund/session.go, text: "heldAnswers []proto.Command"}
 edges:
   - {from: loop, to: askNext, kind: calls, status: added}
   - {from: askNext, to: nextIn, kind: calls, status: added}
@@ -228,7 +217,6 @@ edges:
   - {from: planGate, to: registry, kind: uses, status: added}
   - {from: adopt, to: askNext, kind: calls, status: added}
   - {from: person, to: engWriter, kind: calls, status: removed}
-  - {from: heldAnswers, to: engWriter, kind: uses, status: removed}
   - {from: push, to: registry, kind: uses, status: added}
   - {from: push, to: ledger, kind: reads, status: added}
   - {from: person, to: planGate, kind: calls, status: added}

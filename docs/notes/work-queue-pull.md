@@ -141,12 +141,13 @@ more. Graph: docs/graphs/work-queue.yaml.
 - **Close keeps them.** ses.queued is in the registry; the next dund's
   engine pulls them.
 - **An older engine (no CapPull) is pushed from ses.queued, with
-  put-back.** flushQueued writes the head and leaves it in ses.queued.
-  It drops the item only when the engine's ledger names the id. A write
-  that fails, at once or late (the writer's undo), puts it back at the
-  head, for the next engine. An older engine that keeps no ledger for a
-  kind (an answer, a tell, before this change) is pushed as dev does,
-  once: Remove after v0.27.x.
+  put-back** (built: increment 4). It has no ledger, so flushQueued
+  takes the head off and writes it under mu; a write that fails, at once
+  or late (the writer's failure, the engine gone with it unwritten), puts
+  it back at the head, once, for the next engine. It writes nothing to an
+  engine whose stop line is out: the next engine's Ready flushes. A line
+  the engine read and lost (a crash) is lost, as before: Remove after
+  v0.27.x.
 - **The ledger records answers** (built: increment 3). The person's
   answer is an item (a `p` work id, as their message) for an engine that
   says CapAnswerItems; one with CapPull alone (v0.26) is pushed it as
@@ -174,8 +175,13 @@ more. Graph: docs/graphs/work-queue.yaml.
   at the first send after, "The engine did not stop; your message waits
   until it ends." A tell is no item: AgentCmd tell is gone (above).
 - **heldAnswers goes, and so do the stop refusal and the writer's
-  undo for a must-deliver kind.** A send during a stop is kept, and the
-  next engine pulls it.
+  undo for a must-deliver kind** (built: increment 4). A message, an
+  answer, a loop firing, a peer's message or a notice sent while the
+  stop line is out is saved (keepForNext: an item in the registry before
+  the send returns, the person's ahead). The engine's exit starts the
+  next engine for it (exited, startOwed; push or pull), which pulls it or
+  is pushed it at its Ready. The writer's undo is the idle rule's marks
+  only; the command's put-back is flushQueued's. A control is not saved.
 
 ### Rollback check: verified
 

@@ -227,7 +227,7 @@ func (s *Service) pullPersonGate(ses *session, c proto.Command) error {
 	}
 	if err := s.saveRegistry(); err != nil {
 		drop()
-		return fmt.Errorf("the message could not be kept: %w", err)
+		return fmt.Errorf("the message could not be saved: %w", err)
 	}
 	if err := ses.ensureRunning(); err != nil {
 		drop()
@@ -236,9 +236,46 @@ func (s *Service) pullPersonGate(ses *session, c proto.Command) error {
 		}
 		return err
 	}
-	ses.mu.Lock()
-	ses.sayStuck() // its engine's stop gave up: the person sees why nothing reads it
-	ses.mu.Unlock()
+	s.pullOffer(ses)
+	return nil
+}
+
+// keepForNext saves c, sent to an engine whose stop line is out, for the
+// next engine (sendNow): an item in ses.queued, in the registry before
+// the send returns. The person's message or answer goes ahead of all but
+// the person's own (a `p` id), the rest after. The engine's exit starts
+// the next one for it (exited, startOwed); one gone already is started
+// now (pullOffer). A failed save is the sender's error, nothing saved.
+func (s *Service) keepForNext(ses *session, c proto.Command) error {
+	person := false
+	switch p := c.Payload.(type) {
+	case *proto.User:
+		person = !p.Auto
+	case *proto.Answer:
+		person = true
+	}
+	ses.actMu.Lock()
+	if person {
+		c.WorkItem = newPersonItem()
+		i := 0
+		for i < len(ses.queued) && personItem(ses.queued[i]) {
+			i++
+		}
+		ses.queued = slices.Insert(slices.Clone(ses.queued), i, c)
+	} else {
+		if c.WorkItem == "" {
+			c.WorkItem = newWorkItem()
+		}
+		ses.queued = append(slices.Clone(ses.queued), c)
+	}
+	ses.startFailed = false
+	ses.actMu.Unlock()
+	if err := s.saveRegistry(); err != nil {
+		ses.actMu.Lock()
+		ses.queued = slices.DeleteFunc(ses.queued, func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
+		ses.actMu.Unlock()
+		return fmt.Errorf("the message could not be saved: %w", err)
+	}
 	s.pullOffer(ses)
 	return nil
 }
@@ -293,6 +330,7 @@ func (s *Service) pullOffer(ses *session) {
 	if !pending && due && ses.eng != nil && !ses.stopping {
 		_ = ses.write(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextDue}))
 	}
+	ses.sayStuck() // its engine's stop gave up: the person sees why nothing reads it
 	ses.mu.Unlock()
 	if pending {
 		s.answerNext(ses)

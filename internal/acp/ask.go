@@ -49,7 +49,7 @@ func (s *session) onAsk(a *proto.Ask) {
 	s.suspended = false
 	// Answered in the gap (the form's answer went in after the stop, before
 	// the new engine asked again): the answer is on its way to the new
-	// engine (dund heldAnswers), so a second form would only be withdrawn
+	// engine (dund keepForNext), so a second form would only be withdrawn
 	// when it lands (Carl 2026-12-18: one form throughout).
 	answered := a.AskID != "" && a.AskID == s.answeredAsk
 	if a.AskID != "" && a.AskID == s.lastAsk && (held || !again || answered) {

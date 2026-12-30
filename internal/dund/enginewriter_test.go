@@ -154,7 +154,8 @@ func TestSendAfterDetachStartsIsRefused(t *testing.T) {
 }
 
 // Engine A's line that fails after B is attached undoes nothing of B's:
-// B's message stays pending, and A's failed func does not run.
+// B's message stays pending. A's failed func runs: it puts A's command
+// back in the queue, which is no engine's.
 func TestALateFailureSparesB(t *testing.T) {
 	svc, _, _ := newSvc(t)
 	id, err := svc.Create(alice, t.TempDir(), nil, "")
@@ -187,7 +188,9 @@ func TestALateFailureSparesB(t *testing.T) {
 	ses.actMu.Lock()
 	pending := ses.act.UserPending
 	ses.actMu.Unlock()
-	if !pending || released {
-		t.Fatalf("A's late failure undid B's: pending %v, released %v", pending, released)
+	// A's command is put back (failed runs whatever the engine: the
+	// put-back is the queue's); B's marks stay.
+	if !pending || !released {
+		t.Fatalf("A's late failure: B's pending %v (want true), A's failed run %v (want true)", pending, released)
 	}
 }

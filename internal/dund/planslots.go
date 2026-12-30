@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -237,31 +238,70 @@ func (ses *session) flushQueued() {
 	ses.flushMu.Lock()
 	defer ses.flushMu.Unlock()
 	sent := false
+	defer func() {
+		ses.actMu.Lock()
+		ses.flushing = false
+		ses.actMu.Unlock()
+		if sent {
+			if err := ses.svc.saveRegistry(); err != nil {
+				log.Printf("dund: registry: %v", err)
+			}
+		}
+	}()
 	for {
+		if ses.host != nil {
+			return
+		}
+		ses.actMu.Lock()
+		owed := ses.owedNow()
+		ses.actMu.Unlock()
+		if !owed { // nothing to send starts nothing: a flush after a stop
+			return
+		}
+		if err := ses.ensureRunning(); err != nil {
+			log.Printf("dund: session %s: a queued command did not go: %v", ses.id, err)
+			return
+		}
+		ses.mu.Lock()
+		if ses.stopping || ses.eng == nil {
+			// Its stop line is out: the next engine's Ready flushes them.
+			ses.mu.Unlock()
+			return
+		}
 		ses.actMu.Lock()
 		if !ses.owedNow() {
-			ses.flushing = false
 			ses.actMu.Unlock()
-			break
+			ses.mu.Unlock()
+			return
 		}
 		c := ses.queued[0]
 		ses.queued = slices.Clone(ses.queued[1:])
 		ses.flushing = true
 		ses.actMu.Unlock()
-		if err := ses.sendNow(c); err != nil {
-			ses.actMu.Lock()
-			ses.queued = append([]proto.Command{c}, ses.queued...)
-			ses.flushing = false
-			ses.actMu.Unlock()
-			log.Printf("dund: plan owner %s: a queued command did not go: %v", ses.id, err)
-			break
+		// Put back at the head should it not go, now or late (the writer's
+		// failure, the engine gone with it unwritten): once, for the next
+		// engine.
+		var once sync.Once
+		back := func() {
+			once.Do(func() {
+				ses.actMu.Lock()
+				ses.queued = append([]proto.Command{c}, ses.queued...)
+				ses.actMu.Unlock()
+				ses.svc.bg.Go(func() {
+					if err := ses.svc.saveRegistry(); err != nil {
+						log.Printf("dund: registry: %v", err)
+					}
+				})
+			})
+		}
+		err := ses.writeOr(c, back)
+		ses.mu.Unlock()
+		if err != nil {
+			back()
+			log.Printf("dund: session %s: a queued command did not go: %v", ses.id, err)
+			return
 		}
 		sent = true
-	}
-	if sent {
-		if err := ses.svc.saveRegistry(); err != nil {
-			log.Printf("dund: registry: %v", err)
-		}
 	}
 }
 
