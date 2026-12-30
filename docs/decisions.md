@@ -14986,3 +14986,21 @@ its first real tag.
   release; no channel's newest is one.
 - This refines "Build once, promote (Carl 2026-12-29)": a final is no
   longer built again once its rc names a commit.
+
+## Watch and deadline: the switch is answered (2026-12-29)
+
+`plan-deadline` was fire-and-forget: a refused switch did nothing at the
+deadline and told no one.
+
+- **The engine answers** ok, or refused with the reason
+  (`proto.PlanDeadlineOK`, `PlanDeadlineRefused`), in the control's event.
+- **dund reads it on the session's log** (`deadlineSwitch`), the request
+  named by its rid. No timer: the answer, the engine's state event
+  (stopped, gave up, restarting: what the start and exit paths append) or
+  dund's close ends the wait. A failed send or start, or no engine after
+  the send (a plan owner's control queued for a slot), is no answer at
+  once. No change to the session's event loop.
+- **Refused or unanswered escalates**: the deadline's ask, the reason in
+  its why, the owner woken, whatever `on deadline` names. With `escalate`
+  too, the ask waits for the answer: after a switch it says so.
+

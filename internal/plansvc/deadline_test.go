@@ -2,6 +2,7 @@ package plansvc
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -26,18 +27,18 @@ func newDeadlineFix(t *testing.T, text string) *deadlineFix {
 		f.mu.Unlock()
 		return nil
 	}
-	f.l.H.Alternate = func(id, step, fb string) error {
+	f.l.H.Alternate = func(id, step, fb string, done func(error)) {
 		f.mu.Lock()
 		g, pre, _ := planfile.ParsePreamble(f.text)
 		if err := SwitchToFallback(step, fb)(g); err != nil {
 			f.mu.Unlock()
-			return err
+			done(err) // refused, as the engine answers
+			return
 		}
 		f.text = planfile.MarkdownWith(g, pre)
 		f.switches = append(f.switches, step+">"+fb)
 		f.mu.Unlock()
-		go f.l.Sync(id) // the plan event, as the engine's edit makes one
-		return nil
+		go func() { f.l.Sync(id); done(nil) }() // the plan event, then the engine's ok
 	}
 	return f
 }
@@ -274,4 +275,37 @@ account: green before the deadline
 	if g.entry("deadline-1") || len(g.asked()) != 0 || len(g.notices()) != 0 {
 		t.Errorf("a closed step's deadline ran: entry %v asks %v notices %v", g.entry("deadline-1"), g.asked(), g.notices())
 	}
+}
+
+// A switch the engine refuses escalates: the same ask, its why the reason,
+// whatever on deadline says; the owner is woken with it.
+func TestDeadline_RefusedSwitchEscalates(t *testing.T) {
+	f := newDeadlineFix(t, `# Plan: ship it
+
+## 1 [>] wait for the release build
+deadline: 2020-01-02 17:00 · on deadline: alternate · fallback: 2
+done when: it is green
+
+## 2 [!] build it by hand
+blocked by: step 1 · reason: the fallback of step 1
+done when: the build is up
+`)
+	f.l.H.Alternate = func(_, _, _ string, done func(error)) {
+		go done(errors.New("step 2, the fallback, is done"))
+	}
+	f.l.Load("p")
+	testwait.Until(t, "the escalation", 0, func() bool { return len(f.asked()) == 1 })
+	a := f.asked()[0]
+	if !a.Deadline || a.Step != "1" || !strings.Contains(a.Why, "was refused: step 2, the fallback, is done") || a.Recommend != DeadlineSwitchLabel("2") {
+		t.Errorf("the ask %+v", a)
+	}
+	testwait.Until(t, "the owner woken with the reason", 0, func() bool {
+		for _, n := range f.notices() {
+			if n.Event == "deadline switch" && n.Wake && strings.Contains(strings.Join(n.Body, "\n"), "refused") {
+				return true
+			}
+		}
+		return false
+	})
+	testwait.Until(t, "what ran kept", 0, func() bool { return strings.Contains(f.l.StepWatch("p", "1").Did, "refused; escalated") })
 }

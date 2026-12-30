@@ -28,6 +28,10 @@ internal/planfile/deadline.go, internal/plansvc/deadline.go, internal/dund/live.
   - `alternate`: dund sends the engine the control `plan-deadline`: the step is dropped (reason
     "deadline passed: switched to step F"), the fallback opened `[ ]`, and steps that needed the
     step need the fallback. The plan event runs the queue as any edit does. The owner is told.
+    The engine answers ok, or refused with the reason; dund reads the answer on the session's
+    log (no timer). Refused, or no answer (the send or its start failed, no engine runs after it,
+    its EngineState says stopped, gave up or restarting, dund closed), escalates: the
+    same ask, the reason in its why, and the owner woken.
   - both: the switch, then the ask, which says it was made.
 - **Status, no turn.** Each watch run writes its status line (the output's first non-empty
   line, 120 runes at most; a failed run "check failed: <why>") to its state.json. The history

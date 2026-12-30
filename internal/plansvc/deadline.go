@@ -148,6 +148,7 @@ func (l *Live) actDeadline(it *litem) trigger.Outcome {
 	to, _ := l.owner(it.plan, sp.Step)
 	nt := Notice{Plan: l.name(it.plan), Step: sp.Step, By: "dun", To: to}
 	var did []string
+	var post func() // after the state is kept: the switch, whose answer comes later
 	if warn {
 		nt.Event, nt.Wake = "deadline near", true
 		nt.Body = []string{
@@ -159,41 +160,29 @@ func (l *Live) actDeadline(it *litem) trigger.Outcome {
 	} else {
 		nt.Event = "deadline passed"
 		nt.Body = []string{fmt.Sprintf("the deadline was %s", Clock(due)), "status: " + status}
-		switched := false
+		fb := sp.Due.Fallback
 		if sp.Due.Do.Alternate {
-			fb := sp.Due.Fallback
-			switch {
-			case l.H.Alternate == nil:
+			if l.H.Alternate == nil {
 				nt.Wake = true
 				nt.Body = append(nt.Body, fmt.Sprintf("alternate: switch to step %s yourself: drop step %s, open step %s, and move what needed %s onto %s", fb, sp.Step, fb, sp.Step, fb))
 				did = append(did, "the owner switches to step "+fb)
-			default:
-				if err := l.H.Alternate(it.plan, sp.Step, fb); err != nil {
-					nt.Wake = true
-					nt.Body = append(nt.Body, fmt.Sprintf("alternate: the switch to step %s failed (%v): make it yourself", fb, err))
-					did = append(did, "the switch to step "+fb+" failed")
-				} else {
-					switched = true
-					nt.Body = append(nt.Body, fmt.Sprintf("alternate: dun dropped step %s and opened step %s, its fallback", sp.Step, fb))
-					did = append(did, "switched to step "+fb)
+			} else {
+				// The engine answers later: its answer escalates (switchDone).
+				nt.Body = append(nt.Body, fmt.Sprintf("alternate: dun asked your engine to drop step %s and open step %s, its fallback", sp.Step, fb))
+				did = append(did, "switching to step "+fb)
+				post = func() {
+					l.H.Alternate(it.plan, sp.Step, fb, l.switchDone(it.plan, sp.Step, fb, due, status, sp.Due.Do.Escalate))
 				}
 			}
 		}
-		if sp.Due.Do.Escalate {
-			ask := DeadlineAsk(it.plan, n, g.Get(sp.Due.Fallback), due, status, switched)
-			var err error
-			if l.H.Escalate == nil {
-				err = errors.New("this host keeps no ask of its own")
-			} else {
-				err = l.H.Escalate(it.plan, ask)
-			}
-			if err != nil {
-				nt.Wake = true
-				nt.Body = append(nt.Body, fmt.Sprintf("escalate: ask the person yourself (%v): %s", err, ask.Question))
-				did = append(did, "the owner asks you")
-			} else {
-				nt.Body = append(nt.Body, "escalate: dun asked the person: "+ask.Question)
+		if sp.Due.Do.Escalate && post == nil {
+			ok, line := l.escalate(it.plan, DeadlineAsk(it.plan, n, g.Get(fb), due, status, false))
+			nt.Wake = nt.Wake || !ok
+			nt.Body = append(nt.Body, line)
+			if ok {
 				did = append(did, "escalated")
+			} else {
+				did = append(did, "the owner asks you")
 			}
 		}
 		if sp.Due.Do.Tell {
@@ -219,7 +208,78 @@ func (l *Live) actDeadline(it *litem) trigger.Outcome {
 	l.keep(l.dir(it.plan), sp.Key, st, r, out)
 	l.tell(it.plan, nt)
 	l.rearm(it.plan, sp.Key)
+	if post != nil {
+		post()
+	}
 	return trigger.Ran
+}
+
+// escalate keeps ask for the person (H.Escalate): whether it was kept,
+// and the line the owner is told.
+func (l *Live) escalate(plan string, ask proto.StepAsk) (bool, string) {
+	err := errors.New("this host keeps no ask of its own")
+	if l.H.Escalate != nil {
+		err = l.H.Escalate(plan, ask)
+	}
+	if err != nil {
+		return false, fmt.Sprintf("escalate: ask the person yourself (%v): %s", err, ask.Question)
+	}
+	return true, "escalate: dun asked the person: " + ask.Question
+}
+
+// switchDone is the engine's answer to the switch of plan's step to its
+// fallback fb at deadline due (H.Alternate's done): made, it escalates
+// when on deadline says so, the ask saying the switch was made; refused
+// or unanswered (err), it escalates whatever on deadline says, the reason
+// in the ask's why, and wakes the owner. What ran is kept on the
+// deadline's state.
+func (l *Live) switchDone(plan, step, fb string, due time.Time, status string, escalate bool) func(error) {
+	return func(err error) {
+		g, _, ok := l.H.Plan(plan)
+		if !ok {
+			return
+		}
+		n := g.Get(step)
+		if n == nil {
+			return
+		}
+		to, _ := l.owner(plan, step)
+		nt := Notice{Plan: l.name(plan), Step: step, By: "dun", To: to, Event: "deadline switch"}
+		var did string
+		switch {
+		case err == nil:
+			did = "switched to step " + fb
+			nt.Body = []string{fmt.Sprintf("dun dropped step %s and opened step %s, its fallback", step, fb)}
+			if escalate {
+				kept, line := l.escalate(plan, DeadlineAsk(plan, n, g.Get(fb), due, status, true))
+				nt.Body, nt.Wake = append(nt.Body, line), !kept
+				did += "; escalated"
+			}
+		default:
+			did = "the switch to step " + fb + " was refused; escalated"
+			nt.Wake = true
+			nt.Body = []string{fmt.Sprintf("the switch to step %s was refused: %v", fb, err)}
+			ask := DeadlineAsk(plan, n, g.Get(fb), due, status, false)
+			ask.Why = fmt.Sprintf("The switch to step %s, its fallback, was refused: %v. ", fb, err) + ask.Why
+			kept, line := l.escalate(plan, ask)
+			if !kept {
+				did = "the switch to step " + fb + " was refused; the owner asks you"
+			}
+			nt.Body = append(nt.Body, line)
+		}
+		l.mu.Lock()
+		it := l.plans[plan]["deadline-"+step]
+		var st liveState
+		if it != nil {
+			it.st.Did = did
+			st = it.st
+		}
+		l.mu.Unlock()
+		if it != nil {
+			writeState(l.dir(plan), it.spec.Key, st)
+		}
+		l.tell(plan, nt)
+	}
 }
 
 // Clock is t as a deadline is shown: "Dec 30 17:00", local.
@@ -309,10 +369,16 @@ func (l *Live) DeadlineAnswer(ctx context.Context, plan string, a proto.StepAsk,
 			nt.Body = append(nt.Body, fmt.Sprintf("switch to step %s: drop step %s, open step %s, move what needed %s onto it", sp.Due.Fallback, a.Step, sp.Due.Fallback, a.Step))
 			break
 		}
-		if err := l.H.Alternate(plan, a.Step, sp.Due.Fallback); err != nil {
-			return "", fmt.Errorf("the switch to step %s: %w", sp.Due.Fallback, err)
+		// The engine answers later; a refusal asks the person again, with
+		// the reason (switchDone).
+		var due time.Time
+		if it := l.itemOf(plan, sp.Key); it != nil {
+			l.mu.Lock()
+			due = it.spec.Due.When(it.st.Since)
+			l.mu.Unlock()
 		}
-		nt.Body = append(nt.Body, fmt.Sprintf("dun dropped step %s and opened step %s", a.Step, sp.Due.Fallback))
+		defer l.H.Alternate(plan, a.Step, sp.Due.Fallback, l.switchDone(plan, a.Step, sp.Due.Fallback, due, l.watchStatus(plan, a.Step), false))
+		nt.Body = append(nt.Body, fmt.Sprintf("dun asked your engine to drop step %s and open step %s", a.Step, sp.Due.Fallback))
 	case choice == DeadlineMoreLabel() && sp != nil:
 		at := time.Now().Add(DeadlineMore).Format("2006-01-02 15:04")
 		if l.H.SetField == nil {

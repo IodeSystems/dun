@@ -98,11 +98,12 @@ nodes:
     status: changed
     group: "dund"
     title: "newLive: dund's host"
-    summary: "Escalate keeps dund's ask for the person (one per step); Alternate sends the control plan-deadline; deadlineAnswer applies the person's choice."
+    summary: "Escalate keeps dund's ask for the person (one per step); Alternate sends the control plan-deadline and reads the engine's ok or refusal on the session's log; deadlineAnswer applies the person's choice."
     source:
       - {file: internal/dund/live.go, symbol: newLive}
       - {file: internal/dund/live.go, symbol: deadlineEscalate}
       - {file: internal/dund/live.go, symbol: deadlineAnswer}
+      - {file: internal/dund/live.go, symbol: deadlineSwitch}
     artifacts:
       - {type: doc, target: "docs/sessions.md#watches-and-artifacts", title: "docs/sessions.md: A deadline",
          relevance: "dund's half", implies: "the gateway has no hook: the owner is woken to do it"}
@@ -135,7 +136,7 @@ nodes:
     status: added
     group: "The engine"
     title: "PlanDeadlineCmd: the control plan-deadline"
-    summary: "The engine makes the switch in its plan and settles it: the plan event runs the queue."
+    summary: "The engine makes the switch in its plan and settles it, and answers ok or refused with the reason: the plan event runs the queue."
     source:
       - {file: internal/harness/livefield.go, symbol: PlanDeadlineCmd}
       - {file: cmd/dun/servers.go, text: "h.PlanDeadlineCmd(action)"}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/planfile"
+	"github.com/iodesystems/dun/proto"
 )
 
 // The control plan-field makes the person's edit of an inline command: a
@@ -53,7 +54,7 @@ func TestPlanDeadline_SwitchesToTheFallback(t *testing.T) {
 	if out := h.PlanFieldCmd(`{"key":"deadline-1","field":"deadline","value":"2099-01-03 09:00"}`); !strings.HasPrefix(out, "plan-field: deadline-1's deadline") {
 		t.Fatalf("%q", out)
 	}
-	if out := h.PlanDeadlineCmd(`{"step":"1","fallback":"3"}`); !strings.Contains(out, "step 3 opened") {
+	if out := h.PlanDeadlineCmd(`{"step":"1","fallback":"3"}`); !strings.HasPrefix(out, proto.PlanDeadlineOK) || !strings.Contains(out, "step 3 opened") {
 		t.Fatalf("%q", out)
 	}
 	g := h.currentPlan()
@@ -66,7 +67,7 @@ func TestPlanDeadline_SwitchesToTheFallback(t *testing.T) {
 	if n := g.Get("2"); len(n.Needs) != 1 || n.Needs[0] != "3" {
 		t.Errorf("step 2 needs %v", n.Needs)
 	}
-	if out := h.PlanDeadlineCmd(`{"step":"1","fallback":"3"}`); !strings.Contains(out, "closed already") {
+	if out := h.PlanDeadlineCmd(`{"step":"1","fallback":"3"}`); !strings.HasPrefix(out, proto.PlanDeadlineRefused) || !strings.Contains(out, "closed already") {
 		t.Errorf("a closed step switched again: %q", out)
 	}
 }

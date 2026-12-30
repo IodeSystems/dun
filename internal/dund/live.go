@@ -2,7 +2,10 @@ package dund
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -73,14 +76,8 @@ func (s *Service) newLive() *plansvc.Live {
 			}
 			return false, ses.send(proto.NewCommand("", &proto.ControlCmd{ID: "plan-field", Action: string(b)}))
 		},
-		Escalate: s.deadlineEscalate,
-		Alternate: func(id, step, fallback string) error {
-			b, err := json.Marshal(proto.PlanDeadlineCtl{Step: step, Fallback: fallback})
-			if err != nil {
-				return err
-			}
-			return planHost{s}.WriteCommands(id, proto.NewCommand("", &proto.ControlCmd{ID: "plan-deadline", Action: string(b)}))
-		},
+		Escalate:  s.deadlineEscalate,
+		Alternate: s.deadlineSwitch,
 	})
 }
 
@@ -101,6 +98,97 @@ func (s *Service) deadlineEscalate(id string, a proto.StepAsk) error {
 	s.asks.AskPerson(ses.owner, a)
 	s.modelNow(ses.owner) // the ask, in the model as it is kept (model.go)
 	return nil
+}
+
+// deadlineSwitch sends session id's engine the control plan-deadline and
+// calls done with its answer, read from the session's log: nil when the
+// engine made the switch; else the reason it refused, or that it did not
+// answer. No answer is: the send failed (its start failed), no engine runs
+// after the send (a plan owner's control queued for a slot), the engine's
+// state event says it stopped, gave up or is restarting (the start and
+// exit paths' EngineState, which a control written to it does not
+// outlive), the log dropped this reader, or dund closed. No timer: an
+// event ends the wait (plansvc switchDone escalates).
+func (s *Service) deadlineSwitch(id, step, fallback string, done func(error)) {
+	ses := s.byID(id)
+	if ses == nil {
+		done(fmt.Errorf("session %s is gone", id))
+		return
+	}
+	rb := make([]byte, 8)
+	_, _ = rand.Read(rb)
+	rid := hex.EncodeToString(rb)
+	b, err := json.Marshal(proto.PlanDeadlineCtl{Step: step, Fallback: fallback, RID: rid})
+	if err != nil {
+		done(err)
+		return
+	}
+	_, sub, err := ses.log.Subscribe(ses.log.Last(), subBuffer)
+	if err != nil {
+		done(fmt.Errorf("its engine's answer cannot be read: %w", err))
+		return
+	}
+	if err := (planHost{s}).WriteCommands(id, proto.NewCommand("", &proto.ControlCmd{ID: "plan-deadline", Action: string(b)})); err != nil {
+		sub.Close()
+		done(fmt.Errorf("its engine did not take the switch: %w", err))
+		return
+	}
+	ses.mu.Lock()
+	running := ses.eng != nil
+	ses.mu.Unlock()
+	if !running {
+		sub.Close()
+		done(errors.New("no engine runs for it to answer (its control waits for a running slot)"))
+		return
+	}
+	s.bg.Go(func() {
+		defer sub.Close()
+		done(awaitSwitch(sub.C(), rid, s.done))
+	})
+}
+
+// awaitSwitch is the engine's answer to plan-deadline request rid on its
+// log's events: nil ok, else why not.
+func awaitSwitch(evs <-chan proto.Event, rid string, closing <-chan struct{}) error {
+	for {
+		select {
+		case ev, ok := <-evs:
+			if !ok {
+				return errors.New("its engine's answer was not read (the log dropped dund's reader)")
+			}
+			if st, ok := ev.Payload.(*proto.EngineState); ok {
+				switch st.State {
+				case "stopped", "gave_up", "restarting":
+					return fmt.Errorf("its engine %s before it answered%s", strings.ReplaceAll(st.State, "_", " "), reasonOf(st.Reason))
+				}
+				continue
+			}
+			ce, isCtl := ev.Payload.(*proto.ControlEvent)
+			if !isCtl || ce.ID != "plan-deadline" {
+				continue
+			}
+			var c proto.PlanDeadlineCtl
+			if json.Unmarshal([]byte(ce.Action), &c) != nil || c.RID != rid {
+				continue
+			}
+			if why, refused := strings.CutPrefix(ce.Message, proto.PlanDeadlineRefused); refused {
+				return errors.New(why)
+			}
+			if strings.HasPrefix(ce.Message, proto.PlanDeadlineOK) {
+				return nil
+			}
+			return fmt.Errorf("its engine answered %q", ce.Message) // an engine from before the answer
+		case <-closing:
+			return errors.New("dund closed before its engine answered")
+		}
+	}
+}
+
+func reasonOf(r string) string {
+	if r == "" {
+		return ""
+	}
+	return ": " + r
 }
 
 // deadlineAnswer is the person's answer to a deadline ask: plansvc's to

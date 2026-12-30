@@ -2425,7 +2425,12 @@ writes its file.
   (`StepAsk.Deadline`, as a budget ask is): open while its step is, its
   answer dund's to apply (the switch, or the deadline moved by
   `plan-field`) and told to the owner. `alternate` is the control
-  `plan-deadline` to the engine (`plansvc.SwitchToFallback`). On the
+  `plan-deadline` to the engine (`plansvc.SwitchToFallback`); the engine
+  answers ok or refused with the reason, and dund reads it on the
+  session's log, the request named by its rid. Refused or unanswered (the
+  send or its start failed; no engine runs after the send; its
+  EngineState says stopped, gave up or restarting; dund closed) escalates with the reason in the
+  ask's why, whatever `on deadline` says. On the
   gateway neither hook is set: the owner is woken to do it.
 - **An artifact** (`artifact: <file>`) is a file in the session
   directory. **Scripted** with `render: <command>`: the host reruns the

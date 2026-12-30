@@ -83,9 +83,11 @@ type LiveHost struct {
 	// Escalate keeps a deadline's ask for the person (DeadlineAsk; the
 	// existing ask card). Nil: the owner is woken to ask (deadline.go).
 	Escalate func(id string, a proto.StepAsk) error
-	// Alternate switches plan id's step to its fallback (SwitchToFallback,
-	// made by the plan's writer). Nil: the owner is woken to switch.
-	Alternate func(id, step, fallback string) error
+	// Alternate asks the plan's writer to switch plan id's step to its
+	// fallback (SwitchToFallback), and calls done with its answer: nil
+	// made, else why it was refused or not answered. done may run later,
+	// on another goroutine. Nil: the owner is woken to switch.
+	Alternate func(id, step, fallback string, done func(error))
 	// Timeout bounds a run (0: DefaultLiveTimeout); Output caps the output
 	// kept (0: DefaultLiveOutput); Keep is how many runs are kept (0:
 	// DefaultLiveKeep).

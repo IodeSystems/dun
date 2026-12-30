@@ -62,8 +62,18 @@ type PlanFieldCtl struct {
 // session's engine when a step's deadline passes with on deadline:
 // alternate, or the person chose its fallback (plansvc.SwitchToFallback):
 // the step drops, its fallback opens, and the steps that needed the step
-// need the fallback.
+// need the fallback. The engine answers with the control's event, its
+// Action this one (RID names the request) and its Message
+// PlanDeadlineOK or PlanDeadlineRefused and the reason.
 type PlanDeadlineCtl struct {
 	Step     string `json:"step"`
 	Fallback string `json:"fallback"`
+	RID      string `json:"rid,omitempty"`
 }
+
+// The engine's answers to plan-deadline: the switch made, or refused (the
+// reason follows).
+const (
+	PlanDeadlineOK      = "plan-deadline: ok: "
+	PlanDeadlineRefused = "plan-deadline: refused: "
+)

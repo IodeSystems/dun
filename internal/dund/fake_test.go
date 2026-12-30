@@ -483,6 +483,9 @@ func (e *fakeEngine) run(id string) {
 				ans, _ := json.Marshal(r)
 				e.emit(enc, &proto.ControlEvent{ID: "stop-all", Action: p.Action, Message: string(ans)})
 			}
+			if p.ID == "plan-deadline" { // the switch, refused as cmd/dun answers a refused edit (harness PlanDeadlineCmd)
+				e.emit(enc, &proto.ControlEvent{ID: "plan-deadline", Action: p.Action, Message: proto.PlanDeadlineRefused + "step 2, the fallback, is done"})
+			}
 			if p.ID == "subject-edit" { // a discussion's change, made on this plan (cmd/dun subjectEditCmd)
 				var r proto.SubjectReq
 				_ = json.Unmarshal([]byte(p.Action), &r)
