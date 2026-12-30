@@ -157,9 +157,6 @@ func (s *Service) planHeld(ses *session, on bool) {
 		if on && !pull && again { // Remove after v0.27.x: an engine with no CapPull
 			s.bg.Go(ses.flushQueued) // what waited for its pull is pushed
 		}
-		if pull && !on && again {
-			s.bg.Go(func() { s.pullOffer(ses) }) // outside the queue: what waits starts it again
-		}
 		return
 	}
 	if on && pull {

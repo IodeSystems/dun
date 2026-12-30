@@ -2276,10 +2276,14 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   the person's own, past the cap and a pause. The engine's turn waits on
   the question, so dund's next-due asks for it (a Mid Next). The call's
   result commits it; an answer to no open question commits by a mark
-  line, and the session's log says it was not used. An engine whose stop
-  line is out is handed nothing: the next engine asks the question again
-  and reads the answer. An engine with CapPull alone is pushed the answer,
-  as before.
+  line, and the session's log says it was not used ("already answered"
+  for one that engine closed). An engine whose stop line is out is handed
+  nothing: when it ends, what waits starts the next engine (a root now,
+  an owner by the queue), which asks the question again and reads the
+  answer. A stop that gives up on an engine still running says once in
+  the log that the person's message waits until it ends. An engine with
+  CapPull alone is pushed the answer, as before; one whose write fails
+  goes back to the queue.
 - **On pull, a notice is an item when it is posted.** A quiet one (a
   quiet ServiceNotice, a peer message with no wake) starts no engine and
   makes no owner owed a slot. An engine in its Next (not Mid) is handed it

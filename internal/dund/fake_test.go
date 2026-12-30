@@ -274,6 +274,9 @@ type fakeEngine struct {
 	// committed into its spawner's ledger for the session (the record),
 	// Last the newest. Input loop only, but for pmu's.
 	canPull, pull bool
+	// noItems: its Ready listed CapPull alone (v0.26's): an answer as an
+	// item is one it never commits (its turn would stall on it).
+	noItems bool
 	// replaying: its first turn asks the last engine's question again
 	// (replayAsk), and waits for the answer: with pull on it asks for it
 	// (a Mid Next), as cmd/dun's replay asks for its slot. pmu.
@@ -374,6 +377,9 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow 
 			e.work(true)
 		}
 	}
+	if _, ok := c.Payload.(*proto.Answer); ok && c.WorkItem != "" && e.noItems {
+		e.sp.record("answer item to a pull-only engine " + id)
+	}
 	if c.WorkItem != "" {
 		if f, ok := e.sp.onItem.Load().(func(string)); ok {
 			f(id)
@@ -458,6 +464,7 @@ func (e *fakeEngine) run(id string) {
 	}
 	if e.canPull {
 		caps = append(caps, e.sp.pullCaps()...)
+		e.noItems = !proto.HasCap(caps, proto.CapAnswerItems)
 	}
 	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, Caps: caps})
 	if e.gate != nil {

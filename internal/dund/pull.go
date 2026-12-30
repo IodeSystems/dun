@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/iodesystems/dun/proto"
@@ -90,7 +91,8 @@ func (s *session) answerItems() bool {
 // rawAnswers takes the answers at the head of s's queue that its engine
 // cannot take as items (no CapAnswerItems: an engine started after the
 // item was made), to be pushed as commands, as before (actMu held). An
-// answer item handed to it would never be committed.
+// answer item handed to it would never be committed. Each keeps its work
+// id: one whose write fails goes back (pushRaw).
 func (s *session) rawAnswers() []proto.Command {
 	if proto.HasCap(s.engCaps, proto.CapAnswerItems) {
 		return nil
@@ -100,12 +102,62 @@ func (s *session) rawAnswers() []proto.Command {
 		if _, ok := s.queued[0].Payload.(*proto.Answer); !ok {
 			break
 		}
-		c := s.queued[0]
-		c.WorkItem = ""
-		out = append(out, c)
+		out = append(out, s.queued[0])
 		s.queued = slices.Clone(s.queued[1:])
 	}
 	return out
+}
+
+// pushRaw writes rawAnswers' answers as commands, in order (mu held).
+// One the writer refuses, now or later (writeOr's failed), goes back to
+// the head of the queue for the next engine, behind those of raw put back
+// before it, so they stay in order. ok is false on a refusal now: nothing
+// after it is written (it would go before the ones put back).
+func (s *session) pushRaw(raw []proto.Command) (ok bool) {
+	back := 0               // how many of raw are back at the head; under actMu
+	for i, r := range raw { // Remove after v0.27.x: an engine with CapPull alone
+		c := r
+		c.WorkItem = ""
+		var once sync.Once
+		putBack := func() {
+			once.Do(func() {
+				s.actMu.Lock()
+				s.queued = slices.Insert(slices.Clone(s.queued), back, r)
+				back++
+				s.actMu.Unlock()
+			})
+		}
+		if err := s.writeOr(c, putBack); err != nil {
+			log.Printf("dund: session %s: an answer did not go, saved for the next engine: %v", s.id, err)
+			for _, r := range raw[i+1:] {
+				s.actMu.Lock()
+				s.queued = slices.Insert(slices.Clone(s.queued), back, r)
+				back++
+				s.actMu.Unlock()
+			}
+			return false
+		}
+	}
+	return true
+}
+
+// startOwed starts ses's engine when work waits that may go and needs a
+// turn (owedNow, a waking item): a root, or the person's own item, now;
+// an owner by the queue's wait (never past the cap); a pause stops all
+// but the person's. The one start for what waits with no engine: a send
+// (pullOffer), an engine's end after a stop (exited).
+func (s *Service) startOwed(ses *session) {
+	ses.actMu.Lock()
+	inQ, owed, person := ses.inQueue(), ses.owedNow() && ses.queuedWakes(), ses.personHead()
+	ses.actMu.Unlock()
+	switch {
+	case !owed:
+	case inQ && !person:
+		s.plans.Wait(ses.id)
+		s.plans.Poke()
+	default:
+		s.bg.Go(func() { _ = ses.ensureRunning() })
+	}
 }
 
 // startToRead starts ses's engine for dund's own quiet note after a
@@ -184,6 +236,9 @@ func (s *Service) pullPersonGate(ses *session, c proto.Command) error {
 		}
 		return err
 	}
+	ses.mu.Lock()
+	ses.sayStuck() // its engine's stop gave up: the person sees why nothing reads it
+	ses.mu.Unlock()
 	s.pullOffer(ses)
 	return nil
 }
@@ -228,18 +283,7 @@ func (s *Service) pullGate(ses *session, c proto.Command) error {
 // waits for a slot).
 func (s *Service) pullOffer(ses *session) {
 	if !ses.loaded() {
-		ses.actMu.Lock()
-		// May go (owedNow) and needs a turn: a quiet notice alone starts nothing.
-		inQ, owed, person := ses.inQueue(), ses.owedNow() && ses.queuedWakes(), ses.personHead()
-		ses.actMu.Unlock()
-		switch {
-		case !owed:
-		case inQ && !person:
-			s.plans.Wait(ses.id)
-			s.plans.Poke()
-		default:
-			s.bg.Go(func() { _ = ses.ensureRunning() })
-		}
+		s.startOwed(ses)
 		return
 	}
 	ses.mu.Lock()
@@ -349,11 +393,7 @@ func (s *Service) answerNext(ses *session) {
 	}
 	ses.actMu.Unlock()
 	defer ses.mu.Unlock()
-	for _, r := range raw { // Remove after v0.27.x: an engine with CapPull alone
-		if err := ses.write(r); err != nil {
-			log.Printf("dund: session %s: an answer did not go: %v", ses.id, err)
-		}
-	}
+	wrote := ses.pushRaw(raw)
 	if len(raw) > 0 {
 		s.bg.Go(func() {
 			if err := s.saveRegistry(); err != nil {
@@ -361,7 +401,7 @@ func (s *Service) answerNext(ses *session) {
 			}
 		})
 	}
-	if c != nil {
+	if c != nil && wrote {
 		if err := ses.write(*c); err != nil {
 			log.Printf("dund: session %s: the answer to its next did not go: %v", ses.id, err)
 		}

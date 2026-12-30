@@ -150,17 +150,29 @@ more. Graph: docs/graphs/work-queue.yaml.
 - **The ledger records answers** (built: increment 3). The person's
   answer is an item (a `p` work id, as their message) for an engine that
   says CapAnswerItems; one with CapPull alone (v0.26) is pushed it as
-  before, and an answer item at the head for it is pushed raw and dropped
-  (rawAnswers). The engine (inputStream.answerItem) takes one for the
-  question open now, or for the one its next turn asks again (a replay,
-  the same ask id): the result of that call carries the id, and its
-  record line commits it (a form, no call: committed when read). One for
-  a question this engine's stop suspended is left uncommitted, for the
-  next engine. Any other finds no open question: a mark line commits it,
-  and the log says "Your answer was not used: the question was no longer
-  open." dund hands nothing to an engine whose stop line is out
-  (stopping), and sends it no next-due: the item waits for the next
-  engine. A tell is no item: AgentCmd tell is gone (above).
+  before: an answer item at the head for it is pushed raw on its next
+  Next (rawAnswers, pushRaw), and leaves the queue only once written; a
+  write that fails, at once or late, puts it back at the head in order.
+  v0.26 sends a Next while its replay waits on a question (an OwnWake
+  Next for its slot first; a Mid one on next-due), so the push path
+  needs no raw answers. The engine (inputStream.answerItem) takes one
+  for the question it names among those open now (openAsks, by ask id;
+  no id: the only one open), or for the one its next turn asks again (a
+  replay, the same ask id): the result of that call carries the id, and
+  its record line commits it (a form, no call: committed when read). One
+  for a question this engine's stop suspended is left uncommitted, for
+  the next engine. Any other commits by a mark line, and the log says
+  why: "Your answer was not used: the question was already answered."
+  for one this engine closed (answered, timed out, ended; the last 64),
+  else "...the question was no longer open." dund hands nothing to an
+  engine whose stop line is out (stopping), and sends it no next-due:
+  the item waits for the next engine. When that engine ends, what waits
+  starts the next (exited calls startOwed, the start pullOffer uses: a
+  root now, an owner by the queue, nothing past a pause but the
+  person's). A stop that gives up on an engine that did not exit after
+  its kill marks it stuck: the session's log says once, at the stop or
+  at the first send after, "The engine did not stop; your message waits
+  until it ends." A tell is no item: AgentCmd tell is gone (above).
 - **heldAnswers goes, and so do the stop refusal and the writer's
   undo for a must-deliver kind.** A send during a stop is kept, and the
   next engine pulls it.

@@ -84,6 +84,10 @@ type session struct {
 	dropFor  chan struct{}
 	running  bool
 	stopping bool // a stop was asked for; do not restart
+	// stuck: the stop gave up on an engine that did not exit after its
+	// kill (stop); stuckSaid: the person was told their message waits
+	// (sayStuck), once a stop. Both reset at the next start. Under mu.
+	stuck, stuckSaid bool
 	// personStopped: the person's Stop (`dun session <id> stop`,
 	// StopEngine) stopped its engine; the next start clears it. dunctl q
 	// says "stopped" for it and for Stop all's mark, "done" or "idle" for
@@ -1052,6 +1056,11 @@ func (s *session) exited(eng Engine, err error) {
 	if s.stopping || s.svc.isClosing() {
 		s.log.Append(proto.NewEvent(&proto.EngineState{State: "stopped"}))
 		s.svc.planHeld(s, false)
+		if !s.svc.isClosing() {
+			// What was sent during the stop (an item: the person's answer
+			// or message, a notice) starts the next engine (startOwed).
+			s.svc.bg.Go(func() { s.svc.startOwed(s) }) // off mu: it may start the engine
+		}
 		return
 	}
 	if time.Since(s.restartStart) > restartWindow {
@@ -1189,6 +1198,7 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner, seen *cfgSeen) {
 	s.actMu.Unlock()
 	nextOn := s.setPull(eng)
 	s.running, s.stopping, s.gaveUp, s.personStopped = true, false, false, false
+	s.stuck, s.stuckSaid = false, false
 	s.svc.planHeld(s, true) // a plan owner's engine holds a running slot
 	if nextOn {
 		s.pullOn()
@@ -1490,6 +1500,26 @@ func (s *session) writeOr(c proto.Command, failed func()) error {
 	return nil
 }
 
+// stuckText is the session's line for work that waits on an engine its
+// stop could not end (sayStuck).
+const stuckText = "The engine did not stop; your message waits until it ends."
+
+// sayStuck tells the person, once a stop, that what waits for the next
+// engine waits on a stuck one (mu held): its end starts the next.
+func (s *session) sayStuck() {
+	if !s.stuck || s.stuckSaid {
+		return
+	}
+	s.actMu.Lock()
+	waiting := s.queuedWakes()
+	s.actMu.Unlock()
+	if !waiting {
+		return
+	}
+	s.stuckSaid = true
+	s.log.Append(proto.NewEvent(&proto.Notification{Kind: "service", Text: stuckText}))
+}
+
 // stop asks the engine to end and waits for it, killing it after a grace
 // period. The session stays registered; the next command starts it again.
 // It returns once the session's reader (readEvents) has ended, or, the
@@ -1542,6 +1572,12 @@ func (s *session) stop() {
 				}
 				if !s.svc.isClosing() {
 					log.Printf("dund: session %s: engine %d did not exit after kill; going on, its end comes when it exits", s.id, pid)
+					s.mu.Lock()
+					if s.eng == eng {
+						s.stuck = true
+						s.sayStuck()
+					}
+					s.mu.Unlock()
 					return
 				}
 				log.Printf("dund: session %s: engine %d did not exit after kill; going on, its reader is told to drop writes", s.id, pid)

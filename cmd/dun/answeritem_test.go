@@ -83,3 +83,48 @@ func TestPull_AnAnswerItemToNoQuestionIsCommittedAndSaid(t *testing.T) {
 		t.Fatalf("model calls %d, ledger %v: want none, [p2]", calls, ids)
 	}
 }
+
+// A second answer to a question already answered commits by a mark line,
+// and the log says it was already answered.
+func TestPull_AnAnswerItemToAnAnsweredQuestionIsSaid(t *testing.T) {
+	home := t.TempDir()
+	g := newPullRig(t, home, &askRunner{})
+	g.next("the first Next", anyNext)
+	g.item("w1", &proto.User{Content: "ask me"})
+	ask := g.waitFor("the question", isType("ask"))
+	id := ask["ask_id"].(string)
+	g.item("p1", &proto.Answer{Value: "SQLite", AskID: id})
+	g.waitFor("its turn's end", isType("done"))
+	g.next("the Next naming p1", func(n map[string]any) bool { return n["last"] == "p1" })
+	g.item("p2", &proto.Answer{Value: "Postgres", AskID: id})
+	g.waitFor("the log's line", func(ev map[string]any) bool {
+		return ev["type"] == "notification" && ev["text"] == answerClosed
+	})
+	g.next("the Next naming p2", func(n map[string]any) bool { return n["last"] == "p2" })
+}
+
+// Two questions open at once (a command's form beside the turn's
+// question): each answer finds its own, and closing one leaves the other.
+func TestOpenAsks_TwoOpenEachFindsItsAnswer(t *testing.T) {
+	in := &inputStream{}
+	doneA := in.opened("a", "call_a")
+	doneB := in.opened("b", "")
+	in.mu.Lock()
+	callA, okA := in.openFor(proto.Answer{AskID: "a"})
+	_, okB := in.openFor(proto.Answer{AskID: "b"})
+	_, okNone := in.openFor(proto.Answer{}) // no id, two open: neither's
+	in.mu.Unlock()
+	if !okA || callA != "call_a" || !okB || okNone {
+		t.Fatalf("a %v %q, b %v, no id %v", okA, callA, okB, okNone)
+	}
+	doneB()
+	in.mu.Lock()
+	callA, okA = in.openFor(proto.Answer{AskID: "a"})
+	_, okB = in.openFor(proto.Answer{AskID: "b"})
+	closedB := in.wasClosed("b")
+	in.mu.Unlock()
+	if !okA || callA != "call_a" || okB || !closedB {
+		t.Fatalf("after b closed: a %v %q, b open %v, b closed %v", okA, callA, okB, closedB)
+	}
+	doneA()
+}

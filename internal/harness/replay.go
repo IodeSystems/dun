@@ -223,9 +223,6 @@ func unanswered(entries []agent.Entry, id string) bool {
 	return called
 }
 
-// PendingReplay is the question a replay would ask again: the sidecar's,
-// when its call is in the conversation with no result. A record that is
-// not (answered, or a /clear since) is removed.
 // SuspendedAsk reports whether question askID ("" any) is open in a call
 // this engine's stop suspended (ErrSuspended): the next engine asks it
 // again, and an answer to it is that one's.
@@ -237,6 +234,9 @@ func (h *Harness) SuspendedAsk(askID string) bool {
 	return p != nil && (askID == "" || p.AskID == askID) && h.store.isSuspended(p.CallID)
 }
 
+// PendingReplay is the question a replay would ask again: the sidecar's,
+// when its call is in the conversation with no result. A record that is
+// not (answered, or a /clear since) is removed.
 func (h *Harness) PendingReplay() *PendingAsk {
 	if h.cfg.SessionFile == "" || h.cfg.Ask == nil {
 		return nil

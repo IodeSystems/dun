@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -101,41 +102,72 @@ type inputStream struct {
 	// "" none): a message the person sends meanwhile is its answer
 	// (replyAsk), not a message queued behind it.
 	replyTo string
-	// openAsk is the question engineAsk waits on now, any kind (its ask
-	// id and the call whose result is its answer; on: one is open): an
-	// answer item (dund's, CapAnswerItems) is this question's or none's
-	// (answerItem). Guarded by mu.
-	openAsk struct {
-		on       bool
-		id, call string
-	}
+	// openAsks maps each question engineAsk waits on now, any kind, by
+	// its ask id, to the call whose result is its answer ("" a form's:
+	// none). An answer item (dund's, CapAnswerItems) is the question's it
+	// names, or none's (answerItem). closedAsks: the last closedMax ids
+	// closed (answered, timed out, ended), oldest first: a later answer to
+	// one is told so. Guarded by mu.
+	openAsks   map[string]string
+	closedAsks []string
 }
 
-// opened marks question id, of call (""  none: a form), open until done.
+// closedMax bounds closedAsks: older answers get answerNotOpen.
+const closedMax = 64
+
+// opened marks question id, of call ("" none: a form), open until done.
+// engineAsk opens one at a time (its askMu); by id, a second open beside
+// it would not drop the first.
 func (s *inputStream) opened(id, call string) (done func()) {
 	s.mu.Lock()
-	s.openAsk.on, s.openAsk.id, s.openAsk.call = true, id, call
+	if s.openAsks == nil {
+		s.openAsks = map[string]string{}
+	}
+	s.openAsks[id] = call
 	s.mu.Unlock()
 	return func() {
 		s.mu.Lock()
-		if s.openAsk.id == id {
-			s.openAsk.on, s.openAsk.id, s.openAsk.call = false, "", ""
+		delete(s.openAsks, id)
+		s.closedAsks = append(s.closedAsks, id)
+		if len(s.closedAsks) > closedMax {
+			s.closedAsks = s.closedAsks[len(s.closedAsks)-closedMax:]
 		}
 		s.mu.Unlock()
 	}
 }
 
+// openFor is the open question answer a is for (mu held): the one it
+// names, or with no id (an older client) the only one open.
+func (s *inputStream) openFor(a proto.Answer) (call string, ok bool) {
+	if a.AskID != "" {
+		call, ok = s.openAsks[a.AskID]
+		return call, ok
+	}
+	if len(s.openAsks) != 1 {
+		return "", false
+	}
+	for _, c := range s.openAsks {
+		return c, true
+	}
+	return "", false
+}
+
+// wasClosed reports whether question id closed on this engine (mu held).
+func (s *inputStream) wasClosed(id string) bool {
+	return id != "" && slices.Contains(s.closedAsks, id)
+}
+
 // answerItem is an answer that is dund's work item (pull, CapAnswerItems;
 // docs/notes/work-queue-pull.md "Sent means kept"). One for the question
-// open now, or for the one the next turn asks again (a replay, the same
-// ask id), is that question's: the result of its call carries the item,
+// open now (by its ask id), or for the one the next turn asks again (a
+// replay, the same ask id), is that question's: the result of its call carries the item,
 // so the record line of the result commits it (a form's, no call, commits
 // when it is read). Any other answer finds no open question: a mark line
 // commits it, and the session's log says so (the person sees it).
 func (s *inputStream) answerItem(a proto.Answer, item string) {
 	h, emit := enginePull.harness()
 	s.mu.Lock()
-	open, call := s.openAsk.on && (a.AskID == "" || a.AskID == s.openAsk.id), s.openAsk.call
+	call, open := s.openFor(a)
 	if !open && h != nil {
 		if rp := h.PendingReplay(); rp != nil && (a.AskID == "" || a.AskID == rp.AskID) {
 			open, call = true, rp.CallID
@@ -149,6 +181,7 @@ func (s *inputStream) answerItem(a proto.Answer, item string) {
 		s.mu.Unlock()
 		return
 	}
+	closed := !open && s.wasClosed(a.AskID)
 	if open && h != nil {
 		if call != "" {
 			h.CarryOnCall(call, item) // before the answer goes: its result is written after
@@ -159,7 +192,11 @@ func (s *inputStream) answerItem(a proto.Answer, item string) {
 	s.mu.Unlock()
 	if !open {
 		if emit != nil {
-			emit(&proto.Notification{Kind: "service", Text: answerNotOpen})
+			text := answerNotOpen
+			if closed {
+				text = answerClosed
+			}
+			emit(&proto.Notification{Kind: "service", Text: text})
 		}
 		if h != nil {
 			h.CommitItems(item)
@@ -172,6 +209,10 @@ func (s *inputStream) answerItem(a proto.Answer, item string) {
 // answerNotOpen is the log's line for an answer that found no open
 // question (answerItem).
 const answerNotOpen = "Your answer was not used: the question was no longer open."
+
+// answerClosed is the log's line for an answer to a question this engine
+// closed already: answered, timed out or ended (answerItem).
+const answerClosed = "Your answer was not used: the question was already answered."
 
 // answerByChat is the By of an answer replyAsk made from a message: the
 // person replied in the chat. Made here only: dund sets an answer's By
