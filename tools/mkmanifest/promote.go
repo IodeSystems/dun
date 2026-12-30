@@ -5,7 +5,7 @@ package main
 // No build: the final ships the rc's bytes.
 //
 //	mkmanifest -promote RCDIR -rc vX.Y.Z-rc.N -keys release/minisign.pub \
-//	  -version vX.Y.Z -commit SHA -url https://…/releases/download/vX.Y.Z \
+//	  -version vX.Y.Z -commit SHA -url <the final's release folder URL> \
 //	  -o dist/dun-manifest.json
 //
 // RCDIR holds the rc release's dun-manifest.json, its .minisig and its
