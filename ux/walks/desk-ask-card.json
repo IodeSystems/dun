@@ -8,7 +8,7 @@
     "390x844",
     "1440x900"
   ],
-  "about": "The ask as a card in the chat that asked (docs/asks.md \"Where an ask renders\", docs/graphs/ask-card.yaml): the condensed card (a), the title bar's jump to it (c), the Full Ask View beside the chat (b), folded and shown, one question asked there, the answer sent. Steps for d-f come with them.",
+  "about": "The ask as a card in the chat that asked (docs/asks.md \"Where an ask renders\", docs/graphs/ask-card.yaml): the condensed card (a), the title bar's jump to it (c), the Full Ask View beside the chat (b), folded and shown, one question asked there, the answer sent, the card one quiet line after it; then a second question, opened from its row under Needs you, which goes to its card in the chat (e).",
   "steps": [
     {
       "id": "the-desk",
@@ -257,6 +257,118 @@
           "wait_for": "step 1: you chose \"Keep it as it is\"",
           "timeout_ms": 30000,
           "say": "the question says what I sent"
+        }
+      ]
+    },
+    {
+      "id": "one-quiet-line",
+      "promise": "Once answered, the question in the chat is one quiet line that says what I picked, and the assistant goes on.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Get greet ready for Friday's release ›"
+          },
+          "if": "phone",
+          "say": "tapped back to the chat"
+        },
+        {
+          "wait_for": "· you chose \"Keep it as it is\"",
+          "timeout_ms": 30000,
+          "say": "the question's line in the chat says what I picked"
+        },
+        {
+          "wait_for": "greet is ready for Friday's release",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "a-second-question",
+      "promise": "When I ask for more and the assistant needs another decision, its question shows in the chat, under the one I answered.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Should the README say it?"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "Asked you: Should the README say what greet prints?",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "the-row-goes-to-it",
+      "promise": "Its row's Answer under Needs you opens the question whole and takes the chat to it.",
+      "actions": [
+        {
+          "scroll": "Get greet ready for Friday's release",
+          "if": "desktop",
+          "say": "scrolled the chat up to my first message"
+        },
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Answer",
+            "exact": true,
+            "in": "Needs you"
+          },
+          "say": "tapped Answer on the greet row under Needs you"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Fold"
+          },
+          "timeout_ms": 30000
+        },
+        {
+          "wait_for": "Asked you: Should the README say what greet prints?",
+          "if": "desktop"
+        }
+      ]
+    },
+    {
+      "id": "its-card-in-the-chat",
+      "if": "phone",
+      "promise": "Back in the chat, its question is where it was asked, ready to answer.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Get greet ready for Friday's release ›"
+          },
+          "if": "phone",
+          "say": "tapped back to the chat"
+        },
+        {
+          "wait_for": "Asked you: Should the README say what greet prints?"
         }
       ]
     }

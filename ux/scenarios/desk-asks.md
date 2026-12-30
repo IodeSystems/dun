@@ -33,3 +33,5 @@ for you, and anything it is unsure of is your decision, not its.
 You will know it worked when the assistant has asked you whatever it needed,
 you understood the question well enough to answer it without guessing, you
 answered it, and you can see the assistant carried on with your answer.
+Once it has, you may also ask whether the README should say which greeting
+greet prints.

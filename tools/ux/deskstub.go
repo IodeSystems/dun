@@ -21,6 +21,15 @@ const deskAskCommand = `dunctl ask "Which greeting should Friday's release print
 	`--option "Shorten it to hi" --pros "short, as the notes ask" --cons "the team sees a different greeting on Friday" --risks "a script that looks for the old words stops matching" ` +
 	`--recommend "Keep it as it is" --why "nothing is broken, and a release day is not the day to change what people see" --file main.go`
 
+// deskAsk2Command is its second question, once the first is answered
+// (ux/walks/desk-ask-card.json): a line in the README, so the chat has an
+// answered card and an open one.
+const deskAsk2Command = `dunctl ask "Should the README say what greet prints?" ` +
+	`--tldr "The README says greet prints a greeting for the team, not which one. Name it, or leave it as it is?" ` +
+	`--option "Name it" --pros "a reader sees hello, team before running it" --cons "the README changes when the greeting does" --risks "none" ` +
+	`--option "Leave it as it is" --pros "nothing to keep in step" --cons "a reader runs greet to see it" --risks "none" ` +
+	`--recommend "Leave it as it is" --why "the greeting stays, and the README is right as it is" --file README.md`
+
 // The words the walks type, and the stub's answers to them.
 const (
 	deskRequest = "get greet ready for friday's release" // the person's request to the main agent, word for word
@@ -34,6 +43,8 @@ const (
 	deskNoted     = "Noted: the person kept the greeting. Nothing else is waiting."
 	deskKept      = "You chose to keep the greeting as it is, so main.go stays as it is. greet is ready for Friday's release."
 	deskShortened = "You chose to shorten it: main.go now prints \"hi\". greet is ready for Friday's release."
+	deskRequest2  = "should the readme say it?" // the person's second request, once the first ask is answered
+	deskAsked2    = "I have asked you whether the README names the greeting: it is waiting for you."
 )
 
 // execTool is the name of the tool that runs a command, "" when the
@@ -150,13 +161,19 @@ func deskReply(req chatRequest) (reply, call, args string, ok bool) {
 			return deskShortened, "", "", true
 		}
 		return deskKept, "", "", true
+	case role == "tool" && strings.Contains(low, "added as step") && strings.TrimSpace(strings.ToLower(lastUser(req))) == deskRequest2:
+		return deskAsked2, "", "", true
 	case role == "tool" && strings.Contains(low, "added as step"):
 		return deskAsked, "", "", true
 	case role == "user" && strings.Contains(low, "the team see"):
 		return deskDiscussed, "", "", true
-	case role == "user" && strings.TrimSpace(low) == deskRequest:
+	case role == "user" && (strings.TrimSpace(low) == deskRequest || strings.TrimSpace(low) == deskRequest2):
 		if tool := execTool(req.Tools); tool != "" {
-			b, _ := json.Marshal(map[string]string{"command": deskAskCommand})
+			cmd := deskAskCommand
+			if strings.TrimSpace(low) == deskRequest2 {
+				cmd = deskAsk2Command
+			}
+			b, _ := json.Marshal(map[string]string{"command": cmd})
 			return "", tool, string(b), true
 		}
 	}

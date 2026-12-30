@@ -144,18 +144,16 @@ node's discussion under the document.
 The ask as a card in the chat that asked (docs/asks.md "Where an ask
 renders"; docs/graphs/ask-card.yaml). Same scenario as desk-asks.
 `ux/walks/desk-ask-card.json`, a step added with each increment. Walked
-at c (both sizes pass): the card, the title bar's jump (desktop), the
-Full Ask View beside the chat, folded and shown, one question asked
-there, the answer sent. Not yet walked: the card one quiet line after
-the answer, the row for a second ask (e). The walk: a session
-in `greet`; the request; the condensed card at the place it was asked
-(what it wants, its state, Answer right, Reject left); the title bar's
-Waiting on you, which scrolls to it (c); the card expanded, the Full Ask
-View beside the chat (b): its header in view after a scroll down, the
-card collapsed and opened again, one question typed there; the main
-chat unchanged; the answer picked and sent; the card one quiet line,
-"· you picked A"; Waiting on you's row for a second ask opening its chat
-at the card (e).
+at e, both sizes pass. The walk: a session in `greet`; the request; the
+condensed card at the place it was asked (what it wants, Answer right);
+the title bar's Waiting on you, which scrolls to it (c, desktop); the
+Full Ask View beside the chat (b), folded and shown, one question typed
+there; the answer picked and sent; the card one quiet line, "· you chose
+"Keep it as it is""; a second request, "Should the README say it?", and
+the stub's second ask (tools/ux/deskstub.go deskAsk2Command); Needs you's
+Answer on the session's row, which opens its Full Ask View and marks its
+card in the chat (e). On the phone the Full Ask View takes the screen;
+back in the chat the card is not marked.
 
 desk-ask-full changed with b (above). Since e, desk-asks' "the
 question waiting in Waiting on you" row opens the question's card in its

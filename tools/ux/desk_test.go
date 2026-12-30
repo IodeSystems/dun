@@ -58,6 +58,15 @@ func TestDeskReply_TheAsksWalk(t *testing.T) {
 			t.Fatalf("the answer %q: %q", wake, reply)
 		}
 	}
+	// The second request asks the second question (desk-ask-card), and its result gets its own reply.
+	req.Messages = append(req.Messages, msg("user", `[dun] step 1 ("Which greeting…") answered by you`), msg("assistant", deskKept), msg("user", "Should the README say it?"))
+	if _, call, args := cannedCall(req); call != "bash" || json.Unmarshal([]byte(args), &a) != nil || a.Command != deskAsk2Command {
+		t.Fatalf("the second request: call %q args %s", call, args)
+	}
+	req.Messages = append(req.Messages, msg("assistant", ""), msg("tool", "Added as step 2 of your plan: …"))
+	if reply, call, _ := cannedCall(req); call != "" || reply != deskAsked2 {
+		t.Fatalf("after the second call: %q %q", reply, call)
+	}
 }
 
 // A desk run's brief describes the screen it was walked on and names only
