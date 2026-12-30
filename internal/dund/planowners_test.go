@@ -142,8 +142,17 @@ func TestPlanReport_IsAMessage(t *testing.T) {
 	}
 }
 
+// summaryOf is session id's row. A registry session's is its own summary,
+// taken to the end: List answers in listWait, wall time, and a summary
+// late on a busy box is its lock-free stub, with no State or SpawnedBy.
 func summaryOf(t *testing.T, svc *Service, id string) proto.SessionSummary {
 	t.Helper()
+	if ses := svc.byID(id); ses != nil {
+		if !ses.isMember(alice) {
+			t.Fatalf("session %s is not alice's", id)
+		}
+		return ses.summary()
+	}
 	for _, s := range svc.List(alice) {
 		if s.ID == id {
 			return s
