@@ -567,7 +567,6 @@ func (l *engineLink) Close() {
 		l.partial = nil
 	}
 	l.closing = true
-	close(l.stopFeed)
 	l.cond.Broadcast()
 	deadline := time.Now().Add(linkFlush)
 	for l.conn != nil && l.sent < l.seq && time.Now().Before(deadline) {
@@ -577,6 +576,10 @@ func (l *engineLink) Close() {
 	}
 	c := l.conn
 	l.mu.Unlock()
+	// The feed stops after the flush, not before: a stopped feed ends the
+	// attached serve's input (input returns false), and serve then closes
+	// the connection with the last events unsent (i_1mb4c9rj858krstfwkbkh5).
+	close(l.stopFeed)
 	l.ln.Close()
 	if c != nil {
 		// What was written is in the socket; closing it is dund's EOF.
