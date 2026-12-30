@@ -1708,7 +1708,11 @@ and a render of every item, per notification.
   the reload bullet of Session logs as built): the desk paged back to the
   first entry the gateway had. Now:
   - Scrolled up past `MOST` rows (240), the rows at the bottom go
-    (`trimmed`; `Win.to`, the window's end). A "N later" line takes their
+    (`trimmed`; `Win.to`, the window's end). A row is what the log draws:
+    a run of tool calls folded to its line is one row, however many calls
+    (Carl 2026-12-30: counted in items, a tool-heavy chat's window was a
+    dozen rows, cut every few wheel ticks; the bar jumped and never
+    reached an end). A "N later" line takes their
     place, observed 400px ahead, and renders 60 more as the person scrolls
     down; past `MOST` again the top goes. While the newest are let go the
     log is not at the bottom: new items wait below, the ↓ button counts

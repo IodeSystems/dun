@@ -93,6 +93,16 @@ describe("logwin", () => {
     expect(later({ len: 1000, from: 500, to: 960 }, 60)).toEqual({ len: 1000, from: 500, to: undefined }); // the newest again
   });
 
+  // Carl 2026-12-30: the bar jumped and never reached an end. A row is a drawn block: a run of 20 calls is one.
+  it("counts drawn rows, not items, when a row is more than one item", () => {
+    const starts = Array.from({ length: 50 }, (_, i) => i * 20); // 50 rows of 20 items: 1000 items
+    const w: Win = { len: 1000, from: 0 };
+    expect(trimmed(w, true, false, 100, starts)).toBe(w); // 50 rows, under the most: nothing goes
+    expect(trimmed(w, true, false, 10, starts)).toEqual({ len: 1000, from: 0, to: 200 }); // after a step up: rows past the 10th go
+    expect(trimmed({ len: 1000, from: 0, to: 1000 }, false, false, 10, starts)).toEqual({ len: 1000, from: 800, to: 1000 }); // after a step down: the top goes
+    expect(trimmed({ len: 1000, from: 105 }, true, false, 10, starts)).toEqual({ len: 1000, from: 105, to: 300 }); // a run begun above from is the first row
+  });
+
   it("keeps a let-go end still as items come, and drops it when the log is rebuilt", () => {
     const w: Win = { len: 1000, from: 500, to: 600 };
     expect(nextWin(w, 1010, false)).toEqual({ len: 1010, from: 500, to: 600 });

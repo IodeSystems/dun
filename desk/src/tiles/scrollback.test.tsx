@@ -176,6 +176,38 @@ describe("scrollback", () => {
     }, 60_000); // a few hundred rows rendered per step: seconds on a busy box, not a hang
   }
 
+  // Carl 2026-12-30: "As I'm scrolling, the bar jumps around ... I can
+  // infinitely scroll up or down." MOST counted items: a chat of tool
+  // calls (a run of 20 folded to its line is one row) let its bottom go
+  // after a dozen rows, so every few wheel ticks up the window was cut
+  // again, the scrollbar jumped, and it never reached an end.
+  it("counts rows, not items: a run of calls folded to its line is one row", async () => {
+    const upd = (u: object) => ({ method: "session/update", params: { sessionId: "s1", update: u } });
+    const notes: object[] = [];
+    const TURNS = 40;
+    const CALLS = 20;
+    for (let i = 0; i < TURNS; i++) {
+      notes.push(upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: `u.${i}.` } }));
+      for (let j = 0; j < CALLS; j++) {
+        const id = `t${i}.${j}`;
+        notes.push(upd({ sessionUpdate: "tool_call", toolCallId: id, title: "cat f", kind: "read", status: "pending", rawInput: { command: "cat f" } }));
+        notes.push(upd({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", content: [{ type: "content", content: { type: "text", text: "ok" } }], rawOutput: { exitCode: 0 } }));
+      }
+      notes.push(upd({ sessionUpdate: "agent_message_chunk", messageId: `m${i}`, content: { type: "text", text: `a.${i}.` } }));
+    }
+    const s0 = { ...applyNotes(newSession("s1", "fake", "/w", "box"), notes as any, 0), connected: true };
+    expect(s0.items.length).toBe(TURNS * (CALLS + 2)); // 880 items: far past MOST
+    store.set({ host: "box", hosts: [], conns: {}, sessions: { [skey]: s0 }, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true });
+    act(() => root.render(<SessionTile skey={skey} />));
+    const has = (t: string) => log().textContent!.includes(t);
+    expect(has(`a.${TURNS - 1}.`)).toBe(true);
+    // Up to the first turn: 120 rows in all, under MOST, so nothing below is let go.
+    for (let i = 0; i < 100 && !has("u.0."); i++) expect(await scroll(-500, TOP)).toBe(true);
+    expect(has("u.0.")).toBe(true);
+    expect(log().textContent).not.toMatch(/\d+ later/);
+    expect(has(`a.${TURNS - 1}.`)).toBe(true);
+  });
+
   it("lets go of whole pages only, and none past the last /clear", () => {
     const s0 = { ...applyNotes(newSession("s1", "fake", "/w", "box"), range(1, 301), 0), firstSeq: 1, hasOlder: false, pages: [{ seq: 101, n: 100 }, { seq: 201, n: 100 }] };
     store.set({ sessions: { [skey]: s0 } });

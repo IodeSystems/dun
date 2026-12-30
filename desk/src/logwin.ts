@@ -81,10 +81,25 @@ export function later(w: Win, n = PAGE): Win {
 
 /** Past MOST rows, the far end goes: the bottom after a step up (`to`
  *  set), the top after a step down. At the newest (stuck) nothing goes
- *  here: nextFrom lets go of the top as items come. */
-export function trimmed(w: Win, up: boolean, stuck: boolean, most = MOST): Win {
+ *  here: nextFrom lets go of the top as items come. starts: each drawn
+ *  row's first item, in order (tools/groups.ts blocks), when a row can be
+ *  more than one item: a run of tool calls folded to its line is one row.
+ *  Counted in items, 240 items of a tool-heavy chat were a dozen rows, a
+ *  screen or two: each few wheel ticks up let the bottom go, the bar
+ *  jumped and never reached an end (Carl 2026-12-30). Without starts, an
+ *  item is a row (the expanded log). */
+export function trimmed(w: Win, up: boolean, stuck: boolean, most = MOST, starts?: readonly number[]): Win {
   if (w.from === null || stuck) return w;
   const end = endOf(w);
-  if (end - w.from <= most) return w;
-  return up ? { ...w, to: w.from + most } : { ...w, from: end - most };
+  if (!starts) {
+    if (end - w.from <= most) return w;
+    return up ? { ...w, to: w.from + most } : { ...w, from: end - most };
+  }
+  // The rows drawn: the one at from (a run that begins above it is drawn whole), to the last that begins before end.
+  let lo = 0;
+  while (lo + 1 < starts.length && starts[lo + 1] <= w.from) lo++;
+  let hi = lo;
+  while (hi < starts.length && starts[hi] < end) hi++;
+  if (hi - lo <= most) return w;
+  return up ? { ...w, to: starts[lo + most] } : { ...w, from: starts[hi - most] };
 }

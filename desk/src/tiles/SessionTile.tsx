@@ -18,14 +18,14 @@ import { demoteStepHeads } from "../tools/think";
 import { turnStart } from "../tools/hold";
 import { Prof, useMutations } from "../debug/prof";
 import { rec } from "../debug/recorder";
-import { blockAt, groupLog, type Grouping } from "../tools/groups";
+import { blockAt, groupLog, startOf as startOfBlock, type Grouping } from "../tools/groups";
 import * as fold from "../tools/fold";
 import { foldKey } from "../tools/ToolsMenu";
 import * as store from "../store";
 import * as drafts from "../drafts";
 import { ChatComposer, attachTo, nowKeys } from "./ChatComposer";
 import { focusComposer, onLatest, useChatSession, type Pending } from "./chat";
-import { endOf, grown, later, nextWin, PAGE, shifted, trimmed, type Win } from "../logwin";
+import { endOf, grown, later, MOST, nextWin, PAGE, shifted, trimmed, type Win } from "../logwin";
 import { blocksOf, preview, undelivered, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
 import { Answered, ChoiceList } from "../forms/ChoiceList";
@@ -483,7 +483,9 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   });
   // Past MOST rows the far end goes, anchored at the end that stays.
   const trimFar = (el: HTMLElement, up: "up" | "down") => {
-    const t = trimmed(win.current, up === "up", stick.current);
+    // Rows, not items: a run of calls folded to its line is one (logwin.ts trimmed).
+    const g = view === "expanded" ? null : grouping.current.g;
+    const t = trimmed(win.current, up === "up", stick.current, MOST, g?.blocks.map(startOfBlock));
     if (t === win.current) return;
     if (up === "up") topAnchor.current = el.scrollHeight - el.clientHeight + el.scrollTop;
     else anchor.current = -el.scrollTop;
