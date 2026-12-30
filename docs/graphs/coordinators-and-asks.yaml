@@ -374,8 +374,8 @@ nodes:
     status: added
     phase: "6g"
     group: "Increment 6"
-    title: "dun -p runs under dund (A': increments 1-3 built, 3 opt-in)"
-    summary: "Carl's decision 2, shape A' (approved 2026-12-29): one event printer (1), dund's client-run sessions (2), and the feed through dund behind DUN_P_DUND=1 (3): dun -p dials dund with the one starter, creates a client-owned session, follows it with dun mcp's follower and feeds the same printer; it ends at tree_settled. A flag the feed does not carry, or a dund that does not start, runs standalone. Increment 4 makes it the default."
+    title: "dun -p runs under dund (A': increments 1-4 built, the default)"
+    summary: "Carl's decision 2, shape A' (approved 2026-12-29): one event printer (1), dund's client-run sessions (2), and the feed through dund (3), the default since 4 (DUN_P_DUND=0: standalone, one release): dun -p dials a running dund (it never starts one), creates a client-owned session, follows it with dun mcp's follower and feeds the same printer; it ends at tree_settled. Standalone, silently: no dund answers, inside a session (DUN_SESSION, DUN_CTL), an upgrade pending, an older dund, a flag the feed does not carry."
     artifacts:
       - {type: doc, target: "docs/notes/coordinators-and-asks.md#increment-6-in-steps", title: "Increment 6, in steps: dun -p and dund",
          relevance: "the increments and their cut", implies: "a dund client, as the TUI is, with today's run as the fallback"}

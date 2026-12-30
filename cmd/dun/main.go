@@ -627,7 +627,7 @@ func main() {
 	// Main with no model of its own runs on its effort's tier's model
 	// (USER 2026-12-01; dun/tiers.go). Here, after the TUI: the TUI's
 	// engine resolves it in its own start, as `-p` through dund's does.
-	clientModel, clientURL, clientKey := *model, *url, effKey
+	clientModel, clientURL := *model, *url
 	if r, ok := mainTierModel(fc, mainRole, enginecmd.EffortLevel); ok {
 		mainRole = r
 		*url, *model, effKey = r.URL, r.Model, r.Key
@@ -644,12 +644,14 @@ func main() {
 		}
 	}
 
-	// -p through dund (headless_dund.go), opt-in: DUN_P_DUND=1.
+	// -p through dund (headless_dund.go), the default; DUN_P_DUND=0: standalone.
 	if !*prog && headlessDundWanted() {
 		var set []string
 		flag.Visit(func(f *flag.Flag) { set = append(set, f.Name) })
 		if cut := headlessDundCut(set); cut != "" {
-			fmt.Fprintf(os.Stderr, "dun: DUN_P_DUND: not with %s yet; this run is standalone\n", cut)
+			if headlessDundAsked() {
+				fmt.Fprintf(os.Stderr, "dun: DUN_P_DUND: not with %s yet; this run is standalone\n", cut)
+			}
 		} else {
 			var raw []string // the engine's own flags set (--no-exec, --data, proto.ClientRunFlags), as given
 			for _, n := range append([]string{"no-exec", "data"}, proto.ClientRunFlags...) {
@@ -657,8 +659,8 @@ func main() {
 					raw = append(raw, "--"+n+"="+flag.Lookup(n).Value.String())
 				}
 			}
-			code, err := runHeadlessDund(dundRun{task: firstTask, images: protoImages(media.inputs()), answer: answerMode, key: clientKey,
-				noTools: *noTools, timeout: *timeout, grace: *timeoutGrace, raw: raw,
+			code, err := runHeadlessDund(dundRun{task: firstTask, images: protoImages(media.inputs()), answer: answerMode,
+				noTools: *noTools, timeout: *timeout, grace: *timeoutGrace, raw: raw, key: *key,
 				opts: tui.TuiOpts{Workspace: absWS, Model: clientModel, Url: clientURL, Suggest: suggestEnabled, Rag: ragFlag.String(), Rephrase: *rephrase,
 					NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag),
 					Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), Plan: *planFlag, Conduct: *conductFlag,
@@ -667,7 +669,9 @@ func main() {
 			if !errors.As(err, &fb) {
 				os.Exit(code)
 			}
-			fmt.Fprintf(os.Stderr, "dun: DUN_P_DUND: %s; this run is standalone\n", fb.why)
+			if fb.say || headlessDundAsked() {
+				fmt.Fprintf(os.Stderr, "dun: not through dund: %s; this run is standalone\n", fb.why)
+			}
 		}
 	}
 
@@ -1547,7 +1551,7 @@ func main() {
 		// The conversation is on disk, so this is recoverable — say how, since the
 		// retries already visible above have run out and the alternative is a user
 		// starting the whole task again.
-		fmt.Fprintf(os.Stderr, "\ndun: resume with: dun --continue --workspace %s -p \"<what to do next>\"\n", absWS)
+		fmt.Fprint(os.Stderr, "\n"+resumeHint(absWS, "--continue", *worktree))
 		fatal(errors.New(why))
 	}
 

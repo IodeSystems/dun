@@ -63,7 +63,9 @@ func runDun(t *testing.T, stdin string, env []string, args ...string) (string, s
 	t.Helper()
 	cmd := exec.Command(testDun(t), args...)
 	cmd.Dir = t.TempDir()
-	cmd.Env = append(os.Environ(), "DUN_NO_SELFUPDATE=1", "DUN_URL=", "DUN_MODEL=", "DUN_LLM_KEY=", "DUN_DUND=", "DUN_CHILD=")
+	// DUN_P_DUND=0: this runs under the real HOME; a -p here never reaches
+	// the person's dund.
+	cmd.Env = append(os.Environ(), "DUN_NO_SELFUPDATE=1", "DUN_URL=", "DUN_MODEL=", "DUN_LLM_KEY=", "DUN_DUND=", "DUN_CHILD=", "DUN_P_DUND=0")
 	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, errb strings.Builder

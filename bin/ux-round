@@ -103,12 +103,14 @@ one() {
 The run directory you were handed is your working folder, \`.\`. Evaluate the run in it. Read BRIEF.md first.
 The folder is read only to you, \`$name.md\` included: give your whole report as your answer, and it is written to \`$name.md\` in the run directory for you."
   local log="$SCRATCH/$name-$n.log"
+  # DUN_P_DUND=0: one engine a persona, no dund left in the scratch HOME
+  # (--new keeps it standalone too).
   set +e
   (
     cd "$work"
     env -i HOME="$home" DUN_HOME="$home/.dun" PATH="$BIN:/usr/local/bin:/usr/bin:/bin" USER=sam LOGNAME=sam \
       SHELL=/bin/bash LANG=C.UTF-8 TERM=dumb DUN_NO_BROWSER=1 DUN_NO_AUTOBUILD=1 GIT_CONFIG_NOSYSTEM=1 \
-      "$BIN/dun" -p --no-exec --no-rag --new --timeout "$TIMEOUT" "$task" >"$SCRATCH/$name-$n.answer" 2>"$log"
+      DUN_P_DUND=0 "$BIN/dun" -p --no-exec --no-rag --new --timeout "$TIMEOUT" "$task" >"$SCRATCH/$name-$n.answer" 2>"$log"
   )
   local rc=$?
   set -e

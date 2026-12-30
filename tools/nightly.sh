@@ -128,13 +128,15 @@ startup() {
 	local url="http://$(cat "$scratch/llm.addr")/v1" model
 	model=$(curl -sf "$url/models" | jq -r '.data[0].id')
 	printf 'run\tstartup_ms\tfirst_request_ms\n' >"$out/startup.tsv"
+	# DUN_P_DUND=0: the startup measure is one engine's, and a dund in a
+	# scratch HOME would outlive the run (--new keeps it standalone too).
 	for i in $(seq 1 "$n"); do
 		local home=$scratch/h$i work=$scratch/w$i
 		mkdir -p "$home/.dun" "$work"
 		printf '{"provider": "stub", "providers": [{"name": "stub", "url": "%s", "key": "x"}], "model": "%s", "no_updates": true}\n' "$url" "$model" >"$home/.dun/config.json"
 		git -C "$work" init -q
 		(cd "$work" && env -i HOME="$home" DUN_HOME="$home/.dun" PATH="$bin:/usr/local/bin:/usr/bin:/bin" LANG=C.UTF-8 TERM=dumb \
-			DUN_NO_BROWSER=1 DUN_NO_AUTOBUILD=1 GIT_CONFIG_NOSYSTEM=1 \
+			DUN_NO_BROWSER=1 DUN_NO_AUTOBUILD=1 GIT_CONFIG_NOSYSTEM=1 DUN_P_DUND=0 \
 			"$bin/dun" -p --no-exec --no-rag --new --timeout 2m "say ok" >"$scratch/answer$i" 2>"$scratch/err$i") || rc=1
 		local t
 		t=$(find "$home/.dun" -name '*.timings.jsonl' | head -n1)

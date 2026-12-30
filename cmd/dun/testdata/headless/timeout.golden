@@ -10,5 +10,5 @@ dun: structure off (--structure to start it this run)
 task: hang: until the clock cuts it
 
 Starting
-dun: resume with: dun --continue --workspace $WS -p "<what to do next>"
+dun: resume with: dun --workspace $WS --continue -p "<what to do next>"
 dun: the turn ran past its 2s budget (--timeout) and was cut off

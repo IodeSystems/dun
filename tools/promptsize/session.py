@@ -42,7 +42,9 @@ def run_agent(kind, path, run_dir, repo, port):
     env = dict(os.environ, HOME=home)
     base = f"http://127.0.0.1:{port}"
     if kind == "dun":
-        env.update(DUN_HOME=os.path.join(home, ".dun"), DUN_REGISTRY="off")
+        # DUN_P_DUND=0: one engine, as the other agents' one process; a dund
+        # in this scratch HOME would outlive the run.
+        env.update(DUN_HOME=os.path.join(home, ".dun"), DUN_REGISTRY="off", DUN_P_DUND="0")
         cmd = [path, "--url", base, "--model", MODEL, "--no-rag", "-p", TASK]
     elif kind == "pi":
         agent = os.path.join(home, "pi-agent")

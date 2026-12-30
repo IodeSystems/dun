@@ -249,6 +249,19 @@ var ClientRunFlags = []string{"child-model", "child-provider", "child-effort", "
 // `dun -p` ends once its jobs are quiet. A client run ends on it.
 const CapQuietJobs = "quiet_jobs"
 
+// ErrClientRunUpgrade is the Ack error of a client-owned Create while an
+// upgrade is pending: the upgrade waits for every client run, so a stream
+// of them would hold it off without bound. The client runs standalone.
+const ErrClientRunUpgrade = "an upgrade is pending: dund starts no client run until it restarts"
+
+// ErrClientRunNested is the Ack error of a client-owned Create from a
+// process in one of dund's sessions (its engine's process tree, or an
+// ancestor's environment naming a session), whatever its own environment
+// says (a hook, an MCP server, env -i): as that session's spawn the run
+// would wait on the folder lock or a spent budget while the parent's turn
+// waits on it. The client runs standalone.
+const ErrClientRunNested = "this process runs inside a session: dund starts no client run for it"
+
 // ClientRunEnv marks the engine of a client-owned session (`dun -p`
 // through dund) in its environment: its main agent's questions are asked
 // in the turn (harness AsksInTurn). dund sets it from Create.ClientOwned

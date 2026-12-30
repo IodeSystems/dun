@@ -233,7 +233,8 @@ func runOne(out, ws, dun, binDir, url, key, model, mode string, a ask, n int, ti
 	cmd.Dir = ws
 	cmd.Env = []string{"HOME=" + home, "DUN_HOME=" + filepath.Join(home, ".dun"), "PATH=" + binDir + ":/usr/local/bin:/usr/bin:/bin",
 		"USER=sam", "LOGNAME=sam", "SHELL=/bin/bash", "LANG=C.UTF-8", "TERM=dumb", "DUN_NO_BROWSER=1", "DUN_NO_AUTOBUILD=1",
-		"GIT_CONFIG_NOSYSTEM=1", "DUN_OUTBOX=on", "DUN_PLAN_GATE=" + mode}
+		"GIT_CONFIG_NOSYSTEM=1", "DUN_OUTBOX=on", "DUN_PLAN_GATE=" + mode,
+		"DUN_P_DUND=0"} // standalone: a dund in the scratch HOME would outlive the run (--new keeps it standalone too)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	stdout, err := os.Create(filepath.Join(dir, "answer.txt"))

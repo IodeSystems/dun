@@ -208,18 +208,26 @@ func (s *Service) callerSession(pid int) *session {
 // CreateClient is a client's Create: the person's root (Create,
 // CreateNamed, CreateOrReuse, with Env, Exe and ClientOwned), or, from
 // inside a session's process tree, that session's spawn (createSpawn).
-// The caller makes a client-owned session its connection's (conn.own).
+// A client-owned one from inside is refused (proto.ErrClientRunNested):
+// the client runs standalone. The caller makes a client-owned session its connection's (conn.own).
 func (s *Service) CreateClient(principal string, from caller, p proto.Create) (id string, reused bool, err error) {
 	ce, err := clientEngine(from, p)
 	if err != nil {
 		return "", false, err
 	}
-	if spawner := s.callerSession(from.pid); spawner != nil {
+	spawner := s.callerSession(from.pid)
+	if p.ClientOwned && spawner != nil {
+		return "", false, errors.New(proto.ErrClientRunNested)
+	}
+	if spawner != nil {
 		if !spawner.isMember(principal) {
 			return "", false, errors.New("create: this process runs for a session of another principal")
 		}
 		id, err := s.createSpawn(principal, spawner, p, ce)
 		return id, false, err
+	}
+	if p.ClientOwned && s.UpgradeStatus() != nil {
+		return "", false, errors.New(proto.ErrClientRunUpgrade) // waitsUpgrade waits for it: none new
 	}
 	co := &clientOpts{eng: ce, owned: p.ClientOwned}
 	if ce == nil && !p.ClientOwned {

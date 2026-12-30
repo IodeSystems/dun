@@ -2,20 +2,28 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/iodesystems/dun/internal/dundcli"
+	"github.com/iodesystems/dun/internal/tui"
+	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
 
-// `dun -p` through dund (DUN_P_DUND=1) keeps the scripting contract: the
+// `dun -p` through dund (the default) keeps the scripting contract: the
 // golden cases' stdout and exit code are a standalone run's
 // (testdata/headless). stderr says the session is dund's; its lines about
 // the engine's start (the servers it spawns) are the engine's, in dund's
@@ -52,10 +60,10 @@ func TestHeadlessThroughDund(t *testing.T) {
 			if c.git {
 				gitInit(t, ws)
 			}
-			t.Cleanup(func() { stopDundOf(t, home) }) // the dund this run started, by its pidfile
+			startHeadlessDund(t, home, llm.srv.URL) // -p dials a running one; it never starts one
 			cmd := exec.Command(testDun(t), append([]string{"--workspace", ws, "--no-suggest"}, c.args...)...)
 			cmd.Dir = ws
-			cmd.Env = append(append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1"), c.env...)
+			cmd.Env = append(headlessEnv(home, llm.srv.URL), c.env...)
 			gate := ""
 			if c.gate {
 				gate = newClockGate(t)
@@ -111,7 +119,7 @@ func TestHeadlessThroughDund(t *testing.T) {
 }
 
 // A flag the feed does not carry yet keeps the run standalone, and says
-// so; the run is a standalone run's.
+// so when DUN_P_DUND=1 asked for dund; the run is a standalone run's.
 func TestHeadlessThroughDundCut(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs dun on a fake model")
@@ -119,7 +127,6 @@ func TestHeadlessThroughDundCut(t *testing.T) {
 	t.Parallel()
 	llm := newGoldenLLM(t)
 	home, ws := shortDir(t), t.TempDir()
-	t.Cleanup(func() { stopDundOf(t, home) })
 	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--continue", "-p", "plain: say the answer")
 	cmd.Dir = ws
 	cmd.Env = append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
@@ -150,7 +157,43 @@ func headlessEnv(home, url string) []string {
 	return append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1",
 		"DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0", "DUN_USER_RULES=0", "DUN_NO_BROWSER=1",
 		"XDG_RUNTIME_DIR="+home, "RAGLIT_ROOT="+home+"/rag",
-		"DUN_URL="+url+"/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=")
+		"DUN_URL="+url+"/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=",
+		"DUN_SESSION=", "DUN_SESSION_ID=", "DUN_SESSION_TOKEN=", "DUN_CTL=") // not inside a session: that runs standalone
+}
+
+// startHeadlessDund runs a dund for home, as the person's would be, and
+// waits for its socket: a -p run dials it, never starts one. Cleanup
+// stops it by its own handle.
+func startHeadlessDund(t *testing.T, home, url string) {
+	t.Helper()
+	logf, err := os.Create(filepath.Join(home, "dund.test.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := exec.Command(testDun(t), "dund", "--home", home, "serve")
+	d.Env, d.Stdout, d.Stderr = headlessEnv(home, url), logf, logf
+	if err := d.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = d.Wait(); logf.Close(); close(exited) }()
+	t.Cleanup(func() {
+		_ = d.Process.Signal(syscall.SIGTERM) // this test's own dund, by its handle
+		select {
+		case <-exited:
+		case <-time.After(30 * time.Second): // testlint:timer a stop grace before a kill in cleanup, not a failure
+			_ = d.Process.Kill()
+			<-exited
+		}
+	})
+	sock := dundcli.Socket(home)
+	testwait.Until(t, "dund to listen at "+sock, 0, func() bool {
+		c, err := net.Dial("unix", sock)
+		if err == nil {
+			c.Close()
+		}
+		return err == nil
+	})
 }
 
 // shortDir is a temporary directory with a short path: dund's socket in
@@ -165,69 +208,6 @@ func shortDir(t *testing.T) string {
 	return d
 }
 
-// dundEnvOf is the environment of home's dund, by its pidfile (Linux).
-func dundEnvOf(t *testing.T, home string) []string {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(home, "dund.pid"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join("/proc", strings.TrimSpace(string(b)), "environ"))
-	if err != nil {
-		t.Skipf("no /proc environ: %v", err)
-	}
-	return strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
-}
-
-func envOf(env []string, k string) (string, bool) {
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, k+"="); ok {
-			return v, true
-		}
-	}
-	return "", false
-}
-
-// A run whose model is its effort's tier's (main has none) starts dund
-// with its own key, not the tier provider's: the tier is the engine's
-// choice, and dund hands its key to every session. dund carries none of
-// the run's routing (DUN_P_DUND).
-func TestHeadlessThroughDundStartsDundWithThePreTierKey(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs dun and its dund on a fake model")
-	}
-	t.Parallel()
-	llm := newGoldenLLM(t)
-	home, ws := shortDir(t), t.TempDir()
-	t.Cleanup(func() { stopDundOf(t, home) })
-	cfg := `{"url":"` + llm.srv.URL + `/v1","facets":{"main":{"model":"","effort":"3.5"}},` +
-		`"providers":[{"name":"gw","url":"` + llm.srv.URL + `/v1","key":"tier-key"}],"tiers":{"high":{"provider":"gw","model":"m"}}}`
-	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(cfg), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var env []string
-	for _, kv := range headlessEnv(home, llm.srv.URL) {
-		if !strings.HasPrefix(kv, "DUN_MODEL=") && !strings.HasPrefix(kv, "DUN_LLM_KEY=") && !strings.HasPrefix(kv, "DUN_URL=") {
-			env = append(env, kv)
-		}
-	}
-	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--key", "pre-key", "-p", "plain: say the answer")
-	cmd.Dir, cmd.Env = ws, append(env, "DUN_P_DUND=1")
-	var out, errb syncBuf
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	_ = cmd.Run()
-	if cmd.ProcessState.ExitCode() != 0 || !strings.Contains(errb.String(), "(through dund)") {
-		t.Fatalf("exit %d, stdout %q, stderr:\n%s", cmd.ProcessState.ExitCode(), out.String(), errb.String())
-	}
-	denv := dundEnvOf(t, home)
-	if k, _ := envOf(denv, "DUN_LLM_KEY"); k != "pre-key" {
-		t.Fatalf("dund's DUN_LLM_KEY = %q, want the run's own (pre-key)", k)
-	}
-	if _, ok := envOf(denv, "DUN_P_DUND"); ok {
-		t.Fatal("dund carries DUN_P_DUND")
-	}
-}
-
 // The engine's exit before the first turn ends is the run's failure, as a
 // standalone engine's exit is: exit 1, the reason said, the resume hint
 // with the workspace; dund's restart of it does not keep the run going.
@@ -238,9 +218,9 @@ func TestHeadlessThroughDundEngineExitFails(t *testing.T) {
 	t.Parallel()
 	llm := newGoldenLLM(t)
 	home, ws := shortDir(t), t.TempDir()
-	t.Cleanup(func() { stopDundOf(t, home) })
+	startHeadlessDund(t, home, llm.srv.URL)
 	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "-p", "crash: the engine dies")
-	cmd.Dir, cmd.Env = ws, append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
+	cmd.Dir, cmd.Env = ws, headlessEnv(home, llm.srv.URL)
 	var out, errb syncBuf
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	_ = cmd.Run()
@@ -260,7 +240,7 @@ func TestHeadlessThroughDundCarriesMediaAndEngineFlags(t *testing.T) {
 	t.Parallel()
 	llm := newGoldenLLM(t)
 	home, ws := shortDir(t), t.TempDir()
-	t.Cleanup(func() { stopDundOf(t, home) })
+	startHeadlessDund(t, home, llm.srv.URL)
 	img := filepath.Join(ws, "dot.png")
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
@@ -270,7 +250,7 @@ func TestHeadlessThroughDundCarriesMediaAndEngineFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--no-exec", "--media", img, "-p", "plain: say the answer")
-	cmd.Dir, cmd.Env = ws, append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
+	cmd.Dir, cmd.Env = ws, headlessEnv(home, llm.srv.URL)
 	var out, errb syncBuf
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	_ = cmd.Run()
@@ -292,10 +272,10 @@ func TestHeadlessThroughDundTimeoutKeepsJobs(t *testing.T) {
 	t.Parallel()
 	llm := newGoldenLLM(t)
 	home, ws := shortDir(t), t.TempDir()
-	t.Cleanup(func() { stopDundOf(t, home) })
+	startHeadlessDund(t, home, llm.srv.URL)
 	gate := newClockGate(t) // the cut once the job runs and the turn waits, whatever the load
 	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--timeout", "4s", "--timeout-grace", "-1s", "-p", "jobcut: start it, then wait")
-	cmd.Dir, cmd.Env = ws, append(append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1"), clockGateEnv+"="+gate)
+	cmd.Dir, cmd.Env = ws, append(headlessEnv(home, llm.srv.URL), clockGateEnv+"="+gate)
 	var out, errb syncBuf
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Start(); err != nil {
@@ -312,5 +292,218 @@ func TestHeadlessThroughDundTimeoutKeepsJobs(t *testing.T) {
 	}
 	if pg, _ := strconv.Atoi(m[1]); pg <= 1 || syscall.Kill(-pg, 0) != nil {
 		t.Fatalf("the job did not outlive the cut:\n%s", stderr)
+	}
+}
+
+// Standalone, said nothing, when no dund answers (a -p never starts one:
+// no dund.pid after), inside a session (an agent's bash: its -p would be
+// the session's spawn), with DUN_P_DUND=0 (the way back, one release),
+// and with a flag the feed does not carry.
+func TestHeadlessStandaloneWithoutDund(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dun on a fake model")
+	}
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		dund bool // a dund answers
+		env  []string
+		args []string
+	}{
+		{name: "no dund answers"},
+		{name: "inside a session", dund: true, env: []string{"DUN_SESSION=s1", "DUN_CTL=/nowhere"}},
+		{name: "DUN_P_DUND=0", dund: true, env: []string{"DUN_P_DUND=0"}},
+		{name: "--continue", dund: true, args: []string{"--continue"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			llm := newGoldenLLM(t)
+			home, ws := shortDir(t), t.TempDir()
+			if c.dund {
+				startHeadlessDund(t, home, llm.srv.URL)
+			}
+			cmd := exec.Command(testDun(t), append(append([]string{"--workspace", ws, "--no-suggest"}, c.args...), "-p", "plain: say the answer")...)
+			cmd.Dir, cmd.Env = ws, append(headlessEnv(home, llm.srv.URL), c.env...)
+			var out, errb syncBuf
+			cmd.Stdout, cmd.Stderr = &out, &errb
+			_ = cmd.Run()
+			stderr := errb.String()
+			if cmd.ProcessState.ExitCode() != 0 || out.String() != "The answer is 42.\n" ||
+				strings.Contains(stderr, "through dund") || strings.Contains(stderr, "standalone") {
+				t.Fatalf("exit %d, stdout %q, stderr:\n%s", cmd.ProcessState.ExitCode(), out.String(), stderr)
+			}
+			if _, err := os.Stat(filepath.Join(home, "dund.pid")); !c.dund && err == nil {
+				t.Fatal("a -p started a dund")
+			}
+		})
+	}
+}
+
+// A -p in a session's bash runs standalone in the same folder and
+// finishes: through dund it would be the session's spawn, held by the
+// folder lock while this turn waits on it. Its env says the session (the
+// client stays standalone), or, under env -i, says nothing: dund finds
+// the session by the process tree and refuses the create
+// (proto.ErrClientRunNested), and the client runs standalone, silent.
+func TestHeadlessNestedRunsStandalone(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dun and its dund on a fake model")
+	}
+	t.Parallel()
+	for _, envI := range []bool{false, true} {
+		t.Run("env -i "+strconv.FormatBool(envI), func(t *testing.T) {
+			t.Parallel()
+			llm := newGoldenLLM(t)
+			home, ws := shortDir(t), t.TempDir()
+			startHeadlessDund(t, home, llm.srv.URL)
+			inner := shellQuote(testDun(t)) + " --workspace " + shellQuote(ws) + " --no-suggest -p 'plain: inner' 2>&1"
+			if envI { // no session marker: only what the run needs (the task is one line)
+				pre := "env -i"
+				for _, kv := range append(headlessEnv(home, llm.srv.URL), "PATH="+os.Getenv("PATH")) {
+					k, v, _ := strings.Cut(kv, "=")
+					need := strings.HasPrefix(k, "DUN_") || strings.HasPrefix(k, "GIT_") || slices.Contains([]string{"PATH", "HOME", "XDG_RUNTIME_DIR", "RAGLIT_ROOT"}, k)
+					if need && v != "" && !strings.ContainsRune(v, '\n') && !strings.HasPrefix(k, "DUN_SESSION") && k != "DUN_CTL" {
+						pre += " " + shellQuote(kv)
+					}
+				}
+				inner = pre + " " + inner
+			}
+			cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "-p", "nested: "+inner)
+			cmd.Dir, cmd.Env = ws, headlessEnv(home, llm.srv.URL)
+			var out, errb syncBuf
+			cmd.Stdout, cmd.Stderr = &out, &errb
+			_ = cmd.Run()
+			stderr := errb.String()
+			// One session through dund, the outer: the inner's stderr, in its
+			// tool result, names none and says nothing of the fallback.
+			if cmd.ProcessState.ExitCode() != 0 || strings.Count(stderr, "(through dund)") != 1 ||
+				!strings.Contains(out.String(), "The answer is 42.") || strings.Contains(out.String()+stderr, "standalone") {
+				t.Fatalf("exit %d, stdout %q, stderr:\n%s", cmd.ProcessState.ExitCode(), out.String(), stderr)
+			}
+		})
+	}
+}
+
+// --key is the run's key: the engine dund starts gets it as DUN_LLM_KEY
+// in Create's Env (never argv), with none in the run's environment.
+func TestHeadlessThroughDundCarriesKey(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dun and its dund on a fake model")
+	}
+	t.Parallel()
+	llm := newGoldenLLM(t)
+	home, ws := shortDir(t), t.TempDir()
+	startHeadlessDund(t, home, llm.srv.URL)
+	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--key", "k-run", "-p", "plain: say the answer")
+	cmd.Dir = ws
+	for _, kv := range headlessEnv(home, llm.srv.URL) {
+		if !strings.HasPrefix(kv, "DUN_LLM_KEY=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	var out, errb syncBuf
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	_ = cmd.Run()
+	if _, ok := llm.keys.Load("k-run"); cmd.ProcessState.ExitCode() != 0 || !ok || !strings.Contains(errb.String(), "(through dund)") {
+		t.Fatalf("exit %d, the key seen %v, stderr:\n%s", cmd.ProcessState.ExitCode(), ok, errb.String())
+	}
+}
+
+// wedgeDund listens at home's dund socket and answers each command with
+// reply's event (nil: no answer; a nil Event payload closes the
+// connection).
+func wedgeDund(t *testing.T, home string, reply func(proto.Command) (proto.Event, bool)) {
+	t.Helper()
+	ln, err := net.Listen("unix", dundcli.Socket(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { c.Close() })
+			go func() {
+				dec, enc := json.NewDecoder(c), json.NewEncoder(c)
+				for {
+					var cmd proto.Command
+					if dec.Decode(&cmd) != nil {
+						return
+					}
+					ev, ok := reply(cmd)
+					if !ok {
+						continue // wedged: it never answers
+					}
+					if ev.Payload == nil {
+						c.Close()
+						return
+					}
+					ev.Re = cmd.CID
+					_ = enc.Encode(ev)
+				}
+			}()
+		}
+	}()
+}
+
+// The run falls back to standalone before anything is sent: a dund that
+// accepts and never answers the hello (said, after helloWait), one with
+// an upgrade pending (by the hello), one that closes at the create (an
+// upgrade's drain). In process: DUN_HOME is the test's.
+func TestHeadlessDundFallsBack(t *testing.T) {
+	old := helloWait
+	helloWait = 100 * time.Millisecond
+	t.Cleanup(func() { helloWait = old })
+	caps := []string{proto.CapClientRun, proto.CapQuietJobs}
+	for _, c := range []struct {
+		name  string
+		reply func(proto.Command) (proto.Event, bool)
+		why   string
+		say   bool
+	}{
+		{"wedged", func(proto.Command) (proto.Event, bool) { return proto.Event{}, false }, "dund's hello: no answer in 100ms", true},
+		{"upgrade pending", func(proto.Command) (proto.Event, bool) {
+			return proto.NewEvent(&proto.HelloReply{Version: "t", Caps: caps, Upgrade: &proto.UpgradeStatus{}}), true
+		}, proto.ErrClientRunUpgrade, false},
+		{"closed at the create", func(cmd proto.Command) (proto.Event, bool) {
+			if cmd.Type == proto.TypeOf(&proto.Hello{}) {
+				return proto.NewEvent(&proto.HelloReply{Version: "t", Caps: caps}), true
+			}
+			return proto.Event{}, true
+		}, "dund closed the connection at the create (restarting)", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := shortDir(t)
+			t.Setenv("DUN_HOME", home)
+			wedgeDund(t, home, c.reply)
+			_, err := runHeadlessDund(dundRun{task: "x", opts: tui.TuiOpts{Workspace: t.TempDir()}})
+			var fb errDundFallback
+			if !errors.As(err, &fb) || fb.why != c.why || fb.say != c.say {
+				t.Fatalf("not the fallback: %#v", err)
+			}
+		})
+	}
+}
+
+func TestRunEnv(t *testing.T) {
+	if got := runEnv([]string{"A=1", "DUN_LLM_KEY=old"}, "new"); strings.Join(got, " ") != "A=1 DUN_LLM_KEY=new" {
+		t.Errorf("with --key: %q", got)
+	}
+	if got := runEnv([]string{"A=1"}, ""); strings.Join(got, " ") != "A=1" {
+		t.Errorf("without: %q", got)
+	}
+}
+
+// A --worktree run's resume hint takes --worktree: the transcript is the
+// workspace's, and the resume reuses the worktree its edits are in.
+func TestResumeHint(t *testing.T) {
+	if got := resumeHint("/w s", "--resume 1", true); got != `dun: resume with: dun --workspace '/w s' --resume 1 --worktree -p "<what to do next>"`+"\n" {
+		t.Errorf("worktree: %q", got)
+	}
+	if got := resumeHint("/w", "--continue", false); got != `dun: resume with: dun --workspace /w --continue -p "<what to do next>"`+"\n" {
+		t.Errorf("plain: %q", got)
 	}
 }

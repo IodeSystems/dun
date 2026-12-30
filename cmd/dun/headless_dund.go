@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -23,28 +25,42 @@ import (
 )
 
 // `dun -p` through dund (docs/notes/coordinators-and-asks.md "A'",
-// increment 3; docs/sessions-and-dund.md "Client-run sessions"). Opt-in:
-// DUN_P_DUND=1. The run starts dund with the one starter (dundcli.Dial),
-// creates a client-owned session with this process's environment and dun
+// increment 4; docs/sessions-and-dund.md "Client-run sessions"). The
+// default: a run dials a running dund (dundcli.DialRunning) and never
+// starts one; with none answering, inside a session (DUN_SESSION,
+// DUN_CTL; dund also refuses a client run from a session's process
+// tree: proto.ErrClientRunNested), or with DUN_P_DUND=0, it runs
+// standalone. It creates a
+// client-owned session with this process's environment and dun
 // (Create's Env, Exe), sends the task, and feeds the session's events,
 // read by the follower dun mcp reads with (sessionFollow), to the same
 // printer a standalone run uses (headless.go). It ends at the first
 // tree_settled after its first turn: no turn, question, job or child of
 // the tree left; its leave ends the session and its tree (dund's Stop
-// all), and dund's ack of it is the run's last word. Increment 4 makes it
-// the default. A flag it does not carry (the table in "Client-run
+// all), and dund's ack of it is the run's last word. A flag it does not carry (the table in "Client-run
 // sessions": --continue, --resume, a spawn's or another mode's) keeps the
 // run standalone. --timeout is the engine's run clock
 // (headlessDundFlags). Quiet jobs end it as standalone: the
 // engine's jobs event says quiet (harness.QuietJobEnd), and dund's tree
 // check counts them as nothing left (CapQuietJobs).
 
-// headlessDundWanted: DUN_P_DUND=1 asks for it.
-func headlessDundWanted() bool { return os.Getenv("DUN_P_DUND") == "1" }
+// headlessDundWanted: the default. DUN_P_DUND=0 is the way back to a
+// standalone run, for one release (remove after v0.28.x). Inside a
+// session (an agent's bash: DUN_SESSION or DUN_CTL set) the run is
+// standalone: through dund it would be its session's spawn, which the
+// folder lock or a spent budget withholds while the parent's turn waits on
+// it.
+func headlessDundWanted() bool {
+	return os.Getenv("DUN_P_DUND") != "0" && os.Getenv("DUN_SESSION") == "" && os.Getenv("DUN_CTL") == ""
+}
+
+// headlessDundAsked: DUN_P_DUND=1, set: a run that falls back says why.
+// By default a flag that keeps the run standalone says nothing.
+func headlessDundAsked() bool { return os.Getenv("DUN_P_DUND") == "1" }
 
 // headlessDundFlags are the flags a run through dund carries: the TUI's
-// engine flags (tui.EngineArgs), the key dund is started with, and the
-// task's. Another set flag keeps the run standalone. --timeout and
+// engine flags (tui.EngineArgs), --key (the engine's DUN_LLM_KEY in
+// Create's Env: out of argv, and dund logs no Env), and the task's. Another set flag keeps the run standalone. --timeout and
 // --timeout-grace go to the engine: a client run's engine (DUN_P_CLIENT)
 // runs them as the run's clock, as standalone (main's runClock): it
 // pauses for a question, grants the grace, 0 is none. The engine is the
@@ -81,18 +97,38 @@ type dundRun struct {
 	images  []proto.Image // --media's, on the task
 	raw     []string      // proto.ClientRunFlags set, as --name=value
 	answer  bool          // answer mode: the answer on stdout at the end
-	key     string
-	opts    tui.TuiOpts // its engine flags, as the TUI's (Workspace is the run's)
+	opts    tui.TuiOpts   // its engine flags, as the TUI's (Workspace is the run's)
 	noTools bool
 	// timeout and grace are --timeout and --timeout-grace: the engine's
 	// run clock (headlessDundFlags), from its first turn, as standalone's.
 	// The dial and the create are not on it. 0: none.
 	timeout, grace time.Duration
+	// key is --key, given: the engine's DUN_LLM_KEY (Create's Env).
+	key string
 }
 
-// errDundFallback is a run that cannot go through dund (none starts, or
-// an older one): the caller runs it standalone.
-type errDundFallback struct{ why string }
+// helloWait bounds -p's wait for dund's hello reply (dundcli.HelloWait):
+// a wedged dund (it accepts, never answers) costs the run that, then it
+// runs standalone. A var for the test of it.
+var helloWait = dundcli.HelloWait
+
+// runEnv is the engine's environment: this process's, with key as
+// DUN_LLM_KEY when --key gave one.
+func runEnv(env []string, key string) []string {
+	if key == "" {
+		return env
+	}
+	env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, "DUN_LLM_KEY=") })
+	return append(env, "DUN_LLM_KEY="+key)
+}
+
+// errDundFallback is a run that cannot go through dund (none answers, an
+// older one, an upgrade pending): the caller runs it standalone. say: the
+// caller says why on stderr (a failure, not an expected fallback).
+type errDundFallback struct {
+	why string
+	say bool
+}
 
 func (e errDundFallback) Error() string { return e.why }
 
@@ -138,14 +174,14 @@ func runHeadlessDund(r dundRun) (int, error) {
 	}
 	dc := make(chan dialed, 1)
 	go func() {
-		conn, err := dundcli.Dial(r.key)
+		conn, err := dundcli.DialRunning() // never a start: a dund outlives its starter
 		dc <- dialed{conn, err}
 	}()
 	var conn net.Conn
 	select {
 	case d := <-dc:
 		if d.err != nil {
-			return 0, errDundFallback{"dund did not start: " + d.err.Error()}
+			return 0, errDundFallback{why: "no dund answers: " + d.err.Error()}
 		}
 		conn = d.conn
 	case <-cutC:
@@ -161,7 +197,10 @@ func runHeadlessDund(r dundRun) (int, error) {
 	conns.Store(c)
 	defer c.Close()                                            // the session ends with this connection (client-owned), if it did not already
 	stopBefore := context.AfterFunc(ctx, func() { c.Close() }) // the hello and the create
-	ev, err := c.roundTrip(proto.NewCommand("p-hello", &proto.Hello{Version: buildinfo.Version}))
+	ev, err := c.roundTripWithin(proto.NewCommand("p-hello", &proto.Hello{Version: buildinfo.Version}), helloWait)
+	if dundcli.IsTimeout(err) {
+		err = fmt.Errorf("no answer in %s", helloWait)
+	}
 	if err == nil {
 		err = proto.CheckVersion(ev)
 	}
@@ -170,23 +209,31 @@ func runHeadlessDund(r dundRun) (int, error) {
 		return 1, nil
 	}
 	if err != nil {
-		return 0, errDundFallback{"dund's hello: " + err.Error()}
+		return 0, errDundFallback{why: "dund's hello: " + err.Error(), say: true}
 	}
 	if hr, ok := ev.Payload.(*proto.HelloReply); !ok || !proto.HasCap(hr.Caps, proto.CapClientRun) {
-		return 0, errDundFallback{"dund runs no client sessions (an older build: no " + proto.CapClientRun + ")"}
+		return 0, errDundFallback{why: "dund runs no client sessions (an older build: no " + proto.CapClientRun + ")"}
 	} else if !proto.HasCap(hr.Caps, proto.CapQuietJobs) {
-		return 0, errDundFallback{"dund does not end a run on quiet jobs (an older build: no " + proto.CapQuietJobs + ")"}
+		return 0, errDundFallback{why: "dund does not end a run on quiet jobs (an older build: no " + proto.CapQuietJobs + ")"}
+	} else if hr.Upgrade != nil { // dund refuses the create (ErrClientRunUpgrade), or drains before it
+		return 0, errDundFallback{why: proto.ErrClientRunUpgrade}
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return 0, errDundFallback{err.Error()}
+		return 0, errDundFallback{why: err.Error(), say: true}
 	}
 	ev, err = c.roundTrip(proto.NewCommand("p-create", &proto.Create{Workspace: r.opts.Workspace,
 		Args: append(append(tui.EngineArgs(r.opts), "--timeout="+r.timeout.String(), "--timeout-grace="+r.grace.String()), r.raw...),
-		Env:  os.Environ(), Exe: exe, ClientOwned: true}))
+		Env:  runEnv(os.Environ(), r.key), Exe: exe, ClientOwned: true}))
 	if why := cutWhy(); why != "" {
 		fmt.Fprintf(os.Stderr, "dun: %s (creating the session)\n", why)
 		return 1, nil
+	}
+	if err != nil && (err.Error() == proto.ErrClientRunUpgrade || err.Error() == proto.ErrClientRunNested) {
+		return 0, errDundFallback{why: err.Error()}
+	}
+	if errors.Is(err, io.EOF) { // dund closed before the ack: an upgrade's drain, a restart. The session, if made, ended with the connection
+		return 0, errDundFallback{why: "dund closed the connection at the create (restarting)"}
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dun: dund did not create the session: %v\n", err)
@@ -216,7 +263,7 @@ func runHeadlessDund(r dundRun) (int, error) {
 		return 1, nil
 	}
 	pr := newHeadlessPrinter(r.answer, func(a proto.Answer) { send(proto.NewCommand("", &a)) })
-	failed := func(why string) int { return headlessDundFailed(id, r.opts.Workspace, why) }
+	failed := func(why string) int { return headlessDundFailed(id, r.opts.Workspace, r.opts.Worktree, why) }
 
 	// The session's end: a leave, which dund acks once it has ended it, so
 	// a resume right after finds it closed. Bounded by the connection: a
@@ -365,6 +412,18 @@ func endedCode(code int, why string, failed func(string) int) int {
 	return failed(why)
 }
 
+// resumeHint is a failed -p run's "resume with" line. The transcript is
+// keyed by the workspace (harness.SessionFile), worktree or not; a
+// --worktree run's resume takes --worktree too, so the engine reuses the
+// worktree its edits are in (harness.ReuseWorktree), not the folder.
+func resumeHint(ws, how string, worktree bool) string {
+	wt := ""
+	if worktree {
+		wt = " --worktree"
+	}
+	return fmt.Sprintf("dun: resume with: dun --workspace %s %s%s -p \"<what to do next>\"\n", shellQuote(ws), how, wt)
+}
+
 // shellQuote is s as one shell word.
 func shellQuote(s string) string {
 	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+:@%") == "" {
@@ -375,8 +434,8 @@ func shellQuote(s string) string {
 
 // headlessDundFailed says why the run failed and how to go on, as a
 // standalone run does (the conversation is on disk), and is its code.
-func headlessDundFailed(id, ws, why string) int {
-	fmt.Fprintf(os.Stderr, "\ndun: resume with: dun --workspace %s --resume %s -p \"<what to do next>\"\n", shellQuote(ws), id)
+func headlessDundFailed(id, ws string, worktree bool, why string) int {
+	fmt.Fprint(os.Stderr, "\n"+resumeHint(ws, "--resume "+id, worktree))
 	fmt.Fprintf(os.Stderr, "dun: %s\n", why)
 	return 1
 }

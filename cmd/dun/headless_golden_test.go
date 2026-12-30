@@ -26,7 +26,7 @@ import (
 var updateGolden = flag.Bool("update-headless", false, "rewrite testdata/headless/*.golden")
 
 // `dun -p`'s scripting contract, recorded (docs/notes/coordinators-and-asks.md
-// "dun -p and dund: A'", increment 1): the answer on stdout, the work and
+// "dun -p and dund: A'", increment 1), standalone (DUN_P_DUND=0): the answer on stdout, the work and
 // the diff on stderr, the exit code. Each case runs this tree's dun on a
 // fake model and compares stdout, stderr and the exit code with its golden
 // file, after the run's own paths, ids and branch names are replaced by
@@ -73,7 +73,8 @@ func TestHeadlessGolden(t *testing.T) {
 			cmd.Env = append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1",
 				"DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0", "DUN_USER_RULES=0", "DUN_NO_BROWSER=1",
 				"XDG_RUNTIME_DIR="+home, "RAGLIT_ROOT="+home+"/rag",
-				"DUN_URL="+llm.srv.URL+"/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=")
+				"DUN_URL="+llm.srv.URL+"/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=",
+				"DUN_P_DUND=0") // the standalone record; TestHeadlessThroughDund runs the default against it
 			cmd.Env = append(cmd.Env, c.env...)
 			gate := ""
 			if c.gate {
@@ -209,6 +210,7 @@ type goldenLLM struct {
 	srv      *httptest.Server
 	hung     chan struct{}
 	sawImage atomic.Bool // a request carried an image (--media)
+	keys     sync.Map    // the bearer keys the requests carried
 }
 
 func newGoldenLLM(t *testing.T) *goldenLLM {
@@ -218,6 +220,7 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 			http.NotFound(w, r)
 			return
 		}
+		l.keys.Store(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), true)
 		body, _ := io.ReadAll(r.Body)
 		if bytes.Contains(body, []byte(`"image_url"`)) {
 			l.sawImage.Store(true)
@@ -230,17 +233,20 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 			} `json:"messages"`
 		}
 		_ = json.Unmarshal(body, &req)
-		task, result := "", ""
+		task, result, nested := "", "", ""
 		for _, m := range req.Messages {
 			var c string
 			if json.Unmarshal(m.Content, &c) != nil {
 				c = string(m.Content)
 			}
 			if m.Role == "user" && task == "" {
-				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:", "crash:", "jobcut:", "job:"} {
+				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:", "crash:", "jobcut:", "job:", "nested:"} {
 					if strings.Contains(c, k) {
 						task = k
 					}
+				}
+				if _, cmd, ok := strings.Cut(c, "nested: "); ok { // the rest of the line: a command its bash runs
+					nested, _, _ = strings.Cut(cmd, "\n")
 				}
 			}
 			if m.Role == "tool" {
@@ -295,6 +301,10 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 			call(`echo up; sleep 60`, "timeout", 1)
 		case task == "job:":
 			reply("Started it.\n" + answerDelim + "\nThe server is up.")
+		case task == "nested:" && result == "": // a -p inside this session's bash
+			call(nested, "timeout", 120)
+		case task == "nested:":
+			reply("Ran it.\n" + answerDelim + "\n" + result)
 		case task == "crash:": // the engine's exit mid-turn: its bash kills the engine, bash's parent
 			call(`kill -9 $PPID`)
 		case task == "edit:" && result == "":

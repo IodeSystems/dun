@@ -512,7 +512,12 @@ func (s *mcpServer) connect() (*dundConn, error) {
 // roundTrip sends cmd and returns the event answering it (by its cid):
 // an ack's error is the error.
 func (c *dundConn) roundTrip(cmd proto.Command) (proto.Event, error) {
-	_ = c.SetDeadline(time.Now().Add(5 * time.Minute)) // a create waits for an engine
+	return c.roundTripWithin(cmd, 5*time.Minute) // a create waits for an engine
+}
+
+// roundTripWithin is roundTrip, its wait bounded by wait.
+func (c *dundConn) roundTripWithin(cmd proto.Command, wait time.Duration) (proto.Event, error) {
+	_ = c.SetDeadline(time.Now().Add(wait))
 	defer c.SetDeadline(time.Time{})
 	if err := c.enc.Encode(cmd); err != nil {
 		return proto.Event{}, err

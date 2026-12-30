@@ -106,16 +106,39 @@ before the first user message and do not carry across /clear, /new and /resume.
 
 dund's half of `dun -p` as a dund client (docs/notes/coordinators-and-asks.md,
 "`dun -p` and dund", increment 2). Code: `internal/dund/clientrun.go`. Its
-client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
-`cmd/dun/headless_dund.go`).
+client: `dun -p`, by default (increment 4; `cmd/dun/headless_dund.go`).
 
-- **The client's run.** Hello (no `client_run`: the run is standalone, and
-  says why on stderr); Create with its Env, its own binary as Exe, the
+- **dun -p goes through a running dund; it never starts one.** It dials
+  the dund of its DUN_HOME (`dundcli.DialRunning`). With none answering it
+  runs standalone and says nothing: a dund a script, CI, cron or a
+  systemd scope started would outlive it, and one started in the
+  person's `~/.dun` would resume and adopt their sessions. The TUI's
+  `dundcli.Dial` still starts one.
+- **Standalone, said nothing:** no dund answers; inside a session
+  (`DUN_SESSION` or `DUN_CTL` set: an agent's bash, whose `-p` through
+  dund would be its session's spawn, which the folder lock or a spent
+  budget withholds while the parent's turn waits on it; a desk terminal,
+  whose `DUN_CTL` is the gateway's, always runs standalone); a process in
+  a session's tree whose environment says nothing (a hook, an MCP
+  server, `env -i`: dund finds the session by `callerSession` and
+  refuses a client-owned Create with `proto.ErrClientRunNested`); an
+  older dund (no `client_run` or `quiet_jobs`); an upgrade pending
+  (Hello's `upgrade`, or dund refuses the Create with
+  `proto.ErrClientRunUpgrade`: the upgrade waits for every client run, so
+  a stream of them would hold it off without bound); dund closing the
+  connection at the Create (an upgrade's drain); `DUN_P_DUND=0`, the way
+  back for one release (remove after v0.28.x). With `DUN_P_DUND=1` each
+  says why. A failed hello says why; so does one unanswered in
+  `dundcli.HelloWait` (15s: a wedged dund), then the run is standalone.
+- **A root `-p` lives in the person's dund.** The desk shows its session;
+  a desk Stop all, or a dund stop or restart, ends it as it ends any of
+  that dund's sessions (the run exits 1 at the dropped connection).
+- **The client's run.** Hello; Create with its Env, its own binary as Exe, the
   TUI's engine flags (`tui.EngineArgs`) and `client_owned`; the task as a
   user message; the session's events read by dun mcp's follower and fed
   to the standalone run's printer. It ends at the first `tree_settled`
-  after its first turn. A dund it starts gets the run's key from before
-  the main tier's (`--key` or DUN_LLM_KEY), never the tier's provider key.
+  after its first turn. The engine gets the run's key through Create's
+  Env, as standalone.
 - **Its end.** The run's leave (`Leave` from the owning connection) ends
   the session and its tree; dund acks it after, and the run exits after
   the ack, so a resume right after finds the session closed. ctrl-c sends
@@ -128,7 +151,10 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   exited: <reason>", as a standalone engine's exit is. A move to a new
   engine (`EngineState.Move` on its stopping, until the next `started`)
   is no exit. A failure says
-  `resume with: dun --workspace <ws> --resume <id> -p ...`.
+  `resume with: dun --workspace <ws> --resume <id> -p ...`, with
+  `--worktree` after a `--worktree` run: the transcript is the
+  workspace's either way, and the resume reuses the worktree its edits
+  are in (harness.ReuseWorktree).
 - **--timeout, as standalone.** The run passes `--timeout` and
   `--timeout-grace` to the engine. A client run's engine (`DUN_P_CLIENT=1`)
   runs them as the run's clock (`runClock`, turnclock.go), as a standalone
@@ -147,8 +173,10 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   `-p` does, not as plan nodes: the printer reads the answer on stdin.
   dund sets it from `client_owned`, and drops a client's own; never a
   flag: the engine is the client's build, whatever dund's is.
-- **The flags.** A run with a flag the table does not carry, or a dund
-  that does not start, runs standalone and says so.
+- **The flags.** A run with a flag the table does not carry runs
+  standalone, and says so only when `DUN_P_DUND=1` asked for dund. A
+  script or test that starts a dund for its `-p` runs stops it by its
+  pidfile's PID; one that wants no dund sets `DUN_P_DUND=0`, with why.
 
   | Flags | Through dund |
   |---|---|
@@ -156,7 +184,7 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   | `--worktree` | the TUI's engine flag; the run says the worktree's changes at a good end, as standalone (`harness.WorktreeDiff`) |
   | `--docker`, `--docker-network` | the TUI's engine flags: the engine's tools run in the container. Not tested here (no docker on the test box) |
   | `--media` | the task's images (`User.Images`) |
-  | `--key` | the key dund is started with, from before the main tier |
+  | `--key` | the engine's `DUN_LLM_KEY` in Create's Env: never in argv, and dund logs no Env |
   | `--timeout`, `--timeout-grace` | the engine's run clock (below) |
   | `--no-exec`, `--data`, `proto.ClientRunFlags` (`--effort`, `--child-*`, `--tier-*`, `--default-tier`, `--skill`, `--workspace-rules`, `--mcp-servers`, `--no-spawn`, `--tool-call-turn-limit`, `--non-interactive`, `--aside-escalate-ms`) | raw, `--name=value`. dund takes ClientRunFlags only for an engine the client runs as its own exe (same uid): its knobs are the client's, at its create and at each restart. `/new` and `/resume` from it start no client run: they drop them, and `--timeout` and `--timeout-grace` |
   | `--lsp`, `--no-lsp` | ignored, as standalone |

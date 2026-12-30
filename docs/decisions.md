@@ -15089,3 +15089,59 @@ numbers: test-times.md "The smoke's time".
   test fake. No runtime guard: a real ask_user id is a message id, never
   an ask record's, so a check matching them could not fire; the
   invariant rests on askNode returning and an owner's ask having no To.
+
+## `dun -p` goes through a running dund; it never starts one (A' increment 4, 2026-12-29)
+
+`dun -p` runs as a client of the dund of its DUN_HOME when one answers
+(docs/sessions-and-dund.md "Client-run sessions"). `DUN_P_DUND=0` runs it
+standalone, the way back for one release: remove after v0.28.x.
+
+- **It never starts a dund.** A dund a `-p` started would outlive it: in
+  CI, cron or a systemd scope it never exits, and one started in the
+  person's `~/.dun` resumes and adopts their sessions. The run dials
+  (`dundcli.DialRunning`); with none answering it runs standalone and
+  says nothing. The TUI's `dundcli.Dial` still starts one. This also
+  drops the cold start's cost.
+- **Inside a session it is standalone.** An agent's bash carries
+  DUN_SESSION and DUN_CTL; through dund its `-p` would be the session's
+  spawn, held by the folder lock while the parent's turn holds a slot (a
+  hang until the bash timeout), or withheld by a spent budget (exit 1).
+- **dund refuses a client run from inside a session too.** The
+  environment check misses a hook, an MCP server or `env -i` in a
+  session's tree. dund finds the session by the process tree
+  (`callerSession`) and refuses a client-owned Create
+  (`proto.ErrClientRunNested`); the run is standalone, silent.
+- **An upgrade pending refuses a client run.** The upgrade waits for
+  every client-owned session (waitsUpgrade), so a stream of `-p` runs
+  would delay it without bound. dund refuses the Create
+  (`proto.ErrClientRunUpgrade`), and the run is standalone. The run reads
+  Hello's `upgrade` first, and an EOF at the Create (the drain) is a
+  fallback too.
+- **A wedged dund costs `dundcli.HelloWait` (15s).** One that accepts
+  and never answers the hello: the run says so and is standalone.
+- **`--key` is Create's Env.** The engine gets it as `DUN_LLM_KEY`: out
+  of argv, and dund logs no Env.
+- **The other fallbacks stay.** A flag the feed does not carry (the
+  table); an older dund without `client_run` and `quiet_jobs`. Each
+  fallback but a failed hello is silent; `DUN_P_DUND=1` says why. The
+  version-skew line went silent rather than once per dund version: no
+  marker file to keep.
+- **A root `-p` lives in the person's dund**: the desk shows it, and a
+  desk Stop all or a dund stop ends it.
+- **The resume hint** of a failed `--worktree` run takes `--worktree`:
+  the transcript is the workspace's either way, and the resume reuses
+  the worktree its edits are in.
+- **Scripts and tests.** tools/nightly.sh (its startup measure is one
+  engine's), tools/plangate, bin/ux-round and tools/promptsize set
+  `DUN_P_DUND=0`, with why; so do cmd/dun cli_test's runDun (the real
+  HOME) and record_oldengine_test. TestHeadlessGolden is the standalone
+  record. The through-dund tests start a dund for their HOME and stop it.
+- **Measured** (2026-12-29, load 103 to 141, a scratch HOME), before
+  the no-start rule. The stub model, `dun -p "say ok"`, 5 runs each,
+  median wall time: standalone 655 ms, through a running dund 772 ms
+  (+117), through a dund the run started 845 ms (+190, no longer a
+  path). The coding lane: the model's time varies by seconds run to run,
+  more than dund's cost; stdout and exit codes the same either way
+  (plover, blue, started; exit 0). A nested `-p` in a session's bash
+  under `--sandbox balanced`, coding lane: standalone, 11.3 s, no
+  30 s wait.

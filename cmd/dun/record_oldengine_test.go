@@ -47,7 +47,8 @@ func TestRecord_AnOldEngineBesideIt(t *testing.T) {
 	env := append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "XDG_RUNTIME_DIR="+home, "TMPDIR="+home,
 		"DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1", "DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0",
 		"DUN_USER_RULES=0", "DUN_NO_BROWSER=1", "POLY_LSP_NO_DAEMON=1", "DUN_URL="+llm.URL+"/v1", "DUN_MODEL=m",
-		"DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=", "INVOCATION_ID=", "XPC_SERVICE_NAME=")
+		"DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=", "INVOCATION_ID=", "XPC_SERVICE_NAME=",
+		"DUN_P_DUND=0") // the record is an engine's, old and new, each run on its own: no dund between
 	run := func(exe string, args ...string) {
 		t.Helper()
 		cmd := exec.Command(exe, args...)

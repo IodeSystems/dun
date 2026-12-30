@@ -52,7 +52,7 @@ const (
 func Dial(key string) (net.Conn, error) {
 	home := dunconfig.DunHome()
 	sock := Socket(home)
-	if c, err := net.Dial("unix", sock); err == nil {
+	if c, err := DialRunning(); err == nil {
 		return c, nil
 	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
@@ -78,6 +78,12 @@ func Dial(key string) (net.Conn, error) {
 		return nil, err
 	}
 	return w.ready(dundStartWait)
+}
+
+// DialRunning connects to the service for DUN_HOME if one answers; it
+// never starts one (`dun -p`: a run that finds none runs standalone).
+func DialRunning() (net.Conn, error) {
+	return net.Dial("unix", Socket(dunconfig.DunHome()))
 }
 
 // startLock takes <home>/dund.start.lock, blocking while another starter

@@ -623,14 +623,17 @@ makes the event printer the only one first, then moves its feed.
    under dund is a plan node, and `-p`'s person answers on stdin. The cut:
    any flag the feed does not carry, and a dund that does not start or
    lacks `client_run`, run standalone.
-4. **The default**: what A lists moves (`--media`, the `--worktree` diff
+4. **The default** (done 2026-12-29: `dun -p` goes through a running
+   dund, and never starts one; standalone inside a session;
+   `DUN_P_DUND=0` runs it standalone, remove after v0.28.x): what A lists moves (`--media`, the `--worktree` diff
    report, `--docker`'s re-run, `--continue`/`--resume`), and the knob
    goes. Carried on dunp-default (2026-12-29): the quiet end (the engine's
    `jobs` says `quiet`; dund's tree check counts quiet jobs as nothing
    left), `--timeout` (the engine's run clock, `runClock`), `--media`,
    `--worktree` and its report, `--docker`, the engine's own flags
    (sessions-and-dund.md "Client-run sessions", the flags table).
-   `--continue`/`--resume` stay standalone.
+   `--continue`/`--resume` stay standalone. The knob stays one release as
+   the way back.
 
 **Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
 only parent link. A legacy `S.n` is read by one loader. No registry record

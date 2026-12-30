@@ -259,8 +259,9 @@ func TestClientRun_TreeSettledOnceAfterTheLastReport(t *testing.T) {
 }
 
 // insideProc points procRoot at a /proc where pid 5000 (a client) is the
-// child of 4500 (a shell), the child of engine; 6000 is a process out of
-// the tree whose environment names session named.
+// child of 4500 (a shell), the child of engine; 7000 is engine's child
+// with no session marker in its environment (a hook, env -i); 6000 is a
+// process out of the tree whose environment names session named.
 func insideProc(t *testing.T, engine int, named string) {
 	t.Helper()
 	proc := t.TempDir()
@@ -268,6 +269,7 @@ func insideProc(t *testing.T, engine int, named string) {
 		"5000": {"PATH=/bin\x00", "5000 (dun) S 4500 0"},
 		"4500": {"PATH=/bin\x00DUN_SESSION_TOKEN=tok\x00", "4500 (bash) S " + strconv.Itoa(engine) + " 0"},
 		"6000": {"PATH=/bin\x00DUN_SESSION=" + named + "\x00", "6000 (dun) S 1 0"},
+		"7000": {"", "7000 (dun) S " + strconv.Itoa(engine) + " 0"},
 	} {
 		_ = os.MkdirAll(filepath.Join(proc, pid), 0o755)
 		_ = os.WriteFile(filepath.Join(proc, pid, "environ"), []byte(f[0]), 0o600)
@@ -282,7 +284,10 @@ func insideProc(t *testing.T, engine int, named string) {
 // session's spawn: SpawnedBy it, its grant clamped to the session's (a
 // looser sandbox asked gets the session's), in the queue. So is one from
 // a process out of the tree whose environment names the session. Never a
-// root with the person's grant; an id of the client's is refused.
+// root with the person's grant; an id of the client's is refused. A
+// client-owned Create (dun -p) from any of them is refused with
+// proto.ErrClientRunNested, whatever its own environment says: the client
+// runs standalone.
 func TestClientRun_CreateFromInsideASessionIsItsSpawn(t *testing.T) {
 	sp := &fakeSpawner{pidBase: 4000}
 	svc, err := New(t.TempDir(), sp)
@@ -299,8 +304,11 @@ func TestClientRun_CreateFromInsideASessionIsItsSpawn(t *testing.T) {
 	pid := root.eng.(pider).PID()
 	root.mu.Unlock()
 	insideProc(t, pid, rootID)
-	for _, from := range []int{5000, 6000} {
-		id, _, err := svc.CreateClient(alice, caller{pid: from}, proto.Create{Workspace: t.TempDir(), Args: []string{"--sandbox", "open"}, ClientOwned: true})
+	for _, from := range []int{5000, 6000, 7000} {
+		if _, _, err := svc.CreateClient(alice, caller{pid: from}, proto.Create{Workspace: t.TempDir(), ClientOwned: true}); err == nil || err.Error() != proto.ErrClientRunNested {
+			t.Fatalf("a client run from %d inside a session: %v", from, err)
+		}
+		id, _, err := svc.CreateClient(alice, caller{pid: from}, proto.Create{Workspace: t.TempDir(), Args: []string{"--sandbox", "open"}})
 		if err != nil {
 			t.Fatalf("from %d: %v", from, err)
 		}
@@ -481,5 +489,23 @@ func TestClientRun_LeaveKeepJobsSendsNoStopAll(t *testing.T) {
 		if !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, want) }) {
 			t.Fatalf("no %q in %q", want, got)
 		}
+	}
+}
+
+// While an upgrade is pending, a client-owned Create is refused with
+// ErrClientRunUpgrade (the client runs standalone): the upgrade waits for
+// every client run, so new ones would hold it off without bound.
+func TestClientRun_RefusedWhileAnUpgradeIsPending(t *testing.T) {
+	svc, err := New(t.TempDir(), ExecSpawner{Bin: filepath.Join(t.TempDir(), "no-dun")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	if err := svc.RequestUpgrade(filepath.Join(t.TempDir(), "next-dun"), "v9"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = svc.CreateClient(alice, caller{sameUser: true}, proto.Create{Workspace: t.TempDir(), ClientOwned: true})
+	if err == nil || err.Error() != proto.ErrClientRunUpgrade {
+		t.Fatalf("a client run during an upgrade: %v", err)
 	}
 }
