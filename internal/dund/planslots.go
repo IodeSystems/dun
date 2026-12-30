@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -212,6 +211,10 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 		return false, nil
 	}
 	ses.actMu.Lock()
+	if ses.deleting {
+		ses.actMu.Unlock()
+		return true, s.refuseGone(ses, c)
+	}
 	ses.queued = append(ses.queued, c)
 	ses.startFailed = false // new work: a start is worth trying again
 	ses.actMu.Unlock()
@@ -238,6 +241,8 @@ func (ses *session) flushQueued() {
 	ses.flushMu.Lock()
 	defer ses.flushMu.Unlock()
 	sent := false
+	back := &headBack{ses: ses}
+	sentN := 0 // ranks: send order in this flush
 	defer func() {
 		ses.actMu.Lock()
 		ses.flushing = false
@@ -279,29 +284,20 @@ func (ses *session) flushQueued() {
 		ses.flushing = true
 		ses.actMu.Unlock()
 		// Put back at the head should it not go, now or late (the writer's
-		// failure, the engine gone with it unwritten): once, for the next
-		// engine.
-		var once sync.Once
-		back := func() {
-			once.Do(func() {
-				ses.actMu.Lock()
-				ses.queued = append([]proto.Command{c}, ses.queued...)
-				ses.actMu.Unlock()
-				ses.svc.bg.Go(func() {
-					if err := ses.svc.saveRegistry(); err != nil {
-						log.Printf("dund: registry: %v", err)
-					}
-				})
-			})
-		}
-		err := ses.writeOr(c, back)
-		ses.mu.Unlock()
+		// failure, the engine gone with it unwritten), in send order
+		// (headBack), for the next engine.
+		rank := sentN
+		err := ses.writeOr(c, back.onFail(rank, c))
 		if err != nil {
-			back()
+			back.put(rank, c, false)
+			ses.mu.Unlock()
+			sent = true // the registry is saved for the put-back
 			log.Printf("dund: session %s: a queued command did not go: %v", ses.id, err)
 			return
 		}
+		ses.mu.Unlock()
 		sent = true
+		sentN++
 	}
 }
 
@@ -323,6 +319,9 @@ func (h planHost) OwnersNow() []plansvc.OwnerNow {
 
 func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded()}
+	ses.mu.Lock()
+	gaveUp := ses.gaveUp // its restarts ran out: the person's send or restart is the retry
+	ses.mu.Unlock()
 	ses.actMu.Lock()
 	defer ses.actMu.Unlock()
 	if !ses.inQueue() {
@@ -333,7 +332,7 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	o.Pull, o.Occupied = ses.pull && o.Loaded, len(ses.jobs) > 0 || len(ses.agents) > 0
 	work := ses.queuedWakes() // a quiet notice waits for the next work, owed nothing
 	pending := o.Pull && ses.next != nil && !ses.next.Mid && (work || ses.next.OwnWake)
-	o.Owed = !o.Paused && !ses.startFailed && ((!o.Loaded && (work || ses.untilOwed)) || pending)
+	o.Owed = !o.Paused && !ses.startFailed && !gaveUp && ((!o.Loaded && (work || ses.untilOwed)) || pending)
 	o.Idle = ses.act.Idle(plansvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
 		Queued: ses.wakingQueued(), Paused: o.Paused})
 	o.IdleFor = time.Since(ses.lastActive)

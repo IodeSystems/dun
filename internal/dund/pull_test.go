@@ -952,3 +952,32 @@ func TestPull_ThePersonsItemGoesFirstAndPastAPause(t *testing.T) {
 		return len(root.queued) == 0 || !personItem(root.queued[0])
 	})
 }
+
+// A NextOn to engine A that fails late, after B is attached, leaves B's
+// slot held: A's release is A's alone.
+func TestPull_ALateNextOnFailureSparesTheNextEnginesSlot(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	a := idle(t, svc, sp, root, "one")[0]
+	_, pwA := io.Pipe() // A never reads: its NextOn waits in its writer
+	a.mu.Lock()
+	engA := &deafEngine{Engine: a.eng, pw: pwA}
+	a.eng = engA
+	ew := a.ew
+	a.ew = nil
+	a.setWriter(engA)
+	ewA := a.ew
+	a.pullOn()
+	a.eng = &deafEngine{Engine: engA.Engine} // B attached
+	ewA.close(errEngineGone)
+	a.ew = ew
+	a.mu.Unlock()
+	svc.plans.Held(a.id, true)               // B's slot
+	_ = pwA.CloseWithError(io.ErrClosedPipe) // A's NextOn fails now
+	testwait.Until(t, "A's writer done", 0, func() bool { return ewA.wait(0) })
+	a.mu.Lock() // the late failure runs under mu: past it, it ran
+	a.eng = engA.Engine
+	a.mu.Unlock()
+	if !svc.plans.Holds(a.id) {
+		t.Fatal("A's late NextOn failure gave back B's slot")
+	}
+}

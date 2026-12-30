@@ -3,6 +3,7 @@ package dund
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -1079,7 +1080,7 @@ func TestPersonLoopStandsAgainstModel(t *testing.T) {
 
 // A queued command pushed to an engine without CapPull that its writer
 // fails late (the put went, the write did not) goes back to the head of
-// the queue, once, and the next flush sends it.
+// the queue, once, and is offered again: the engine is pushed it once.
 func TestFlushPutsBackWhatTheWriterFailed(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	b, _ := svc.Create(alice, t.TempDir(), nil, "")
@@ -1090,21 +1091,19 @@ func TestFlushPutsBackWhatTheWriterFailed(t *testing.T) {
 	ses.actMu.Lock()
 	ses.queued = []proto.Command{c}
 	ses.actMu.Unlock()
+	pr, pw := io.Pipe()
 	ses.mu.Lock()
 	ew := ses.ew
-	ses.ew = newEngWriter(brokenWriter{}, ses.id) // the write fails in the writer, after the put went
+	ses.ew = newEngWriter(pw, ses.id) // holds the line until the pipe breaks
+	bad := ses.ew
 	ses.mu.Unlock()
 	ses.flushQueued()
 	ses.mu.Lock()
-	ses.ew.close(errEngineGone)
 	ses.ew = ew
 	ses.mu.Unlock()
-	testwait.Until(t, "the command back in the queue", 0, func() bool {
-		ses.actMu.Lock()
-		defer ses.actMu.Unlock()
-		return len(ses.queued) == 1 && ses.queued[0].WorkItem == c.WorkItem
-	})
-	ses.flushQueued()
+	_ = pr.CloseWithError(io.ErrClosedPipe) // the write fails in the writer, after the put went
+	bad.close(errEngineGone)
+	// Put back, and offered again (offer): the working writer pushes it.
 	waitRecord(t, sp, "user "+b+": late")
 	if n := countRec(sp, "user "+b+": late"); n != 1 {
 		t.Fatalf("sent %d times", n)
@@ -1125,5 +1124,46 @@ func TestFlushWithNothingOwedStartsNothing(t *testing.T) {
 	ses.flushQueued()
 	if n := len(sp.spawnArgs()); n != 1 || ses.loaded() {
 		t.Fatalf("%d spawns, loaded %v: want 1, false", n, ses.loaded())
+	}
+}
+
+// Two commands pushed to an older engine whose writer fails both late go
+// back in send order, and the late put-back offers them again (offer): the
+// engine is pushed both, in order, once.
+func TestFlushLatePutBackKeepsOrderAndIsOffered(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	b, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, b)
+	readyRead(t, ses) // an older engine, on push
+	c1 := proto.NewCommand("", &proto.User{Content: "one", Auto: true})
+	c1.WorkItem = newWorkItem()
+	c2 := proto.NewCommand("", &proto.User{Content: "two", Auto: true})
+	c2.WorkItem = newWorkItem()
+	ses.actMu.Lock()
+	ses.queued = []proto.Command{c1, c2}
+	ses.actMu.Unlock()
+	pr, pw := io.Pipe()
+	ses.mu.Lock()
+	ew := ses.ew
+	ses.ew = newEngWriter(pw, ses.id) // holds both lines until the pipe breaks
+	bad := ses.ew
+	ses.mu.Unlock()
+	ses.flushQueued()
+	ses.mu.Lock()
+	ses.ew = ew // the next flush goes to the working writer
+	ses.mu.Unlock()
+	_ = pr.CloseWithError(io.ErrClosedPipe) // both fail late, in send order
+	bad.close(errEngineGone)
+	testwait.Until(t, "both pushed again", 0, func() bool {
+		return countRec(sp, "user "+b+": one") == 1 && countRec(sp, "user "+b+": two") == 1
+	})
+	var order []string
+	for _, r := range sp.received() {
+		if r == "user "+b+": one" || r == "user "+b+": two" {
+			order = append(order, r)
+		}
+	}
+	if len(order) != 2 || order[0] != "user "+b+": one" {
+		t.Fatalf("pushed %q, want one then two", order)
 	}
 }

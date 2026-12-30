@@ -110,9 +110,11 @@ type session struct {
 	claimed          time.Time // handed out by CreateOrReuse; see reuseHold
 	// asked: a user message went to an engine of this session in this
 	// dund's life (send), whether or not the transcript has it yet;
-	// deleting: DeleteEmpty took the session, and no command reaches an
-	// engine again. Both under mu: DeleteEmpty decides under it, and send
-	// writes under it, so one of the two wins.
+	// deleting: a forget or DeleteEmpty took the session: no command
+	// reaches an engine again, no item is queued, no engine starts
+	// (refuseGone). asked under mu; deleting is written under mu and
+	// actMu, read under either: DeleteEmpty decides under mu, send writes
+	// under it, and the queue's senders append under actMu, so one wins.
 	asked, deleting bool
 
 	// What the engine is doing, from its events: the idle stop must not end
@@ -1066,6 +1068,7 @@ func (s *session) exited(eng Engine, err error) {
 	if s.restarts >= restartMax {
 		s.gaveUp = true
 		s.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: reason, Restarts: s.restarts}))
+		s.sayGaveUp()
 		s.svc.planHeld(s, false)
 		return
 	}
@@ -1081,6 +1084,10 @@ func (s *session) exited(eng Engine, err error) {
 		}
 		if err := s.ensureRunning(); err != nil {
 			s.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
+			s.mu.Lock()
+			s.gaveUp = true
+			s.sayGaveUp()
+			s.mu.Unlock()
 			s.svc.planHeld(s, false)
 		}
 	})
@@ -1340,14 +1347,21 @@ func (s *session) sendNow(c proto.Command) error {
 		return errLegacyChild(s)
 	}
 	if err := s.ensureRunning(); err != nil {
+		if errors.Is(err, errDeleted) {
+			return s.svc.refuseGone(s, c)
+		}
 		return err
 	}
 	s.mu.Lock()
-	if s.eng == nil && !s.deleting {
+	if s.deleting {
+		s.mu.Unlock()
+		return s.svc.refuseGone(s, c)
+	}
+	if s.eng == nil {
 		s.mu.Unlock()
 		return errors.New("engine not running")
 	}
-	if s.stopping && !s.deleting && mustDeliver(c) {
+	if s.stopping && mustDeliver(c) {
 		// The stop line is put: a line now goes after it, and the engine
 		// that reads the stop never reads it. Saved for the next engine
 		// instead (keepForNext), which the exit starts (exited, startOwed):
@@ -1372,8 +1386,9 @@ func mustDeliver(c proto.Command) bool {
 	return false
 }
 
-// errDeleted refuses a command for a session DeleteEmpty deleted.
-var errDeleted = errors.New("the session was deleted: nothing was asked in it")
+// errDeleted refuses a command for a session a forget or DeleteEmpty
+// took (deleting).
+var errDeleted = errors.New("the session was deleted: not sent")
 
 // sendIfRunning writes a command to a running engine and starts none.
 func (s *session) sendIfRunning(c proto.Command) error {
@@ -1390,13 +1405,13 @@ func (s *session) sendIfRunning(c proto.Command) error {
 
 // write puts one command on the engine's stdin. Called with mu held and an
 // engine attached. A user message marks the session asked; a session
-// DeleteEmpty took writes nothing.
+// forget or DeleteEmpty took (deleting) writes nothing.
 func (s *session) write(c proto.Command) error { return s.writeOr(c, nil) }
 
-// writeOr is write, with failed run should c not go: at once when it is
-// refused, or later, off mu, when the writer cannot write it
-// (enginewriter.go).
-func (s *session) writeOr(c proto.Command, failed func()) error {
+// writeOr is write, with failed run under mu when the writer fails c
+// later (enginewriter.go); a refusal now is only its error. same: the
+// engine c was put for is still the session's (a new one may have come).
+func (s *session) writeOr(c proto.Command, failed func(same bool)) error {
 	if s.deleting {
 		return errDeleted
 	}
@@ -1430,7 +1445,7 @@ func (s *session) writeOr(c proto.Command, failed func()) error {
 			armed = s.settleArmed.Swap(true) // a tree_settled is owed after this work (clientrun.go)
 		}
 	}
-	s.pullPerson(c)
+	unvoid := s.pullPerson(c)
 	marks := func() {
 		if pending {
 			s.actMu.Lock()
@@ -1446,26 +1461,22 @@ func (s *session) writeOr(c proto.Command, failed func()) error {
 	// neither says the engine read it. A line the writer fails later is
 	// undone under mu, and only while its engine is still this session's:
 	// the next engine's marks are its own.
-	undo := func() {
-		if failed != nil {
-			failed()
-		}
-		marks()
-	}
 	eng := s.eng
 	late := func() {
-		if failed != nil {
-			failed() // the command's, engine or none (flushQueued puts it back)
-		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.eng == eng {
+		same := s.eng == eng
+		if failed != nil {
+			failed(same) // the command's, engine or none (headBack puts it back)
+		}
+		if same {
 			marks()
 		}
 	}
 	ew := s.writer()
 	if err := ew.put(engLine{b: append(b, '\n'), kind: commandKind(c), undo: late}); err != nil {
-		undo()
+		marks()
+		unvoid()
 		if errors.Is(err, errEngineFull) {
 			if !ew.full {
 				ew.full = true
@@ -1478,6 +1489,20 @@ func (s *session) writeOr(c proto.Command, failed func()) error {
 		s.asked = true
 	}
 	return nil
+}
+
+// sayGaveUp tells the person, once a give-up (mu held), that the work
+// queued for the session waits: nothing restarts it (exited, ownerNow)
+// until they send or restart. sayStuck's channel. The parent waits on.
+func (s *session) sayGaveUp() {
+	s.actMu.Lock()
+	n := s.wakingQueued()
+	s.actMu.Unlock()
+	if n == 0 {
+		return
+	}
+	s.log.Append(proto.NewEvent(&proto.Notification{Kind: "service",
+		Text: fmt.Sprintf("The engine gave up after %d restarts; %d items wait. Send a message or restart to retry.", s.restarts, n)}))
 }
 
 // stuckText is the session's line for work that waits on an engine its

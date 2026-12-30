@@ -109,36 +109,88 @@ func (s *session) rawAnswers() []proto.Command {
 }
 
 // pushRaw writes rawAnswers' answers as commands, in order (mu held).
-// One the writer refuses, now or later (writeOr's failed), goes back to
-// the head of the queue for the next engine, behind those of raw put back
-// before it, so they stay in order. ok is false on a refusal now: nothing
-// after it is written (it would go before the ones put back).
+// One the writer refuses, now or later, goes back to the head of the
+// queue in send order (headBack). ok is false on a refusal now: it and
+// all after it go back, and nothing after them is written (it would go
+// before them).
 func (s *session) pushRaw(raw []proto.Command) (ok bool) {
-	back := 0               // how many of raw are back at the head; under actMu
+	back := &headBack{ses: s}
 	for i, r := range raw { // Remove after v0.27.x: an engine with CapPull alone
 		c := r
 		c.WorkItem = ""
-		var once sync.Once
-		putBack := func() {
-			once.Do(func() {
-				s.actMu.Lock()
-				s.queued = slices.Insert(slices.Clone(s.queued), back, r)
-				back++
-				s.actMu.Unlock()
-			})
-		}
-		if err := s.writeOr(c, putBack); err != nil {
+		if err := s.writeOr(c, back.onFail(i, r)); err != nil {
 			log.Printf("dund: session %s: an answer did not go, saved for the next engine: %v", s.id, err)
-			for _, r := range raw[i+1:] {
-				s.actMu.Lock()
-				s.queued = slices.Insert(slices.Clone(s.queued), back, r)
-				back++
-				s.actMu.Unlock()
+			for j := i; j < len(raw); j++ {
+				back.put(j, raw[j], false)
 			}
 			return false
 		}
 	}
 	return true
+}
+
+// refuseGone is a send to a session a forget or DeleteEmpty took
+// (deleting): nothing is queued or started, the sender of a peer's
+// message is told it was not read (undelivered, forget's notice), and the
+// send is refused. Called with no lock of ses held.
+func (s *Service) refuseGone(ses *session, c proto.Command) error {
+	if mustDeliver(c) {
+		name := nameOr(s.sessionNames(ses.owner)[ses.id], ses.id)
+		s.undelivered(ses.owner, name, []proto.Command{c}, "", nil)
+	}
+	return errDeleted
+}
+
+// offer looks at what waits for ses after a put-back: a session with no
+// engine is started for it (startOwed), a pull engine is offered it
+// (pullOffer), an older one is pushed it (flushQueued).
+func (s *Service) offer(ses *session) {
+	switch {
+	case !ses.loaded():
+		s.startOwed(ses)
+	case ses.pulls():
+		s.pullOffer(ses)
+	default:
+		ses.flushQueued()
+	}
+}
+
+// headBack puts commands back at the head of ses's queue when their write
+// fails, at once or late (writeOr's failed): in the order they were sent
+// (rank), whatever order the failures come in. One per batch (a flush,
+// pushRaw's answers). A late one may land after the next engine's Ready
+// flush: the registry is saved and the session offered it again (offer).
+type headBack struct {
+	ses   *session
+	ranks []int // ranks put back; under actMu
+}
+
+func (h *headBack) put(rank int, c proto.Command, late bool) {
+	s := h.ses
+	s.actMu.Lock()
+	at := 0
+	for _, r := range h.ranks {
+		if r < rank {
+			at++
+		}
+	}
+	h.ranks = append(h.ranks, rank)
+	s.queued = slices.Insert(slices.Clone(s.queued), at, c)
+	s.actMu.Unlock()
+	if late {
+		s.svc.bg.Go(func() {
+			if err := s.svc.saveRegistry(); err != nil {
+				log.Printf("dund: registry: %v", err)
+			}
+			s.svc.offer(s)
+		})
+	}
+}
+
+// onFail is writeOr's failed for c, rank in its batch: put back once.
+func (h *headBack) onFail(rank int, c proto.Command) func(bool) {
+	var once sync.Once
+	return func(bool) { once.Do(func() { h.put(rank, c, true) }) }
 }
 
 // startOwed starts ses's engine when work waits that may go and needs a
@@ -148,7 +200,7 @@ func (s *session) pushRaw(raw []proto.Command) (ok bool) {
 // (pullOffer), an engine's end after a stop (exited).
 func (s *Service) startOwed(ses *session) {
 	ses.actMu.Lock()
-	inQ, owed, person := ses.inQueue(), ses.owedNow() && ses.queuedWakes(), ses.personHead()
+	inQ, owed, person := ses.inQueue(), ses.owedNow() && ses.queuedWakes() && !ses.deleting, ses.personHead()
 	ses.actMu.Unlock()
 	switch {
 	case !owed:
@@ -213,6 +265,10 @@ func (s *session) owedNow() bool {
 func (s *Service) pullPersonGate(ses *session, c proto.Command) error {
 	c.WorkItem = newPersonItem()
 	ses.actMu.Lock()
+	if ses.deleting {
+		ses.actMu.Unlock()
+		return s.refuseGone(ses, c)
+	}
 	i := 0
 	for i < len(ses.queued) && personItem(ses.queued[i]) {
 		i++
@@ -255,6 +311,10 @@ func (s *Service) keepForNext(ses *session, c proto.Command) error {
 		person = true
 	}
 	ses.actMu.Lock()
+	if ses.deleting {
+		ses.actMu.Unlock()
+		return s.refuseGone(ses, c)
+	}
 	if person {
 		c.WorkItem = newPersonItem()
 		i := 0
@@ -287,6 +347,10 @@ func (s *Service) keepForNext(ses *session, c proto.Command) error {
 func (s *Service) pullGate(ses *session, c proto.Command) error {
 	c.WorkItem = newWorkItem()
 	ses.actMu.Lock()
+	if ses.deleting {
+		ses.actMu.Unlock()
+		return s.refuseGone(ses, c)
+	}
 	ses.queued = append(ses.queued, c)
 	ses.startFailed = false // new work: a start is worth trying again
 	// Paused (Stop all): it waits for the person. Quiet: it rides the next
@@ -423,6 +487,7 @@ func (s *Service) answerNext(ses *session) {
 		g := proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextGrant})
 		c = &g
 	}
+	prevDone, prevHanded := ses.nextDone, ses.handed
 	if c != nil {
 		ses.next, ses.nextDone = nil, n.Seq
 		if c.WorkItem != "" {
@@ -432,6 +497,14 @@ func (s *Service) answerNext(ses *session) {
 	ses.actMu.Unlock()
 	defer ses.mu.Unlock()
 	wrote := ses.pushRaw(raw)
+	if !wrote && c != nil {
+		// Nothing went: the Next stays open, as it was, for a later answer.
+		ses.actMu.Lock()
+		if ses.next == nil {
+			ses.next, ses.nextDone, ses.handed = n, prevDone, prevHanded
+		}
+		ses.actMu.Unlock()
+	}
 	if len(raw) > 0 {
 		s.bg.Go(func() {
 			if err := s.saveRegistry(); err != nil {
@@ -503,8 +576,10 @@ func (s *Service) pullIDs(ses *session) {
 
 // pullPerson is the person's message or answer written to a pull
 // session (mu held): the Next out is void, and in the queue the session
-// takes a slot past the cap (Take).
-func (ses *session) pullPerson(c proto.Command) {
+// takes a slot past the cap (Take). undo puts the Next back when the
+// write is refused (the engine never read c).
+func (ses *session) pullPerson(c proto.Command) (undo func()) {
+	undo = func() {}
 	if c.WorkItem != "" {
 		return
 	}
@@ -518,14 +593,23 @@ func (ses *session) pullPerson(c proto.Command) {
 		ses.actMu.Unlock()
 		return
 	}
-	if ses.next != nil {
-		ses.nextDone, ses.next = ses.next.Seq, nil
+	if n := ses.next; n != nil {
+		done := ses.nextDone
+		ses.nextDone, ses.next = n.Seq, nil
+		undo = func() {
+			ses.actMu.Lock()
+			if ses.next == nil && ses.nextDone == n.Seq {
+				ses.next, ses.nextDone = n, done
+			}
+			ses.actMu.Unlock()
+		}
 	}
 	inQ := ses.inQueue()
 	ses.actMu.Unlock()
 	if inQ {
 		ses.svc.plans.Take(ses.id)
 	}
+	return undo
 }
 
 // pullAnswerSoon runs pullAnswerAll off the caller, one pass at a time:
@@ -601,7 +685,8 @@ func (s *session) setPull(eng Engine) (nextOn bool) {
 // no slot held: the engine is not pulling, and no Next would end it.
 func (s *session) pullOn() {
 	// Refused now, or not written later by the writer: either way the
-	// engine never pulls, so no slot stays held.
+	// engine never pulls, so no slot stays held. Later only while that
+	// engine is still the session's: the next engine's slot is its own.
 	release := func() {
 		s.actMu.Lock()
 		inQ := s.inQueue()
@@ -610,7 +695,13 @@ func (s *session) pullOn() {
 			s.svc.plans.Held(s.id, false)
 		}
 	}
-	if err := s.writeOr(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn}), release); err != nil {
+	late := func(same bool) {
+		if same {
+			release()
+		}
+	}
+	if err := s.writeOr(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn}), late); err != nil {
+		release()
 		log.Printf("dund: session %s: pull on: %v", s.id, err)
 	}
 }

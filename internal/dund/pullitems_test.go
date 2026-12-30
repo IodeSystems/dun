@@ -358,3 +358,30 @@ func TestTell_ANoticeNotSentIsPutBack(t *testing.T) {
 		t.Errorf("the notice: %q", got)
 	}
 }
+
+// A peer's message sent while a forget stops the session (its engine
+// slow to stop) is refused, its sender told it was not read, and no
+// engine starts for it after the session is gone.
+func TestForget_ASendDuringItsStopIsRefusedAndTold(t *testing.T) {
+	svc, sp, _ := pullSvc(t, 1, 0)
+	to := pullRoot(t, svc)
+	from := pullRoot(t, svc)
+	_ = svc.Send(alice, to.id, proto.NewCommand("", &proto.User{Content: "hang"})) // its stop takes stopGrace: the window
+	waitRecord(t, sp, "user "+to.id+": hang")
+	forgot := make(chan error, 1)
+	go func() { forgot <- svc.Forget(alice, to.id) }()
+	waitFor(t, func() bool { to.mu.Lock(); defer to.mu.Unlock(); return to.stopping && to.eng != nil })
+	starts := spawnCount(sp)
+	rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "msg", To: to.id, Text: "late word"})
+	if rep.Error == "" {
+		t.Error("a message to a session being forgotten was told sent")
+	}
+	if err := <-forgot; err != nil {
+		t.Fatal(err)
+	}
+	got := waitRecord(t, sp, "waking notice "+from.id+": ")
+	if !strings.Contains(got, "was not read") || !strings.Contains(got, "late word") {
+		t.Errorf("the sender's notice: %q", got)
+	}
+	testwait.Never(t, "an engine started for the forgotten session", 200*time.Millisecond, func() bool { return spawnCount(sp) > starts })
+}

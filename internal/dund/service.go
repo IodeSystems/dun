@@ -1065,13 +1065,17 @@ func (s *Service) forgetOne(principal, id string, gone map[string]bool) error {
 		return err
 	}
 	name := nameOr(s.sessionNames(principal)[id], id)
+	ses.mu.Lock()
 	ses.actMu.Lock()
+	// Marked gone and out of the queue before the stop: a send in the
+	// stop is refused and its sender told (refuseGone), and the engine's
+	// end starts no other (startOwed).
+	ses.deleting = true
 	up := ses.spawnedBy
-	// Out of the queue before the stop: the engine's end must not start
-	// another for them (planHeld, owedNow).
 	items, handed := ses.queued, ses.handed
 	ses.queued = nil
 	ses.actMu.Unlock()
+	ses.mu.Unlock()
 	defer s.undelivered(principal, name, items, handed, gone)
 	ses.stop()
 	ses.log.Close()
@@ -1112,7 +1116,9 @@ func (s *Service) DeleteEmpty(principal, id string) ([]string, error) {
 	ses.mu.Lock()
 	why := ses.notEmptyLocked()
 	if why == "" {
+		ses.actMu.Lock()
 		ses.deleting = true
+		ses.actMu.Unlock()
 	}
 	ses.mu.Unlock()
 	if why != "" {
@@ -1127,7 +1133,9 @@ func (s *Service) DeleteEmpty(principal, id string) ([]string, error) {
 		// missed by the check above only if written in between: keep it,
 		// and let it start again.
 		ses.mu.Lock()
+		ses.actMu.Lock()
 		ses.deleting = false
+		ses.actMu.Unlock()
 		ses.mu.Unlock()
 		return nil, errors.New("kept: it has a message in it")
 	}

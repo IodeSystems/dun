@@ -137,15 +137,21 @@ more. Graph: docs/graphs/work-queue.yaml.
   with it (forgotten or stopped in the same tree). Every other item is
   the session's own (the person's message, a notice, a loop firing): it
   is dropped with the session and logged. A forget drops the session's
-  schedule entries anyway (sched.dropSession).
+  schedule entries anyway (sched.dropSession). A forget marks the
+  session gone (deleting, DeleteEmpty's mark) before its stop: a send in
+  the stop is refused (refuseGone: nothing queued, no engine started),
+  and a peer's message's sender gets the same not-read notice.
 - **Close keeps them.** ses.queued is in the registry; the next dund's
   engine pulls them.
 - **An older engine (no CapPull) is pushed from ses.queued, with
   put-back** (built: increment 4). It has no ledger, so flushQueued
   takes the head off and writes it under mu; a write that fails, at once
   or late (the writer's failure, the engine gone with it unwritten), puts
-  it back at the head, once, for the next engine. It writes nothing to an
-  engine whose stop line is out: the next engine's Ready flushes. A line
+  it back at the head, once, in send order (headBack, as pushRaw's
+  answers). A late put-back may land after the next engine's Ready
+  flush, so it offers the session again (offer: a start, a pull offer or
+  a flush). It writes nothing to an engine whose stop line is out, and
+  starts no engine with nothing owed: the next engine's Ready flushes. A line
   the engine read and lost (a crash) is lost, as before: Remove after
   v0.27.x.
 - **The ledger records answers** (built: increment 3). The person's
@@ -170,10 +176,16 @@ more. Graph: docs/graphs/work-queue.yaml.
   the item waits for the next engine. When that engine ends, what waits
   starts the next (exited calls startOwed, the start pullOffer uses: a
   root now, an owner by the queue, nothing past a pause but the
-  person's). A stop that gives up on an engine that did not exit after
-  its kill marks it stuck: the session's log says once, at the stop or
-  at the first send after, "The engine did not stop; your message waits
-  until it ends." A tell is no item: AgentCmd tell is gone (above).
+  person's). An owner given up after its restarts is owed nothing
+  (ownerNow): its log says once how many items wait, and the person's
+  send or restart is the retry. A stop that gives up on an engine that
+  did not exit after its kill marks it stuck: the session's log says
+  once, at the stop or at the first send after, "The engine did not
+  stop; your message waits until it ends." A refused raw answer leaves
+  the Next open (answerNext, and pullPerson's void undone), for a later
+  answer. A NextOn that fails late frees the slot only while its engine
+  is still the session's. A tell is no item: AgentCmd tell is gone
+  (above).
 - **heldAnswers goes, and so do the stop refusal and the writer's
   undo for a must-deliver kind** (built: increment 4). A message, an
   answer, a loop firing, a peer's message or a notice sent while the

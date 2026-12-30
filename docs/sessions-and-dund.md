@@ -78,7 +78,11 @@ these, never from what they themselves sent.
   after its last seq, and `send` waits up to 10 s (logged) instead of closing.
 - **Restart policy**: a crashed engine restarts with `--resume <id>`, at most 3
   per 2 minutes, then `engine{gave_up}`; the next command retries. A crash loop
-  is reported, not hidden. A stop on request does not restart.
+  is reported, not hidden. A stop on request does not restart. Given up,
+  nothing restarts it for its queued work (the plan queue owes a given-up
+  owner nothing): the session's log says once "The engine gave up after N
+  restarts; M items wait. Send a message or restart to retry.", and a
+  parent waits on, as before.
 - Idle engines stop after 30 minutes with no subscriber, turn, ask, job or
   agent, and restart on the next command or subscribe. The same conversation
   resumes, so nothing is lost.

@@ -240,10 +240,23 @@ func TestPull_ARawAnswerWhoseWriteFailsIsPutBack(t *testing.T) {
 			}
 			root.ew = bad
 			root.actMu.Lock()
-			root.queued = append([]proto.Command{a1, a2}, root.queued...)
+			u := proto.NewCommand("", &proto.User{Content: "after", Auto: true})
+			u.WorkItem = newWorkItem() // the Next's own answer, behind the answers
+			root.queued = append([]proto.Command{a1, a2, u}, root.queued...)
+			root.actMu.Unlock()
+			root.actMu.Lock()
+			hadNext := root.next != nil
 			root.actMu.Unlock()
 			root.mu.Unlock()
 			svc.answerNext(root)
+			if !late {
+				root.actMu.Lock()
+				open := root.next != nil
+				root.actMu.Unlock()
+				if hadNext && !open {
+					t.Error("a refused write consumed the Next: nothing answers it now")
+				}
+			}
 			testwait.Until(t, "both back at the head, in order", 0, func() bool {
 				root.actMu.Lock()
 				defer root.actMu.Unlock()
@@ -255,4 +268,42 @@ func TestPull_ARawAnswerWhoseWriteFailsIsPutBack(t *testing.T) {
 			root.mu.Unlock()
 		})
 	}
+}
+
+// An owner whose engine gives up with work queued: the person is told
+// once how many items wait, and the queue does not start it again
+// (ownerNow owes it nothing); their send is the retry.
+func TestGaveUp_AnOwnerWithWorkIsToldAndNotRestarted(t *testing.T) {
+	svc, sp, from := pullSvc(t, 1, 0)
+	o := idle(t, svc, sp, from, "child")[0]
+	o.mu.Lock()
+	o.restarts, o.restartStart = restartMax, time.Now() // its next crash is past the cap
+	o.mu.Unlock()
+	if err := svc.Send(alice, o.id, proto.NewCommand("", &proto.User{Content: "crash", Auto: true})); err != nil {
+		t.Fatal(err)
+	}
+	gaveUp := func() bool {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return o.gaveUp && o.eng == nil
+	}
+	testwait.Until(t, "the engine given up", 0, gaveUp)
+	said := 0
+	for _, ev := range logEvents(t, o) {
+		if nt, ok := ev.Payload.(*proto.Notification); ok && strings.HasPrefix(nt.Text, "The engine gave up after 3 restarts; ") {
+			said++
+			if !strings.Contains(nt.Text, "1 items wait") {
+				t.Errorf("the line: %q", nt.Text)
+			}
+		}
+	}
+	if said != 1 {
+		t.Fatalf("said %d times, want once", said)
+	}
+	if on, ok := o.ownerNow(); !ok || on.Owed {
+		t.Fatalf("ownerNow %+v: a given-up owner is owed a start", on)
+	}
+	starts := spawnCount(sp)
+	svc.plans.Poke()
+	testwait.Never(t, "the queue restarted it", 200*time.Millisecond, func() bool { return spawnCount(sp) > starts })
 }
