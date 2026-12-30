@@ -136,16 +136,31 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   Another engine takes `--timeout` as one turn's bound. The clock is the
   engine's: the engine is the client's own build, and both marks (tell
   the model, cut the turn) act in it. The client bounds only its dial and
-  create by it, on the wall clock.
+  create by it, on the wall clock. A restart of the session's engine (a
+  model or sandbox switch, `/reconnect`) starts a new engine, and its
+  clock starts again at the full `--timeout`.
 - **`DUN_P_CLIENT=1`** (proto.ClientRunEnv) makes the engine ask the main
   agent's questions in the turn (harness `AsksInTurn`), as a standalone
   `-p` does, not as plan nodes: the printer reads the answer on stdin.
   dund sets it from `client_owned`, and drops a client's own; never a
   flag: the engine is the client's build, whatever dund's is.
-- **Not yet through dund** (increment 4): a run with a flag the feed does
-  not carry (`--media`, `--worktree`, `--docker`, `--continue`,
-  `--resume`, an engine-only flag) or a dund that does not
-  start; it runs standalone and says so.
+- **The flags.** A run with a flag the table does not carry, or a dund
+  that does not start, runs standalone and says so.
+
+  | Flags | Through dund |
+  |---|---|
+  | `--model`, `--url`, `--rag`/`--no-rag`, `--no-dir`, `--no-tools`, `--profile`, `--outbox`, `--sandbox`, `--plan`, `--conduct`, `--rephrase`, `--suggest`/`--no-suggest` | the TUI's engine flags (`tui.EngineArgs`) |
+  | `--worktree` | the TUI's engine flag; the run says the worktree's changes at a good end, as standalone (`harness.WorktreeDiff`) |
+  | `--docker`, `--docker-network` | the TUI's engine flags: the engine's tools run in the container. Not tested here (no docker on the test box) |
+  | `--media` | the task's images (`User.Images`) |
+  | `--key` | the key dund is started with, from before the main tier |
+  | `--timeout`, `--timeout-grace` | the engine's run clock (below) |
+  | `--no-exec`, `--data`, `proto.ClientRunFlags` (`--effort`, `--child-*`, `--tier-*`, `--default-tier`, `--skill`, `--workspace-rules`, `--mcp-servers`, `--no-spawn`, `--tool-call-turn-limit`, `--non-interactive`, `--aside-escalate-ms`) | raw, `--name=value`. dund takes ClientRunFlags only for an engine the client runs as its own exe (same uid): its knobs are the client's, at its create and at each restart. `/new` and `/resume` from it start no client run: they drop them, and `--timeout` and `--timeout-grace` |
+  | `--lsp`, `--no-lsp` | ignored, as standalone |
+  | `--continue`, `--resume` | standalone: a client run is a new session (dund refuses its resume). The conversation resumed may be a session dund holds for the person, which a client-owned session would end with the run |
+  | `--persist` | standalone: a client-owned session does not persist |
+  | `--worker`, `--step-of`, `--step-files`, `--subject`, `--brief-file`, `--deadline`, `--settle-delay`, `--listen` | standalone: dund sets them on its own spawns; a `-p` run given one is a spawn's |
+  | `--engine`, `--tui`, `--web-tui`, `--addr`, `--pick`, `--sessions`, `--new`, `--disable-exit`, `--replay`, `--replay-speed`, `--input-delay`, `--max-gap`, `--setup`, `--timings`, `--exp-iterm-tabcontrol` | standalone: another mode, or a TUI's knob |
 - **Quiet jobs end the run, as standalone.** A standalone run ends once
   every job left printed nothing for `harness.QuietJobEnd` (30s), none
   busy or with news pending. Through dund the engine says it: `jobs`

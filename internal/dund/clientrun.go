@@ -239,6 +239,12 @@ func (s *Service) CreateClient(principal string, from caller, p proto.Create) (i
 	return id, false, err
 }
 
+// clientRun: a client-owned session whose engine is the client's own exe
+// (Create.Exe, same uid): it takes proto.ClientRunFlags (checkArgsFor).
+func (co *clientOpts) clientRun() bool {
+	return co != nil && co.owned && co.eng != nil && co.eng.Exe != ""
+}
+
 // clientOpts are a Create's client-run settings for spawnSession.
 type clientOpts struct {
 	eng   *ClientEngine

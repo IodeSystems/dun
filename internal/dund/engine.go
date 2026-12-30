@@ -16,6 +16,7 @@ import (
 	"github.com/iodesystems/dun/internal/managedrun"
 	"github.com/iodesystems/dun/internal/outbox"
 	"github.com/iodesystems/dun/internal/sandbox"
+	"github.com/iodesystems/dun/proto"
 )
 
 // Engine is one running `dun --engine`: commands go in on Stdin, events come out on
@@ -176,9 +177,37 @@ func checkSettleDelay(v string) error {
 	return nil
 }
 
-func checkArgs(args []string) error {
+func checkArgs(args []string) error { return checkArgsFor(args, false) }
+
+// withoutClientRunFlags is args less a client run's own: ClientRunFlags'
+// --name=value, and --timeout and --timeout-grace (the run's clock, not
+// another session's). A session /new or /resume starts from a client
+// run's is no client run.
+func withoutClientRunFlags(args []string) []string {
+	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		name, _, hasEq := strings.Cut(args[i], "=")
+		switch {
+		case name == "--timeout" || name == "--timeout-grace":
+			if !hasEq {
+				i++ // its value
+			}
+		case hasEq && !allowedFlags[name] && slices.Contains(proto.ClientRunFlags, strings.TrimPrefix(name, "--")):
+		default:
+			out = append(out, args[i])
+		}
+	}
+	return out
+}
+
+// checkArgsFor is checkArgs; clientRun, an engine the client runs as its
+// own exe, also takes proto.ClientRunFlags, each as --name=value.
+func checkArgsFor(args []string, clientRun bool) error {
+	for i := 0; i < len(args); i++ {
+		name, _, hasEq := strings.Cut(args[i], "=")
+		if clientRun && hasEq && !allowedFlags[name] && slices.Contains(proto.ClientRunFlags, strings.TrimPrefix(name, "--")) {
+			continue
+		}
 		if !allowedFlags[name] {
 			return fmt.Errorf("engine flag %q is not allowed", args[i])
 		}

@@ -2,7 +2,6 @@ package dund
 
 import (
 	"os"
-	"slices"
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
@@ -40,7 +39,7 @@ func runNew(c cmdCall, _ []string) (string, error) {
 		return "", err
 	}
 	ses.mu.Lock()
-	args := slices.Clone(ses.args)
+	args := withoutClientRunFlags(ses.args) // the new one is no client run
 	ses.mu.Unlock()
 	id, err := c.svc.create(c.who, ses.workspace, args, "", true, nil)
 	if err != nil {
@@ -86,7 +85,7 @@ func runResume(c cmdCall, args []string) (string, error) {
 		return "no session " + id + " in " + sesslist.TildeDir(ws) + " — bare /resume lists them", nil
 	}
 	ses.mu.Lock()
-	sargs := slices.Clone(ses.args)
+	sargs := withoutClientRunFlags(ses.args) // the resumed one is no client run
 	ses.mu.Unlock()
 	got, err := c.svc.Create(c.who, ws, sargs, id)
 	if err != nil {

@@ -302,12 +302,16 @@ type session struct {
 	// set at creation, never in the registry. ended: its client left, and
 	// nothing starts it again (atomic: s.mu's holders read it). reporting
 	// counts its settle reports on their way to its spawner (under actMu).
+	// clientRun: client-owned, its engine the client's own exe
+	// (clientOpts.clientRun): its args may carry proto.ClientRunFlags, at
+	// its create and at each restart (checkArgsFor).
 	// settleWatched is the tree-settled check's (under the Service's
 	// settle.mu); settleArmed: work was written to its engine since the
 	// last tree_settled (write); settlePoke: a look for it is queued
 	// (treeChanged).
 	clientEng               *ClientEngine
 	clientOwned             bool
+	clientRun               bool
 	ended                   atomic.Bool
 	reporting               int
 	settleWatched           bool

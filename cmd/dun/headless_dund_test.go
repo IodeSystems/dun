@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,12 +31,14 @@ func TestHeadlessThroughDund(t *testing.T) {
 		stdin  string
 		signal bool // SIGINT once the first token is printed
 		env    []string
+		git    bool
 	}{
 		{name: "plain", args: []string{"-p", "plain: say the answer"}},
 		{name: "stdin-task", args: []string{"-p"}, stdin: "plain: from stdin\n"},
 		{name: "ask", args: []string{"-p", "ask: pick a color"}, stdin: "2\n"},
 		{name: "fatal", args: []string{"-p", "fail: the endpoint refuses"}},
 		{name: "interrupted", args: []string{"-p", "hang: until interrupted"}, signal: true},
+		{name: "tool-diff", args: []string{"--worktree", "-p", "edit: write hello.txt"}, git: true},
 		{name: "timeout", args: []string{"--timeout", "2s", "--timeout-grace", "-1s", "-p", "hang: until the clock cuts it"}},
 		{name: "plain", args: []string{"--timeout", "0", "-p", "plain: say the answer"}}, // 0: no clock, here or in the engine
 		{name: "job-quiet", args: []string{"-p", "job: start the server"}, env: []string{quietJobEndEnv + "=1s"}},
@@ -43,6 +48,9 @@ func TestHeadlessThroughDund(t *testing.T) {
 			t.Parallel()
 			llm := newGoldenLLM(t)
 			home, ws := shortDir(t), t.TempDir()
+			if c.git {
+				gitInit(t, ws)
+			}
 			t.Cleanup(func() { stopDundOf(t, home) }) // the dund this run started, by its pidfile
 			cmd := exec.Command(testDun(t), append([]string{"--workspace", ws, "--no-suggest"}, c.args...)...)
 			cmd.Dir = ws
@@ -67,6 +75,9 @@ func TestHeadlessThroughDund(t *testing.T) {
 			head, _, _ := strings.Cut(string(want), "--- stderr ---\n")
 			got := "exit: " + strconv.Itoa(cmd.ProcessState.ExitCode()) + "\n--- stdout ---\n" + out.String()
 			stderr := errb.String()
+			if c.name == "tool-diff" && !(strings.Contains(stderr, "dun: changes on branch dun/") && strings.Contains(stderr, "--- untracked ---\nhello.txt")) {
+				t.Fatalf("no worktree report:\n%s", stderr)
+			}
 			if c.name == "timeout" && !strings.Contains(stderr, "ran past its 2s budget (--timeout)") { // the engine's run clock, not this client's
 				t.Fatalf("not the engine's cut:\n%s", stderr)
 			}
@@ -90,14 +101,14 @@ func TestHeadlessThroughDundCut(t *testing.T) {
 	llm := newGoldenLLM(t)
 	home, ws := shortDir(t), t.TempDir()
 	t.Cleanup(func() { stopDundOf(t, home) })
-	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--tool-call-turn-limit", "9", "-p", "plain: say the answer")
+	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--continue", "-p", "plain: say the answer")
 	cmd.Dir = ws
 	cmd.Env = append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
 	var out, errb syncBuf
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	_ = cmd.Run()
 	if cmd.ProcessState.ExitCode() != 0 || out.String() != "The answer is 42.\n" ||
-		!strings.Contains(errb.String(), "not with --tool-call-turn-limit yet; this run is standalone") {
+		!strings.Contains(errb.String(), "not with --continue yet; this run is standalone") {
 		t.Fatalf("exit %d, stdout %q, stderr:\n%s", cmd.ProcessState.ExitCode(), out.String(), errb.String())
 	}
 }
@@ -106,7 +117,10 @@ func TestHeadlessDundCut(t *testing.T) {
 	if cut := headlessDundCut([]string{"p", "workspace", "model"}); cut != "" {
 		t.Fatalf("carried flags cut: %q", cut)
 	}
-	if cut := headlessDundCut([]string{"p", "worktree", "media", "timeout"}); cut != "--worktree, --media" {
+	if cut := headlessDundCut([]string{"p", "worktree", "media", "timeout", "effort", "no-exec"}); cut != "" {
+		t.Fatalf("carried flags cut: %q", cut)
+	}
+	if cut := headlessDundCut([]string{"p", "continue", "resume", "persist", "step-of"}); cut != "--continue, --resume, --persist, --step-of" {
 		t.Fatalf("cut = %q", cut)
 	}
 }
@@ -215,5 +229,37 @@ func TestHeadlessThroughDundEngineExitFails(t *testing.T) {
 	if cmd.ProcessState.ExitCode() != 1 || !strings.Contains(stderr, "dun: the engine exited: ") ||
 		!strings.Contains(stderr, "resume with: dun --workspace "+shellQuote(ws)+" --resume ") {
 		t.Fatalf("exit %d, stdout %q, stderr:\n%s", cmd.ProcessState.ExitCode(), out.String(), stderr)
+	}
+}
+
+// --media's image rides the task to the engine, and the engine's own
+// flags (--no-exec here) reach it raw: no bash among its tools.
+func TestHeadlessThroughDundCarriesMediaAndEngineFlags(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dun and its dund on a fake model")
+	}
+	t.Parallel()
+	llm := newGoldenLLM(t)
+	home, ws := shortDir(t), t.TempDir()
+	t.Cleanup(func() { stopDundOf(t, home) })
+	img := filepath.Join(ws, "dot.png")
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(img, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--no-exec", "--media", img, "-p", "plain: say the answer")
+	cmd.Dir, cmd.Env = ws, append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
+	var out, errb syncBuf
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	_ = cmd.Run()
+	stderr := errb.String()
+	if cmd.ProcessState.ExitCode() != 0 || !strings.Contains(stderr, "(through dund)") || !llm.sawImage.Load() {
+		t.Fatalf("exit %d, the image seen %v, stderr:\n%s", cmd.ProcessState.ExitCode(), llm.sawImage.Load(), stderr)
+	}
+	if i := strings.Index(stderr, "tools ready: "); i < 0 || strings.Contains(stderr[i:i+strings.IndexByte(stderr[i:], '\n')], "bash") {
+		t.Fatalf("--no-exec did not reach the engine:\n%s", stderr)
 	}
 }

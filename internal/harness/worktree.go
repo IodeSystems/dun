@@ -160,8 +160,15 @@ func (w *Worktree) Diff() string {
 	if w.repoRoot == "" {
 		return ""
 	}
-	diff, _ := git("", "-C", w.Path, "diff")
-	untracked, _ := git("", "-C", w.Path, "ls-files", "--others", "--exclude-standard")
+	return WorktreeDiff(w.Path)
+}
+
+// WorktreeDiff is the worktree at path's changes, as Diff says them: the
+// diff, then the untracked files by name (a client run's report, cmd/dun
+// headless_dund.go, reads a worktree it did not make).
+func WorktreeDiff(path string) string {
+	diff, _ := git("", "-C", path, "diff")
+	untracked, _ := git("", "-C", path, "ls-files", "--others", "--exclude-standard")
 	out := diff
 	if strings.TrimSpace(untracked) != "" {
 		out += "\n--- untracked ---\n" + untracked

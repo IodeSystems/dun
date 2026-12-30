@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/iodesystems/dun/internal/buildinfo"
 	"github.com/iodesystems/dun/internal/dundcli"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/textfmt"
 	"github.com/iodesystems/dun/internal/tui"
 	"github.com/iodesystems/dun/proto"
 )
@@ -30,9 +32,9 @@ import (
 // tree_settled after its first turn: no turn, question, job or child of
 // the tree left; its leave ends the session and its tree (dund's Stop
 // all), and dund's ack of it is the run's last word. Increment 4 makes it
-// the default and moves --media, --worktree's diff report and --docker
-// onto it; until then a run with one of them, or a flag dund does not
-// take, stays standalone. --timeout is the engine's run clock
+// the default. A flag it does not carry (the table in "Client-run
+// sessions": --continue, --resume, a spawn's or another mode's) keeps the
+// run standalone. --timeout is the engine's run clock
 // (headlessDundFlags). Quiet jobs end it as standalone: the
 // engine's jobs event says quiet (harness.QuietJobEnd), and dund's tree
 // check counts them as nothing left (CapQuietJobs).
@@ -50,14 +52,20 @@ func headlessDundWanted() bool { return os.Getenv("DUN_P_DUND") == "1" }
 // turn) are the engine's.
 var headlessDundFlags = []string{"p", "workspace", "model", "url", "key", "rag", "no-rag", "no-dir",
 	"no-tools", "profile", "outbox", "sandbox", "plan", "conduct", "rephrase", "suggest", "no-suggest",
-	"timeout", "timeout-grace"}
+	"timeout", "timeout-grace", "media", "worktree", "docker", "docker-network", "no-exec", "data", "lsp", "no-lsp"}
+
+// headlessDundCarried: the flags a run through dund carries,
+// headlessDundFlags and the engine's own (proto.ClientRunFlags).
+func headlessDundCarried(f string) bool {
+	return slices.Contains(headlessDundFlags, f) || slices.Contains(proto.ClientRunFlags, f)
+}
 
 // headlessDundCut is why a run stays standalone: the flags set that the
 // feed does not carry yet, by name; "" when it carries them all.
 func headlessDundCut(set []string) string {
 	var cut []string
 	for _, f := range set {
-		if !slices.Contains(headlessDundFlags, f) {
+		if !headlessDundCarried(f) {
 			cut = append(cut, "--"+f)
 		}
 	}
@@ -70,7 +78,9 @@ func headlessDundCut(set []string) string {
 // dundRun is a `dun -p` run through dund.
 type dundRun struct {
 	task    string
-	answer  bool // answer mode: the answer on stdout at the end
+	images  []proto.Image // --media's, on the task
+	raw     []string      // proto.ClientRunFlags set, as --name=value
+	answer  bool          // answer mode: the answer on stdout at the end
 	key     string
 	opts    tui.TuiOpts // its engine flags, as the TUI's (Workspace is the run's)
 	noTools bool
@@ -177,7 +187,7 @@ func runHeadlessDund(r dundRun) (int, error) {
 		return 0, errDundFallback{err.Error()}
 	}
 	ev, err = c.roundTrip(proto.NewCommand("p-create", &proto.Create{Workspace: r.opts.Workspace,
-		Args: append(tui.EngineArgs(r.opts), "--timeout="+r.timeout.String(), "--timeout-grace="+r.grace.String()),
+		Args: append(append(tui.EngineArgs(r.opts), "--timeout="+r.timeout.String(), "--timeout-grace="+r.grace.String()), r.raw...),
 		Env:  os.Environ(), Exe: exe, ClientOwned: true}))
 	if why := cutWhy(); why != "" {
 		fmt.Fprintf(os.Stderr, "dun: %s (creating the session)\n", why)
@@ -202,7 +212,7 @@ func runHeadlessDund(r dundRun) (int, error) {
 		_ = c.enc.Encode(cmd)
 	}
 	send(proto.NewCommand("", &proto.ClientState{Kind: proto.ClientHeadless}))
-	task := proto.NewCommand("p-task", &proto.User{Content: r.task})
+	task := proto.NewCommand("p-task", &proto.User{Content: r.task, Images: r.images})
 	task.Session = id
 	wmu.Lock()
 	f, err := c.follow(id, 0, "", &task)
@@ -234,8 +244,9 @@ func runHeadlessDund(r dundRun) (int, error) {
 
 	code, outcome := -1, ""
 	started := false
-	moving := false    // a move to a new engine (EngineState.Move), until its start
-	quietJobs := false // the session's own jobs run, quiet (Jobs.Quiet): the settle is their quiet end
+	moving := false           // a move to a new engine (EngineState.Move), until its start
+	quietJobs := false        // the session's own jobs run, quiet (Jobs.Quiet): the settle is their quiet end
+	var tree *proto.Workspace // --worktree's: its changes are said at a good end, as standalone
 	start := func(rd *proto.Ready) {
 		if started {
 			return
@@ -302,6 +313,11 @@ func runHeadlessDund(r dundRun) (int, error) {
 				}
 				finish(1, "the engine exited: "+why)
 			}
+		case *proto.Workspace:
+			if r.opts.Worktree && x.Branch != "" && filepath.Clean(x.Path) != filepath.Clean(r.opts.Workspace) && tree == nil {
+				tree = x
+				fmt.Fprintf(os.Stderr, "dun: worktree %s (branch %s)\n", x.Path, x.Branch)
+			}
 		case *proto.Jobs:
 			quietJobs = x.Quiet && slices.ContainsFunc(x.Jobs, func(j proto.JobInfo) bool { return j.State == "running" })
 		case *proto.TreeSettled:
@@ -312,6 +328,7 @@ func runHeadlessDund(r dundRun) (int, error) {
 				if why := pr.finish(); why != "" {
 					finish(1, why)
 				} else {
+					worktreeReport(tree)
 					finish(0, "")
 				}
 			}
@@ -319,6 +336,19 @@ func runHeadlessDund(r dundRun) (int, error) {
 		if code < 0 {
 			pr.see(ev)
 		}
+	}
+}
+
+// worktreeReport says the changes in a --worktree run's worktree, as a
+// standalone run does at its end (main).
+func worktreeReport(w *proto.Workspace) {
+	if w == nil {
+		return
+	}
+	if d := strings.TrimSpace(harness.WorktreeDiff(w.Path)); d != "" {
+		fmt.Fprintf(os.Stderr, "\ndun: changes on branch %s (worktree %s):\n%s\n", w.Branch, w.Path, textfmt.Clip(d, 4000))
+	} else {
+		fmt.Fprintf(os.Stderr, "\ndun: no file changes. remove the worktree with: git worktree remove %s\n", w.Path)
 	}
 }
 

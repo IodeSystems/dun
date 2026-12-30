@@ -345,7 +345,7 @@ func (s *Service) createNamed(principal, workspace string, args []string, id str
 	if !proto.ValidDeviceSessionID(id) {
 		return "", fmt.Errorf("session id %q is not a device-made id (YYYYMMDD-HHMMSS-xxxxxxxx)", id)
 	}
-	if err := checkArgs(args); err != nil {
+	if err := checkArgsFor(args, co.clientRun()); err != nil {
 		return "", err
 	}
 	ws, err := NormalizeWorkspace(workspace)
@@ -390,7 +390,7 @@ func (s *Service) createNamed(principal, workspace string, args []string, id str
 // second client asking in between got the same session. co is a client-run
 // session's settings (clientrun.go), nil for any other.
 func (s *Service) create(principal, workspace string, args []string, resume string, claimed bool, co *clientOpts) (string, error) {
-	if err := checkArgs(args); err != nil {
+	if err := checkArgsFor(args, co.clientRun()); err != nil {
 		return "", err
 	}
 	if resume != "" {
@@ -521,7 +521,7 @@ func (s *Service) spawnSession(principal, workspace string, args []string, resum
 	ses := &session{svc: s, id: n.id, workspace: workspace, owner: principal,
 		members: []string{principal}, args: slices.Clone(args), log: s.newLog(n.id)}
 	if co != nil {
-		ses.clientEng, ses.clientOwned = co.eng, co.owned
+		ses.clientEng, ses.clientOwned, ses.clientRun = co.eng, co.owned, co.clientRun()
 	}
 	ses.mu.Lock()
 	for _, ev := range n.early {
@@ -820,11 +820,11 @@ func (s *Service) Stream(ctx context.Context, principal, id string, after uint64
 // Restart restarts a session's engine with new flags, on the same
 // conversation.
 func (s *Service) Restart(principal, id string, args []string) error {
-	if err := checkArgs(args); err != nil {
-		return err
-	}
 	ses, err := s.Get(principal, id)
 	if err != nil {
+		return err
+	}
+	if err := checkArgsFor(args, ses.clientRun); err != nil {
 		return err
 	}
 	ses.stop()

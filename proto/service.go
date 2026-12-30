@@ -235,6 +235,15 @@ type Create struct {
 // a Create from inside a session's process tree that session's spawn.
 const CapClientRun = "client_run"
 
+// ClientRunFlags are the engine flags a client run passes raw, as
+// `--name=value`, that dund's allowlist takes from no other client: an
+// engine the client runs as its own exe (Create.Exe, same uid) is the
+// client's, so its knobs are the client's to set (cmd/dun
+// headless_dund.go; docs/sessions-and-dund.md "Client-run sessions").
+var ClientRunFlags = []string{"child-model", "child-provider", "child-effort", "tier-low", "tier-medium",
+	"tier-high", "default-tier", "no-spawn", "effort", "skill", "workspace-rules", "mcp-servers",
+	"tool-call-turn-limit", "non-interactive", "aside-escalate-ms"}
+
 // CapQuietJobs, in Hello's caps: dund's tree check counts a session whose
 // jobs are quiet (Jobs.Quiet) as having nothing left, as a standalone
 // `dun -p` ends once its jobs are quiet. A client run ends on it.

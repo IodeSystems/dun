@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -192,8 +194,9 @@ func gitInit(t *testing.T, ws string) {
 // with the answer; fail refuses with a 400; hang holds the reply until the
 // request ends.
 type goldenLLM struct {
-	srv  *httptest.Server
-	hung chan struct{}
+	srv      *httptest.Server
+	hung     chan struct{}
+	sawImage atomic.Bool // a request carried an image (--media)
 }
 
 func newGoldenLLM(t *testing.T) *goldenLLM {
@@ -204,6 +207,9 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(`"image_url"`)) {
+			l.sawImage.Store(true)
+		}
 		var req struct {
 			Messages []struct {
 				Role       string          `json:"role"`

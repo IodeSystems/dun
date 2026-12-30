@@ -321,3 +321,30 @@ func TestDundCommand_Resume(t *testing.T) {
 		t.Errorf("/resume a b: %q", got)
 	}
 }
+
+// /new from a client run starts no client run: its ClientRunFlags and its
+// clock (--timeout, --timeout-grace) stay behind (withoutClientRunFlags;
+// /resume uses it too), the rest go.
+func TestDundCommand_NewFromAClientRunDropsItsFlags(t *testing.T) {
+	r := newCmdRig(t, nil)
+	r.cl.send("c", "", &proto.Create{Workspace: t.TempDir(), Args: []string{"--model", "m1"}})
+	id := r.cl.until(ackOf("c")).Session
+	ses, err := r.svc.Get(alice, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses.mu.Lock()
+	ses.args = append(ses.args, "--effort=high", "--timeout=5m", "--timeout-grace", "1m") // as a client run's
+	ses.mu.Unlock()
+	re := r.reply("n", id, "new")
+	if re.Open == "" {
+		t.Fatalf("/new: %q", re.Text)
+	}
+	got, err := r.svc.Get(alice, re.Open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.args, []string{"--model", "m1"}) {
+		t.Errorf("new session's args %q", got.args)
+	}
+}

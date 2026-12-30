@@ -627,7 +627,10 @@ makes the event printer the only one first, then moves its feed.
    report, `--docker`'s re-run, `--continue`/`--resume`), and the knob
    goes. Carried on dunp-default (2026-12-29): the quiet end (the engine's
    `jobs` says `quiet`; dund's tree check counts quiet jobs as nothing
-   left) and `--timeout` (the engine's run clock, `runClock`).
+   left), `--timeout` (the engine's run clock, `runClock`), `--media`,
+   `--worktree` and its report, `--docker`, the engine's own flags
+   (sessions-and-dund.md "Client-run sessions", the flags table).
+   `--continue`/`--resume` stay standalone.
 
 **Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
 only parent link. A legacy `S.n` is read by one loader. No registry record

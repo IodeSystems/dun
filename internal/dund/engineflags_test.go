@@ -75,3 +75,22 @@ func TestCheckArgs_TimeoutIsADuration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A client run's own engine (its exe, same uid) takes proto.ClientRunFlags
+// as --name=value; no other client's create does, nor the bare form.
+func TestCheckArgs_ClientRunFlags(t *testing.T) {
+	for _, a := range [][]string{{"--effort=high"}, {"--tool-call-turn-limit=9"}, {"--tier-high=gw/m"}} {
+		if err := checkArgsFor(a, true); err != nil {
+			t.Errorf("a client run's %v: %v", a, err)
+		}
+		if err := checkArgs(a); err == nil {
+			t.Errorf("another create took %v", a)
+		}
+	}
+	if err := checkArgsFor([]string{"--effort", "high"}, true); err == nil {
+		t.Error("the bare form taken")
+	}
+	if err := checkArgsFor([]string{"--key=sk"}, true); err == nil {
+		t.Error("--key taken")
+	}
+}

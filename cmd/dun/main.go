@@ -651,10 +651,18 @@ func main() {
 		if cut := headlessDundCut(set); cut != "" {
 			fmt.Fprintf(os.Stderr, "dun: DUN_P_DUND: not with %s yet; this run is standalone\n", cut)
 		} else {
-			code, err := runHeadlessDund(dundRun{task: firstTask, answer: answerMode, key: clientKey, noTools: *noTools, timeout: *timeout, grace: *timeoutGrace,
+			var raw []string // the engine's own flags set (--no-exec, --data, proto.ClientRunFlags), as given
+			for _, n := range append([]string{"no-exec", "data"}, proto.ClientRunFlags...) {
+				if flagGiven(n) {
+					raw = append(raw, "--"+n+"="+flag.Lookup(n).Value.String())
+				}
+			}
+			code, err := runHeadlessDund(dundRun{task: firstTask, images: protoImages(media.inputs()), answer: answerMode, key: clientKey,
+				noTools: *noTools, timeout: *timeout, grace: *timeoutGrace, raw: raw,
 				opts: tui.TuiOpts{Workspace: absWS, Model: clientModel, Url: clientURL, Suggest: suggestEnabled, Rag: ragFlag.String(), Rephrase: *rephrase,
 					NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag),
-					Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), Plan: *planFlag, Conduct: *conductFlag}})
+					Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), Plan: *planFlag, Conduct: *conductFlag,
+					Worktree: *worktree, Docker: resolveDockerImage(*docker), DockerNetwork: *dockerNetwork}})
 			var fb errDundFallback
 			if !errors.As(err, &fb) {
 				os.Exit(code)

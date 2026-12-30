@@ -416,3 +416,43 @@ func TestClientRun_QuietJobsSettleTheTree(t *testing.T) {
 		t.Fatal("a quiet job does not occupy the engine for the queue")
 	}
 }
+
+// ClientRunFlags come only from a client run's own exe: a plain Create,
+// and a client-owned one with no Exe, are refused them.
+func TestClientRun_EngineFlagsOnlyFromItsOwnExe(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	if _, err := svc.Create(alice, t.TempDir(), []string{"--effort=high"}, ""); err == nil {
+		t.Fatal("a plain Create took --effort")
+	}
+	if _, _, err := svc.CreateClient(alice, caller{sameUser: true}, proto.Create{Workspace: t.TempDir(), Args: []string{"--effort=high"}, ClientOwned: true}); err == nil {
+		t.Fatal("a client-owned Create with no Exe took --effort")
+	}
+}
+
+// A client run's restart (a model or sandbox switch, /reconnect) keeps
+// taking its ClientRunFlags: the session says it is a client run. A
+// session of another create's is refused them at its restart.
+func TestClientRun_RestartKeepsItsEngineFlags(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := New(t.TempDir(), ExecSpawner{Bin: filepath.Join(t.TempDir(), "no-dun")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	env := append(os.Environ(), fakeEnvEngineEnv+"=1")
+	id, _, err := svc.CreateClient(alice, caller{sameUser: true}, proto.Create{Workspace: t.TempDir(), Env: env, Exe: exe,
+		ClientOwned: true, Args: []string{"--effort=high"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Restart(alice, id, []string{"--effort=high", "--model", "m2"}); err != nil {
+		t.Fatalf("the client run's restart: %v", err)
+	}
+	other, _ := svc.Create(alice, t.TempDir(), nil, "")
+	if err := svc.Restart(alice, other, []string{"--effort=high"}); err == nil {
+		t.Fatal("another session's restart took --effort")
+	}
+}
