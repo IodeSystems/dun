@@ -22,7 +22,7 @@ type homeServer struct {
 	once sync.Once
 }
 
-func newHomeServer(t *testing.T, home string, env map[string]string) *homeServer {
+func newHomeServer(t testing.TB, home string, env map[string]string) *homeServer {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {

@@ -215,6 +215,15 @@ func fakeAgent() {
 					"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
 				break
 			}
+			if n, ok := strings.CutPrefix(os.Getenv(fakeLoadEnv), "long:"); ok { // loadlong_test.go: a long session's replay, n turns
+				turns, _ := strconv.Atoi(n)
+				for i := 0; i < turns; i++ {
+					fakeOneCall(send, p.SessionID, fmt.Sprintf("call c%d", i), fmt.Sprintf("c%d", i))
+				}
+				send(map[string]any{"id": m.ID, "result": map[string]any{
+					"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}})
+				break
+			}
 			if os.Getenv(fakeLoadEnv) == "1" { // logs_test.go: a replay of one update
 				update(p.SessionID, "replayed")
 				send(map[string]any{"id": m.ID, "result": map[string]any{
@@ -582,12 +591,12 @@ func newTestServer(t *testing.T) (*Server, *httptest.Server) {
 }
 
 type desk struct {
-	t  *testing.T
+	t  testing.TB
 	ws *websocket.Conn
 	id int
 }
 
-func dial(t *testing.T, hs *httptest.Server) *desk {
+func dial(t testing.TB, hs *httptest.Server) *desk {
 	t.Helper()
 	u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/a/fake/acp"
 	ws, resp, err := websocket.DefaultDialer.Dial(u, http.Header{"Authorization": {"Bearer tok"}})

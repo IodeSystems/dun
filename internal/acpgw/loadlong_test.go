@@ -1,0 +1,57 @@
+package acpgw
+
+import (
+	"fmt"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// cpuNow is this process's CPU time (the gateway's, not its agent's): a
+// busy box stretches the wall clock, not this.
+func cpuNow() time.Duration {
+	var r syscall.Rusage
+	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &r)
+	return time.Duration(r.Utime.Nano() + r.Stime.Nano())
+}
+
+// BenchmarkSessionLoadLong times a windowed session/load (the desk's, 400
+// entries) of a session the gateway does not hold: its agent replays every
+// turn (the fake's "long:N", four updates a turn) and the gateway reads
+// each before it sends the window. Opening a long chat after a restart, or
+// one no desk has open, waits on this. gw-cpu-ms/op: the gateway's own
+// CPU, the agent's left out.
+//
+//	go test ./internal/acpgw/ -run XXX -bench SessionLoadLong
+func BenchmarkSessionLoadLong(b *testing.B) {
+	for _, turns := range []int{500, 2000, 8000} {
+		b.Run(fmt.Sprint(turns), func(b *testing.B) {
+			home, cwd := b.TempDir(), b.TempDir()
+			env := map[string]string{fakeLoadEnv: fmt.Sprintf("long:%d", turns)}
+			g := newHomeServer(b, home, env)
+			d := dial(b, g.hs)
+			d.init()
+			sid := d.newSessionIn(cwd)
+			d.promptAll(sid, "call x")
+			g.stop()
+			var cpu time.Duration
+			b.ResetTimer()
+			for b.Loop() {
+				b.StopTimer()
+				g := newHomeServer(b, home, env) // not held: the agent replays it
+				d := dial(b, g.hs)
+				d.init()
+				b.StartTimer()
+				c0 := cpuNow()
+				id := d.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}}, map[string]any{windowMetaKey: 400})
+				for !isResponse(id)(d.next()) {
+				}
+				cpu += cpuNow() - c0
+				b.StopTimer()
+				g.stop()
+				b.StartTimer()
+			}
+			b.ReportMetric(float64(cpu.Milliseconds())/float64(b.N), "gw-cpu-ms/op")
+		})
+	}
+}
