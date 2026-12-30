@@ -37,12 +37,17 @@ The design now:
 - **The engine runs no command of its own.** A pick or a lesson becomes a fix ask whose done when
   is the check: the existing done check runs it in the child's folder, and the ask is not done
   until it passes.
+- **Who started what is the item's own session's.** dund accepts a change to an item's `agents`
+  only from its own session, which spawns them; a fix of a finding (`fixes`) only from an
+  investigation whose pick the person decided. A child's claim never reads as started.
 
 findings.json and intake.json say only where this engine got to. Before each spawn, dund's record
 of asks made from the item is read (`dundFrom`), so a reset record never starts a second child.
 A start dun refuses is told to the person and put on the item (`refused`, shown in the desk). A
-dund with no subject on its decisions is named ("dund is too old to check this approval; update
-dund"); nothing starts until it is updated.
+decision with its step and hash and no subject (recorded by a dund before subjects, or one rolled
+back to it) is asked again, once: "dund was rolled back; approve again". A second such decision,
+or one with no step or hash, is named ("dund is too old to check this approval; update dund");
+nothing starts until it is updated.
 
 ## The findings format (increment 1)
 
@@ -129,7 +134,9 @@ dund"); nothing starts until it is updated.
   propose`'s path: an approve ask with one text artifact, `lesson-<key>.md`, its subject the
   investigation and its folder), its text naming the item, both findings, the rule file and the
   rule. The rule file is the folder's AGENTS.md, else its docs/nudges.md, else AGENTS.md; the
-  rule is `- <key>: <the newer fix>. Found twice (…)`. No model call drafts it: the person reads
+  rule is `- <key>: <the newer fix>. Found twice (…)`. A rule file with a symlink in its path
+  under the folder is not proposed, so the person never approves a write through a link. No
+  model call drafts it: the person reads
   it, and revises it on the proposal card, before anything changes.
 - **Once per key for the person** (`lessonProposed`, from the outcomes on the person's
   investigations in dund's record, any session's, archived ones too; never another person's): a
@@ -145,7 +152,8 @@ dund"); nothing starts until it is updated.
   refused (it would end the check's command). The child writes the file through its own tools;
   the grep is the check. dun writes no file. An approval found after a restart starts at the
   session's next turn (`findingsResume`); dund's record of an ask from the investigation with the
-  same words stops a second one.
+  same words stops a second one, and one with no child on it is `unknown`, for the person to
+  check, never reported started.
 - **The outcome goes on the investigation's item** (`lessons`: key, finding, fix, proposal,
   proposed, started or rejected, the file, the line, the fix's ask), set by the investigation's
   own session only.
@@ -154,5 +162,6 @@ dund"); nothing starts until it is updated.
   existing proposal card.
 
 Gaps: no before/after number (needs dund to run the measure); a lesson's rule is checked by grep,
-not written by dun; the rule's draft is fixed words; a prompt file is not a rule file here; a lesson is
+not written by dun, so the lesson's child writes the file through its own tools and its sandbox
+is the limit on where; the rule's draft is fixed words; a prompt file is not a rule file here; a lesson is
 matched by its exact key, never by meaning.

@@ -309,6 +309,9 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 				!slices.ContainsFunc(inv.Findings, func(f proto.Finding) bool { return f.ID == fixes }) {
 				return nil, fmt.Errorf("ask %d: fixes %s: a request from an investigation that has that finding", n, fixes)
 			}
+			if s.Decided != nil && !s.Decided(from) {
+				return nil, fmt.Errorf("ask %d: fixes %s: a fix starts from the person's pick of ask:%s's findings, and there is none", n, fixes, from)
+			}
 		}
 		dw := strings.TrimSpace(a.DoneWhen)
 		switch kind { // fixed done whens (docs/notes/intake.md)
@@ -436,6 +439,9 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 		if items := union(it.Items, c.Items); len(items) != len(it.Items) {
 			it.Items = items
 			what = append(what, "items: "+strings.Join(c.Items, ", "))
+		}
+		if agents := union(it.Agents, c.Agents); len(agents) != len(it.Agents) && w.Session != it.Session {
+			return nil, fmt.Errorf("item %s: its agents are set by its own session (%s), which spawns them", it.ID, it.Session)
 		}
 		if steps := union(it.Steps, c.Steps); len(steps) != len(it.Steps) && s.Decided != nil && s.Decided(it.ID) {
 			return nil, fmt.Errorf("item %s: the person answered the ask on its step: its steps stay as they are", it.ID)

@@ -48,7 +48,10 @@ type pickList struct {
 	State    string `json:"state"`
 	Approved string `json:"approved,omitempty"`
 	Why      string `json:"why,omitempty"`
-	Picks    []pick `json:"picks,omitempty"`
+	// Again: asked again once, its approval having no subject
+	// (errReapprove).
+	Again bool   `json:"again,omitempty"`
+	Picks []pick `json:"picks,omitempty"`
 	// Lessons are the rule changes proposed for its findings whose lesson
 	// was seen in another investigation.
 	Lessons []lesson `json:"lessons,omitempty"`
@@ -72,6 +75,9 @@ type lesson struct {
 	Line     string `json:"line,omitempty"`
 	Item     string `json:"item,omitempty"`
 	Why      string `json:"why,omitempty"`
+	// Again: proposed again once, its approval having no subject
+	// (errReapprove).
+	Again bool `json:"again,omitempty"`
 }
 
 // pick is one finding of an approved pick: as approved (its fix and
@@ -531,6 +537,22 @@ func (h *Harness) findingsStart(ctx context.Context, inv string) {
 		return
 	}
 	t, err := h.pickTrusted(ctx, l)
+	if errors.Is(err, errReapprove) && !l.Again {
+		h.editPicks(inv, func(x *pickList) bool { x.State, x.Again = intakeAsked, true; return true })
+		_ = h.planEdit(func(g *taskgraph.Graph) error {
+			reopen(g, l.Step, err.Error())
+			return docBlock(g, l.Step, pickQuestion(readOr(l.File), l.Words), pickWhy, l.File)
+		})
+		h.settlePlan()
+		if id, err := h.docAsk(ctx, l.Step, l.subject()); err == nil {
+			h.editPicks(inv, func(x *pickList) bool { x.Ask = id; return true })
+		}
+		h.notify("Fixes for " + l.Words + ": nothing started, " + err.Error() + " (" + l.File + ").")
+		return
+	}
+	if errors.Is(err, errReapprove) {
+		err = rollbackWhy(true)
+	}
 	if errors.Is(err, errNotApproved) {
 		h.editPicks(inv, func(x *pickList) bool { x.State, x.Why = intakeRefused, err.Error(); return true })
 		h.refusedOn(ctx, inv, "nothing started: "+err.Error())
@@ -763,6 +785,9 @@ func (h *Harness) lessonPropose(ctx context.Context, inv proto.YourAsk, sub prot
 		return false, why, nil
 	}
 	file := ruleFile(sub.Folder)
+	if link := linkUnder(sub.Folder, file); link != "" { // the person never approves a write through a link
+		return false, link + " is a symlink: no rule is proposed through a link", nil
+	}
 	text := lessonText(inv, sub, file, f)
 	p, err := h.propose(ctx, plansvc.ProposeOpts{
 		Artifacts: []proto.Artifact{{Name: lessonArtifact(f.Lesson), Text: text, Mime: "text/markdown"}},
@@ -782,6 +807,23 @@ func (h *Harness) lessonPropose(ctx context.Context, inv proto.YourAsk, sub prot
 	})
 	h.lessonOutcome(ctx, inv.ID, proto.LessonOutcome{Key: f.Lesson, Finding: f.ID, Fix: f.Fix, Proposal: p.ID, State: proto.LessonProposed, File: filepath.Join(sub.Folder, file)})
 	return true, "", nil
+}
+
+// linkUnder is the first part of rel's path under folder that is a
+// symlink (Lstat each; a part not there yet is none), "" none.
+func linkUnder(folder, rel string) string {
+	cur := folder
+	for _, part := range strings.Split(filepath.Clean(rel), string(filepath.Separator)) {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			return ""
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return cur
+		}
+	}
+	return ""
 }
 
 // lessonArtifact is a lesson's proposal's artifact name.
@@ -893,6 +935,13 @@ func (h *Harness) lessonFix(ctx context.Context, inv string, k int) {
 		})
 	}
 	a, err := h.lessonApproved(ctx, inv, x)
+	if errors.Is(err, errReapprove) && !x.Again {
+		h.lessonAgain(ctx, l, k, err)
+		return
+	}
+	if errors.Is(err, errReapprove) {
+		err = rollbackWhy(true)
+	}
 	if errors.Is(err, errNotApproved) {
 		set(lineSkipped, "", "", err.Error())
 		h.notify("The rule for " + x.Key + ": not started, " + err.Error() + ".")
@@ -909,6 +958,10 @@ func (h *Harness) lessonFix(ctx context.Context, inv string, k int) {
 	if fix, found, err := h.dundFrom(ctx, a.inv.ID, func(it proto.YourAsk) bool { return it.Words == words }); err != nil {
 		h.notify("The rule for " + x.Key + ": not started yet, " + err.Error() + "; dun tries again at this session's next turn.")
 		return
+	} else if found && len(fix.Agents) == 0 { // recorded, its child maybe not: never twice
+		set(lineUnknown, a.line, proto.KindAsk+":"+fix.ID, "its ask was recorded and its child was not: see whether it started")
+		h.notify("The rule for " + x.Key + ": " + proto.KindAsk + ":" + fix.ID + " was recorded and its child was not: see whether it started.")
+		return
 	} else if found { // started already, by dund's record: never twice
 		item := proto.KindAsk + ":" + fix.ID
 		h.lessonOutcome(ctx, inv, proto.LessonOutcome{Key: x.Key, Finding: a.finding, State: proto.LessonStarted, File: a.file, Line: a.line, Item: item})
@@ -924,6 +977,32 @@ func (h *Harness) lessonFix(ctx context.Context, inv string, k int) {
 	h.lessonOutcome(ctx, inv, proto.LessonOutcome{Key: x.Key, Finding: a.finding, State: proto.LessonStarted, File: a.file, Line: a.line, Item: item})
 	set(lineDone, a.line, item, "")
 	h.notify("The rule for " + x.Key + ": " + item + " adds it to " + a.file + ", done when the file has the line: " + a.line)
+}
+
+// lessonAgain proposes lesson k of l again, once, the text as first
+// proposed, its subject the investigation: its approval had no subject
+// (errReapprove, a dund rolled back).
+func (h *Harness) lessonAgain(ctx context.Context, l pickList, k int, why error) {
+	x := l.Lessons[k]
+	sub := l.subject()
+	p, err := h.propose(ctx, plansvc.ProposeOpts{
+		Artifacts: []proto.Artifact{{Name: lessonArtifact(x.Key), Text: x.Text, Mime: "text/markdown"}},
+		Use:       "dun starts a fix that adds the rule line to " + filepath.Join(sub.Folder, x.File),
+		Why:       why.Error() + ": the lesson " + x.Key + " was found in two investigations",
+		TLDR:      "Add a rule for " + x.Key + " to " + x.File + ": approve again.",
+		Risks:     "a rule every agent in " + sub.Folder + " reads; nothing changes until you approve",
+		Subject:   &sub,
+	})
+	if err != nil {
+		h.notify("The rule for " + x.Key + ": not started, " + why.Error() + "; it was not asked again: " + err.Error() + ".")
+		return
+	}
+	h.editPicks(l.Inv, func(y *pickList) bool {
+		y.Lessons[k].Step, y.Lessons[k].Proposal, y.Lessons[k].State, y.Lessons[k].Again = p.Step, p.ID, intakeAsked, true
+		return true
+	})
+	h.lessonOutcome(ctx, l.Inv, proto.LessonOutcome{Key: x.Key, Finding: x.Finding, Proposal: p.ID, State: proto.LessonProposed})
+	h.notify("The rule for " + x.Key + ": not started, " + why.Error() + ".")
 }
 
 // lessonAct records and spawns a lesson's fix ask: the address, or why
@@ -988,7 +1067,7 @@ func (h *Harness) lessonApproved(ctx context.Context, inv string, x lesson) (app
 	case err != nil:
 		return a, fmt.Errorf("dund's record of the approval was not read: %v", err)
 	case st.Status == proto.ProposalApproved && st.Subject == nil:
-		return a, errDundOld
+		return a, errReapprove
 	case st.Status != proto.ProposalApproved:
 		return a, fmt.Errorf("%w: dund has no approval of proposal %s (%s)", errNotApproved, x.Proposal, st.Status)
 	case st.Subject.Item != inv:

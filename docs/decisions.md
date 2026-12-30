@@ -15393,3 +15393,25 @@ could rewrite its own ask's done when, and the measure the person
 approved would never run. Decided: dund refuses any agent's change to
 the done when of a decided item, or of an ask from one (`From`). Only
 the person changes it (Your asks' done-when op).
+
+## Who started what is the item's own session's; a rolled-back decision is asked again (2026-12-30)
+
+The review of the subject-bound design (docs/notes/improve-process.md
+"What is trusted") found a false "started" and a rollback dead end.
+Decided:
+
+- **A fix's ask with no child is unknown**, for the person to check: a
+  lesson's as a pick's (`pickExisting`), never reported started.
+- **Only an item's own session changes its agents**: it spawns them. dund
+  has no record of which ask a spawn was for, so a child adding itself is
+  refused too.
+- **A fix of a finding starts only from a decided pick**: dund refuses an
+  add with `fixes` whose investigation has no decision. The tool's
+  words-quote rule is not repeated in dund: dund does not see the
+  person's messages, and the caller supplies the message the words
+  quote. Act records keyed by approval (next) close the words match.
+- **A decision with no subject is asked again, once**: "dund was rolled
+  back; approve again". A second is dund too old, named.
+- **A lesson file with a symlink under the folder is not proposed**: the
+  person never approves a write through a link. The child writes the file
+  through its own tools, so its sandbox is the limit on where.

@@ -90,12 +90,14 @@ const (
 // the notes, its state, the copy dund made of the version approved, and
 // each line's outcome. The one record of a line's state.
 type intakeList struct {
-	N        int          `json:"n"`
-	Step     string       `json:"step"`
-	Ask      string       `json:"ask,omitempty"`
-	File     string       `json:"file"`
-	Meeting  string       `json:"meeting,omitempty"`
-	Folder   string       `json:"folder,omitempty"` // the meeting's, as dund had it: the ask's subject
+	N       int    `json:"n"`
+	Step    string `json:"step"`
+	Ask     string `json:"ask,omitempty"`
+	File    string `json:"file"`
+	Meeting string `json:"meeting,omitempty"`
+	Folder  string `json:"folder,omitempty"` // the meeting's, as dund had it: the ask's subject
+	// Again: asked again once, its approval having no subject (errReapprove).
+	Again    bool         `json:"again,omitempty"`
 	Title    string       `json:"title"`
 	Notes    string       `json:"notes"`
 	State    string       `json:"state"`
@@ -546,6 +548,14 @@ func docBlock(g *taskgraph.Graph, step, question, why, file string) error {
 	return nil
 }
 
+// reopen puts step back to todo when it is done (an approval to ask
+// again: errReapprove), so docBlock blocks it on the person again.
+func reopen(g *taskgraph.Graph, step, why string) {
+	if n := g.Get(step); n != nil && n.Status == taskgraph.Done {
+		_ = planfile.SetStatus(g, step, taskgraph.Todo, why)
+	}
+}
+
 // docAsk asks the person on step as its fields hold it (the file read
 // now), for sub (what the approval is for; dund checks it): dund keeps
 // one ask per step, so a second replaces the first.
@@ -660,8 +670,10 @@ func (h *Harness) approvedText(ctx context.Context, step, copyOf string) (string
 	switch {
 	case err != nil:
 		return "", proto.AskSubject{}, fmt.Errorf("dund's record of the approval was not read: %v", err)
-	case st.Status == proto.ProposalApproved && (st.Step == "" || st.Hash == "" || st.Subject == nil):
+	case st.Status == proto.ProposalApproved && (st.Step == "" || st.Hash == ""):
 		return "", proto.AskSubject{}, errDundOld
+	case st.Status == proto.ProposalApproved && st.Subject == nil:
+		return "", proto.AskSubject{}, errReapprove
 	case st.Status != proto.ProposalApproved || st.Step != step:
 		return "", proto.AskSubject{}, fmt.Errorf("%w: dund has no approval of ask %s on step %s", errNotApproved, ask, step)
 	case st.Hash != plansvc.DocHash(string(b)):
@@ -782,6 +794,19 @@ func (h *Harness) intakeStart(ctx context.Context, n int) {
 	approved, mt, _, err := h.dundApproved(ctx, l.Step, l.Approved, proto.YoursMeeting) // the version the person saw, never the file now
 	if err == nil && mt.ID != l.Meeting {
 		err = fmt.Errorf("%w: the approval is for ask:%s, not ask:%s", errNotApproved, mt.ID, l.Meeting)
+	}
+	if errors.Is(err, errReapprove) && !l.Again {
+		h.editIntake(n, func(x *intakeList) bool { x.State, x.Again = intakeAsked, true; return true })
+		_ = h.planEdit(func(g *taskgraph.Graph) error {
+			reopen(g, l.Step, err.Error())
+			return intakeBlock(g, l.Step, len(parseIntakeFile(readOr(l.File))), l.Title, l.File)
+		})
+		h.settlePlan()
+		h.intakeAgain(ctx, l, err.Error())
+		return
+	}
+	if errors.Is(err, errReapprove) {
+		err = rollbackWhy(true)
 	}
 	if errors.Is(err, errNotApproved) {
 		h.editIntake(n, func(x *intakeList) bool { x.State = intakeRefused; return true })

@@ -621,3 +621,34 @@ func TestRecord_Refused(t *testing.T) {
 		t.Fatalf("refused: %q", got.Refused)
 	}
 }
+
+// An item's agents are set by its own session only (it spawns them): a
+// child adding itself, or another session, to a fix's ask is refused, so
+// nothing reads as started that is not. A fix of a finding starts only
+// from the person's pick (Decided).
+func TestRecord_AgentsAndFixesAreTheOwnSessions(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	w := main1()
+	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
+	rep := filepath.Join(t.TempDir(), "r.md")
+	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\n"), 0o644)
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
+	decided := false
+	s.Decided = func(id string) bool { return decided && id == inv.ID }
+	if _, err := s.Record(w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil); err == nil || !strings.Contains(err.Error(), "the person's pick") {
+		t.Fatalf("a fix with no pick: %v", err)
+	}
+	decided = true
+	fix := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil)[0]
+	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
+	for _, id := range []string{fix.ID, inv.ID} {
+		if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: id, Agents: []string{kid.Session}}}); err == nil || !strings.Contains(err.Error(), "its own session") {
+			t.Errorf("a child set %s's agents: %v", id, err)
+		}
+	}
+	if got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: fix.ID, Agents: []string{kid.Session}}})[0]; len(got.Agents) != 1 {
+		t.Fatalf("its own session's: %+v", got.Agents)
+	}
+	mustRecord(t, s, kid, nil, []proto.YourAskSet{{ID: fix.ID, Agents: []string{kid.Session}, Progress: "half"}}) // no change: not refused
+}

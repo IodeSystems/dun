@@ -25,6 +25,20 @@ import (
 // dund's update.
 var errDundOld = errors.New("dund is too old to check this approval; update dund")
 
+// errReapprove: dund's decision has its step and hash and no subject: it
+// was recorded by a dund before subjects, or one rolled back to it. The
+// person is asked again, once (approveAgain); a second time is errDundOld.
+var errReapprove = errors.New("dund was rolled back; approve again")
+
+// rollbackWhy is why an approval is asked again, once: errReapprove's
+// words, or errDundOld when it was asked again already.
+func rollbackWhy(again bool) error {
+	if again {
+		return errDundOld
+	}
+	return errReapprove
+}
+
 // dundItem is this session's item id of kind, as dund's record has it
 // now, archived included. errNotApproved when dund has none.
 func (h *Harness) dundItem(ctx context.Context, id string, kind string) (proto.YourAsk, error) {

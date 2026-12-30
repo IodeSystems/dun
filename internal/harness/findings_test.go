@@ -633,3 +633,99 @@ func TestFindings_ALessonsDedupeSeesArchivedNotOthers(t *testing.T) {
 		t.Fatalf("another person's started lesson counted: %q", why)
 	}
 }
+
+// A lesson's fix ask recorded and its child not (a restart between the
+// two) is not reported started: unknown, for the person to check; no
+// second ask, no child.
+func TestFindings_ALessonFixWithNoChildIsUnknown(t *testing.T) {
+	parallel(t)
+	h, link, _, id := lessonHarness(t)
+	fromDund(h, pickNotice(id))
+	ask := link.got()[1]
+	_, line := lessonParts(ask.Artifacts[0].Text)
+	if _, err := link.store.Record(link.who, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "rule duplicate-cron: " + line, Message: proto.YourQuote{Text: ask.Artifacts[0].Text}, From: id, DoneWhen: "x"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	link.approveProposal(ask.ID, ask.Step, ask.Artifacts)
+	h.editPicks(id, func(l *pickList) bool { l.Lessons[0].State = intakeApproved; return true })
+	h.lessonFix(context.Background(), id, 0)
+	if l := h.readFindings().Lists[0].Lessons[0]; l.State != lineUnknown || !strings.Contains(l.Why, "see whether it started") || len(link.spawns()) != 0 {
+		t.Fatalf("lesson %+v, %d spawns", l, len(link.spawns()))
+	}
+	if inv, _ := link.store.Get("p", id); inv.Lessons[0].State != proto.LessonProposed {
+		t.Fatalf("reported started: %+v", inv.Lessons)
+	}
+}
+
+// A rule file through a symlink under the folder is never proposed: the
+// person never approves a write through a link.
+func TestFindings_ALessonThroughASymlinkIsNotProposed(t *testing.T) {
+	parallel(t)
+	h, link, _, id := lessonHarness(t)
+	target := filepath.Join(t.TempDir(), "elsewhere.md")
+	_ = os.WriteFile(target, []byte("theirs\n"), 0o644)
+	if err := os.Symlink(target, filepath.Join(h.Workspace(), "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	c := fromDund(h, pickNotice(id))
+	if len(link.got()) != 1 || !strings.Contains(c.Note, "AGENTS.md is a symlink: no rule is proposed through a link") {
+		t.Fatalf("%d asks, the note %q", len(link.got()), c.Note)
+	}
+}
+
+// A decision with no subject (a dund rolled back past subjects) asks the
+// person again, once, and nothing starts; a second decision without one
+// names dund, and nothing starts until dund's decision has the subject.
+func TestFindings_ARolledBackDecisionIsAskedAgain(t *testing.T) {
+	parallel(t)
+	h, link, _, told, id := findingsHarness(t, "COMPLETE")
+	fromDund(h, pickNotice(id))
+	l := h.readFindings().Lists[0]
+	strip := func() {
+		link.dmu.Lock()
+		for k, st := range link.decided {
+			st.Subject = nil
+			link.decided[k] = st
+		}
+		link.dmu.Unlock()
+	}
+	answer := func() {
+		b, _ := os.ReadFile(l.File)
+		asks := link.got()
+		cp := link.approve(t, h, asks[len(asks)-1].ID, l.Step, l.File, string(b))
+		strip()
+		line := `(asked "…"): you approved x.md (the version answered: ` + cp + ` ` + plansvc.DocHash(string(b)) + `).`
+		if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: l.Step, Line: line}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer()
+	testwait.Until(t, "asked again", 0, func() bool {
+		said := told()
+		return len(said) > 0 && strings.Contains(said[len(said)-1], "dund was rolled back; approve again")
+	})
+	if st := h.readFindings().Lists[0].State; st != intakeAsked || len(link.spawns()) != 0 || len(link.got()) != 2 {
+		t.Fatalf("state %s, %d spawns, %d asks", st, len(link.spawns()), len(link.got()))
+	}
+	if n := h.currentPlan().Get(l.Step); n == nil || n.Status != taskgraph.Blocked {
+		t.Fatalf("the step: %+v", n)
+	}
+	// Once only: the next decision without a subject names dund.
+	answer()
+	testwait.Until(t, "dund named", 0, func() bool {
+		said := told()
+		return len(said) > 0 && strings.Contains(said[len(said)-1], "dund is too old to check this approval")
+	})
+	if len(link.spawns()) != 0 || len(link.got()) != 2 {
+		t.Fatalf("%d spawns, %d asks", len(link.spawns()), len(link.got()))
+	}
+	// dund updated (its decision has the subject): it starts at the next
+	// turn.
+	b, _ := os.ReadFile(l.File)
+	link.approve(t, h, link.got()[1].ID, l.Step, l.File, string(b))
+	h.CompleteAsk(context.Background(), "the person's next message")
+	testwait.Until(t, "the picks started", 0, func() bool { return h.readFindings().Lists[0].State == intakeStarted })
+	if len(link.spawns()) != 2 {
+		t.Fatalf("%d spawns", len(link.spawns()))
+	}
+}

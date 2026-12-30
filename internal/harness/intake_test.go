@@ -552,3 +552,28 @@ func TestIntake_ADigestRunsTheRest(t *testing.T) {
 	}
 	testwait.Until(t, "asked again", 0, func() bool { return len(link.got()) == 2 })
 }
+
+// A meeting's decision with no subject (a dund rolled back past subjects)
+// asks the person again, once: nothing starts.
+func TestIntake_ARolledBackDecisionIsAskedAgain(t *testing.T) {
+	parallel(t)
+	h, link, _, told := intakeHarness(t, "COMPLETE")
+	h.CompleteAsk(context.Background(), intakeNotes)
+	l := h.readIntake().Lists[0]
+	b, _ := os.ReadFile(l.File)
+	cp := link.approve(t, h, link.got()[0].ID, l.Step, l.File, string(b))
+	link.dmu.Lock()
+	st := link.decided[link.got()[0].ID]
+	st.Subject = nil
+	link.decided[link.got()[0].ID] = st
+	link.dmu.Unlock()
+	h.editIntake(1, func(x *intakeList) bool { x.State, x.Approved = intakeApproved, cp; return true })
+	h.intakeStart(context.Background(), 1)
+	said := told()
+	if len(link.spawns()) != 0 || len(link.got()) != 2 || len(said) == 0 || !strings.Contains(said[len(said)-1], "dund was rolled back; approve again") {
+		t.Fatalf("%d spawns, %d asks, told %v", len(link.spawns()), len(link.got()), said)
+	}
+	if x := h.readIntake().Lists[0]; x.State != intakeAsked || !x.Again {
+		t.Fatalf("the list: %+v", x)
+	}
+}
