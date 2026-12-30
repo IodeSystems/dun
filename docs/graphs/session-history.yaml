@@ -22,9 +22,11 @@ summary: >-
   does not hold (Carl 2026-12-30, "opening is quite slow"; the review: an
   incremental load keyed by record seq): today the agent's whole replay
   through every hook, keepEarlier, the whole file written again, then the
-  desk's window. I0: a message keeps its bytes (built). I2: the load
-  replays only after the saved log's record seq. I3: no splice, no
-  rewrite, tracks from saved state.
+  desk's window. I0: a message keeps its bytes (built). I2, as the
+  review ruled (2026-12-30), in four increments: I2a the engine's record
+  seq on live events; I2b on replayed items; I2c the incremental load
+  (watermark W, the tail cut, the replay appended, one numbering); I2d
+  the tracks folded in the read pass, which reads only the file's tail.
 
 nodes:
   # ---- the engine (internal/harness)
@@ -261,7 +263,7 @@ nodes:
     phase: "4"
     group: Gateway
     title: "keepEarlier: the splice"
-    summary: "Cuts the saved log and the replay at the newest tool call (by id), else person's message (by text), both have, and remembers the joined log again, seqs from 1. A guess: no shared entry, or a repeated message, cuts in the wrong place. O(saved + replay): 157 ms of a 1068 ms load before I0, 142 ms of 815 after (17%). Phase 4 (I3 for the load): gone for an agent that pages its own history."
+    summary: "Cuts the saved log and the replay at the newest tool call (by id), else person's message (by text), both have, and remembers the joined log again, seqs from 1. A guess: no shared entry, or a repeated message, cuts in the wrong place. O(saved + replay): 157 ms of a 1068 ms load before I0, 142 ms of 815 after (17%). Phase 4 (I2c for the load): gone for an agent that declares record seqs."
     source:
       - {file: internal/acpgw/earlier.go, symbol: keepEarlier}
       - {file: internal/acpgw/earlier.go, symbol: spliceAt}
@@ -274,7 +276,7 @@ nodes:
     phase: "3"
     group: Gateway
     title: "_dun/session_window: the desk's pages"
-    summary: "The newest window, or the entries below a seq, from the gateway's log. Phase 3: for an agent whose initialize says it pages its own history, pages below the log's oldest entry come from the agent (history_page through the bridge). Open: that gives the desk's window two sources with two seqs, the gateway's (renumbered from 1 by keepEarlier) and the record's; the review rejected a second writer to the window."
+    summary: "The newest window, or the entries below a seq, from the gateway's log. Phase 3: for an agent whose initialize says it pages its own history, pages below the log's oldest entry come from the agent (history_page through the bridge). Ruling 2 (2026-12-30): one numbering, the gateway's; the record seq is only the load's watermark. Paging below the cap is out of scope for I2."
     source:
       - {file: internal/acpgw/window.go, symbol: sessionWindow}
       - {file: internal/acpgw/window.go, symbol: windowEntries}
@@ -325,16 +327,16 @@ nodes:
   - id: gwStartLog
     kind: service
     status: changed
-    phase: "I3"
+    phase: "I2c"
     group: Gateway
     title: "startLog: the whole file written again"
-    summary: "After the splice, restored starts the file over: the header and every entry of the window, seqs from 1, a temporary file renamed over the old. O(window): 63 ms before I0, under 5 ms after (the entries' bytes are reused). I3: for an agent that declares record seqs, the file is appended to, its seqs kept; only the header is rewritten."
+    summary: "After the splice, restored starts the file over: the header and every entry of the window, seqs from 1, a temporary file renamed over the old. O(window): 63 ms before I0, under 5 ms after (the entries' bytes are reused). I2c: for an agent that declares record seqs, the file is appended to and keeps its seqs; nothing is rewritten."
     source:
       - {file: internal/acpgw/logs.go, symbol: startLog}
       - {file: internal/acpgw/logs.go, symbol: writeLog}
     artifacts:
       - {type: doc, target: "docs/dun-acp.md#session-logs-as-built", title: "docs/dun-acp.md: Session logs as built",
-         relevance: "the file's rewrite after a load", implies: "seqs renumbered from 1 make the desk ask its window afresh; I3 keeps them"}
+         relevance: "the file's rewrite after a load", implies: "seqs renumbered from 1 make the desk ask its window afresh; I2c keeps them"}
   - id: gwSendWindow
     kind: service
     status: current
@@ -348,45 +350,74 @@ nodes:
     artifacts:
       - {type: doc, target: "docs/dun-acp.md#long-sessions", title: "docs/dun-acp.md: Long sessions",
          relevance: "the window the desk asks", implies: "the window is the gateway's log only: one writer, its seqs"}
-  - id: loadI2
+  - id: loadI2a
     kind: service
     status: added
-    phase: "I2"
+    phase: "I2a"
     group: Gateway
-    title: "Change (I2): a load replays only what the saved log lacks"
+    title: "Change (I2a): the record seq on live events"
     summary: >-
-      The bridge puts each update's record seq in its _meta and declares
-      it in initialize. The gateway's log keeps the seq with the entry (it
-      is in the update's bytes). session/load takes afterSeq (the saved
-      log's newest record seq) and max in _meta; the agent replays the
-      entries after it, at most max. An agent that does not declare it
-      gets today's load. Protocol change between the engine and the
-      gateway: reviewed on this graph before it is built. Open: a record
-      seq must ride on every update, live ones included, or afterSeq
-      misses what came live; dund's snapshot items and its events carry
-      none today (phase 2's historyAt change, not built).
+      Ruling 1 (the review, 2026-12-30): the engine stamps the seq.
+      enterLocked returns the entry's record seq; the engine puts it on
+      the entry's commit event, not on each chunk. dund carries it as a
+      plain proto.Event field (record_seq), no logic. The bridge copies it
+      to the update's _meta["dun/recordSeq"]. Nothing reads it yet. An old
+      dund drops the field: no seq, and the gateway takes today's path.
     artifacts:
       - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
-         relevance: "the record seq is the key: it survives a dund restart and a fold", implies: "the bridge needs a record seq for every item it sends, replayed and live; dund's snapshot and events carry none today (phase 2 of that plan)"}
-  - id: loadI3
+         relevance: "the record seq is the key: it survives a dund restart and a fold", implies: "the seq is the engine's, from the one append point; dund and the bridge pass it through"}
+  - id: loadI2b
     kind: service
     status: added
-    phase: "I3"
+    phase: "I2b"
     group: Gateway
-    title: "Change (I3): no splice, no rewrite, tracks from saved state"
+    title: "Change (I2b): the record seq on replayed items"
     summary: >-
-      For an agent that declares record seqs: the replay is appended
-      after the saved log, so keepEarlier does not run; the file is
-      appended, not rewritten, and keeps its seqs; the side bar, the
-      background tasks, the title and the config options start from what
-      was saved, since the short replay does not rebuild them. Others keep
-      today's path. Open: nothing records where the side bar's and the
-      background tasks' state is saved; today both are rebuilt from the
-      replay (bgTrack.apply, sideTrack.apply, sideSeed from the file's
-      tail).
+      dund's historyAt reads the record, so each snapshot item carries the
+      record seq of its entry, and the bridge's replay puts it in _meta as
+      the live path does. A dund restart keeps the seqs; a fold or a
+      rehead while the gateway was away replays the record's originals.
+    artifacts:
+      - {type: doc, target: "docs/session-events.md#snapshots-and-reconnects", title: "docs/session-events.md: Snapshots and reconnects",
+         relevance: "the snapshot's items", implies: "an item's seq is the record's, not dund's log seq"}
+  - id: loadI2c
+    kind: service
+    status: added
+    phase: "I2c"
+    group: Gateway
+    title: "Change (I2c): the incremental load"
+    summary: >-
+      Ruling 2: one numbering. The gateway's seq stays the only number the
+      desk's window uses. The record seq is a watermark W kept in the
+      saved log (the newest dun/recordSeq of its entries). The bridge
+      declares the capability in initialize only after a snapshot with
+      seqs; session/load takes afterSeq and max in _meta and replays only
+      the entries after afterSeq, at most max. On a load the gateway cuts
+      its saved entries after W (an uncommitted tail), asks for afterSeq=W,
+      and appends the replay, its seqs continuing: no splice, no
+      renumbering, no whole-file rewrite. A gap over max drops the cache
+      (today's full load); a tombstone removes its entry. Paging below the
+      cap (phase 3) is out of scope. An agent that does not declare it
+      keeps today's load.
     artifacts:
       - {type: decision, target: "docs/decisions.md#scrollback-loads-and-lets-go-both-ways-carl-2026-12-28", title: "Scrollback loads and lets go both ways",
          relevance: "why the splice exists", implies: "the splice goes only for an agent whose replay is keyed by record seq"}
+  - id: loadI2d
+    kind: service
+    status: added
+    phase: "I2d"
+    group: Gateway
+    title: "Change (I2d): the tracks folded in the read pass"
+    summary: >-
+      Ruling 3: track state is derived from the saved log. logs.read
+      folds the side bar and background tracks in its one pass, one decode
+      per entry, and the replay applies on top. Never in the header:
+      rewriting the first line rewrites the file. logs.read reads only the
+      file's tail: the window plus W. Target: BenchmarkSessionLoadLong at
+      8000 turns near the 66 ms held case.
+    artifacts:
+      - {type: code, target: "internal/acpgw/loadlong_test.go#BenchmarkSessionLoadLong", title: "BenchmarkSessionLoadLong",
+         relevance: "the load this increment is for", implies: "the proof is the 8000-turn number against the held case"}
 
   # ---- the desk
   - id: deskPages
@@ -527,8 +558,10 @@ edges:
     wire:
       - {file: internal/acpgw/restore.go, text: "a.sendWindow(o.from, s, win)"}
   - {from: gwSendWindow, to: gwLog, kind: reads, status: current}
-  - {from: loadI2, to: bridgeReplay, kind: uses, status: added, phase: "I2"}
-  - {from: loadI2, to: gwReplay, kind: uses, status: added, phase: "I2"}
-  - {from: loadI3, to: keepEarlier, kind: uses, status: added, phase: "I3"}
-  - {from: loadI3, to: gwStartLog, kind: uses, status: added, phase: "I3"}
-  - {from: loadI3, to: gwReplay, kind: uses, status: added, phase: "I3"}
+  - {from: loadI2a, to: bridgeReplay, kind: uses, status: added, phase: "I2a"}
+  - {from: loadI2a, to: store, kind: uses, status: added, phase: "I2a"}
+  - {from: loadI2b, to: historyAt, kind: uses, status: added, phase: "I2b"}
+  - {from: loadI2c, to: keepEarlier, kind: uses, status: added, phase: "I2c"}
+  - {from: loadI2c, to: gwStartLog, kind: uses, status: added, phase: "I2c"}
+  - {from: loadI2c, to: gwReplay, kind: uses, status: added, phase: "I2c"}
+  - {from: loadI2d, to: gwSavedRead, kind: uses, status: added, phase: "I2d"}

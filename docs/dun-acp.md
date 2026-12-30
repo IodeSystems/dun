@@ -4092,15 +4092,31 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
     and indexes its fields in them, so nothing encodes it again and the
     log window holds no map per entry: the loaded session's heap is 14.8
     MiB, 22.3 before.
-  - **Proposed, for review before it is built** (graph
-    `docs/graphs/session-history.yaml`, nodes "Change (I2)" and "Change
-    (I3)"): I2, the bridge puts each update's record seq in its `_meta`
-    and says so in `initialize`; `session/load` takes `afterSeq` (the
-    saved log's newest record seq) and `max` in `_meta`, and the agent
-    replays only what comes after. I3, for an agent that says so: no
-    splice, the file appended and its seqs kept, the side bar, background
-    tasks, title and config options from what was saved. An agent that
-    does not say so keeps today's load.
+  - **The incremental load, as the review ruled (2026-12-30)** (graph
+    `docs/graphs/session-history.yaml`, nodes "Change (I2a)" to "(I2d)"):
+    - **The engine stamps the seq.** `enterLocked` returns the entry's
+      record seq; the engine puts it on the entry's commit event, not on
+      each chunk. dund carries it as a plain `proto.Event` field
+      (`record_seq`). The bridge copies it to the update's
+      `_meta["dun/recordSeq"]`. An old dund drops it, and the gateway
+      takes today's path. Replayed items carry it too: dund's snapshot
+      reads the record (I2b).
+    - **One numbering.** The gateway's seq is the only number the desk's
+      window uses. The record seq is a watermark W kept in the saved log
+      (its entries' newest `dun/recordSeq`). The bridge says in
+      `initialize` that it loads by record seq only after a snapshot with
+      seqs; `session/load` then takes `afterSeq` and `max` in `_meta`. On
+      a load the gateway cuts its saved entries after W (an uncommitted
+      tail), asks for `afterSeq`=W, and appends the replay with its seqs
+      continuing: no splice, no renumbering from 1, no rewrite. A gap over
+      `max` drops the cache and loads in full; a tombstone removes its
+      entry. Paging below the cap is out of scope.
+    - **Track state from the saved log.** `logs.read` folds the side bar
+      and background tracks in its one pass, one decode per entry; the
+      replay applies on top. Never in the header: rewriting the first
+      line rewrites the file. `logs.read` reads only the file's tail (the
+      window and W).
+    - An agent that does not declare it keeps today's load.
   - **An agent without** (or that failed) gets a **rebuild** (Carl: "We
     rebuild the session with our message log"): the desk is sent the
     logged entries, the agent gets a `session/new` in the session's
