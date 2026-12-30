@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log"
 	"strings"
-	"sync"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
@@ -83,49 +82,16 @@ func (s *Service) spawnRefs(principal, text string) error {
 	return nil
 }
 
-// xsyncs coalesces the syncs of each principal's needs: one at a time,
-// and a change during one makes one more after it.
-type xsyncs struct {
-	mu      sync.Mutex
-	running map[string]bool
-	again   map[string]bool
-}
-
 // planXSync syncs principal's needs on other plans' steps
-// (plansvc.XNeeds.Sync), off the caller's goroutine.
+// (plansvc.XNeeds.Sync), off the caller's goroutine: one at a time, and a
+// change during one makes one more after it (coalescer). dund closing:
+// the next start syncs (planXSyncAll).
 func (s *Service) planXSync(principal string) {
-	x := &s.xsync
-	x.mu.Lock()
-	if x.running == nil {
-		x.running, x.again = map[string]bool{}, map[string]bool{}
-	}
-	if x.running[principal] {
-		x.again[principal] = true
-		x.mu.Unlock()
-		return
-	}
-	x.running[principal] = true
-	x.mu.Unlock()
-	started := s.bg.Go(func() {
-		for {
-			for _, err := range s.xneeds.Sync(principal) {
-				log.Printf("dund: %v", err)
-			}
-			x.mu.Lock()
-			if !x.again[principal] {
-				delete(x.running, principal)
-				x.mu.Unlock()
-				return
-			}
-			delete(x.again, principal)
-			x.mu.Unlock()
+	s.xsync.run(principal, s.bg.Go, func() {
+		for _, err := range s.xneeds.Sync(principal) {
+			log.Printf("dund: %v", err)
 		}
 	})
-	if !started { // dund is closing: the next start syncs (planXSyncAll)
-		x.mu.Lock()
-		delete(x.running, principal)
-		x.mu.Unlock()
-	}
 }
 
 // planXSyncAll syncs every principal's needs (dund's start).

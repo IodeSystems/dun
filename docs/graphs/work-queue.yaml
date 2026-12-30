@@ -13,8 +13,10 @@ summary: >-
   must-deliver kind is an item in ses.queued: sent means kept for this
   session; delivered is the engine's own event (its Next naming the id,
   or its ledger). heldAnswers and the stop refusal are gone (increment
-  4). An engine without CapPull is pushed from ses.queued, an item put
-  back at the head until the engine's ledger names it. docs/notes/work-queue-pull.md "Sent
+  4). An engine without CapPull is pushed from ses.queued through a
+  push cursor: an item leaves the queue once its line is written to the
+  engine's pipe, not when a ledger names it; one written but not read
+  before the engine exits is lost (push engines only). docs/notes/work-queue-pull.md "Sent
   means kept".
 nodes:
   # ---- the engine
@@ -173,7 +175,7 @@ nodes:
     status: changed
     group: "dund"
     title: "The push path: an engine without CapPull, pushed from ses.queued"
-    summary: "Built (increment 4): a push cursor (ses.pushing, the engine's epoch's). flushQueued and rawAnswers mark the head item and put its line (pushItem); engWriter calls back once the line is written (engLine.wrote), and the item leaves ses.queued then. A failure clears the mark: it waits at the head, in order, and a late one offers the session again. Nothing is put back: the item never left, so a forget tells its sender. A flush waits for the replaced writer (prevEW) first: no line twice."
+    summary: "Built (increment 4): a push cursor (ses.pushing, the engine's epoch's). flushQueued and rawAnswers mark the head item and put its line (pushItem); engWriter calls back once the line is written (engLine.wrote), and the item leaves ses.queued then. A failure clears the mark: it waits at the head, in order, and a late one offers the session again. Nothing is put back: the item never left, so a forget tells its sender. Each mark names the writer it was put to; a failure clears only its own writer's mark, so an old engine's late failure leaves the next engine's mark: no line twice. Written means written to the engine's pipe, not read: a line written but not read before the engine exits is lost (push engines only), and one written but not yet saved as gone before a dund crash goes again (at-least-once). Saves are coalesced (saveRegistrySoon)."
     artifacts:
       - {type: doc, target: "docs/notes/work-queue-pull.md#compatibility", title: "Compatibility",
          relevance: "an engine without the cap is pushed as on dev", implies: "dev's push path stays unchanged"}

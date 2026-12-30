@@ -142,7 +142,10 @@ type Service struct {
 	// xneeds resolves and delivers the needs between its sessions' plans
 	// (plansvc.XNeeds; planneeds.go), xsync coalesces its syncs.
 	xneeds *plansvc.XNeeds
-	xsync  xsyncs
+	xsync  coalescer
+	// saves coalesces the registry saves asked off a caller's goroutine
+	// (saveRegistrySoon): one in flight, one more owed.
+	saves coalescer
 	// cfgw watches the config files engines read at start (configwatch.go);
 	// nil when not watched. Guarded by mu.
 	cfgw *configWatch
@@ -1584,6 +1587,17 @@ func (s *Service) loadRegistry() ([]record, error) {
 		return nil, fmt.Errorf("dund: registry %s: %w", s.registryPath(), err)
 	}
 	return recs, nil
+}
+
+// saveRegistrySoon saves the registry off the caller's goroutine,
+// coalesced (saves): a burst of asks (a flush's written items) is one
+// save in flight and one after it. A failure is logged.
+func (s *Service) saveRegistrySoon() {
+	s.saves.run("", s.bg.Go, func() {
+		if err := s.saveRegistry(); err != nil {
+			log.Printf("dund: registry: %v", err)
+		}
+	})
 }
 
 func (s *Service) saveRegistry() error {

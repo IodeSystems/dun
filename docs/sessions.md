@@ -2240,14 +2240,20 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   docs/notes/work-queue-pull.md). The
   engine asks for work (`proto.Next`); dund answers with one queued item,
   the grant for a turn of the engine's own (`own_wake`: a job's end), or
-  not yet. The queue's held mark is the slot: decide or the person's
-  message (Take) sets it, and an engine adopted mid-turn after a restart
+  not yet. The queue's held mark is the slot: decide sets it (the
+  person's item at the head past the cap, OwnerNow.Person), and an engine adopted mid-turn after a restart
   holds it; the engine's next Next ends it. An idle engine
   in Next holds no slot and is not stopped for one; the yield rule is for
   push engines only. A Next names the last item the engine committed
   (`last`): dund drops that item then, not at the write, so a crash before
   the commit hands it again, and one after hands it never. An engine
-  without the cap is pushed, as before. A session paused (its budget,
+  without the cap is pushed, as before, through a push cursor: an item
+  stays queued until its line is written to the engine's pipe, then
+  leaves it. Across a dund crash this is at-least-once: an item written
+  in the window between the write and the registry save of its removal
+  (one coalesced save, saveRegistrySoon) is pushed again by the next
+  dund. Before, such an item was lost. A line written but not read
+  before the engine exits is lost, as before. Push goes after v0.27.x. A session paused (its budget,
   Stop all), a discussion too, gets no answer until the person starts it
   again. Who waits for a slot is derived at each kick (OwnerNow.Owed: no
   engine and work queued, or a pull Next waiting with work; not paused,
@@ -2255,7 +2261,7 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   resync. No turn waits on a session's answer: an ask addressed to a
   session returns at once (askNode), the asker's Next gives its slot
   back, and the asked session waits for a slot as any owner. Only an ask
-  step's owner blocks, and it asks the person. Past the cap (the person's Take), the latest come
+  step's owner blocks, and it asks the person. Past the cap (the person's item), the latest come
   of the holders give their slots back at their next Next.
 - **On pull, the person's message is an item** (a `p` work id), saved in
   the registry before the send returns, ahead of every item but the

@@ -84,3 +84,66 @@ func TestForget_TellsTheSenderOfAMessageBeingPushed(t *testing.T) {
 		t.Errorf("the sender's notice: %q", got)
 	}
 }
+
+// An old engine's late failure of a line, after the next engine's flush
+// marked the same item, leaves the next engine's mark: the item is not
+// pushed again (before, the old writer's undo cleared any mark).
+func TestPush_AnOldWritersLateFailureLeavesTheNextMark(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	b, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, b)
+	readyRead(t, ses)
+	opr, opw := io.Pipe()
+	npr, npw := io.Pipe()
+	ses.mu.Lock()
+	ew := ses.ew
+	old := newEngWriter(opw, ses.id)
+	ses.ew = old
+	ses.mu.Unlock()
+	t.Cleanup(func() {
+		_ = opr.Close()
+		_ = npr.Close()
+		ses.mu.Lock()
+		ses.ew = ew
+		ses.mu.Unlock()
+	})
+	c := proto.NewCommand("", &proto.User{Content: "once", Auto: true})
+	c.WorkItem = newWorkItem()
+	ses.actMu.Lock()
+	ses.queued = []proto.Command{c}
+	ses.actMu.Unlock()
+	ses.flushQueued()
+	markOf := func() *engWriter { ses.actMu.Lock(); defer ses.actMu.Unlock(); return ses.pushing[c.WorkItem] }
+	if markOf() != old {
+		t.Fatal("not marked to the old writer")
+	}
+	// The old engine exits (its epoch's cursor dropped); the next attaches.
+	ses.mu.Lock()
+	old.close(errEngineGone)
+	next := newEngWriter(npw, ses.id)
+	ses.ew = next
+	ses.actMu.Lock()
+	ses.pushing = nil
+	ses.actMu.Unlock()
+	ses.mu.Unlock()
+	ses.flushQueued()
+	if markOf() != next {
+		t.Fatal("the next engine's flush did not mark it")
+	}
+	_ = opr.CloseWithError(io.ErrClosedPipe) // the old line fails late
+	<-old.done
+	if markOf() != next {
+		t.Fatal("the old writer's late failure cleared the next engine's mark")
+	}
+	ses.flushQueued() // what the late failure's offer runs: nothing more to push
+	got := make(chan string, 1)
+	go func() { b, _ := io.ReadAll(npr); got <- string(b) }()
+	testwait.Until(t, "written and gone", 0, func() bool { p, q := pushingN(ses); return p == 0 && q == 0 })
+	ses.mu.Lock()
+	next.close(errEngineGone)
+	ses.mu.Unlock()
+	_ = npw.Close()
+	if n := strings.Count(<-got, `"once"`); n != 1 {
+		t.Fatalf("pushed %d times, want 1", n)
+	}
+}

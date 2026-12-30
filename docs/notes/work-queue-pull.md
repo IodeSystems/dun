@@ -152,11 +152,17 @@ more. Graph: docs/graphs/work-queue.yaml.
   queue and the registry is saved. A write that fails, at once or late
   (the writer's failure, the engine gone with it unwritten), clears its
   mark: it waits at the head, in order, never out of the queue, so a
-  forget tells its sender. A late failure offers the session again
-  (offer: a start, a pull offer or a flush). The cursor is the engine's
-  epoch's, dropped at exited (planHeld off). A flush first waits for the
-  writer the attach replaced (prevEW) to write or fail each line, so no
-  line goes twice. What waits is the items after the cursor (unpushed):
+  forget tells its sender. A mark names the writer it was put to
+  (ses.pushing[id]); a failure clears only its own writer's mark, so an
+  old engine's late failure leaves the next engine's mark and the item
+  goes once. A late failure offers the session again (offer: a start, a
+  pull offer or a flush). The cursor is the engine's epoch's, dropped at
+  exited (planHeld off). Written is the pipe's word, not a ledger's: a
+  line written to the pipe but not read before the engine exits is lost
+  (push engines only, as before); one written whose removal is not yet
+  saved goes again after a dund crash (at-least-once, docs/sessions.md
+  "The queue"). The saves are coalesced (saveRegistrySoon: one in
+  flight, one owed). What waits is the items after the cursor (unpushed):
   owedNow, personHead, upgradeHeld and the idle counts read it, and the
   person's item goes in behind the cursor. It writes nothing to an engine whose stop line is out, and
   starts no engine with nothing owed: the next engine's Ready flushes. A line
@@ -166,7 +172,7 @@ more. Graph: docs/graphs/work-queue.yaml.
   answer is an item (a `p` work id, as their message) for an engine that
   says CapAnswerItems; one with CapPull alone (v0.26) is pushed it as
   before: an answer item at the head for it is pushed raw on its next
-  Next (rawAnswers marks it pushing, pushRaw puts it through pushItem),
+  Next (rawAnswers marks it pushing, answerNext puts it through pushItem),
   and leaves the queue only once written; a write that fails, at once or
   late, clears its mark: it waits at the head in order.
   v0.26 sends a Next while its replay waits on a question (an OwnWake
@@ -294,7 +300,8 @@ The owners after it, one each:
   startOwed, startToRead, plans.Take and the gates' starts go. exited
   and the restart timer only kick (the timer, too, starts nothing for a
   paused or gone session). Only person verbs that name a start start
-  directly: Restart, a config switch, the person's send clearing gaveUp.
+  directly: Restart, a config switch, the person's send clearing gaveUp;
+  and moveEngine (an engine moved between sessions, adopt.go).
   Poll and Stream go through mayStart: a viewer starts no paused or
   given-up session.
 - **A per-engine epoch** (built: increment 3). The epoch is the engine
@@ -312,7 +319,7 @@ The owners after it, one each:
   calls back when it has written a line (engLine.wrote); the item leaves
   ses.queued then. On a failure it stays at the head, in order.
   headBack, rawAnswers' take and flushQueued's put-back are gone;
-  pushRaw is a loop over pushItem.
+  pushRaw is gone: answerNext puts each raw answer through pushItem.
 
 Each increment gates alone, leaves a working system, and rolls back to
 v0.25.0 unchanged: the registry format does not change (ses.queued with
@@ -332,7 +339,7 @@ The findings, each made impossible by construction:
 | engine \ dund | dund with pull | older dund |
 | --- | --- | --- |
 | pull cap | pull (control `next on`) | push; runs its own wakes |
-| no pull cap | pushed from ses.queued, put back until its ledger names the item ("Sent means kept") | dev's push path |
+| no pull cap | pushed from ses.queued through the push cursor: an item leaves once its line is written to the engine's pipe | dev's push path |
 
 Per attach: the hello (link) or Ready (stdio) lists `pull`; dund says
 `next on` (a link attach turns pull off until it does), and the engine

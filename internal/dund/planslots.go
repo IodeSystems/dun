@@ -240,8 +240,7 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 // flushQueued sends ses's queued commands in order, each once, through
 // the push cursor (pushItem): one leaves the queue when its line is
 // written; one that does not go stays first, for the next start. A plan
-// paused at its budget keeps them. The writer an attach replaced is
-// waited for first: a line it still writes is not written twice.
+// paused at its budget keeps them.
 func (ses *session) flushQueued() {
 	ses.flushMu.Lock()
 	defer ses.flushMu.Unlock()
@@ -251,12 +250,6 @@ func (ses *session) flushQueued() {
 		ses.flushing = false
 		ses.actMu.Unlock()
 	}()
-	ses.mu.Lock()
-	prev := ses.prevEW
-	ses.mu.Unlock()
-	if prev != nil {
-		<-prev.done // closed at the attach: each line written or failed now (an ended engine's pipe fails at once)
-	}
 	for {
 		if ses.host != nil {
 			return
@@ -284,7 +277,7 @@ func (ses *session) flushQueued() {
 			return
 		}
 		c := ses.unpushed()[0]
-		ses.markPushing(c.WorkItem)
+		ses.markPushing(c.WorkItem, ses.writer())
 		ses.flushing = true
 		ses.actMu.Unlock()
 		err := ses.pushItem(c)

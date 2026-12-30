@@ -76,7 +76,6 @@ type session struct {
 	persist bool // keeps running when its last client leaves, and past the idle stop
 	eng     Engine
 	ew      *engWriter // eng's input: the one writer (enginewriter.go); under mu
-	prevEW  *engWriter // the writer ew replaced (under mu): a flush waits for its lines to be written or failed
 
 	engDone chan struct{} // closed when eng has exited
 	// exitMu orders a reader's exit writes (readEvents, after Wait) against
@@ -178,11 +177,13 @@ type session struct {
 	act                plansvc.Activity
 	flushing, tripping bool
 	// pushing is the push cursor (actMu): the work ids at the head of
-	// queued put to the writer and not yet written. An item leaves queued
-	// when its line is written (pushItem); a failure clears its mark, and
-	// it waits at the head, in order. The engine's epoch: dropped at
-	// exited (planHeld off).
-	pushing map[string]bool
+	// queued put to a writer and not yet written, each with the writer
+	// it was put to. An item leaves queued when its line is written to
+	// the engine's pipe (pushItem); a failure clears its mark only if the
+	// mark is still its writer's (an old engine's late failure leaves the
+	// next engine's mark), and it waits at the head, in order. The
+	// engine's epoch: dropped at exited (planHeld off).
+	pushing map[string]*engWriter
 	// report is a waking peer message's (a child's settle report) unread
 	// state, apart from act: written and no turn has read it (its
 	// UserPending, by the same Wrote and Work). The tree-settled check
@@ -1253,7 +1254,6 @@ func (s *session) writer() *engWriter {
 func (s *session) setWriter(eng Engine) {
 	if s.ew != nil {
 		s.ew.close(errEngineGone)
-		s.prevEW = s.ew
 	}
 	s.ew = newEngWriter(eng.Stdin(), s.id)
 }

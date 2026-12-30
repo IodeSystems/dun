@@ -91,7 +91,7 @@ func (s *session) answerItems() bool {
 // engine cannot take as items (no CapAnswerItems: an engine started after
 // the item was made) as pushing, to be written as commands, as before
 // (actMu held). An answer item handed to it would never be committed.
-// They stay queued until written (pushRaw).
+// They stay queued until written (answerNext puts each, pushItem).
 func (s *session) rawAnswers() []proto.Command {
 	if proto.HasCap(s.engCaps, proto.CapAnswerItems) {
 		return nil
@@ -101,64 +101,51 @@ func (s *session) rawAnswers() []proto.Command {
 		if _, ok := c.Payload.(*proto.Answer); !ok || c.WorkItem == "" {
 			break
 		}
-		s.markPushing(c.WorkItem)
+		s.markPushing(c.WorkItem, s.writer())
 		out = append(out, c)
 	}
 	return out
 }
 
-// pushRaw writes rawAnswers' answers as commands, in order (mu held),
-// each through the push cursor (pushItem). ok is false on a refusal now:
-// it and all after it wait again, unwritten (one after it would go
-// before it).
-func (s *session) pushRaw(raw []proto.Command) (ok bool) {
-	for i, c := range raw { // Remove after v0.27.x: an engine with CapPull alone
-		if err := s.pushItem(c); err != nil {
-			log.Printf("dund: session %s: an answer did not go, saved for the next engine: %v", s.id, err)
-			s.actMu.Lock()
-			for _, r := range raw[i+1:] {
-				delete(s.pushing, r.WorkItem)
-			}
-			s.actMu.Unlock()
-			return false
-		}
-	}
-	return true
-}
-
-// markPushing puts id under the push cursor (actMu held).
-func (s *session) markPushing(id string) {
+// markPushing puts id under the push cursor, put to ew (mu and actMu
+// held).
+func (s *session) markPushing(id string, ew *engWriter) {
 	if s.pushing == nil {
-		s.pushing = map[string]bool{}
+		s.pushing = map[string]*engWriter{}
 	}
-	s.pushing[id] = true
+	s.pushing[id] = ew
 }
 
-// pushItem writes queued item c, marked pushing, as a command (mu held):
-// it leaves the queue when its line is written, and the registry is
-// saved. A refusal now or a failure later clears its mark: it waits at
-// the head, in order, for the next engine, and was never out of the
-// queue (a forget tells its sender). A late failure offers it again.
+// pushItem writes queued item c, marked pushing (markPushing, mu held),
+// as a command: it leaves the queue when its line is written to the
+// engine's pipe, and the registry is saved (saveRegistrySoon). A refusal
+// now or a failure later clears the mark if it is still this writer's: it
+// waits at the head, in order, for the next engine, and was never out of
+// the queue (a forget tells its sender). A late failure offers it again.
+// Written is the pipe's word, not the engine's: a line written but not
+// read before the engine exits is lost (push engines only; docs/sessions.md
+// "The queue").
 func (s *session) pushItem(c proto.Command) error {
 	id := c.WorkItem
 	c.WorkItem = "" // a push engine reads commands, not items
+	s.actMu.Lock()
+	ew := s.pushing[id]
+	s.actMu.Unlock()
 	unmark := func() {
 		s.actMu.Lock()
-		delete(s.pushing, id)
+		if s.pushing[id] == ew {
+			delete(s.pushing, id) // another writer's mark is the next engine's: it stays
+		}
 		s.actMu.Unlock()
 	}
 	wrote := func() {
 		s.actMu.Lock()
-		if s.pushing[id] {
+		if s.pushing[id] == ew {
 			delete(s.pushing, id)
 		}
 		s.queued = slices.DeleteFunc(slices.Clone(s.queued), func(q proto.Command) bool { return q.WorkItem == id })
 		s.actMu.Unlock()
-		s.svc.bg.Go(func() {
-			if err := s.svc.saveRegistry(); err != nil {
-				log.Printf("dund: registry: %v", err)
-			}
-		})
+		s.svc.saveRegistrySoon()
 	}
 	failed := func(bool) {
 		unmark()
@@ -175,7 +162,7 @@ func (s *session) pushItem(c proto.Command) error {
 // push cursor's (pushing), those put to the writer and not yet written.
 func (s *session) unpushed() []proto.Command {
 	i := 0
-	for i < len(s.queued) && s.pushing[s.queued[i].WorkItem] && s.queued[i].WorkItem != "" {
+	for i < len(s.queued) && s.queued[i].WorkItem != "" && s.pushing[s.queued[i].WorkItem] != nil {
 		i++
 	}
 	return s.queued[i:]
@@ -398,7 +385,22 @@ func (s *Service) answerNext(ses *session) {
 	}
 	ses.actMu.Unlock()
 	defer ses.mu.Unlock()
-	wrote := ses.pushRaw(raw) // each leaves the queue, and the registry is saved, once written
+	// The raw answers first, in order, each through the push cursor
+	// (pushItem): one refused now and all after it wait again, unwritten
+	// (one after it would go before it), and the Next stays open.
+	wrote := true
+	for i, r := range raw { // Remove after v0.27.x: an engine with CapPull alone
+		if err := ses.pushItem(r); err != nil {
+			log.Printf("dund: session %s: an answer did not go, saved for the next engine: %v", ses.id, err)
+			ses.actMu.Lock()
+			for _, rest := range raw[i+1:] {
+				delete(ses.pushing, rest.WorkItem)
+			}
+			ses.actMu.Unlock()
+			wrote = false
+			break
+		}
+	}
 	if c != nil && wrote {
 		if err := ses.write(answer); err != nil {
 			log.Printf("dund: session %s: the answer to its next did not go, its Next stays open: %v", ses.id, err)
