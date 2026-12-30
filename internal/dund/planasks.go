@@ -204,6 +204,7 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 			l.Closed = append(l.Closed, r.StepAsk)
 		}
 	}
+	l.Decisions = s.decisionsOf(principal)
 	return l
 }
 

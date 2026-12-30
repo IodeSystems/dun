@@ -453,6 +453,7 @@ func (h *Harness) handlers(srv *ctl.Server) {
 	h.reviseHandlers(srv)    // revise, withdraw (revise.go)
 	h.interpretHandlers(srv) // interpret, discuss (interpret.go)
 	h.yourAsksHandlers(srv)  // asks.* (yourasks.go)
+	h.decideHandler(srv)     // decide (decide.go)
 }
 
 // readyLine is " Ready: 3, 4." after a change, "" for none.

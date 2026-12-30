@@ -72,7 +72,7 @@ func (a *Asks) closeLocked(r Rec, status string) {
 // refused, and the decision is not lost either. The ask leaves the open
 // ones and is kept closed as AskDecided with the step's account as the
 // decision, so the decision log lists it as a call made for the person,
-// which they review or reverse by replying in its chat.
+// which they review or reverse in one step (decisions.go).
 
 // DecidedFor is the decision on ask r's step when its asker closed it
 // done with no answer from the person, its session's plan as v: the
@@ -140,7 +140,10 @@ func answerIn(r Rec, v PlanView) string {
 }
 
 // decidedLocked keeps question r closed as decided for the person, with
-// account the decision. Called with a.mu held; the caller saves.
+// account the decision, and records the decision (source ask,
+// decisions.go): the question, the step's account as the choice (it is
+// the agent's why as well). Called with
+// a.mu held; the caller saves.
 func (a *Asks) decidedLocked(r Rec, account string) {
 	r.Status, r.Account = proto.AskDecided, account
 	if r.At == "" {
@@ -148,6 +151,11 @@ func (a *Asks) decidedLocked(r Rec, account string) {
 	}
 	a.closed = slices.DeleteFunc(a.closed, func(x Rec) bool { return x.ID == r.ID })
 	a.closed = append(a.closed, r)
+	q := r.Question
+	if q == "" {
+		q = r.Use
+	}
+	a.decideLocked(r.Owner, proto.Decision{Session: r.Session, Step: r.Step, Question: q, Choice: account, Source: proto.DecisionAsk, Ask: r.ID})
 }
 
 // Closed is every closed ask (answered, a proposal taken back, a step

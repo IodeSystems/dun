@@ -25,6 +25,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,14 @@ import (
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
+
+// decisionRow is a decision made for the person (proto.Decision), with
+// its session as the desk opens it and who spawned that session (its root).
+type decisionRow struct {
+	proto.Decision
+	planSession
+	SpawnedBy string `json:"spawnedBy,omitempty"`
+}
 
 // planSession is a session as the desk opens it.
 type planSession struct {
@@ -394,13 +403,25 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 			closed = append(closed, rowOf(a))
 		}
 	}
+	// The calls agents made for the person (proto.PlanListing.Decisions, F13), newest first.
+	decisions := []decisionRow{}
+	for _, d := range append(gw.Decisions, l.Decisions...) {
+		row := decisionRow{Decision: d}
+		if p := bySession[d.Session]; p != nil {
+			row.planSession, row.SpawnedBy = p.planSession, p.SpawnedBy
+		} else {
+			row.planSession = open(d.Session, "", "")
+		}
+		decisions = append(decisions, row)
+	}
+	slices.SortStableFunc(decisions, func(a, b decisionRow) int { return strings.Compare(b.At, a.At) })
 	asks = append(asks, s.liveAsks()...)
 	asks = append(asks, s.reviewAsks()...) // reviewprops.go
 	asks, steps := joinAsks(all, asks, open, s.dundStatus(r.Context()))
 	if steps == nil {
 		steps = []askStepRow{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "finished": finished, "asks": asks, "closed": closed, "askSteps": steps})
+	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "finished": finished, "asks": asks, "closed": closed, "decisions": decisions, "askSteps": steps})
 }
 
 // servePlansAnswer serves POST /plans/answer: the person's answer to an

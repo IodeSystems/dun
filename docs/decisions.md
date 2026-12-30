@@ -15145,3 +15145,22 @@ standalone, the way back for one release: remove after v0.28.x.
   (plover, blue, started; exit 0). A nested `-p` in a session's bash
   under `--sandbox balanced`, coding lane: standalone, 11.3 s, no
   30 s wait.
+
+## Decisions made for the person are one record kind (F13, 2026-12-29)
+
+A call an agent made that the person could have made is a decision
+record in the ask store, beside closed asks (docs/asks.md "Decided for
+you", docs/notes/decisions.md).
+
+- **Fields.** Who (session, step), what (question, choice), why, the
+  evidence, when, the source, and, once reversed, by whom, when, their
+  words.
+- **Sources.** A question its asker closed with no answer (`ask`; the
+  closed ask stays, `decided`); work started on a completed brief
+  (`brief`, F22); a deadline's switch to the fallback (`alternate`,
+  F23); `dunctl decide` (`agent`, new: nothing recorded an agent's own
+  call before).
+- **An engine records only its own `brief` and `agent`.** dund sets the
+  session, id and time. `ask` and `deadline` are dund's.
+- **Listed apart from answers.** PlanList and GET /plans give
+  `decisions`, newest first.

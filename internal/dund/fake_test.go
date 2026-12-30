@@ -32,6 +32,9 @@ type fakeSpawner struct {
 	// oldTmp: its engines' ready lists no proto.CapPrivateTmp, as an
 	// engine before v0.27 (gatejobs.go).
 	oldTmp atomic.Bool
+	// deadlineOK: its engines make a deadline's switch (plan-deadline);
+	// off, they refuse it.
+	deadlineOK atomic.Bool
 	// pull: its engines list proto.CapPull and pull once dund says
 	// NextOn, as cmd/dun's do; off, they are older ones, on the push path. busy counts the ones
 	// working now (from an answer to their next Next), mostBusy the most.
@@ -702,7 +705,9 @@ func (e *fakeEngine) run(id string) {
 				ans, _ := json.Marshal(r)
 				e.emit(enc, &proto.ControlEvent{ID: "stop-all", Action: p.Action, Message: string(ans)})
 			}
-			if p.ID == "plan-deadline" { // the switch, refused as cmd/dun answers a refused edit (harness PlanDeadlineCmd)
+			if p.ID == "plan-deadline" && e.sp.deadlineOK.Load() { // the switch, made (harness PlanDeadlineCmd)
+				e.emit(enc, &proto.ControlEvent{ID: "plan-deadline", Action: p.Action, Message: proto.PlanDeadlineOK + "made"})
+			} else if p.ID == "plan-deadline" { // the switch, refused as cmd/dun answers a refused edit (harness PlanDeadlineCmd)
 				e.emit(enc, &proto.ControlEvent{ID: "plan-deadline", Action: p.Action, Message: proto.PlanDeadlineRefused + "step 2, the fallback, is done"})
 			}
 			if p.ID == "subject-edit" { // a discussion's change, made on this plan (cmd/dun subjectEditCmd)

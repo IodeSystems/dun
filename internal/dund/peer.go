@@ -171,6 +171,12 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 			rep.Error = err.Error()
 		}
 		rep.Sent = got
+	case "decide":
+		d, err := s.decideFor(from, req.Decision)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.ID = d.ID
 	case "your_asks":
 		r, err := s.yoursRecord(from, req.Yours)
 		if err != nil {

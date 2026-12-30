@@ -121,3 +121,19 @@ func (p *peerLink) RecordAsks(ctx context.Context, r proto.YoursRecord) ([]proto
 	}
 	return rep.Yours, nil
 }
+
+// The production link keeps decisions made for the person (F13).
+var _ harness.DecideLink = (*peerLink)(nil)
+
+// Decide hands dund a decision this session made for the person (peer op
+// decide): its id.
+func (p *peerLink) Decide(ctx context.Context, d proto.Decision) (string, error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "decide", Decision: &d})
+	if err != nil {
+		return "", err
+	}
+	if rep.ID == "" {
+		return "", errors.New("dund answered without keeping the decision (an older dund? restart it: /upgrade)")
+	}
+	return rep.ID, nil
+}

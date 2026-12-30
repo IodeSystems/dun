@@ -1409,6 +1409,11 @@ func (h *taskHub) listing() proto.PlanListing {
 			l.Closed = append(l.Closed, r.StepAsk)
 		}
 	}
+	for _, d := range h.asks.Decisions() {
+		if h.view(d.Session).Known {
+			l.Decisions = append(l.Decisions, d.Decision)
+		}
+	}
 	return l
 }
 

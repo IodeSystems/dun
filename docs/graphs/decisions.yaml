@@ -1,0 +1,184 @@
+name: decisions
+kind: structure
+title: "Decisions made for me (F13): one record, listed, reversed in one step"
+summary: >-
+  Today (current): a question its agent closed with no answer is kept as a
+  closed ask with status decided, its account the decision; Your asks lists
+  it in Answered beside the answered ones; its Discuss is a closed ask's
+  discussion, which reaches the parent only by message. The F22 brief's
+  "Working from a completed brief" line is a chat note, and a deadline's
+  alternate switch is a notice: neither is kept as a decision. The change
+  (added): one decision record kind in the ask store, beside closed asks:
+  who decided (session, step), what (the question, the choice), why, the
+  evidence, when, and its source (a closed ask with no answer, the F22
+  brief, an F23 switch, an agent's dunctl decide). Your asks gets a
+  "Decided for you" section per root session; a decision opens to its
+  reasoning; Reverse is one action: the person's words go to the deciding
+  session as a reversal work item naming the decision, and the record is
+  marked reversed, by whom and why. A reversal is the person's: refused
+  from inside a session and across principals, as an approval is.
+
+nodes:
+  # ---- the sources
+  - id: decidedAsk
+    kind: service
+    status: changed
+    group: "Sources"
+    title: "A question decided for the person (closed ask)"
+    summary: "Prune keeps a question whose step its asker closed done with no answer as decided (DecidedFor); now it also records a decision of source ask."
+    source:
+      - {file: internal/plansvc/closed.go, symbol: DecidedFor}
+      - {file: internal/plansvc/closed.go, symbol: decidedLocked}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#closed-asks-kept-shown-discussed-carl-2026-12-29", title: "docs/asks.md: Closed asks",
+         relevance: "decided is one of a closed ask's statuses", implies: "the closed ask stays; the decision record is beside it, naming it"}
+  - id: briefNote
+    kind: service
+    status: changed
+    group: "Sources"
+    title: "F22: working from a completed brief"
+    summary: "CompleteAsk starts work on the rewrite and shows the person one line; now the engine also records it as a decision (source brief), the rewrite's file its evidence."
+    source:
+      - {file: internal/harness/completeask.go, symbol: rewriteNote}
+      - {file: internal/harness/completeask.go, symbol: CompleteAsk}
+      - {file: internal/harness/decide.go, symbol: briefDecided}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#a-complete-ask", title: "docs/sessions.md: A complete ask",
+         relevance: "the decision line", implies: "a record, not only a chat line"}
+  - id: deadlineSwitch
+    kind: service
+    status: changed
+    group: "Sources"
+    title: "F23: the alternate switch at a deadline"
+    summary: "At a deadline, on deadline: alternate drops the step and opens its fallback, unasked; a switch made now records a decision (source deadline)."
+    source:
+      - {file: internal/dund/live.go, symbol: deadlineSwitch}
+      - {file: internal/dund/decisions.go, symbol: deadlineDecided}
+    artifacts:
+      - {type: doc, target: "docs/notes/watch-and-deadline.md", title: "Watch and deadline (F23)",
+         relevance: "the switch runs unasked", implies: "a call made for the person: listed, reversible"}
+  - id: decideCmd
+    kind: service
+    status: added
+    group: "Sources"
+    title: "dunctl decide: an agent's own call"
+    summary: "The agent records a call it made for the person (question, choice, why, evidence); the engine hands it to dund (peer op decide)."
+    source:
+      - {file: internal/harness/decide.go, symbol: decideHandler}
+      - {file: internal/ctl/cli.go, text: 'Name: "decide"'}
+    artifacts:
+      - {type: doc, target: "docs/product.md", title: "docs/product.md: F13 Decisions made for me",
+         relevance: "the calls agents made for the person", implies: "what an agent decided is listed for the person to review"}
+  # ---- the store
+  - id: decisionStore
+    kind: store
+    status: added
+    group: "The ask store"
+    title: "Decisions: one record kind beside closed asks"
+    summary: "plan-asks.json decisions: id, session, step, question, choice, why, evidence, at, source, ask; reversed (by, at, words). Dropped with its session; at most decisionsMax."
+    source:
+      - {file: internal/plansvc/decisions.go, symbol: Decide}
+      - {file: proto/decisions.go, symbol: Decision}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#closed-asks-kept-shown-discussed-carl-2026-12-29", title: "docs/asks.md",
+         relevance: "the same store and lifetime", implies: "no second store; DropSession drops them"}
+  - id: askStore
+    kind: store
+    status: current
+    group: "The ask store"
+    title: "Asks: open and closed asks"
+    summary: "The one ask store, open asks, closed asks and the person's answers."
+    source:
+      - {file: internal/plansvc/asks.go, symbol: Asks}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#decided-for-you-2026-12-29-f13", title: "docs/asks.md: Decided for you",
+         relevance: "the store a decision joins", implies: "one file, one lifetime"}
+  # ---- dund
+  - id: peerDecide
+    kind: service
+    status: added
+    group: "dund"
+    title: "peer op decide"
+    source:
+      - {file: internal/dund/decisions.go, symbol: decideFor}
+      - {file: internal/dund/peer.go, text: 'case "decide":'}
+    summary: "An engine's decision, kept for its session's principal."
+    artifacts:
+      - {type: doc, target: "docs/asks.md#decided-for-you-2026-12-29-f13", title: "docs/asks.md: Decided for you",
+         relevance: "an engine records brief and agent only", implies: "dund sets the session, id and time"}
+  - id: listing
+    kind: service
+    status: changed
+    group: "dund"
+    title: "PlanList: decisions in the listing"
+    summary: "The principal's sessions' decisions, newest first, as PlanListing.Decisions; the gateway passes them on in GET /plans, each with the session to open."
+    source:
+      - {file: internal/dund/planasks.go, symbol: PlanList}
+      - {file: internal/acpgw/plans.go, symbol: servePlans}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#decided-for-you-2026-12-29-f13", title: "docs/asks.md: Decided for you",
+         relevance: "listed apart from answers", implies: "PlanListing.Decisions, GET /plans decisions"}
+  - id: reverse
+    kind: service
+    status: added
+    group: "dund"
+    title: "Reverse: the person's, one step"
+    summary: "The person's words reach the deciding session as a work item naming the decision (PeerMsg.Reverses), and the record is marked reversed. Refused from inside a session and for another principal's tree."
+    artifacts:
+      - {type: doc, target: "docs/product.md", title: "docs/product.md: F13",
+         relevance: "Reverse is one action", implies: "the person's only, as an approval"}
+  # ---- the engine
+  - id: reversalItem
+    kind: service
+    status: added
+    group: "The engine"
+    title: "A reversal, as a work item"
+    summary: "The agent reads the person's words as the reversal of its decision, named by id, and acts on it."
+    artifacts:
+      - {type: doc, target: "docs/product.md", title: "docs/product.md: F13",
+         relevance: "the deciding session acts on it", implies: "a work item naming the decision"}
+  # ---- desk
+  - id: answeredFold
+    kind: component
+    status: changed
+    group: "Desk"
+    title: "Your asks: Answered"
+    summary: "Closed asks per root; a decided one is listed here today. Now only answered and taken back; decisions go to their own section."
+    source:
+      - {file: desk/src/yourasks/YourAsksView.tsx, symbol: AnsweredFold}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#closed-asks-kept-shown-discussed-carl-2026-12-29", title: "docs/asks.md: Closed asks",
+         relevance: "today's list of decided questions", implies: "decisions leave it for their own section"}
+  - id: decidedFold
+    kind: component
+    status: added
+    group: "Desk"
+    title: "Your asks: Decided for you"
+    summary: "Per root session, a row each: the question, the choice, when; a reversed one says so. Opens the decision."
+    artifacts:
+      - {type: doc, target: "docs/product.md#tenets", title: "Less is more on screen",
+         relevance: "itemized signal, low visual load", implies: "a row each, folded, no chip"}
+  - id: decisionView
+    kind: component
+    status: added
+    group: "Desk"
+    title: "A decision: its reasoning, Reverse"
+    summary: "Who decided, what, why, the evidence, its source; a box for the person's words and Reverse on the right."
+    artifacts:
+      - {type: doc, target: "docs/product.md", title: "docs/product.md: F13",
+         relevance: "a decision opens to its reasoning", implies: "Reverse on the right"}
+edges:
+  - {from: decidedAsk, to: askStore, kind: uses, status: current}
+  - {from: decidedAsk, to: decisionStore, kind: uses, status: added}
+  - {from: briefNote, to: peerDecide, kind: calls, status: added}
+  - {from: decideCmd, to: peerDecide, kind: calls, status: added}
+  - {from: peerDecide, to: decisionStore, kind: uses, status: added}
+  - {from: deadlineSwitch, to: decisionStore, kind: uses, status: added}
+  - {from: listing, to: askStore, kind: reads, status: current}
+  - {from: listing, to: decisionStore, kind: reads, status: added}
+  - {from: answeredFold, to: listing, kind: reads, status: current}
+  - {from: decidedFold, to: listing, kind: reads, status: added}
+  - {from: decidedFold, to: decisionView, kind: uses, status: added}
+  - {from: decisionView, to: reverse, kind: calls, status: added}
+  - {from: reverse, to: decisionStore, kind: uses, status: added}
+  - {from: reverse, to: reversalItem, kind: calls, status: added}

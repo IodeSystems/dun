@@ -1093,6 +1093,39 @@ mitigation/change"; "each node gets its own agent".
   - It counts against `agents.discussions` (4), as every discussion,
     and is spawned by the one spawn request (dund subject.go).
 
+## Decided for you (2026-12-29, F13)
+
+The calls agents made that the person could have made. Graph:
+docs/graphs/decisions.yaml. Note: docs/notes/decisions.md.
+
+- **One record kind, beside closed asks.** plan-asks.json `decisions`
+  (plansvc decisions.go, proto.Decision): `id` (dund's `pad<n>`, the
+  gateway's `pagd<n>`), `session` and `step` (who decided), `question`
+  and `choice` (what), `why` (the agent's account), `evidence` (paths,
+  links, ids), `at`, `source`, `ask` (the closed ask's id, for source
+  `ask`), `reversed` (`by`, `at`, `words`). Dropped with its session
+  (DropSession); at most `decisionsMax` (2000), the oldest first. Not
+  the person's answers to proposals (`decided`): those are theirs.
+- **Its sources.**
+  - `ask`: a question its asker closed done with no answer (DecidedFor).
+    The closed ask stays, `decided`; the record names it. The step's
+    account is the choice. One record per ask, however often it prunes.
+  - `brief`: work started on a completed brief (F22, harness
+    completeask.go): what the rewrite filled in, why it started without
+    a question, the rewrite's file as evidence. The chat line stays.
+  - `deadline`: a step switched to its fallback at its deadline (F23,
+    `on deadline: alternate`), the switch the engine made. A refused
+    switch is not one: it asks the person.
+  - `agent`: `dunctl decide --question … --choice … --why …
+    [--evidence …] [--step N]`, the agent's own call. Without dund it
+    is refused: nothing would list it.
+  - An engine records only `brief` and `agent` (peer op `decide`, on its
+    own session); `ask` and `deadline` are dund's.
+- **Listed apart.** dund's PlanList gives the principal's as
+  `decisions`, newest first, whatever plan their session has. GET /plans
+  gives the gateway's and dund's as `decisions`, each with its session
+  as the desk opens it and `spawnedBy`.
+
 ## A review is a proposal (Carl 2026-12-19)
 
 Carl, on unifying the discussions: "Yes. Since a review is basically a

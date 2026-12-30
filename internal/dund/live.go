@@ -76,8 +76,15 @@ func (s *Service) newLive() *plansvc.Live {
 			}
 			return false, ses.send(proto.NewCommand("", &proto.ControlCmd{ID: "plan-field", Action: string(b)}))
 		},
-		Escalate:  s.deadlineEscalate,
-		Alternate: s.deadlineSwitch,
+		Escalate: s.deadlineEscalate,
+		Alternate: func(id, step, fallback string, done func(error)) {
+			s.deadlineSwitch(id, step, fallback, func(err error) {
+				if err == nil {
+					s.deadlineDecided(id, step, fallback) // a call made for the person (F13)
+				}
+				done(err)
+			})
+		},
 	})
 }
 

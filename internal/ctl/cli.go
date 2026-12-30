@@ -450,6 +450,17 @@ var Verbs = []Verb{
 			{Name: "reason", Type: "string", Desc: "why, one line", Required: true, Show: `"<reason>"`},
 		},
 		Example: `dunctl withdraw 3 --reason "the post went out by hand"`},
+	{Name: "decide", Method: "decide", Help: "Record a call you made for the person, one they could have made: the open question, what you chose, why, and what you went by. " +
+		"For the obvious calls you decide rather than ask; a contested one is theirs (dunctl ask). The person sees it in Decided for you and may reverse it: " +
+		"a reversal arrives as a message naming the decision, with their words; undo or redo what it led to.",
+		Params: Schema{
+			{Name: "question", Type: "string", Desc: "what was open, as a question to the person", Required: true, Show: `"<question>"`},
+			{Name: "choice", Type: "string", Desc: "what you chose", Required: true, Show: `"<choice>"`},
+			{Name: "why", Type: "string", Desc: "why, one line", Required: true, Show: `"<why>"`},
+			{Name: "evidence", Type: "array", Flag: "evidence", Repeat: true, Desc: "a path, link or id you went by; once each", Show: `"<path|url>"`},
+			{Name: "step", Type: "string", Desc: "your plan's step the call is on", Show: "<step>"},
+		},
+		Example: `dunctl decide --question "Which date format in the export?" --choice "ISO 8601" --why "the importer parses only ISO" --evidence internal/export/csv.go`},
 	{Name: "interpret", Method: "interpret", Help: "In a proposal's or a question's own chat: record what the person's words about it mean, citing their message. " +
 		"approved is their approval (the record says approved and cites the message); withdrawn withdraws it (--note the reason); revised or retargeted: revise it (dunctl revise) or retarget it first. " +
 		"A question: answered, their words are its answer and close it (--note: your draft answer, when their words are their yes to it). " +

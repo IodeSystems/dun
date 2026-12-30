@@ -326,12 +326,14 @@ func (h *Harness) CompleteAsk(ctx context.Context, text string) Completed {
 		// Work starts at once: the rewrite is a decision made for the
 		// person, and they see it in one line.
 		_ = h.saveAskRewrite(st)
+		h.briefDecided(c.Missing, h.askRewriteDoc(), "nothing left out blocked the work, so it started without a question to you")
 		return Completed{Text: h.briefText(st.Brief), Note: rewriteNote(c.Missing, h.askRewriteDoc())}
 	}
 	step, err := h.askBlocking(ctx, c)
 	if err != nil {
 		h.AsideWith("[ask] the open question on your ask was not asked ("+err.Error()+"): work starts on the rewrite", AsideOpts{Key: "ask-rewrite", Tag: "plan"})
 		_ = h.saveAskRewrite(st)
+		h.briefDecided(c.Missing, h.askRewriteDoc(), "the open question on your ask could not be asked ("+err.Error()+"), so work started on the rewrite")
 		return Completed{Text: h.briefText(st.Brief), Note: rewriteNote(c.Missing, h.askRewriteDoc())}
 	}
 	st.State, st.Step = rewriteAsked, step

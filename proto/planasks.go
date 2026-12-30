@@ -444,6 +444,10 @@ type PlanListing struct {
 	// plan listed, open or finished, the newest plan's first and each
 	// plan's in its order. Each opens its context (its plan, its from:).
 	Low []LowStep `json:"low,omitempty"`
+	// Decisions are the calls agents made for the person (Decision, F13),
+	// the caller's sessions', newest first: apart from Closed, a closed
+	// ask decided for the person is one of them too (DecisionAsk).
+	Decisions []Decision `json:"decisions,omitempty"`
 }
 
 // LowStep is a row of the low-priority list: the plan's session, name and

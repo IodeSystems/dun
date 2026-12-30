@@ -71,6 +71,9 @@ type PeerRequest struct {
 	Yours *YoursRecord `json:"yours,omitempty"`
 	// Subject is the operation for Op "subject_end" and "subject_edit".
 	Subject *SubjectReq `json:"subject,omitempty"`
+	// Decision is the operation for Op "decide": a call the asking session
+	// made for the person (F13; its ID, Session, At set by dund).
+	Decision *Decision `json:"decision,omitempty"`
 	// Op "query" carries Text alone: an address with its query
 	// (ParseAddress; dunctl q).
 }
@@ -323,6 +326,10 @@ type PeerMsg struct {
 	// joins it instead of reading Text (which says the same in words, for
 	// an older engine).
 	Step *StepReport `json:"step_report,omitempty"`
+	// Reverses: the person's reversal of this session's decision (F13,
+	// DecisionReverse), their words in Words. The receiver reads Text, which
+	// says the same in words for an older engine.
+	Reverses *DecisionRef `json:"reverses,omitempty"`
 }
 
 // StepReport is a step's child's turn end, as dund sends it to the

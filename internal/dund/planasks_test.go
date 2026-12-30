@@ -171,6 +171,9 @@ func TestPlanAsk_ClosedByItsAgentIsDecidedForThePerson(t *testing.T) {
 		l.Closed[0].Account != "B: it is cheaper, as the person said" || l.Closed[0].Question != "Which?" {
 		t.Fatalf("the decision is kept, decided for the person: %+v", l.Closed)
 	}
+	if len(l.Decisions) != 1 || l.Decisions[0].Source != proto.DecisionAsk || l.Decisions[0].Ask != id || l.Decisions[0].Choice != "B: it is cheaper, as the person said" {
+		t.Fatalf("listed as a decision made for the person (F13): %+v", l.Decisions)
+	}
 }
 
 // Only the person answers: an engine has no peer op to answer an ask (the

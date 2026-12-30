@@ -60,6 +60,8 @@ type askFile struct {
 	// their step), as they were, with their edits: listed on their step,
 	// never as waiting (closed.go).
 	Closed []Rec `json:"closed,omitempty"`
+	// Decisions are the calls agents made for the person (decisions.go).
+	Decisions []DecisionRec `json:"decisions,omitempty"`
 }
 
 // ProposalDecision is a proposal the person answered: approved or rejected, their
@@ -109,6 +111,9 @@ type Asks struct {
 	asks    []Rec
 	decided []ProposalDecision
 	closed  []Rec
+	// decisions are the calls made for the person (decisions.go), not
+	// the person's answers to proposals (decided).
+	decisions []DecisionRec
 }
 
 var (
@@ -144,7 +149,7 @@ func OpenAsks(st State, dir string) *Asks {
 	f.Asks = slices.DeleteFunc(f.Asks, func(r Rec) bool {
 		return r.Kind != proto.AskChoose && r.Kind != proto.AskApprove && r.Kind != proto.AskClarify
 	})
-	a.next, a.asks, a.decided, a.closed = f.Next, f.Asks, f.Decided, f.Closed
+	a.next, a.asks, a.decided, a.closed, a.decisions = f.Next, f.Asks, f.Decided, f.Closed, f.Decisions
 	return a
 }
 
@@ -154,7 +159,10 @@ func (a *Asks) saveLocked() {
 	if n := len(a.closed) - closedMax; n > 0 { // closed asks go with their session (DropSession); past the cap, the oldest
 		a.closed = slices.Delete(a.closed, 0, n)
 	}
-	b, err := json.MarshalIndent(askFile{Next: a.next, Asks: a.asks, Decided: a.decided, Closed: a.closed}, "", "  ")
+	if n := len(a.decisions) - decisionsMax; n > 0 {
+		a.decisions = slices.Delete(a.decisions, 0, n)
+	}
+	b, err := json.MarshalIndent(askFile{Next: a.next, Asks: a.asks, Decided: a.decided, Closed: a.closed, Decisions: a.decisions}, "", "  ")
 	if err == nil {
 		err = a.st.WriteState(AsksState, b)
 	}
@@ -260,6 +268,7 @@ func (a *Asks) DropSession(id string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.closed = slices.DeleteFunc(a.closed, func(r Rec) bool { return r.Session == id })
+	a.decisions = slices.DeleteFunc(a.decisions, func(d DecisionRec) bool { return d.Session == id })
 	if !a.dropLocked(func(r Rec) bool { return r.Session == id }, false) {
 		a.saveLocked()
 	}
