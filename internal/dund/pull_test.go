@@ -672,9 +672,10 @@ func TestPull_AnAdoptedWorkingOwnerHoldsItsSlot(t *testing.T) {
 	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp2.fakeSpawner, b, "two") })
 }
 
-// A NextOn that does not go (the engine's input broke) leaves no slot
-// held for the owner: it is not pulling, and nothing would end it.
-func TestPull_AFailedNextOnLeavesNoSlot(t *testing.T) {
+// A NextOn that does not go (the engine's input broke) releases nothing
+// itself: the slot is the engine's epoch's, and the engine's exit gives
+// it back (planHeld off), the one place.
+func TestPull_AFailedNextOnsSlotEndsWithItsEngine(t *testing.T) {
 	svc, sp, root := pullSvc(t, 1, 0)
 	a := idle(t, svc, sp, root, "one")[0]
 	svc.plans.Held(a.id, true)
@@ -685,6 +686,7 @@ func TestPull_AFailedNextOnLeavesNoSlot(t *testing.T) {
 	a.ew.close(errEngineGone)
 	a.ew = ew
 	a.mu.Unlock()
+	stopped(t, a) // the engine that did not read it ends
 	testwait.Until(t, "the slot given back", 0, func() bool { return !svc.plans.Holds(a.id) })
 }
 

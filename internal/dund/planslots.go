@@ -144,7 +144,9 @@ func (s *Service) planHeld(ses *session, on bool) {
 	owner, pull := ses.inQueue(), ses.pull
 	again := ses.owedNow() // the person's message goes past a pause
 	if !on {
-		ses.pull, ses.next = false, nil // its engine is gone: so is its Next
+		// The engine's epoch ends: its Next, the item it was handed and
+		// (below) its slot go with it, the one place they are dropped.
+		ses.pull, ses.next, ses.handed = false, nil, ""
 	}
 	if !on && owner {
 		ses.spend.Released()

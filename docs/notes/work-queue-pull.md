@@ -181,10 +181,10 @@ more. Graph: docs/graphs/work-queue.yaml.
   send or restart is the retry. A stop that gives up on an engine that
   did not exit after its kill marks it stuck: the session's log says
   once, at the stop or at the first send after, "The engine did not
-  stop; your message waits until it ends." A refused raw answer leaves
-  the Next open (answerNext, and pullPerson's void undone), for a later
-  answer. A NextOn that fails late frees the slot only while its engine
-  is still the session's. A tell is no item: AgentCmd tell is gone
+  stop; your message waits until it ends." A raw answer is written
+  first and the Next closed after (answerNext, pullPerson): a refused
+  one leaves the Next open for a later answer, with nothing to undo. A
+  NextOn frees no slot: the slot ends with its engine. A tell is no item: AgentCmd tell is gone
   (above).
 - **heldAnswers goes, and so do the stop refusal and the writer's
   undo for a must-deliver kind** (built: increment 4). A message, an
@@ -289,12 +289,17 @@ The owners after it, one each:
   directly: Restart, a config switch, the person's send clearing gaveUp.
   Poll and Stream go through mayStart: a viewer starts no paused or
   given-up session.
-- **A per-engine epoch** (increment 3), made at attach, dropped at
-  exited: it holds the Next, the item handed, the slot and the push
-  cursor. A write goes first and state changes after, so a refusal has
-  nothing to undo; a late failure means that epoch is gone. A slot is
-  released only at the epoch's end. pullPerson's void and Take,
-  answerNext's undo and pullOn's release go.
+- **A per-engine epoch** (built: increment 3). The epoch is the engine
+  attached (s.eng), no new type: the Next, the item handed and the slot
+  are its, dropped in one place, planHeld(off) at exited (the push
+  cursor joins in increment 4). A write goes first and state changes
+  after, so a refusal has nothing to undo; a late failure is that
+  engine gone, and exited drops its epoch. pullPerson voids only the
+  Next open before its put, once the put went; answerNext closes its
+  Next and marks the item handed once the answer is put. A slot goes
+  back at the epoch's end or at an idle owner's Next (a yield), never
+  at a write's failure. Gone: pullPerson's void undo and Take,
+  answerNext's undo, pullOn's release.
 - **A push cursor for an older engine** (increment 4): engWriter calls
   back when it has written a line; the item leaves ses.queued then. On a
   failure it stays at the head, in order. headBack, rawAnswers' take,
@@ -325,8 +330,8 @@ Per attach: the hello (link) or Ready (stdio) lists `pull`; dund says
 resends its pending Next. The link turns pull off in the order of the
 commands (a `link_attach` line into the engine's input, after the last
 connection's lines), so a `next on` of a gone dund read late does not
-leave it on. A `next on` that does not go gives back the slot planHeld
-took. Never a flag: an older engine refuses an
+leave it on. A `next on` that does not go gives back nothing: the engine
+that did not read it exits, and its exit gives the slot back. Never a flag: an older engine refuses an
 unknown flag and exits, and dund can start a dun of another build: its
 engine binary is a flag's, the dun beside it or the one on PATH, probed
 for its version (dundcli engineSpawner, ProbeVersion); a client's engine

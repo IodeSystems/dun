@@ -138,7 +138,7 @@ nodes:
     status: changed
     group: "dund"
     title: "The person's message: an item that takes a slot at once"
-    summary: "Change (increment 3): the person's message is an item as any (enqueue, front); the slot it runs in is the plans loop's, past the cap, and the Next is closed only once its answer is written: no void, no Take, no undo. Today: pullPerson voids the Next and takes a slot (Take) before the write, and a refused write undoes the void but not the Take."
+    summary: "Built (increment 3): the person's message is an item as any (enqueue, front); the slot it runs in is the plans loop's, past the cap (OwnerNow.Person). A raw word goes first: pullPerson voids the Next open before the put only once the put went; a refused write voids nothing, takes no slot, undoes nothing."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
          relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}
@@ -185,7 +185,7 @@ nodes:
     status: changed
     group: "dund"
     title: "Adopt and the link: pull per attach"
-    summary: "Change (increment 3): each attach makes an epoch (the Next, the item handed, the slot, the push cursor), dropped at exited; a late failure finds its epoch gone, and a slot is released only at the epoch's end. Today: the hello (link) or Ready (stdio) lists the pull cap; dund says next on at the attach, and an adopted owner holds its slot (Held); an older dund says nothing, and the engine runs its own wakes. Never a flag."
+    summary: "Built (increment 3): the epoch is the engine attached; its Next, the item handed and its slot are dropped in one place, planHeld(off) at exited (the push cursor joins in increment 4). A write goes first, state after: answerNext closes its Next once the answer is put; a refused one leaves it open. pullOn releases nothing. The hello (link) or Ready (stdio) lists the pull cap; dund says next on at the attach, and an adopted owner holds its slot (Held); an older dund says nothing, and the engine runs its own wakes. Never a flag."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#setPull", title: "setPull: pull negotiated per attach, by caps",
          relevance: "an adopted or new engine says its caps", implies: "a mixed fleet runs; each attach decides; an older binary is never handed a flag it refuses"}

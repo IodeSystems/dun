@@ -1461,7 +1461,7 @@ func (s *session) writeOr(c proto.Command, failed func(same bool)) error {
 			armed = s.settleArmed.Swap(true) // a tree_settled is owed after this work (clientrun.go)
 		}
 	}
-	unvoid := s.pullPerson(c)
+	out := s.nextOut() // read before the put: pullPerson voids this one only
 	marks := func() {
 		if pending {
 			s.actMu.Lock()
@@ -1492,7 +1492,6 @@ func (s *session) writeOr(c proto.Command, failed func(same bool)) error {
 	ew := s.writer()
 	if err := ew.put(engLine{b: append(b, '\n'), kind: commandKind(c), undo: late}); err != nil {
 		marks()
-		unvoid()
 		if errors.Is(err, errEngineFull) {
 			if !ew.full {
 				ew.full = true
@@ -1501,6 +1500,7 @@ func (s *session) writeOr(c proto.Command, failed func(same bool)) error {
 		}
 		return fmt.Errorf("send to engine: %w", err)
 	}
+	s.pullPerson(c, out) // after the put: a refused write voids nothing
 	if user {
 		s.asked = true
 	}

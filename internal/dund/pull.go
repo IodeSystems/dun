@@ -376,24 +376,17 @@ func (s *Service) answerNext(ses *session) {
 		g := proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextGrant})
 		c = &g
 	}
-	prevDone, prevHanded := ses.nextDone, ses.handed
+	// Write first, then close the Next (the engine's epoch: what it was
+	// handed): a refused write leaves the Next open as it was, nothing to
+	// undo. A late failure is the engine gone with it, and its Next and
+	// handed item with it (exited); the item is still queued.
+	var answer proto.Command
 	if c != nil {
-		ses.next, ses.nextDone = nil, n.Seq
-		if c.WorkItem != "" {
-			ses.handed = c.WorkItem // the engine has it, until a Next names it (forget's word)
-		}
+		answer = *c // c points into ses.queued, which may change once actMu goes
 	}
 	ses.actMu.Unlock()
 	defer ses.mu.Unlock()
 	wrote := ses.pushRaw(raw)
-	if !wrote && c != nil {
-		// Nothing went: the Next stays open, as it was, for a later answer.
-		ses.actMu.Lock()
-		if ses.next == nil {
-			ses.next, ses.nextDone, ses.handed = n, prevDone, prevHanded
-		}
-		ses.actMu.Unlock()
-	}
 	if len(raw) > 0 {
 		s.bg.Go(func() {
 			if err := s.saveRegistry(); err != nil {
@@ -402,8 +395,17 @@ func (s *Service) answerNext(ses *session) {
 		})
 	}
 	if c != nil && wrote {
-		if err := ses.write(*c); err != nil {
-			log.Printf("dund: session %s: the answer to its next did not go: %v", ses.id, err)
+		if err := ses.write(answer); err != nil {
+			log.Printf("dund: session %s: the answer to its next did not go, its Next stays open: %v", ses.id, err)
+		} else {
+			ses.actMu.Lock()
+			if ses.next == n {
+				ses.next, ses.nextDone = nil, n.Seq
+				if answer.WorkItem != "" {
+					ses.handed = answer.WorkItem // the engine has it, until a Next names it (forget's word)
+				}
+			}
+			ses.actMu.Unlock()
 		}
 	}
 	// The queue's word under mu: the person's message or answer (pullPerson,
@@ -465,12 +467,12 @@ func (s *Service) pullIDs(ses *session) {
 }
 
 // pullPerson is the person's message or answer written raw (no work id)
-// to a pull session (mu held): the Next out is void. undo puts the Next
-// back when the write is refused (the engine never read c). It takes no
-// slot: the person's items take theirs from the queue (OwnerNow.Person).
-func (ses *session) pullPerson(c proto.Command) (undo func()) {
-	undo = func() {}
-	if c.WorkItem != "" {
+// to a pull session, once it is put (mu held): the Next out is void, as
+// the engine answers its own Next with it. Written first: a refused write
+// voids nothing. It takes no slot: the person's items take theirs from
+// the queue (OwnerNow.Person).
+func (ses *session) pullPerson(c proto.Command, out *proto.Next) {
+	if c.WorkItem != "" || out == nil {
 		return
 	}
 	switch c.Payload.(type) {
@@ -479,23 +481,19 @@ func (ses *session) pullPerson(c proto.Command) (undo func()) {
 		return
 	}
 	ses.actMu.Lock()
-	if !ses.pull {
-		ses.actMu.Unlock()
-		return
+	defer ses.actMu.Unlock()
+	// out, the Next open before the put: one the engine sent since (it
+	// read c, ran its turn and asks again) is not voided.
+	if ses.pull && ses.next == out {
+		ses.nextDone, ses.next = out.Seq, nil
 	}
-	if n := ses.next; n != nil {
-		done := ses.nextDone
-		ses.nextDone, ses.next = n.Seq, nil
-		undo = func() {
-			ses.actMu.Lock()
-			if ses.next == nil && ses.nextDone == n.Seq {
-				ses.next, ses.nextDone = n, done
-			}
-			ses.actMu.Unlock()
-		}
-	}
-	ses.actMu.Unlock()
-	return undo
+}
+
+// nextOut is the engine's open Next now, or nil (pullPerson's).
+func (ses *session) nextOut() *proto.Next {
+	ses.actMu.Lock()
+	defer ses.actMu.Unlock()
+	return ses.next
 }
 
 // pullAnswerSoon runs pullAnswerAll off the caller, one pass at a time:
@@ -567,27 +565,12 @@ func (s *session) setPull(eng Engine) (nextOn bool) {
 	return on && linked
 }
 
-// pullOn tells the engine to pull (mu held). One that does not go leaves
-// no slot held: the engine is not pulling, and no Next would end it.
+// pullOn tells the engine to pull (mu held). It releases nothing: a slot
+// ends with its engine (exited, planHeld), the one place. A NextOn
+// refused now is an engine that is gone or not reading: its exit gives
+// the slot back; one failed later is that engine gone.
 func (s *session) pullOn() {
-	// Refused now, or not written later by the writer: either way the
-	// engine never pulls, so no slot stays held. Later only while that
-	// engine is still the session's: the next engine's slot is its own.
-	release := func() {
-		s.actMu.Lock()
-		inQ := s.inQueue()
-		s.actMu.Unlock()
-		if inQ {
-			s.svc.plans.Held(s.id, false)
-		}
-	}
-	late := func(same bool) {
-		if same {
-			release()
-		}
-	}
-	if err := s.writeOr(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn}), late); err != nil {
-		release()
+	if err := s.write(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn})); err != nil {
 		log.Printf("dund: session %s: pull on: %v", s.id, err)
 	}
 }
