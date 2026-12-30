@@ -15211,3 +15211,20 @@ Answered (docs/asks.md "Decided for you").
   with: it goes before an open one.
 - **decide at the peer rate.** 6 a minute per session, the peer
   budget's shape. A reversal is exempt: the person's, once per decision.
+## An approval is checked against dund's record, not the session's (2026-12-29)
+
+The F20 review found the approval records in the plan dir (intake.json,
+findings.json, answers/), which the session's model can write: a list
+set approved there would start work no one approved. Decided:
+
+- **dund keeps the hash of the text shown** on its decision of an approve
+  ask (`DocHash`, "sha256:<hex>"), and names it in the control's line
+  beside its copy. The decision is kept before the control goes, and taken
+  back when the control does not go, so the engine acting on the control
+  finds it.
+- **dun starts an approved version only when dund's record says so**
+  (`approvedText`): the ask the copy is of, approved, on that step, with
+  the copy's hash, read through the proposal status. One helper, for
+  intake's list and F20's pick.
+- A record approved in the session and not in dund's is `refused`, and
+  the person is told; dund not reached is tried again at the next turn.

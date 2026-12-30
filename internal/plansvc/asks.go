@@ -2,6 +2,8 @@ package plansvc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,6 +78,9 @@ type ProposalDecision struct {
 	Note      string           `json:"note,omitempty"`
 	Use       string           `json:"use,omitempty"`
 	Artifacts []proto.Artifact `json:"artifacts"`
+	// DocHash is an approved document's hash, of the text shown (DocHash):
+	// what an engine checks its copy of the approved version against.
+	DocHash string `json:"doc_hash,omitempty"`
 	// Edits are its revisions, and its withdrawal (revise.go).
 	Edits []proto.ProposalEdit `json:"edits,omitempty"`
 	// Interpreted is what its chat took the person's words to mean, each
@@ -587,6 +592,9 @@ func AnswerCopy(a proto.StepAsk, planDir string, p proto.PlanAnswer) (where, ext
 		return "", ""
 	}
 	where = "the version answered: " + dst
+	if a.Kind == proto.AskApprove {
+		where += " " + DocHash(string(b))
+	}
 	if a.Kind == proto.AskApprove && len(b) <= 16<<10 {
 		extra = "\n\nThe text as the person saw it:\n\n" + string(b)
 	}
@@ -742,7 +750,27 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	if given != "" {
 		what += " (" + given + ")"
 	}
+	// An approve ask's answer is the record a close reads (Record), and the
+	// one an engine checks an approved version against (DocHash): kept
+	// before the control goes, so the engine that acts on the control finds
+	// it, and taken back when the control does not go.
+	decided := len(r.Artifacts) > 0 || r.Kind == proto.AskApprove
+	if decided {
+		st := proto.ProposalApproved
+		if Rejected(p) {
+			st = proto.ProposalRejected
+		}
+		d := ProposalDecision{ID: r.ID, Session: r.Session, Step: r.Step, By: to.By, Owner: r.Owner, Status: st,
+			Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts}
+		if r.Kind == proto.AskApprove && r.Doc != "" && !Rejected(p) {
+			d.DocHash = DocHash(r.DocText)
+		}
+		a.decide(d)
+	}
 	if err := to.Writer.WriteCommands(r.Session, AnswerCommands(r, what, extra, p)...); err != nil {
+		if decided {
+			a.undecide(r.ID)
+		}
 		a.Restore(r)
 		name := r.Session
 		if to.Name != nil {
@@ -751,14 +779,6 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 			}
 		}
 		return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach session %s (kept, answer again): %w", name, err)
-	}
-	if len(r.Artifacts) > 0 || r.Kind == proto.AskApprove { // an approve ask's answer is the record a close reads (Record)
-		st := proto.ProposalApproved
-		if Rejected(p) {
-			st = proto.ProposalRejected
-		}
-		a.decide(ProposalDecision{ID: r.ID, Session: r.Session, Step: r.Step, By: to.By, Owner: r.Owner, Status: st,
-			Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts})
 	}
 	sent := what
 	if strings.TrimSpace(r.Step) != "" {
@@ -770,6 +790,21 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	a.saveLocked()
 	a.mu.Unlock()
 	return proto.PlanAnswered{Sent: sent}, nil
+}
+
+// undecide takes back the decision on ask id (its answer did not go).
+func (a *Asks) undecide(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.decided = slices.DeleteFunc(a.decided, func(x ProposalDecision) bool { return x.ID == id })
+	a.saveLocked()
+}
+
+// DocHash is the hash of an approve ask's text as shown, as an approval's
+// line and its decision name it: "sha256:<hex>".
+func DocHash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // decide keeps the person's answer to a proposal.
@@ -803,7 +838,7 @@ func (a *Asks) Status(session, id string, now []proto.Artifact) proto.ProposalSt
 		if d.ID != id || d.Session != session {
 			continue
 		}
-		out.Status, out.Note, out.Use, out.Artifacts = d.Status, d.Note, d.Use, d.Artifacts
+		out.Status, out.Note, out.Use, out.Artifacts, out.Step, out.Hash = d.Status, d.Note, d.Use, d.Artifacts, d.Step, d.DocHash
 		if d.Status == proto.ProposalApproved {
 			if out.Uncovered = Uncovered(d.Artifacts, now); len(out.Uncovered) > 0 {
 				out.Status = proto.ProposalChanged

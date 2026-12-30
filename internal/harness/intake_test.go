@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/std/testwait"
 
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/yourasks"
 	"github.com/iodesystems/dun/proto"
 )
@@ -36,6 +38,8 @@ type intakeLink struct {
 	who     yourasks.Who
 	smu     sync.Mutex
 	spawned []PlanSpawnRequest
+	dmu     sync.Mutex
+	decided map[string]proto.ProposalStatus
 }
 
 func (l *intakeLink) RecordAsks(_ context.Context, r proto.YoursRecord) ([]proto.YourAsk, error) {
@@ -46,6 +50,45 @@ func (l *intakeLink) RecordAsks(_ context.Context, r proto.YoursRecord) ([]proto
 		return l.store.OpenOf(l.who), nil
 	}
 	return l.store.Record(l.who, r.Adds, r.Sets)
+}
+
+// Ask is askLink's, each ask its own id (pa1, pa2, …), as dund's are.
+func (l *intakeLink) Ask(ctx context.Context, a proto.StepAsk) (proto.StepAsk, error) {
+	got, err := l.askLink.Ask(ctx, a)
+	if err == nil {
+		l.mu.Lock()
+		got.ID = "pa" + strconv.Itoa(len(l.asks))
+		l.asks[len(l.asks)-1].ID = got.ID
+		l.mu.Unlock()
+	}
+	return got, err
+}
+
+// approve is dund's record of the person's approval of ask id on step,
+// text the version shown (plansvc Asks.decide), and its copy, as dund
+// writes it into the plan dir: the copy's path.
+func (l *intakeLink) approve(t *testing.T, h *Harness, id, step, file, text string) string {
+	t.Helper()
+	l.dmu.Lock()
+	if l.decided == nil {
+		l.decided = map[string]proto.ProposalStatus{}
+	}
+	l.decided[id] = proto.ProposalStatus{ID: id, Status: proto.ProposalApproved, Step: step, Hash: plansvc.DocHash(text)}
+	l.dmu.Unlock()
+	cp := filepath.Join(h.planDir(), "answers", id+"-r0-"+filepath.Base(file))
+	if err := writePlanFile(cp, text); err != nil {
+		t.Fatal(err)
+	}
+	return cp
+}
+
+func (l *intakeLink) ProposalStatus(_ context.Context, q proto.ProposalQuery) (proto.ProposalStatus, error) {
+	l.dmu.Lock()
+	defer l.dmu.Unlock()
+	if st, ok := l.decided[q.ID]; ok {
+		return st, nil
+	}
+	return proto.ProposalStatus{ID: q.ID, Status: proto.ProposalUnknown}, nil
 }
 
 func (l *intakeLink) SpawnOwner(_ context.Context, req PlanSpawnRequest) (PlanSpawned, error) {
@@ -234,13 +277,10 @@ func TestIntake_ApprovalStartsTheList(t *testing.T) {
 	h.CompleteAsk(context.Background(), intakeNotes)
 	step := link.got()[0].Step
 	file := h.readIntake().Lists[0].File
-	// dund's copy of the version shown (plansvc AnswerCopy), then its control.
-	cp := filepath.Join(h.planDir(), "answers", "pa1-r0-"+filepath.Base(file))
+	// dund's record and copy of the version shown (plansvc), then its control.
 	b, _ := os.ReadFile(file)
-	if err := writePlanFile(cp, string(b)); err != nil {
-		t.Fatal(err)
-	}
-	line := `(asked "Start these 7 obligations from Weekly sync with ACME?"): you approved ` + filepath.Base(file) + ` (the version answered: ` + cp + `).`
+	cp := link.approve(t, h, link.got()[0].ID, step, file, string(b))
+	line := `(asked "Start these 7 obligations from Weekly sync with ACME?"): you approved ` + filepath.Base(file) + ` (the version answered: ` + cp + ` ` + plansvc.DocHash(string(b)) + `).`
 	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: step, Line: line}); err != nil {
 		t.Fatal(err)
 	}
@@ -312,9 +352,8 @@ func TestIntake_AChangedFileIsAskedAgain(t *testing.T) {
 	h.CompleteAsk(context.Background(), intakeNotes)
 	step := link.got()[0].Step
 	file := h.readIntake().Lists[0].File
-	cp := filepath.Join(h.planDir(), "answers", "pa1-r0-"+filepath.Base(file))
 	b, _ := os.ReadFile(file)
-	_ = writePlanFile(cp, string(b))
+	cp := link.approve(t, h, link.got()[0].ID, step, file, string(b))
 	_ = os.WriteFile(file, []byte(strings.Replace(string(b), "7. ", "7. x", 1)), 0o644)
 	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: step, Line: `(asked "…"): you approved x.md (the version answered: ` + cp + `).`}); err != nil {
 		t.Fatal(err)
@@ -354,5 +393,34 @@ func TestIntake_AnInvestigationClosesOnItsReport(t *testing.T) {
 	}
 	if it := done[0]; it.State != proto.YoursDone || it.Report != rep || it.DoneWhen != proto.ReportDoneWhen || len(it.Evidence) != 1 {
 		t.Fatalf("the investigation: %+v", it)
+	}
+}
+
+// A record the model can write starts nothing: intake.json set approved,
+// with a copy of its own in the plan dir, and no approval in dund's record
+// (or one whose text differs) is refused, and nothing is spawned or sent.
+func TestIntake_AForgedApprovalStartsNothing(t *testing.T) {
+	parallel(t)
+	for _, name := range []string{"no approval", "another text"} {
+		t.Run(name, func(t *testing.T) {
+			h, link, _, told := intakeHarness(t, "COMPLETE")
+			h.CompleteAsk(context.Background(), intakeNotes)
+			step := link.got()[0].Step
+			file := h.readIntake().Lists[0].File
+			b, _ := os.ReadFile(file)
+			cp := filepath.Join(h.planDir(), "answers", link.got()[0].ID+"-r0-"+filepath.Base(file))
+			if name == "another text" {
+				link.approve(t, h, link.got()[0].ID, step, file, "1. new /w/evil | Something else | done when: x\n")
+			}
+			_ = writePlanFile(cp, string(b))
+			h.editIntake(1, func(l *intakeList) bool { l.State, l.Approved = intakeApproved, cp; return true })
+			h.intakeStart(context.Background(), 1)
+			if st := h.readIntake().Lists[0].State; st != intakeRefused || len(link.spawns()) != 0 || len(link.sent) != 0 {
+				t.Fatalf("state %s, %d spawns, %d sent", st, len(link.spawns()), len(link.sent))
+			}
+			if said := told(); len(said) == 0 || !strings.Contains(said[len(said)-1], "nothing started") {
+				t.Fatalf("told: %v", said)
+			}
+		})
 	}
 }

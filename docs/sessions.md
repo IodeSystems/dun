@@ -2028,8 +2028,10 @@ a meeting's notes. The rest of its first line names the meeting.
 - **The approval** is the plan-answer control, never the wake (the wake
   runs no turn). An approve ask's answer from inside a session is refused,
   as a proposal's is. dun runs dund's copy of the version shown (the
-  control's "the version answered: …"); a file that differs from it is
-  asked again and nothing starts. The lines run off the control, one at a
+  control's "the version answered: <copy> sha256:<hex>"), and only when
+  dund's record of the approval has that ask, that step and the copy's
+  hash: intake.json and the plan dir are the model's to write; a file
+  that differs from the copy is asked again and nothing starts. The lines run off the control, one at a
   time, each line's state in `<plan dir>/intake.json` before and after
   its act: new and investigate lines become Your asks records `from` the
   meeting and children spawned in their folders (`PlanSpawnRequest` with

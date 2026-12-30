@@ -74,11 +74,12 @@ nodes:
     status: added
     group: "The engine"
     title: "intakeStart: one line at a time"
-    summary: "The copy approved, compared with the file (changed: asked again). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
+    summary: "The copy approved, compared with the file (changed: asked again), and checked against dund's record of the approval (approvedText: the ask, the step, the hash). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
     source:
       - {file: internal/harness/intake.go, symbol: intakeStart}
       - {file: internal/harness/intake.go, symbol: intakeAct}
       - {file: internal/harness/intake.go, symbol: intakeResume}
+      - {file: internal/harness/intake.go, symbol: approvedText}
     artifacts:
       - {type: doc, target: "docs/sessions.md#intake", title: "docs/sessions.md: Intake",
          relevance: "what each kind does on approval", implies: "one dot: another root gets a message, this one a refinement"}

@@ -491,16 +491,23 @@ func TestAsks_Answer(t *testing.T) {
 	if _, ok := a.Get("alice", k.ID); !ok {
 		t.Fatal("kept")
 	}
+	if st := a.Status("s1", k.ID, nil); st.Status != proto.ProposalUnknown {
+		t.Fatalf("a decision kept for an answer that did not go: %+v", st)
+	}
 	var sent []proto.Command
+	var during proto.ProposalStatus // dund's record as the engine reads it when the control arrives
 	planDir := filepath.Join(dir, "s1.plan")
 	if err := os.WriteFile(doc, []byte("v2, edited after the ask"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{
-		Writer:  writerFunc(func(s string, c ...proto.Command) error { sent = append(sent, c...); return nil }),
+		Writer: writerFunc(func(s string, c ...proto.Command) error {
+			sent, during = append(sent, c...), a.Status("s1", k.ID, nil)
+			return nil
+		}),
 		PlanDir: func(string) string { return planDir },
 	})
-	if err != nil || !strings.HasPrefix(got.Sent, "step 3: you approved draft.md (the version answered: ") {
+	if err != nil || !strings.HasPrefix(got.Sent, "step 3: you approved draft.md (the version answered: ") || !strings.Contains(got.Sent, " "+DocHash("v1")+")") {
 		t.Fatalf("answered: %+v %v", got, err)
 	}
 	if len(sent) != 2 {
@@ -510,6 +517,11 @@ func TestAsks_Answer(t *testing.T) {
 	var pa proto.PlanAnswerCtl
 	if ctl.ID != "plan-answer" || json.Unmarshal([]byte(ctl.Action), &pa) != nil || pa.Step != "3" || !strings.Contains(pa.Line, "): you approved draft.md") {
 		t.Fatalf("control: %+v", ctl)
+	}
+	// The decision is kept before the control goes: its step and the hash of
+	// the text shown, what an engine checks its copy against.
+	if during.Status != proto.ProposalApproved || during.Step != "3" || during.Hash != DocHash("v1") {
+		t.Fatalf("dund's record as the control went: %+v", during)
 	}
 	if u := sent[1].Payload.(*proto.User); !strings.Contains(u.Content, "[dun] step 3 ") || !strings.Contains(u.Content, "The text as the person saw it:\n\nv1") {
 		t.Fatalf("message: %q", u.Content)

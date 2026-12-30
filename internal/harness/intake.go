@@ -76,6 +76,7 @@ const (
 	intakeApproved = "approved" // the control recorded the approval; the lines start
 	intakeStarted  = "started"  // every line was carried out (or skipped)
 	intakeRejected = "rejected"
+	intakeRefused  = "refused" // approved in the record, not in dund's: nothing starts
 
 	lineStarting = "starting" // written before the act: found again after a restart, it may have happened
 	lineDone     = "done"
@@ -608,8 +609,63 @@ func (h *Harness) intakeEdited(ctx context.Context, step string) {
 }
 
 // versionAnswered is the copy dund wrote of the version the person
-// answered, named in the control's line ("(the version answered: …)").
-var versionAnswered = regexp.MustCompile(`the version answered: (\S+)\)`)
+// answered and the hash of the text shown, named in the control's line
+// ("(the version answered: <copy> sha256:<hex>)"; a dund before the hash:
+// the copy alone).
+var versionAnswered = regexp.MustCompile(`the version answered: (\S+?)(?: (sha256:[0-9a-f]{64}))?\)`)
+
+// answeredCopy reads dund's plan-answer control on an approve ask whose
+// doc the person edits in place: approved or not, the copy dund wrote of
+// the version answered ("" none named) and the hash of the text shown.
+func answeredCopy(c proto.PlanAnswerCtl) (approved bool, copyOf, hash string) {
+	approved = strings.Contains(c.Line, "): "+plansvc.ApprovedWords)
+	if ms := versionAnswered.FindAllStringSubmatch(c.Line, -1); len(ms) > 0 {
+		copyOf, hash = ms[len(ms)-1][1], ms[len(ms)-1][2]
+	}
+	return approved, copyOf, hash
+}
+
+// sameAsShown: dund's copy of the version answered has the control's hash
+// (when it names one) and is the file as it is now (an edit not yet asked
+// again differs).
+func sameAsShown(copyOf, hash, file string) bool {
+	shown, err := os.ReadFile(copyOf)
+	if err != nil || copyOf == "" || (hash != "" && plansvc.DocHash(string(shown)) != hash) {
+		return false
+	}
+	return string(shown) == readOr(file)
+}
+
+// approvedText is the version the person approved on step: dund's copy,
+// checked against dund's record of the approval (plansvc.DocHash, kept by
+// dund, read through ProposalStatus): the ask the copy is of
+// (answers/<ask>-r0-<file>), approved, on step, with the copy's hash. The
+// session's own records (its plan dir, intake.json, findings.json) can be
+// written by its model: none of them starts work on its own.
+func (h *Harness) approvedText(ctx context.Context, step, copyOf string) (string, error) {
+	ask, _, ok := strings.Cut(filepath.Base(copyOf), "-r0-")
+	if !ok || ask == "" {
+		return "", fmt.Errorf("%w: %s is not dund's copy of an answer", errNotApproved, copyOf)
+	}
+	b, err := os.ReadFile(copyOf)
+	if err != nil {
+		return "", fmt.Errorf("%w: the version you approved was not found (%s)", errNotApproved, copyOf)
+	}
+	st, err := h.proposalStatus(ctx, ask, nil)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("dund's record of the approval was not read: %v", err)
+	case st.Status != proto.ProposalApproved || st.Step != step:
+		return "", fmt.Errorf("%w: dund has no approval of ask %s on step %s", errNotApproved, ask, step)
+	case st.Hash == "" || st.Hash != plansvc.DocHash(string(b)):
+		return "", fmt.Errorf("%w: the copy %s is not the version dund recorded as approved", errNotApproved, copyOf)
+	}
+	return string(b), nil
+}
+
+// errNotApproved: dund's record has no such approval; an error without
+// it (dund not reached) is tried again at the next turn.
+var errNotApproved = errors.New("not approved")
 
 // intakeAnswered is dund's plan-answer control on a list's step. An
 // approval names dund's copy of the version shown: the same as the file,
@@ -618,18 +674,13 @@ var versionAnswered = regexp.MustCompile(`the version answered: (\S+)\)`)
 // rejection drops the step. The step leaves [ ] here, in the control, so
 // nothing works it in between. False when step is no waiting list's.
 func (h *Harness) intakeAnswered(c proto.PlanAnswerCtl) bool {
-	approved := strings.Contains(c.Line, "): "+plansvc.ApprovedWords)
-	copyOf := ""
-	if ms := versionAnswered.FindAllStringSubmatch(c.Line, -1); len(ms) > 0 {
-		copyOf = ms[len(ms)-1][1]
-	}
+	approved, copyOf, hash := answeredCopy(c)
 	same, again := false, false
 	l, ok := h.editIntakeStep(c.Step, func(l *intakeList) bool {
 		if l.State != intakeAsked {
 			return false
 		}
-		shown, err := os.ReadFile(copyOf)
-		same = err == nil && copyOf != "" && string(shown) == readOr(l.File)
+		same = sameAsShown(copyOf, hash, l.File)
 		switch {
 		case !approved:
 			l.State = intakeRejected
@@ -718,9 +769,14 @@ func (h *Harness) intakeStart(ctx context.Context, n int) {
 	if l.State != intakeApproved {
 		return
 	}
-	approved, err := os.ReadFile(l.Approved) // the version the person saw, never the file now
-	if err != nil || l.Approved == "" {
-		h.notify("Intake " + l.Title + ": nothing started, the version you approved was not found (" + l.Approved + ").")
+	approved, err := h.approvedText(ctx, l.Step, l.Approved) // the version the person saw, as dund recorded it, never the file now
+	if errors.Is(err, errNotApproved) {
+		h.editIntake(n, func(x *intakeList) bool { x.State = intakeRefused; return true })
+		h.notify("Intake " + l.Title + ": nothing started, " + err.Error() + ".")
+		return
+	}
+	if err != nil {
+		h.notify("Intake " + l.Title + ": nothing started yet, " + err.Error() + "; it starts at this session's next turn.")
 		return
 	}
 	open, _, err := h.intakeOpen(ctx)

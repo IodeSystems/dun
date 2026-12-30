@@ -234,13 +234,16 @@ const (
 type ProposalStatus struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
-	// Step is a pending proposal's plan step (revise and withdraw take
-	// the id for it).
+	// Step is the proposal's plan step (revise and withdraw take the id
+	// for it); an answered approve ask's too.
 	Step      string     `json:"step,omitempty"`
 	Note      string     `json:"note,omitempty"`
 	Use       string     `json:"use,omitempty"`
 	Artifacts []Artifact `json:"artifacts,omitempty"`
 	Uncovered []string   `json:"uncovered,omitempty"`
+	// Hash is an approved document's ("sha256:<hex>" of the text shown):
+	// an engine starts the version approved only when its copy has it.
+	Hash string `json:"hash,omitempty"`
 }
 
 // Brief is an ask's briefing (docs/asks.md, Carl 2026-12-17: "tldr;
