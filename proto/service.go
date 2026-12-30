@@ -691,7 +691,16 @@ type EngineState struct {
 	State    string `json:"state"`
 	Reason   string `json:"reason,omitempty"`
 	Restarts int    `json:"restarts,omitempty"`
+	// Move: a stopping that moves the session to a new engine (dund's
+	// moveEngine): a start follows; the engine's stopped after it is the
+	// move's, not an exit.
+	Move bool `json:"move,omitempty"`
 }
+
+// TreeStopWait bounds dund's wait for an engine's stop-all answer (Stop
+// all, a client-owned session's end); a client waiting on that end waits
+// this long, and a grace, before it gives up.
+const TreeStopWait = time.Minute
 
 // UIState is one user's UI state for one session: opaque to dund, owned by
 // the clients.

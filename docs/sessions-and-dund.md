@@ -119,10 +119,14 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
 - **Its end.** The run's leave (`Leave` from the owning connection) ends
   the session and its tree; dund acks it after, and the run exits after
   the ack, so a resume right after finds the session closed. ctrl-c sends
-  the leave and exits 1; a second ctrl-c closes the connection. The
+  the leave and exits 1; a second ctrl-c closes the connection. The run
+  waits for the ack at most `proto.TreeStopWait` (dund's bound on the
+  engine's stop-all answer) and 30s, then closes the connection. The
   engine's exit before the first turn ends (a crash: `restarting`;
   `stopped`, `stopping`) or a start given up is exit 1, "the engine
-  exited: <reason>", as a standalone engine's exit is. A failure says
+  exited: <reason>", as a standalone engine's exit is. A move to a new
+  engine (`EngineState.Move` on its stopping, until the next `started`)
+  is no exit. A failure says
   `resume with: dun --workspace <ws> --resume <id> -p ...`.
 - **--timeout.** A set `--timeout` runs standalone: there it is a clock
   that pauses for a question and grants a wrap-up (turnclock.go), and an

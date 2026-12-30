@@ -173,7 +173,10 @@ func runHeadlessDund(r dundRun) (int, error) {
 		fmt.Fprintf(os.Stderr, "dun: dund did not create the session: %v\n", err)
 		return 1, nil
 	}
-	stopBefore()
+	if !stopBefore() { // a cut after the check above closed the connection
+		fmt.Fprintf(os.Stderr, "dun: %s (creating the session)\n", cutWhy())
+		return 1, nil
+	}
 	id := ev.Session
 	fmt.Fprintf(os.Stderr, "dun: session %s (through dund)\n", id)
 	var wmu sync.Mutex // the answers, the leave: off the read loop
@@ -203,6 +206,10 @@ func runHeadlessDund(r dundRun) (int, error) {
 	leave := func() {
 		if leaving.CompareAndSwap(false, true) {
 			send(proto.NewCommand(leaveCID, &proto.Leave{}))
+			// dund's end of the session waits on the engine's stop-all
+			// answer at most TreeStopWait; past that and a grace, the
+			// connection's close ends it.
+			_ = c.SetReadDeadline(time.Now().Add(proto.TreeStopWait + leaveGrace))
 		}
 	}
 	go func() {
@@ -212,6 +219,7 @@ func runHeadlessDund(r dundRun) (int, error) {
 
 	code, outcome := -1, ""
 	started := false
+	moving := false // a move to a new engine (EngineState.Move), until its start
 	start := func(rd *proto.Ready) {
 		if started {
 			return
@@ -262,6 +270,11 @@ func runHeadlessDund(r dundRun) (int, error) {
 			start(nil)
 		case *proto.EngineState:
 			switch {
+			case x.Move:
+				moving = true
+			case x.State == "started":
+				moving = false
+			case moving && x.State == "stopped": // the moved engine's exit
 			case x.State == "gave_up":
 				finish(1, "the engine did not start: "+x.Reason)
 			case cutWhy() == "" && !pr.over() && (x.State == "restarting" || x.State == "stopped" || x.State == "stopping"):
@@ -290,6 +303,10 @@ func runHeadlessDund(r dundRun) (int, error) {
 
 // leaveCID is the run's leave: its ack is the session's end.
 const leaveCID = "p-leave"
+
+// leaveGrace is how long past proto.TreeStopWait the run waits for its
+// leave's ack: dund's stop of the engine and its save.
+const leaveGrace = 30 * time.Second
 
 // endedCode is the run's code once its session ended: 0, or the failure
 // said.

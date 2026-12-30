@@ -50,7 +50,7 @@ const treeStopAction = "tree "
 
 // treeStopWait bounds the wait for an engine's stop-all answer: it waits
 // for each command's kill (harness jobKillWait), all at once.
-var treeStopWait = time.Minute
+var treeStopWait = proto.TreeStopWait
 
 // treeStops pairs dund's stop-all controls with their answers.
 type treeStops struct {

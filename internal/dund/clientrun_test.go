@@ -324,3 +324,51 @@ func TestClientRun_CreateFromInsideASessionIsItsSpawn(t *testing.T) {
 		t.Fatalf("a process outside any session got a spawn of %q", ses.spawner())
 	}
 }
+
+// The owning connection's Leave ends a client-owned session and its tree
+// before its ack: when the ack comes the session is gone (a resume right
+// after finds it closed) and its child is stopped.
+func TestClientRun_LeaveAcksAfterTheSessionEnded(t *testing.T) {
+	briefCaps(t, 16, 1)
+	svc, sp, _ := newSvc(t)
+	a := dial(t, serveSvc(t, svc))
+	a.send("c1", "", &proto.Create{Workspace: t.TempDir(), ClientOwned: true})
+	id := a.until(ackOf("c1")).Session
+	who := "unix:" + strconv.Itoa(os.Getuid())
+	root, err := svc.Get(who, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow"})
+	testwait.Until(t, "the child's turn", 0, func() bool { return briefStarted(sp, run.ID, "slow") })
+	a.send("l1", id, &proto.Leave{})
+	if ack := a.until(ackOf("l1")).Payload.(*proto.Ack); ack.Error != "" {
+		t.Fatalf("leave: %+v", ack)
+	}
+	if _, err := svc.Get(who, id); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("the session outlived its leave's ack: %v", err)
+	}
+	if c, _ := svc.Get(who, run.ID); c == nil || !stoppedMark(svc, c) {
+		t.Fatal("the child is not stopped at the leave's ack")
+	}
+}
+
+// A move to a new engine says so in its stopping (EngineState.Move): a
+// client-run `dun -p` reads it as no exit.
+func TestClientRun_AMoveSaysItIsOne(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	id, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, id)
+	if err := ses.ensureRunning(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ses.moveEngine("a test's move"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(logEvents(t, ses), func(ev proto.Event) bool {
+		st, ok := ev.Payload.(*proto.EngineState)
+		return ok && st.State == "stopping" && st.Move
+	}) {
+		t.Fatal("no stopping with Move")
+	}
+}

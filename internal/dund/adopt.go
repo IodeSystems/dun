@@ -214,7 +214,7 @@ func (s *session) requestMove(m proto.MoveRequest) {
 // moveEngine stops the engine and starts a new one on the conversation
 // (--resume), as an idle stop and the next command would.
 func (s *session) moveEngine(why string) error {
-	s.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: why}))
+	s.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: why, Move: true}))
 	s.stop()
 	s.actMu.Lock()
 	s.stale, s.moving = "", false

@@ -795,13 +795,7 @@ func (c *conn) handle(cmd proto.Command) {
 		// A client-owned session's own client leaving ends it now, and the
 		// ack says it ended: a resume right after finds it closed (`dun -p`
 		// through dund waits for it).
-		if c.disown(cmd.Session) {
-			go func() {
-				svc.endClientOwned(c.who, cmd.Session)
-				c.ack(cmd, cmd.Session, nil)
-			}()
-			return
-		}
+		owned := c.disown(cmd.Session)
 		// This connection's subscription goes first, so the service counts the
 		// clients still attached without it.
 		c.mu.Lock()
@@ -814,6 +808,15 @@ func (c *conn) handle(cmd proto.Command) {
 		c.mu.Unlock()
 		c.forgetClient(cmd.Session)
 		c.leaveViews(cmd.Session, views)
+		if owned {
+			if !svc.bg.Go(func() {
+				svc.endClientOwned(c.who, cmd.Session)
+				c.ack(cmd, cmd.Session, nil)
+			}) {
+				c.ack(cmd, cmd.Session, errors.New("dund is closing: the session ends with it"))
+			}
+			return
+		}
 		go func() { c.ack(cmd, cmd.Session, svc.Leave(c.who, cmd.Session)) }()
 	default:
 		// Anything else is for the session's engine.
