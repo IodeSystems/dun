@@ -54,23 +54,9 @@ Keep every obligation, one line each; never merge two; add none the notes do not
 `
 
 // The kinds of an intake line.
-const (
-	intakeExtend      = "extend"
-	intakeRefine      = "refine"
-	intakeNew         = "new"
-	intakeInvestigate = "investigate"
-)
 
 // intakeDoneWhen is the list's step's done when.
 const intakeDoneWhen = "the person approves or rejects the list"
-
-// intakeLine is one obligation: its kind, its target (an ask's address,
-// or a folder), its title and done when; Owner is dun's (the session that
-// owns it), Fix why it cannot start as written ("" it can).
-type intakeLine struct {
-	Kind, Target, Title, DoneWhen string
-	Owner, Fix                    string
-}
 
 // The states of a list (intakeList.State) and of a line (intakeDone.State).
 const (
@@ -262,169 +248,22 @@ func (h *Harness) intakeNoticesTurn(ctx context.Context, text string) (rest, not
 	return rest, "", handled
 }
 
-// rootOf is the session an ask is tied to: its chain's last, else the
-// session it was heard in (docs/notes/coordinators-and-asks.md).
-func rootOf(it proto.YourAsk) string {
-	if n := len(it.Chain); n > 0 {
-		return it.Chain[n-1]
-	}
-	return it.Session
-}
-
-// askOf is target's open ask in open: ya3 or ask:ya3.
-func askOf(target string, open []proto.YourAsk) (proto.YourAsk, bool) {
-	id := strings.TrimPrefix(strings.TrimSpace(target), proto.KindAsk+":")
-	for _, it := range open {
-		if it.ID == id {
-			return it, true
-		}
-	}
-	return proto.YourAsk{}, false
-}
-
-// parseIntakeLine reads "<kind> <target> | <title> | done when: <check>"
-// (and dun's "| owner: …" and "| fix: …", which it sets again); ok false
-// for a line of another shape.
-func parseIntakeLine(s string) (intakeLine, bool) {
-	parts := strings.Split(s, "|")
-	if len(parts) < 2 {
-		return intakeLine{}, false
-	}
-	kt := strings.Fields(parts[0])
-	if len(kt) == 0 {
-		return intakeLine{}, false
-	}
-	l := intakeLine{Kind: strings.ToLower(kt[0]), Target: strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(parts[0]), kt[0])), Title: strings.TrimSpace(parts[1])}
-	for _, p := range parts[2:] {
-		p = strings.TrimSpace(p)
-		k, v, _ := strings.Cut(p, ":")
-		if strings.EqualFold(strings.TrimSpace(k), "done when") {
-			l.DoneWhen = strings.TrimSpace(v)
-		}
-	}
-	return l, true
-}
-
 // listItem is a list line's lead: "- ", "* ", "3. ".
 var listItem = regexp.MustCompile(`^\s*(?:[-*]|\d+[.)])\s+`)
 
 // parseIntakeReply is the list call's lines; none for NONE.
-func parseIntakeReply(out string) []intakeLine {
-	var lines []intakeLine
+func parseIntakeReply(out string) []acttext.Line {
+	var lines []acttext.Line
 	for _, s := range strings.Split(strings.Trim(strings.TrimSpace(out), "`"), "\n") {
 		s = listItem.ReplaceAllString(strings.TrimSpace(s), "")
 		if s == "" || strings.EqualFold(strings.TrimRight(s, "."), "none") {
 			continue
 		}
-		if l, ok := parseIntakeLine(s); ok {
+		if l, ok := acttext.ParseIntakeLine(s); ok {
 			lines = append(lines, l)
 		}
 	}
 	return lines
-}
-
-// intakeNotesHead starts the file's notes: nothing after it is a line.
-const intakeNotesHead = "## Notes"
-
-// numbered is a list line in the file: "3. …".
-var numbered = regexp.MustCompile(`^\s*\d+\.\s+(.*)$`)
-
-// parseIntakeFile is the file's lines, as the person left them.
-func parseIntakeFile(text string) []intakeLine {
-	var lines []intakeLine
-	for _, s := range strings.Split(text, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(s), intakeNotesHead) {
-			break
-		}
-		m := numbered.FindStringSubmatch(s)
-		if m == nil {
-			continue
-		}
-		l, ok := parseIntakeLine(m[1])
-		if !ok {
-			l = intakeLine{Title: strings.TrimSpace(m[1]), Fix: "not a line of the list: <kind> <target> | <title> | done when: <check>"}
-		}
-		lines = append(lines, l)
-	}
-	return lines
-}
-
-// expandFolder is a folder as typed: ~ is the home folder.
-func expandFolder(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "~" || strings.HasPrefix(s, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, strings.TrimPrefix(s, "~"))
-		}
-	}
-	return s
-}
-
-// resolveIntake sets each line's owner, or why it cannot start: an ask's
-// owner is its root session; a new or investigate line's is self, which
-// spawns it.
-func resolveIntake(lines []intakeLine, open []proto.YourAsk, self string) []intakeLine {
-	for i := range lines {
-		l := &lines[i]
-		if l.Fix != "" && l.Kind == "" {
-			continue
-		}
-		l.Owner, l.Fix = "", ""
-		switch l.Kind {
-		case intakeExtend, intakeRefine:
-			it, ok := askOf(l.Target, open)
-			if !ok {
-				l.Fix = "no open ask " + l.Target + ": name one (dunctl asks ls --all), or make it new <folder>"
-				break
-			}
-			l.Target, l.Owner = proto.KindAsk+":"+it.ID, rootOf(it)
-		case intakeNew, intakeInvestigate:
-			if f := expandFolder(l.Target); filepath.IsAbs(f) {
-				l.Target, l.Owner = filepath.Clean(f), self
-			} else {
-				l.Fix = "a folder, as an absolute path or ~/…"
-			}
-			if l.Kind == intakeInvestigate {
-				l.DoneWhen = proto.ReportDoneWhen
-			}
-		default:
-			l.Fix = "the kind: extend, refine, new or investigate"
-		}
-		if l.Fix == "" && l.Title == "" {
-			l.Fix = "a title"
-		}
-		if l.Fix == "" && l.DoneWhen == "" {
-			l.Fix = "a done when"
-		}
-	}
-	return lines
-}
-
-// lineText is a line as the file shows it.
-func (l intakeLine) lineText(self string) string {
-	s := strings.TrimSpace(l.Kind+" "+l.Target) + " | " + l.Title + " | done when: " + l.DoneWhen
-	switch {
-	case l.Fix != "":
-		s += " | fix: " + l.Fix
-	case l.Owner == self:
-		s += " | owner: this session (" + self + ")"
-	case l.Owner != "":
-		s += " | owner: " + l.Owner
-	}
-	return s
-}
-
-// intakeText is the list's file: the meeting it is for (sub), the lines,
-// how to fix them, the notes.
-func intakeText(sub proto.AskSubject, meeting string, lines []intakeLine, notes, self string) string {
-	var b strings.Builder
-	b.WriteString("# Intake: " + meeting + "\n\n" + acttext.SubjectLines(sub) + "\n")
-	b.WriteString("Fix a line in place: its words, its target (a move: an ask, or a folder), or delete it (a drop). Approve starts the list as it is then.\n\n")
-	for i, l := range lines {
-		fmt.Fprintf(&b, "%d. %s\n", i+1, l.lineText(self))
-	}
-	b.WriteString("\n" + intakeNotesHead + "\n\n" + notes + "\n")
-	return b.String()
 }
 
 // intakeOpen is the person's open asks, every session's, and the folders
@@ -472,7 +311,7 @@ func (h *Harness) intakeList(ctx context.Context, meeting, notes, text string) (
 		p.WriteString("(none)\n")
 	}
 	for _, it := range open {
-		p.WriteString("- " + askLine(it) + " · session " + rootOf(it) + " (" + it.Workspace + ")\n")
+		p.WriteString("- " + askLine(it) + " · session " + acttext.RootOf(it) + " (" + it.Workspace + ")\n")
 	}
 	p.WriteString("\nFolders:\n" + strings.Join(folders, "\n") + "\n\nNotes:\n" + notes)
 	out, ok := h.rewriteOnce(ctx, "intake", p.String())
@@ -480,7 +319,7 @@ func (h *Harness) intakeList(ctx context.Context, meeting, notes, text string) (
 		return "", errors.New("the list call failed")
 	}
 	self := h.SessionID()
-	lines := resolveIntake(parseIntakeReply(out), open, self)
+	lines := acttext.Resolve(parseIntakeReply(out), open, self)
 	if len(lines) == 0 {
 		return "", errors.New("the notes hold no obligation the call could read")
 	}
@@ -495,7 +334,15 @@ func (h *Harness) intakeList(ctx context.Context, meeting, notes, text string) (
 		return "", fmt.Errorf("the meeting was not recorded: %v", err)
 	}
 	sub := subjectOf(got[0])
-	if err := writePlanFile(file, intakeText(sub, meeting, lines, notes, self)); err != nil {
+	sub.Acts = proto.ActsIntake
+	// Each child's brief is written now, before the ask, so the hash the
+	// person approves covers it; dund gives it to the child as approved.
+	for i := range lines {
+		if lines[i].Spawns() && lines[i].Fix == "" {
+			lines[i].Brief = h.completeBrief(ctx, acttext.IntakeBrief(meeting, notes, lines[i]))
+		}
+	}
+	if err := writePlanFile(file, acttext.IntakeText(sub, meeting, lines, notes, self)); err != nil {
 		return "", err
 	}
 	l := intakeList{N: n, File: file, Meeting: got[0].ID, Folder: sub.Folder, Title: meeting, Notes: notes, State: intakeAsked}
@@ -601,8 +448,8 @@ func (h *Harness) intakeEdited(ctx context.Context, step string) {
 		return
 	}
 	self := h.SessionID()
-	lines := resolveIntake(parseIntakeFile(string(b)), open, self)
-	if t := intakeText(l.subject(), l.Title, lines, l.Notes, self); t != string(b) {
+	lines := acttext.Resolve(acttext.ParseIntakeFile(string(b)), open, self)
+	if t := acttext.IntakeText(l.subject(), l.Title, lines, l.Notes, self); t != string(b) {
 		if writePlanFile(l.File, t) != nil {
 			return
 		}
@@ -621,7 +468,7 @@ func (h *Harness) intakeEdited(ctx context.Context, step string) {
 
 // subject is what l's ask is for: its meeting and the meeting's folder.
 func (l intakeList) subject() proto.AskSubject {
-	return proto.AskSubject{Item: l.Meeting, Folder: l.Folder}
+	return proto.AskSubject{Item: l.Meeting, Folder: l.Folder, Acts: proto.ActsIntake}
 }
 
 // versionAnswered is the copy dund wrote of the version the person
@@ -726,13 +573,19 @@ func (h *Harness) intakeAnswered(c proto.PlanAnswerCtl) bool {
 		})
 	default:
 		_ = h.planEdit(func(g *taskgraph.Graph) error {
-			return intakeBlock(g, l.Step, len(parseIntakeFile(readOr(l.File))), l.Title, l.File)
+			return intakeBlock(g, l.Step, len(acttext.ParseIntakeFile(readOr(l.File))), l.Title, l.File)
 		})
 	}
 	h.settlePlan()
 	switch {
 	case same:
-		h.offCaller(func() { h.intakeStart(context.Background(), l.N) })
+		h.offCaller(func() {
+			if h.showActs(context.Background(), l.Meeting, l.Ask, "Intake "+l.Title) { // dund's acts
+				h.editIntake(l.N, func(x *intakeList) bool { x.State = intakeStarted; return true })
+				return
+			}
+			h.intakeStart(context.Background(), l.N)
+		})
 	case approved:
 		h.offCaller(func() { h.intakeAgain(context.Background(), l, "the list changed after the version you approved") })
 	}
@@ -800,7 +653,7 @@ func (h *Harness) intakeStart(ctx context.Context, n int) {
 		h.editIntake(n, func(x *intakeList) bool { x.State, x.Again = intakeAsked, true; return true })
 		_ = h.planEdit(func(g *taskgraph.Graph) error {
 			reopen(g, l.Step, err.Error())
-			return intakeBlock(g, l.Step, len(parseIntakeFile(readOr(l.File))), l.Title, l.File)
+			return intakeBlock(g, l.Step, len(acttext.ParseIntakeFile(readOr(l.File))), l.Title, l.File)
 		})
 		h.settlePlan()
 		h.intakeAgain(ctx, l, err.Error())
@@ -830,10 +683,10 @@ func (h *Harness) intakeStart(ctx context.Context, n int) {
 		return
 	}
 	self := h.SessionID()
-	lines := resolveIntake(parseIntakeFile(string(approved)), open, self)
+	lines := acttext.Resolve(acttext.ParseIntakeFile(string(approved)), open, self)
 	if len(l.Lines) == 0 {
 		for _, ln := range lines {
-			l.Lines = append(l.Lines, intakeDone{Line: ln.lineText(self)})
+			l.Lines = append(l.Lines, intakeDone{Line: ln.Text(self)})
 		}
 		h.editIntake(n, func(x *intakeList) bool { x.Lines = l.Lines; return true })
 	}
@@ -849,7 +702,7 @@ func (h *Harness) intakeStart(ctx context.Context, n int) {
 		case lineSkipped, lineUnknown:
 			continue
 		}
-		if ln.Kind == intakeNew || ln.Kind == intakeInvestigate {
+		if ln.Kind == proto.ActNew || ln.Kind == proto.ActInvestigate {
 			// An ask from the meeting for this line in dund's record already
 			// (a restart, a record reset): never a second child.
 			if d, found := h.intakeExisting(ctx, mt.ID, ln); found {
@@ -902,7 +755,7 @@ func intakeOutcome(l intakeList) string {
 	for k, d := range l.Lines {
 		at := strconv.Itoa(k + 1)
 		switch {
-		case d.State == lineDone && strings.HasPrefix(d.Line, intakeNew), d.State == lineDone && strings.HasPrefix(d.Line, intakeInvestigate):
+		case d.State == lineDone && strings.HasPrefix(d.Line, proto.ActNew), d.State == lineDone && strings.HasPrefix(d.Line, proto.ActInvestigate):
 			started = append(started, at+" "+d.Item)
 		case d.State == lineDone:
 			sent = append(sent, at+" "+d.Item)
@@ -941,7 +794,7 @@ func readOr(p string) string {
 // intakeExisting is the ask from meeting for a new or investigate line in
 // dund's record (its words the line's title), found or not: with its child
 // on it, done; without, unknown; dund not read, unknown.
-func (h *Harness) intakeExisting(ctx context.Context, meeting string, ln intakeLine) (intakeDone, bool) {
+func (h *Harness) intakeExisting(ctx context.Context, meeting string, ln acttext.Line) (intakeDone, bool) {
 	it, ok, err := h.dundFrom(ctx, meeting, func(it proto.YourAsk) bool { return it.Words == ln.Title })
 	switch {
 	case err != nil:
@@ -956,7 +809,7 @@ func (h *Harness) intakeExisting(ctx context.Context, meeting string, ln intakeL
 
 // intakeAct carries out one line: the address it made or sent to, or why
 // it did not start.
-func (h *Harness) intakeAct(ctx context.Context, l intakeList, ln intakeLine) (string, string) {
+func (h *Harness) intakeAct(ctx context.Context, l intakeList, ln acttext.Line) (string, string) {
 	if ln.Fix != "" {
 		return "", ln.Fix
 	}
@@ -967,13 +820,13 @@ func (h *Harness) intakeAct(ctx context.Context, l intakeList, ln intakeLine) (s
 	quote := proto.YourQuote{Text: l.Notes}
 	self := h.SessionID()
 	switch ln.Kind {
-	case intakeNew, intakeInvestigate:
+	case proto.ActNew, proto.ActInvestigate:
 		spawn, _ := h.cfg.Peers.(PlanOwnerLink)
 		if spawn == nil {
 			return "", "no dund to start it"
 		}
 		kind := proto.YoursRequest
-		if ln.Kind == intakeInvestigate {
+		if ln.Kind == proto.ActInvestigate {
 			kind = proto.YoursInvestigation
 		}
 		got, err := link.RecordAsks(ctx, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: kind, Words: ln.Title, Message: quote, From: l.Meeting, DoneWhen: ln.DoneWhen}}})
@@ -981,7 +834,7 @@ func (h *Harness) intakeAct(ctx context.Context, l intakeList, ln intakeLine) (s
 			return "", fmt.Sprintf("not recorded: %v", err)
 		}
 		id := got[0].ID
-		brief := h.completeBrief(ctx, intakeBrief(l, ln)) + intakeTail(id, ln.Kind)
+		brief := h.completeBrief(ctx, acttext.IntakeBrief(l.Title, l.Notes, ln)) + acttext.Tail(id, ln.Kind == proto.ActInvestigate, findings.Format)
 		b := 0.0
 		kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + RulesNoticeIn(ln.Target), Folder: ln.Target, Budget: &b})
 		if err != nil {
@@ -989,7 +842,7 @@ func (h *Harness) intakeAct(ctx context.Context, l intakeList, ln intakeLine) (s
 		}
 		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: id, State: proto.YoursWorking, Agents: []string{kid.ID}}}})
 		return proto.KindAsk + ":" + id, ""
-	case intakeExtend, intakeRefine:
+	case proto.ActExtend, proto.ActRefine:
 		delta := fmt.Sprintf("From the meeting %q, which the person approved as a list (%s): %s %s: %s. Done when: %s.",
 			l.Title, l.File, ln.Kind, ln.Target, ln.Title, ln.DoneWhen)
 		if ln.Owner == self { // its own ask: it changes it (one dot)
@@ -1008,42 +861,21 @@ func (h *Harness) intakeAct(ctx context.Context, l intakeList, ln intakeLine) (s
 	return "", "the kind: extend, refine, new or investigate"
 }
 
-// intakeBrief is a new or investigate line's task, as the person approved
-// it, with the notes it came from.
-func intakeBrief(l intakeList, ln intakeLine) string {
-	notes := l.Notes
-	if len(notes) > 4<<10 {
-		notes = notes[:4<<10] + "…"
-	}
-	return ln.Title + "\n\nDone when: " + ln.DoneWhen + "\nFolder: " + ln.Target +
-		"\n\nFrom the meeting " + strconv.Quote(l.Title) + ", whose list the person approved. The notes:\n\n" + notes
-}
-
-// intakeTail is dun's part of the brief, after the check: how the child
-// closes its ask.
-func intakeTail(id, kind string) string {
-	if kind == intakeInvestigate {
-		return "\n\nIt is an investigation: its result is a report, a file, with its findings in this form: " + findings.Format +
-			". When it is written: dunctl asks set " + id + " --state done --report <file> --resolution \"<the findings, in a line>\"."
-	}
-	return "\n\nIt is the person's ask " + id + ": move it as the work goes (dunctl asks set " + id + " --state working --progress …), and set it done with its --evidence when its done when holds."
-}
-
-// completeBrief is the F22 check of a brief the person approved: the
-// rewrite when it lacks a part, its blocking question taken on its
-// recommendation. Nothing holds and nothing is refused: the approval was
-// the person's judgment.
+// completeBrief is the F22 check of a child's brief, before the person is
+// asked: the rewrite when it lacks a part, its blocking question taken on
+// its recommendation. Nothing holds and nothing is refused: the person
+// reads the brief under its line, and approves or edits it.
 func (h *Harness) completeBrief(ctx context.Context, brief string) string {
 	if !h.nudgeOn(nudgeCompleteAsk) {
 		return brief
 	}
-	c, ok := h.checkComplete(ctx, "A brief from a meeting's list the person approved", brief)
+	c, ok := h.checkComplete(ctx, "A child's brief, proposed to the person under its line of a list", brief)
 	if !ok || c.Complete || c.Rewrite == "" {
 		return brief
 	}
 	out := c.Rewrite
 	if c.Blocking != "" {
-		out += "\nOpen question: " + c.Blocking + "\nAssumed (the person approved the list; nothing waits on them): " + nameOr(c.Recommend, "your best reading")
+		out += "\nOpen question: " + c.Blocking + "\nAssumed (the person approves the brief as it reads; nothing waits on them): " + nameOr(c.Recommend, "your best reading")
 	}
 	return out
 }
@@ -1051,7 +883,7 @@ func (h *Harness) completeBrief(ctx context.Context, brief string) string {
 // reportFile is an investigation's report as asks set --report names it:
 // the file's absolute path, or why not (none, not a file, empty).
 func (h *Harness) reportFile(p string) (string, error) {
-	p = expandFolder(p)
+	p = acttext.ExpandFolder(p)
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(h.Workspace(), p)
 	}

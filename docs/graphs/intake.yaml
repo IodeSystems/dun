@@ -40,7 +40,7 @@ nodes:
     source:
       - {file: internal/harness/intake.go, symbol: intakeList}
       - {file: internal/harness/intake.go, symbol: intakeInstruction}
-      - {file: internal/harness/intake.go, symbol: resolveIntake}
+      - {file: internal/acttext/intake.go, symbol: Resolve}
       - {file: internal/harness/intake.go, symbol: intakeBlock}
     artifacts:
       - {type: doc, target: "docs/notes/intake.md", title: "Intake (F19)",
@@ -188,7 +188,11 @@ nodes:
     status: added
     group: "dund"
     title: "dund's acts: each line of the list approved"
-    summary: "The decision of the list's ask (its subject the meeting, acts: intake) makes the acts in dund (improve-process.yaml's decided): per line, the act recorded first, keyed by approval and line; a new or investigate line's ask and its child under the meeting's session, its brief from the text (its F22 check run before the ask); an extend or refine line a refinement of the target ask, told to its session. Lines with no act after a restart are made; an act with no child is unknown."
+    summary: "The decision of the list's ask (its subject the meeting, acts: intake) makes the acts in dund (improve-process.yaml's decided, startActs): per line, the act recorded with its ask, keyed by approval and line; a new or investigate line's ask, its child spawned under the meeting's session off the answer's call, its brief from the text (its F22 check run before the ask); an extend or refine line a refinement of the target ask, told to its session (sent). A restart finds each child by the act's key, or starts the act once."
+    source:
+      - {file: internal/dund/acts.go, symbol: intakeActs}
+      - {file: internal/dund/acts.go, symbol: tellAct}
+      - {file: internal/acttext/intake.go, symbol: ParseIntakeFile}
     artifacts:
       - {type: decision, target: "docs/decisions.md#dund-makes-each-act-from-the-persons-decision-the-engine-only-proposes-2026-12-30", title: "dund makes each act",
          relevance: "intake's extend and refine are acts too", implies: "no dunctl msg from the engine for a line"}

@@ -207,6 +207,7 @@ type Act struct {
 	Task     string    `json:"task,omitempty"`
 	Folder   string    `json:"folder,omitempty"`
 	Child    string    `json:"child,omitempty"`
+	To       string    `json:"to,omitempty"`
 	State    string    `json:"state"`
 	Why      string    `json:"why,omitempty"`
 	At       time.Time `json:"at"`

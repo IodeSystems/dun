@@ -677,7 +677,7 @@ func (h *Harness) pickAct(ctx context.Context, t trustedPick, p pick, recorded f
 	}
 	id := got[0].ID
 	recorded(id) // before the spawn: a restart finds the ask (pickExisting)
-	brief := h.completeBrief(ctx, fixBrief(t, f, p)) + intakeTail(id, intakeNew)
+	brief := h.completeBrief(ctx, fixBrief(t, f, p)) + acttext.Tail(id, false, findings.Format)
 	b := 0.0
 	kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + RulesNoticeIn(t.Folder), Folder: t.Folder, Budget: &b})
 	if err != nil {
@@ -960,7 +960,7 @@ func (h *Harness) lessonAct(ctx context.Context, a approvedLesson, words string)
 	brief := "Add this line, exactly, as its own line, to " + a.file + ":\n\n" + a.line +
 		"\n\nDone when: " + acttext.RuleDoneWhen(a.file, a.line) + "\nFolder: " + a.folder +
 		"\n\nThe person approved this rule (the lesson " + a.key + ", found twice; " + proto.KindAsk + ":" + a.inv.ID + "). Change nothing else in the file." +
-		intakeTail(id, intakeNew)
+		acttext.Tail(id, false, findings.Format)
 	b := 0.0
 	kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + RulesNoticeIn(a.folder), Folder: a.folder, Budget: &b})
 	if err != nil {

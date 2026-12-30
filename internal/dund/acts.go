@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -119,8 +120,10 @@ func (s *Service) recordActs(principal string, d plansvc.ProposalDecision, shown
 			acts, err = pickActs(t, it, *sub, shown)
 		case proto.ActsLesson:
 			acts, err = lessonActs(t, it, *sub, d)
+		case proto.ActsIntake:
+			acts, err = intakeActs(t, it, *sub, shown)
 		default:
-			err = fmt.Errorf("acts %q: this dund makes %s and %s acts", sub.Acts, proto.ActsPick, proto.ActsLesson)
+			err = fmt.Errorf("acts %q: %s, %s or %s", sub.Acts, proto.ActsPick, proto.ActsLesson, proto.ActsIntake)
 		}
 		if err != nil {
 			acts = []proto.Act{{Kind: actKind[sub.Acts], State: proto.ActRefused, Why: err.Error()}}
@@ -252,6 +255,74 @@ func lessonsRejected(t *yourasks.Tx, it *proto.YourAsk, d plansvc.ProposalDecisi
 	}
 }
 
+// intakeActs are an intake list's acts, one per line: a new or
+// investigate line's ask (from the meeting, in the line's folder); an
+// extend or refine line's refinement of its ask, told to the ask's session
+// once recorded (startActs). The meeting's items are the asks they made or
+// changed.
+func intakeActs(t *yourasks.Tx, it *proto.YourAsk, sub proto.AskSubject, shown string) ([]proto.Act, error) {
+	if err := textNames(shown, sub); err != nil {
+		return nil, err
+	}
+	var open []proto.YourAsk
+	for _, x := range t.Items() {
+		if x.Archived == nil {
+			open = append(open, *x)
+		}
+	}
+	lines := acttext.Resolve(acttext.ParseIntakeFile(shown), open, it.Session)
+	if len(lines) == 0 {
+		return nil, errors.New("the text approved has no line (1. <kind> <target> | <title> | done when: <check>)")
+	}
+	notes := proto.YourQuote{Text: it.Message.Text}
+	var acts []proto.Act
+	for k, ln := range lines {
+		a := proto.Act{Line: strconv.Itoa(k + 1), Kind: ln.Kind, Text: ln.Text(it.Session)}
+		switch {
+		case ln.Fix != "":
+			if !slices.Contains([]string{proto.ActNew, proto.ActInvestigate, proto.ActExtend, proto.ActRefine}, a.Kind) {
+				a.Kind = proto.ActNew // a line of no kind
+			}
+			a.State, a.Why = proto.ActRefused, ln.Fix
+		case ln.Spawns():
+			kind := proto.YoursRequest
+			if ln.Kind == proto.ActInvestigate {
+				kind = proto.YoursInvestigation
+			}
+			a.State, a.Folder = proto.ActRecorded, ln.Target
+			a.Ask = t.Add(proto.YourAsk{Session: it.Session, Chain: slices.Clone(it.Chain), Name: it.Name, Workspace: ln.Target,
+				Kind: kind, Words: clipLine(ln.Title, 1000), Message: notes, From: it.ID, DoneWhen: ln.DoneWhen})
+			a.Task = acttext.IntakeTask(it.Words, ln) + acttext.Tail(a.Ask, kind == proto.YoursInvestigation, findings.Format)
+		default: // extend, refine: the ask's refinement, then a tell to its session
+			target, _ := acttext.AskOf(ln.Target, open)
+			x := t.Find(target.ID)
+			x.More = append(x.More, notes)
+			x.History = append(x.History, proto.YourAskChange{At: t.At, State: x.State, By: proto.YoursByAgent, What: "refined by your approved list: " + ln.Kind + ": " + ln.Title})
+			a.State, a.Ask, a.To = proto.ActRecorded, x.ID, ln.Owner
+			a.Task = acttext.IntakeDelta(it.Words, ln) + " It is your ask: you decide how it changes, and the person reads it on the ask."
+		}
+		if a.Ask != "" && !slices.Contains(it.Items, proto.KindAsk+":"+a.Ask) {
+			it.Items = append(it.Items, proto.KindAsk+":"+a.Ask)
+		}
+		acts = append(acts, a)
+	}
+	if len(it.Items) > 0 && it.State == proto.YoursHeard {
+		it.State = proto.YoursWorking
+		it.History = append(it.History, proto.YourAskChange{At: t.At, State: it.State, By: proto.YoursByAgent, What: "your list approved: dund starts its lines"})
+	}
+	return acts, nil
+}
+
+// tellAct tells an extend or refine act's ask's session (a.To, the line's
+// owner) the line approved: sent, or refused with why.
+func (s *Service) tellAct(principal string, it proto.YourAsk, a proto.Act) (state, why string) {
+	n := plansvc.Notice{Event: "intake", By: "dun", Body: []string{a.Task}, Wake: true}
+	if err := (planHost{s}).Tell(principal, a.To, it.Session, n); err != nil {
+		return proto.ActRefused, "not sent to " + a.To + ": " + err.Error()
+	}
+	return proto.ActSent, ""
+}
+
 // spawns: an act of kind starts a child.
 func spawns(kind string) bool {
 	return kind == proto.ActFix || kind == proto.ActRule || kind == proto.ActNew || kind == proto.ActInvestigate
@@ -266,9 +337,14 @@ func (s *Service) startActs(principal, item string) {
 	for {
 		if it, ok := s.yours.Get(principal, item); ok {
 			for _, a := range it.Acts {
-				if a.State == proto.ActRecorded && spawns(a.Kind) && s.asks.Approved(a.Approval) {
+				switch {
+				case a.State != proto.ActRecorded || !s.asks.Approved(a.Approval):
+				case spawns(a.Kind):
 					state, child, why := s.spawnAct(principal, it, a)
 					s.setAct(principal, item, a, state, child, why)
+				case a.Kind == proto.ActExtend || a.Kind == proto.ActRefine:
+					state, why := s.tellAct(principal, it, a)
+					s.setAct(principal, item, a, state, "", why)
 				}
 			}
 		}
@@ -364,7 +440,7 @@ func (s *Service) setAct(principal, item string, a proto.Act, state, child, why 
 			return nil
 		}
 		x.State, x.Child, x.Why, x.At = state, child, why, t.At
-		if ask := t.Find(x.Ask); ask != nil && child != "" && !slices.Contains(ask.Agents, child) {
+		if ask := t.Find(x.Ask); ask != nil && spawns(x.Kind) && child != "" && !slices.Contains(ask.Agents, child) {
 			ask.Agents = append(ask.Agents, child)
 			if state == proto.ActStarted && ask.State == proto.YoursHeard {
 				ask.State = proto.YoursWorking

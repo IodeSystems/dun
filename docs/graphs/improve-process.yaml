@@ -28,7 +28,7 @@ nodes:
     title: "intakeTail: an investigation's brief"
     summary: "The brief names the findings format and asks set --report."
     source:
-      - {file: internal/harness/intake.go, symbol: intakeTail}
+      - {file: internal/acttext/acttext.go, symbol: Tail}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#the-findings-format-increment-1", title: "The findings format",
          relevance: "what the investigator writes", implies: "the child knows the format before it writes"}

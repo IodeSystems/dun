@@ -13,6 +13,7 @@ import (
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/acttext"
 	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/mcpserver"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -337,7 +338,7 @@ func (h *Harness) yourAsksHandlers(srv *ctl.Server) {
 		lines := make([]string, 0, len(got))
 		for _, it := range got {
 			if p.All {
-				lines = append(lines, askLine(it)+" · session "+rootOf(it)+" ("+it.Name+", "+it.Workspace+")")
+				lines = append(lines, askLine(it)+" · session "+acttext.RootOf(it)+" ("+it.Name+", "+it.Workspace+")")
 				continue
 			}
 			lines = append(lines, askLine(it))

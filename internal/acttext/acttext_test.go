@@ -73,3 +73,18 @@ func TestLesson_ReadsItsRuleAndRefuses(t *testing.T) {
 		t.Error("the key of an artifact's name")
 	}
 }
+
+// The intake list reads back as written: a new line's brief under it, a
+// numbered list inside the brief not a line of the list.
+func TestIntake_ReadsItsLinesAndBriefs(t *testing.T) {
+	sub := proto.AskSubject{Item: "ya2", Folder: "/w", Acts: proto.ActsIntake}
+	lines := []Line{
+		{Kind: proto.ActNew, Target: "/w/refund", Title: "a refund test", DoneWhen: "go test passes", Owner: "s1", Brief: "Steps:\n1. read\n2. write"},
+		{Kind: proto.ActExtend, Target: "ask:ya3", Title: "ship it", DoneWhen: "deployed", Owner: "s2"},
+	}
+	text := IntakeText(sub, "sync", lines, "the notes", "s1")
+	got := ParseIntakeFile(text)
+	if len(got) != 2 || got[0].Brief != "Steps:\n1. read\n2. write" || got[0].Title != "a refund test" || got[1].Kind != proto.ActExtend || got[1].Brief != "" {
+		t.Fatalf("parsed %+v from:\n%s", got, text)
+	}
+}

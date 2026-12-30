@@ -14,6 +14,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/std/testwait"
 
+	"github.com/iodesystems/dun/internal/acttext"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/yourasks"
 	"github.com/iodesystems/dun/proto"
@@ -229,7 +230,7 @@ func TestIntake_NotesBecomeOneListOfSeven(t *testing.T) {
 		{"extend", "ask:ya1", "coordA"}, {"refine", "ask:ya2", self}, {"extend", "ask:ya2", self},
 		{"new", "/w/site", self}, {"new", "/w/site", self}, {"new", filepath.Join(home, "billing"), self}, {"investigate", "/w/billing", self},
 	}
-	lines := resolveIntake(parseIntakeFile(asks[0].DocText), link.store.OwnerItems("p", false), self)
+	lines := acttext.Resolve(acttext.ParseIntakeFile(asks[0].DocText), link.store.OwnerItems("p", false), self)
 	if len(lines) != len(want) {
 		t.Fatalf("%d lines:\n%s", len(lines), asks[0].DocText)
 	}
@@ -339,7 +340,7 @@ func TestIntake_ApprovalStartsTheList(t *testing.T) {
 	r.mu.Lock()
 	nb := len(r.briefs)
 	r.mu.Unlock()
-	if nb != 4 {
+	if nb != 8 { // each line's at the list, then the engine's start's (until dund's acts replace it)
 		t.Errorf("%d briefs checked", nb)
 	}
 	if len(link.sent) != 1 || !strings.HasPrefix(link.sent[0], "coordA|") || !strings.Contains(link.sent[0], "extend ask:ya1: Add a totals row") {

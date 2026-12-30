@@ -40,21 +40,26 @@ projects"), docs/product.md F19. Graph: docs/graphs/intake.yaml. Code: internal/
   (`takeNotices`, shared with F20). A file that differs from the copy (an edit not yet asked again)
   starts nothing: the list is asked again. The approval's wake and the edit's notice run no
   model turn.
-- **On approval**, off the control, one line at a time, each line's state written before and
-  after its act (`<plan dir>/intake.json`, the one record of it):
-  - `new`, `investigate`: a Your asks record (request or investigation, `from` the meeting);
-    the brief (title, done when, folder, the notes) through the F22 check: MISSING runs the
-    rewrite, BLOCKING takes the recommendation as an assumption, nothing holds or is refused
-    (the approval was the person's judgment); a child spawns in the folder (the one spawn
-    request); its agent goes on the record.
-  - `extend`, `refine` on another root's ask: `dunctl msg` to that root with the delta (one
-    dot: no edit of its plan). On this coordinator's own ask: recorded as a refinement of it
-    (`refines`) and this session is woken with the delta.
+- **Each child's brief is in the list**, indented under its new or investigate line (the desk
+  folds it under the line): the title, done when, folder and notes through the F22 check before
+  the ask (MISSING runs the rewrite, BLOCKING takes the recommendation as an assumption; nothing
+  holds). The hash the person approves covers it.
+- **On approval, dund makes the acts** (docs/notes/improve-process.md "What is trusted";
+  internal/dund/acts.go), from the text shown, one per line, keyed by the approval and the
+  line's number:
+  - `new`, `investigate`: a Your asks record (request or investigation, `from` the meeting, its
+    done when the line's, the person's); its child spawns in the line's folder under the
+    meeting's session, its first message the line and its brief as approved.
+  - `extend`, `refine`: a refinement of the target ask (`more`), and a waking notice to its root
+    session with the delta (one dot: no edit of its plan).
+  - A line that cannot start is refused with its `fix:`.
+  The engine shows the acts dund made.
 - **The meeting** is one Your asks record, kind `meeting`, made with the list: its words the
-  `intake` line, its step the list's, its `items` the address of each line's ask once started.
+  `intake` line, its step the list's, its `items` the address of each line's ask, set by dund
+  with the acts.
   Its new asks are `from` it, so the desk shows them under it.
-- **Restart:** an approved list goes on at the session's next turn. A line found `starting`
-  is not done again: it is marked `unknown`, for the person to check.
+- **Restart:** dund's (improve-process.md "What is trusted"): an act recorded and not started
+  is found by its child's key, or started once.
 - **Investigate closes on a report:** `dunctl asks set <id> --state done --report <file>`. dun
   checks the file exists and is not empty; the store puts it on the item (`report`, and its
   evidence), which Your asks shows and opens. An investigation set done with no report is

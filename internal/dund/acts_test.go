@@ -322,3 +322,65 @@ func TestActs_TheKindIsTheItems(t *testing.T) {
 		}
 	}
 }
+
+// The person's approval of an intake list: a new and an investigate line
+// are asks from the meeting with a child each, given the brief approved; an
+// extend line is the target ask's refinement, told to its session; a line
+// dund cannot start is refused with why. The meeting's items are them.
+func TestActs_AnIntakeListStartsItsLines(t *testing.T) {
+	sp := &fakeSpawner{}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	ws, other := t.TempDir(), t.TempDir()
+	a1, _ := svc.Create(alice, ws, nil, "")
+	a2, _ := svc.Create(alice, other, nil, "")
+	from, _ := svc.Get(alice, a1)
+	there, _ := svc.Get(alice, a2)
+	m := proto.YourQuote{ID: "m1", At: time.Now(), Text: "intake sync\nship the refund fix; find out why the cache misses"}
+	target := yoursOn(t, svc, there, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "ship the refund fix", Message: m, DoneWhen: "merged"}}})[0]
+	mt := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursMeeting, Words: "sync", Message: m}}})[0]
+	sub := proto.AskSubject{Item: mt.ID, Folder: ws, Acts: proto.ActsIntake}
+	open := []proto.YourAsk{target}
+	lines := acttext.Resolve([]acttext.Line{
+		{Kind: proto.ActNew, Target: other, Title: "a refund test", DoneWhen: "go test ./refund/ passes", Brief: "Use the fixture in testdata."},
+		{Kind: proto.ActInvestigate, Target: other, Title: "why the cache misses"},
+		{Kind: proto.ActExtend, Target: "ask:" + target.ID, Title: "ship it today", DoneWhen: "deployed"},
+		{Kind: "frob", Target: other, Title: "x", DoneWhen: "y"},
+	}, open, a1)
+	text := acttext.IntakeText(sub, "sync", lines, "the notes", a1)
+	rec := askActs(t, svc, from, mt, proto.ActsIntake, text, nil)
+	if err := answerActs(svc, rec, true); err != nil {
+		t.Fatal(err)
+	}
+	n := waitAct(t, svc, mt.ID, "1")
+	inv := waitAct(t, svc, mt.ID, "2")
+	ext := waitAct(t, svc, mt.ID, "3")
+	bad := waitAct(t, svc, mt.ID, "4")
+	if n.State != proto.ActStarted || n.Kind != proto.ActNew || n.Folder != other || inv.State != proto.ActStarted || inv.Kind != proto.ActInvestigate {
+		t.Fatalf("the new and investigate lines: %+v %+v", n, inv)
+	}
+	if first := waitRecord(t, sp, "user "+n.Child+": "); !strings.Contains(first, "Use the fixture in testdata.") {
+		t.Errorf("the new line's child: %s", first)
+	}
+	if got, _ := svc.yours.Get(alice, inv.Ask); got.Kind != proto.YoursInvestigation || got.From != mt.ID || got.DoneWhen != proto.ReportDoneWhen {
+		t.Errorf("the investigation: %+v", got)
+	}
+	if ext.State != proto.ActSent || ext.To != a2 || ext.Ask != target.ID {
+		t.Errorf("the extend line: %+v", ext)
+	}
+	if got, _ := svc.yours.Get(alice, target.ID); len(got.More) != 1 {
+		t.Errorf("the target's refinement: %+v", got.More)
+	}
+	if told := waitRecord(t, sp, "waking notice "+a2+": "); !strings.Contains(told, "ship it today") {
+		t.Errorf("told: %s", told)
+	}
+	if bad.State != proto.ActRefused || !strings.Contains(bad.Why, "the kind") {
+		t.Errorf("the bad line: %+v", bad)
+	}
+	if got, _ := svc.yours.Get(alice, mt.ID); len(got.Items) != 3 || got.State != proto.YoursWorking {
+		t.Errorf("the meeting: %+v", got)
+	}
+}
