@@ -2486,7 +2486,12 @@ writes its file.
   4m … at most 6h; an interval never runs sooner than it is set); a
   success resets it. Pause stops the triggers; Poke runs it anyway. The
   clock, the backoff, pause and one run at a time (a trigger during a run
-  makes one more after it) are the engine's; the runner is
+  makes one more after it; a run lasts from its gate's start to its
+  action's end, so a Poke after the gate passed gets a run of its own,
+  never the output from before it) are the engine's. A waited Poke always
+  returns: with the run (ran, failed, or held back by its gate), or with
+  why it did not run (its session in a turn: it runs at the turn's end;
+  the item removed; dun stopping); the runner is
   `trigger.Shell`, the loops' gates' own.
 - **They run unconfined, for now.** A watch or render runs as the
   session's user in its folder, with no approval asked, like a done-when

@@ -19,7 +19,19 @@
 // around it: one goroutine, one timer on the earliest entry, never trusted
 // past MaxWait (the wall clock is read again, so a laptop's sleep and a DST
 // change do not move "15:00"); at most one run of an entry at once, a
-// trigger during a run making one more after it; a session in a turn
+// trigger during a run making one more after it (a run is under way from
+// its gate's start to its action's end, the wait between a pass and its
+// action too, so a trigger never takes a gate's output from before it);
+// every trigger's Done told exactly once, on every path, with why (Told:
+// its run ran, failed or was gated; deferred, its run put back to go
+// later, a forced trigger still forced; gone, its entry removed; paused;
+// closed, the engine stopped), so a host waiting on it always returns
+// (a second tell is dropped and logged; in the package's tests it
+// panics); a waiting event is due now (or at its Busy retry, or a put
+// back run's), whatever its entry's At says: At is the timer's alone, so
+// no change of the entry strands an event or puts it off; a pause tells
+// every waiting event not forced (paused) and drops a pass waiting, a
+// forced one runs; a session in a turn
 // deferring its loop (Pending), which the turn's end wakes; a burst of due
 // entries staggered; a passed gate fired at the next look, through the same
 // readiness check as any run, so a stale pass is never fired; a run that

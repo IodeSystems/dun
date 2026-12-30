@@ -1,8 +1,10 @@
 package trigger
 
 import (
+	"log"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/dun/proto"
@@ -80,9 +82,63 @@ type Event struct {
 	Why, By string
 	// Force: run it even paused (a person's poke).
 	Force bool
-	// Done is told when the run this event starts ends (or, during a run,
-	// the run after it).
-	Done func()
+	// Done is told exactly once, on every path (the package doc): when
+	// the run this event starts ends (or, during a run, the run after
+	// it), or why none will (Told).
+	Done func(Told)
+}
+
+// Told is why an event's Done was told: how the run it asked for ended,
+// or why there is none.
+type Told string
+
+const (
+	ToldRan      Told = "ran"      // its run went
+	ToldFailed   Told = "failed"   // its run went and failed, or its gate failed
+	ToldGated    Told = "gated"    // its gate ran and held the run back
+	ToldDeferred Told = "deferred" // put back before it went (its session in a turn, the action could not go, the entry moved): it runs later, untold
+	ToldGone     Told = "gone"     // its entry was removed
+	ToldPaused   Told = "paused"   // its entry is paused and the event was not forced
+	ToldClosed   Told = "closed"   // the engine stopped first
+)
+
+// done is one event's Done, told once (tell).
+type done struct {
+	f     func(Told)
+	force bool // its event was forced: a pause does not tell it
+	told  atomic.Bool
+}
+
+// strictTell makes a second tell of one Done panic (the package's tests
+// set it); else it is dropped and logged. A second tell is a bug: a
+// host's Done may send on a channel buffered for one answer.
+var strictTell bool
+
+func newDone(f func(Told), force bool) *done {
+	if f == nil {
+		return nil
+	}
+	return &done{f: f, force: force}
+}
+
+func (d *done) tell(t Told) {
+	if d == nil {
+		return
+	}
+	if !d.told.CompareAndSwap(false, true) {
+		if strictTell {
+			panic("trigger: an event's Done told twice (" + string(t) + ")")
+		}
+		log.Printf("trigger: an event's Done told twice (%s): dropped", t)
+		return
+	}
+	d.f(t)
+}
+
+func tellAll(ds []*done, t Told) {
+	for _, d := range ds {
+		d.tell(t)
+	}
 }
 
 // Firing is one run of an entry, as the gate and the action get it.
@@ -99,6 +155,7 @@ type Firing[K comparable, E any] struct {
 	prev    time.Time // Fired before this run
 	dropped bool      // advance dropped it: a put back puts it back in
 	seq     int
+	slot    any // the run's *slot[E]: its events, told when it ends even if the entry went
 }
 
 // Engine runs a host's entries (package doc). Configure the fields, then
@@ -157,6 +214,9 @@ type Engine[K comparable, E any, P Ptr[E]] struct {
 	stop  chan struct{}
 	wg    sync.WaitGroup
 	halt  sync.Once
+	// stopped: Stop ran; every event pending then was told closed, and
+	// one after it is told closed at once.
+	stopped bool
 }
 
 type slot[E any] struct {
@@ -167,12 +227,91 @@ type slot[E any] struct {
 	gating, acting bool
 	// passed: its gate let it through; it goes at the next look.
 	passed *Result
-	ev     *Event   // the event that made it due (nil: the clock)
-	again  *Event   // one more run after the one under way
-	dones  []func() // told when the run under way ends
+	ev     *Event // the event that made it due (nil: the clock); its Done is in evDones
+	again  *Event // one more run after the one under way; its Done is in againDones
+	// Each event's Done is in exactly one list: evDones (for the next run
+	// to take), againDones (for the run after the one under way), dones
+	// (taken by the run under way: told when it ends). Moved, never
+	// copied, so each is told once.
+	evDones, againDones, dones []*done
+	// retryAt: a waiting event runs no sooner (zero: now): set by the
+	// engine only, when a run is put back (Busy, Retry, a burst's
+	// stagger). At is the timer's alone.
+	retryAt time.Time
+}
+
+// eventful: an event waits on s (or a pass, its gate run): it is due now,
+// or at retryAt, whatever At says.
+func (s *slot[E]) eventful() bool { return s.ev != nil || s.passed != nil }
+
+// dueLocked is when s is due and whether it is: a waiting event at
+// max(now, retryAt); else its timer's At. An idle loop's own turn comes
+// from its predicate (Look). The lock is held.
+func (g *Engine[K, E, P]) dueLocked(s *slot[E], now time.Time) (time.Time, bool) {
+	if s.eventful() {
+		if s.retryAt.After(now) {
+			return s.retryAt, true
+		}
+		return now, true
+	}
+	at := g.t(s).At
+	return at, !at.IsZero()
+}
+
+// lookAtLocked is the time a look files s under, and checks again once
+// Ready was asked: an idle loop's cooldown, else when it is due (zero:
+// not). The lock is held.
+func (g *Engine[K, E, P]) lookAtLocked(s *slot[E], now time.Time) time.Time {
+	if g.t(s).Idle != nil && s.ev == nil {
+		return idleAt(g.t(s), s) // its cooldown, or later if a burst put it back
+	}
+	at, _ := g.dueLocked(s, now)
+	return at
+}
+
+// idleAt is an idle loop's no-sooner: its cooldown (At, the timer's) or
+// the engine's put back (retryAt, a pass staggered), the later.
+func idleAt[E any](t *Entry, s *slot[E]) time.Time {
+	if s.retryAt.After(t.At) {
+		return s.retryAt
+	}
+	return t.At
+}
+
+// clearRetryLocked forgets a put back once nothing waits on s: no event
+// and no pass. The lock is held.
+func clearRetryLocked[E any](s *slot[E]) {
+	if !s.eventful() {
+		s.retryAt = time.Time{}
+	}
+}
+
+// putBackLocked: s's run waits until at: an event's run by retryAt, a
+// timer's by At. The lock is held.
+func (g *Engine[K, E, P]) putBackLocked(s *slot[E], at time.Time) {
+	if s.eventful() {
+		s.retryAt = at
+		return
+	}
+	g.t(s).At = at
 }
 
 func (s *slot[E]) inFlight() bool { return s.gating || s.acting }
+
+// forced: an event waiting on s was forced (a person's poke): it runs
+// even paused. The one after a run under way counts too, so a pass
+// waiting on a paused entry goes and the poke's run follows it.
+func (s *slot[E]) forced() bool {
+	return (s.ev != nil && s.ev.Force) || (s.again != nil && s.again.Force)
+}
+
+// takeAll is every Done waiting on s, its lists emptied: an entry gone,
+// or the engine stopped.
+func (s *slot[E]) takeAll() []*done {
+	out := append(append(append([]*done(nil), s.dones...), s.evDones...), s.againDones...)
+	s.dones, s.evDones, s.againDones, s.again = nil, nil, nil, nil
+	return out
+}
 
 func (g *Engine[K, E, P]) lazy() {
 	g.once.Do(func() {
@@ -245,10 +384,29 @@ func (g *Engine[K, E, P]) Start() {
 	}()
 }
 
-// Stop stops the engine's goroutine, and waits for nothing.
+// Stop stops the engine's goroutine, and waits for nothing. Every event
+// waiting is told closed: those for a next run, those after a run under
+// way, and a pass waiting for its action. A run under way tells its own
+// when it ends.
 func (g *Engine[K, E, P]) Stop() {
 	g.lazy()
-	g.halt.Do(func() { close(g.stop) })
+	g.halt.Do(func() {
+		close(g.stop)
+		g.mu.Lock()
+		g.stopped = true
+		var ds []*done
+		for _, s := range g.items {
+			if s.inFlight() {
+				ds = append(append(ds, s.evDones...), s.againDones...)
+				s.evDones, s.againDones, s.again = nil, nil, nil
+				continue
+			}
+			ds = append(ds, s.takeAll()...)
+			s.ev, s.passed = nil, nil
+		}
+		g.mu.Unlock()
+		tellAll(ds, ToldClosed)
+	})
 }
 
 // Go runs f off the look, on the engine's wait group (Close waits for it):
@@ -290,15 +448,88 @@ func (g *Engine[K, E, P]) spawn(f func()) {
 // under way is dropped).
 func (g *Engine[K, E, P]) Put(k K, e E) {
 	g.lazy()
+	var paused []*done
 	g.mu.Lock()
 	if s, ok := g.items[k]; ok {
-		s.e, s.passed = e, nil
+		w := wasOf(g.t(s))
+		s.e = e
+		g.dropPassLocked(s) // a new entry: a pass waiting was for the old one
+		paused = g.settleLocked(s, w)
+		s.retryAt = time.Time{} // a new entry: the old one's put back is not its
 	} else {
 		g.seq++
 		g.items[k] = &slot[E]{e: e, seq: g.seq}
 	}
 	g.mu.Unlock()
+	tellAll(paused, ToldPaused)
 	g.changed()
+}
+
+// dropPassLocked drops s's passed gate: its run did not go. The events
+// its gate took go back to wait for the run that goes instead (startRun
+// takes them again), each still told once. The lock is held.
+func (g *Engine[K, E, P]) dropPassLocked(s *slot[E]) {
+	if s.passed != nil {
+		s.passed = nil
+		s.evDones, s.dones = append(s.dones, s.evDones...), nil
+		foldAgainLocked(s)
+		clearRetryLocked(s)
+	}
+}
+
+// was is an entry's fields a host's change is checked against (settle).
+type was struct {
+	at     time.Time
+	gate   string
+	paused bool
+}
+
+func wasOf(t *Entry) was { return was{t.At, t.Gate, t.Paused} }
+
+// settleLocked files a host's change to s's entry, from w: a move (its
+// time or gate) drops a pass waiting (its output is for the old one); a
+// pause drops it too and returns every waiting event not forced, to be
+// told paused (forced ones stay and run). The lock is held.
+func (g *Engine[K, E, P]) settleLocked(s *slot[E], w was) []*done {
+	t := g.t(s)
+	if !t.At.Equal(w.at) || t.Gate != w.gate {
+		g.dropPassLocked(s)
+	}
+	if t.Paused && !w.paused {
+		return g.pauseLocked(s)
+	}
+	return nil
+}
+
+// pauseLocked: s's entry is paused. A pass waiting is dropped; every
+// waiting event not forced is returned, to be told paused; a forced one
+// stays and runs. A run under way tells its own when it ends. The lock
+// is held.
+func (g *Engine[K, E, P]) pauseLocked(s *slot[E]) []*done {
+	g.dropPassLocked(s)
+	var told []*done
+	split := func(ds []*done) (keep []*done) {
+		for _, d := range ds {
+			if d.force {
+				keep = append(keep, d)
+			} else {
+				told = append(told, d)
+			}
+		}
+		return keep
+	}
+	if !s.inFlight() {
+		s.evDones = split(s.evDones)
+		if s.ev != nil && !s.ev.Force {
+			s.ev = nil
+		}
+	}
+	s.againDones = split(s.againDones)
+	if s.again != nil && !s.again.Force {
+		s.again = nil
+	}
+	clearRetryLocked(s)
+	return told
 }
 
 // Get is k's entry.
@@ -325,23 +556,36 @@ func (g *Engine[K, E, P]) Update(k K, f func(p P) (keep bool, err error)) (out E
 		g.mu.Unlock()
 		return out, false, nil
 	}
-	t := g.t(s)
-	at, gate := t.At, t.Gate
+	w := wasOf(g.t(s))
 	keep, err := f(P(&s.e))
 	if err != nil {
 		g.mu.Unlock()
 		return out, true, err
 	}
-	if !t.At.Equal(at) || t.Gate != gate {
-		s.passed = nil
-	}
+	paused := g.settleLocked(s, w)
 	out = s.e
+	var gone []*done
 	if !keep {
 		delete(g.items, k)
+		gone = g.goneLocked(s)
 	}
 	g.mu.Unlock()
+	tellAll(paused, ToldPaused)
+	tellAll(gone, ToldGone)
 	g.changed()
 	return out, true, nil
+}
+
+// goneLocked is what is told gone when s's entry is removed: every event
+// waiting on it, and the run's own when none is under way (a pass
+// waiting); a run under way tells its own when it ends. The lock is held.
+func (g *Engine[K, E, P]) goneLocked(s *slot[E]) []*done {
+	if s.inFlight() {
+		ds := append(append([]*done(nil), s.evDones...), s.againDones...)
+		s.evDones, s.againDones, s.again = nil, nil, nil
+		return ds
+	}
+	return s.takeAll()
 }
 
 // Remove drops k's entry.
@@ -358,15 +602,21 @@ func (g *Engine[K, E, P]) Each(f func(k K, p P) (keep, changed bool)) bool {
 	g.lazy()
 	g.mu.Lock()
 	any := false
+	var gone, paused []*done
 	for _, k := range g.keysLocked() {
 		s := g.items[k]
+		w := wasOf(g.t(s))
 		keep, ch := f(k, P(&s.e))
+		paused = append(paused, g.settleLocked(s, w)...)
 		if !keep {
 			delete(g.items, k)
+			gone = append(gone, g.goneLocked(s)...)
 		}
 		any = any || !keep || ch
 	}
 	g.mu.Unlock()
+	tellAll(paused, ToldPaused)
+	tellAll(gone, ToldGone)
 	if any {
 		g.changed()
 	}
@@ -403,50 +653,60 @@ func (g *Engine[K, E, P]) InFlight(k K) bool {
 	return ok && s.inFlight()
 }
 
-// Fire makes k due now on the host's word: during a run, one more run
-// after it (its Done told after that one). A paused entry runs only
+// Fire makes k due now on the host's word: during a run (its gate or
+// action under way, or its gate passed and its action not yet run), one
+// more run after it (its Done told after that one). A paused entry runs only
 // forced. It reports whether k is there and took it.
 func (g *Engine[K, E, P]) Fire(k K, ev Event) bool {
 	g.lazy()
+	d := newDone(ev.Done, ev.Force)
+	ev.Done = nil // the slot keeps the Done in its lists
 	g.mu.Lock()
 	s, ok := g.items[k]
-	if !ok || (g.t(s).Paused && !ev.Force) {
+	switch {
+	case g.stopped:
 		g.mu.Unlock()
+		d.tell(ToldClosed)
+		return false
+	case !ok:
+		g.mu.Unlock()
+		d.tell(ToldGone)
+		return false
+	case g.t(s).Paused && !ev.Force:
+		g.mu.Unlock()
+		d.tell(ToldPaused)
 		return false
 	}
-	if s.inFlight() {
+	// A run whose gate passed is under way until its action ran: its
+	// events were taken when its gate started (startRun), and its output
+	// is from before this event. The event is one more run after it.
+	if s.inFlight() || s.passed != nil {
 		switch {
 		case s.again == nil:
 			c := ev
 			s.again = &c
-		default:
-			if ev.Force {
-				s.again.Why, s.again.By, s.again.Force = ev.Why, ev.By, true
-			}
-			s.again.Done = chain(s.again.Done, ev.Done)
+		case ev.Force:
+			s.again.Why, s.again.By, s.again.Force = ev.Why, ev.By, true
+		}
+		if d != nil {
+			s.againDones = append(s.againDones, d)
 		}
 		g.mu.Unlock()
+		if ev.Force {
+			g.Poke() // a pass waiting on a paused entry goes now (forced)
+		}
 		return true
 	}
 	if s.ev != nil {
-		ev.Done = chain(s.ev.Done, ev.Done)
 		ev.Force = ev.Force || s.ev.Force
 	}
 	s.ev = &ev
-	g.t(s).At = g.now()
+	if d != nil {
+		s.evDones = append(s.evDones, d)
+	}
 	g.mu.Unlock()
 	g.Poke()
 	return true
-}
-
-func chain(a, b func()) func() {
-	switch {
-	case a == nil:
-		return b
-	case b == nil:
-		return a
-	}
-	return func() { a(); b() }
 }
 
 // Wake makes every Pending entry match picks due now: its session's turn
@@ -458,7 +718,7 @@ func (g *Engine[K, E, P]) Wake(match func(k K, e E) bool) int {
 	g.mu.Lock()
 	for k, s := range g.items {
 		if t := g.t(s); t.Pending && !s.inFlight() && match(k, s.e) {
-			t.At = now
+			g.putBackLocked(s, now) // due now: a waiting event's retry, or the timer's
 			n++
 		}
 	}
@@ -475,12 +735,15 @@ func (g *Engine[K, E, P]) Earliest() (time.Time, bool) {
 	g.lazy()
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	now := g.now()
 	var at time.Time
 	for _, s := range g.items {
 		t := g.t(s)
-		forced := s.ev != nil && s.ev.Force
-		if (t.Idle == nil || s.ev != nil) && !t.At.IsZero() && !s.inFlight() && (!t.Paused || forced) && (at.IsZero() || t.At.Before(at)) {
-			at = t.At
+		if s.inFlight() || t.Paused && !s.forced() || t.Idle != nil && s.ev == nil {
+			continue
+		}
+		if d, ok := g.dueLocked(s, now); ok && (at.IsZero() || d.Before(at)) {
+			at = d
 		}
 	}
 	return at, !at.IsZero()
@@ -506,19 +769,20 @@ func (g *Engine[K, E, P]) Look() []Firing[K, E] {
 	var ds, idle []due[K, E]
 	for k, s := range g.items {
 		t := g.t(s)
-		if s.inFlight() || t.Paused && (s.ev == nil || !s.ev.Force) {
+		if s.inFlight() || t.Paused && !s.forced() {
 			continue
 		}
-		d := due[K, E]{k: k, e: s.e, at: t.At, seq: s.seq}
+		at, ok := g.dueLocked(s, now)
+		d := due[K, E]{k: k, e: s.e, at: g.lookAtLocked(s, now), seq: s.seq}
 		if t.Idle != nil && s.ev == nil {
 			// Its turn comes from the predicate, asked with the lock
 			// released; At, when set, is only the cooldown.
-			if t.At.IsZero() || !t.At.After(now) {
+			if d.at.IsZero() || !d.at.After(now) {
 				idle = append(idle, d)
 			}
 			continue
 		}
-		if !t.At.IsZero() && !t.At.After(now) {
+		if ok && !at.After(now) {
 			ds = append(ds, d)
 		}
 	}
@@ -545,32 +809,41 @@ func (g *Engine[K, E, P]) Look() []Firing[K, E] {
 	}
 	var gates, fired []Firing[K, E]
 	var gone []due[K, E]
+	var goneDones, deferred []*done
 	taken := 0
 	g.mu.Lock()
 	for i, d := range ds {
 		s, ok := g.items[d.k]
-		if !ok || s.inFlight() || !g.t(s).At.Equal(d.at) { // removed, moved or started meanwhile
-			continue
+		if !ok || s.inFlight() {
+			continue // removed or started meanwhile
+		}
+		if !g.lookAtLocked(s, now).Equal(d.at) {
+			continue // moved meanwhile
 		}
 		t := g.t(s)
 		switch ready[i] {
 		case Busy:
 			// A pass is run again when the turn is over: its output
 			// would be stale.
-			t.At, t.Pending, s.passed = now.Add(g.busyRetry(t)), true, nil
+			t.Pending = true
+			g.dropPassLocked(s)
+			g.putBackLocked(s, now.Add(g.busyRetry(t)))
+			deferred = append(deferred, s.evDones...) // it runs when the turn ends, untold; its event (Force too) stays
+			s.evDones = nil
 			continue
 		case Gone:
 			delete(g.items, d.k)
 			gone = append(gone, due[K, E]{k: d.k, e: s.e})
+			goneDones = append(goneDones, s.takeAll()...)
 			continue
 		}
 		if g.Burst > 0 && taken >= g.Burst {
-			t.At = now.Add(g.Stagger * time.Duration((taken-g.Burst)/g.Burst+1))
+			g.putBackLocked(s, now.Add(g.Stagger*time.Duration((taken-g.Burst)/g.Burst+1)))
 			taken++
 			continue
 		}
 		taken++
-		f := Firing[K, E]{Key: d.k, seq: s.seq}
+		f := Firing[K, E]{Key: d.k, seq: s.seq, slot: s}
 		if s.ev != nil {
 			f.Why, f.By = s.ev.Why, s.ev.By
 		}
@@ -595,7 +868,7 @@ func (g *Engine[K, E, P]) Look() []Firing[K, E] {
 		if !fire {
 			g.logf("trigger: %v: cron %q names no next instant; dropped", d.k, t.Cron)
 			delete(g.items, d.k)
-			g.endRun(s)
+			goneDones = append(goneDones, s.takeAll()...)
 			continue
 		}
 		f.E = s.e
@@ -608,6 +881,8 @@ func (g *Engine[K, E, P]) Look() []Firing[K, E] {
 		fired = append(fired, f)
 	}
 	g.mu.Unlock()
+	tellAll(goneDones, ToldGone)
+	tellAll(deferred, ToldDeferred)
 	for _, d := range gone {
 		g.moved(d.k, d.e, true)
 	}
@@ -632,23 +907,49 @@ func (g *Engine[K, E, P]) changedNoPoke() {
 	}
 }
 
-// startRun: a run begins; the event that made it due is told when it ends.
+// startRun: a run begins; it takes the events that made it due, told
+// when it ends.
 func (g *Engine[K, E, P]) startRun(s *slot[E]) {
-	if s.ev != nil && s.ev.Done != nil {
-		s.dones = append(s.dones, s.ev.Done)
-	}
+	s.dones, s.evDones = append(s.dones, s.evDones...), nil
+	s.retryAt = time.Time{}
 }
 
-// endRun: the run under way ended: its events are told (after the lock),
-// and one that came during it makes the entry due again. The lock is held.
-func (g *Engine[K, E, P]) endRun(s *slot[E]) (dones []func(), again bool) {
+// endRun: the run under way ended: its events are returned to be told
+// (after the lock), and one that came during it makes the entry due
+// again. The lock is held.
+func (g *Engine[K, E, P]) endRun(s *slot[E]) (dones []*done, again bool) {
 	dones, s.dones, s.ev = s.dones, nil, nil
 	if s.again != nil {
 		s.ev, s.again = s.again, nil
-		g.t(s).At = g.now()
-		again = true
+		s.evDones, s.againDones = s.againDones, nil
+		again = true // due now: an event waits
 	}
 	return dones, again
+}
+
+// deferLocked puts s's run back before it went: its events are returned
+// to be told deferred; the event itself (its Force) stays for the run
+// that goes instead, and one that came during it joins that run. The
+// lock is held.
+func (g *Engine[K, E, P]) deferLocked(s *slot[E]) []*done {
+	ds := s.dones
+	s.dones = nil
+	foldAgainLocked(s)
+	return ds
+}
+
+// foldAgainLocked joins the event after a run that did not go to the one
+// that goes instead (its Force too). The lock is held.
+func foldAgainLocked[E any](s *slot[E]) {
+	if s.again == nil {
+		return
+	}
+	if s.ev == nil {
+		s.ev = s.again
+	} else if s.again.Force {
+		s.ev.Force = true
+	}
+	s.evDones, s.again, s.againDones = append(s.evDones, s.againDones...), nil, nil
 }
 
 func (g *Engine[K, E, P]) act(f Firing[K, E]) Outcome {
@@ -671,23 +972,38 @@ func (g *Engine[K, E, P]) moved(k K, e E, gone bool) {
 	}
 }
 
-// finish files what f's action came to.
+// finish files what f's action came to, and tells the run's events how
+// it went.
 func (g *Engine[K, E, P]) finish(f Firing[K, E], o Outcome, now time.Time) {
 	g.mu.Lock()
-	s, ok := g.items[f.Key]
+	s := f.slot.(*slot[E])
+	cur, ok := g.items[f.Key]
+	live := ok && cur == s
 	if !ok && f.dropped && (o.k == notRun || o.k == notRunBusy) {
 		// A one-shot that could not go is put back.
-		s = &slot[E]{e: f.E, seq: f.seq, acting: true}
+		s.e = f.E
 		g.items[f.Key] = s
-		ok = true
-	}
-	if !ok {
-		g.mu.Unlock()
-		return
+		live = true
 	}
 	s.acting = false
+	if !live { // removed (or replaced) while it ran: its events are told now
+		ds := s.takeAll()
+		g.mu.Unlock()
+		t := ToldGone
+		switch o.k {
+		case ranOK:
+			t = ToldRan
+		case ranFailed:
+			t = ToldFailed
+		}
+		tellAll(ds, t)
+		return
+	}
 	t := g.t(s)
 	gone := false
+	told := ToldRan
+	var dones []*done
+	again := false
 	switch o.k {
 	case ranOK:
 		t.Fails = 0
@@ -697,6 +1013,7 @@ func (g *Engine[K, E, P]) finish(f Firing[K, E], o Outcome, now time.Time) {
 		}
 	case ranFailed:
 		t.failed(now)
+		told = ToldFailed
 	case notRun, notRunBusy:
 		wait := o.wait
 		if o.k == notRunBusy {
@@ -707,19 +1024,40 @@ func (g *Engine[K, E, P]) finish(f Firing[K, E], o Outcome, now time.Time) {
 		if t.Loop() || t.Events {
 			t.Iteration, t.Fired = ft.Iteration-1, f.prev // it did not run
 		}
+		told = ToldDeferred
 	case dropIt:
 		delete(g.items, f.Key)
 		gone = true
+		told = ToldGone
 	}
 	if f.dropped && o.k == ranOK {
 		gone = true
 	}
-	dones, again := g.endRun(s)
+	var rest []*done // told restTold: no run comes for them
+	restTold := ToldGone
+	switch {
+	case told == ToldDeferred:
+		dones = g.deferLocked(s)
+		if s.eventful() {
+			s.retryAt = t.At // its event waits no sooner than the run put back
+		}
+	case gone:
+		dones, s.dones = s.dones, nil // the run's own: how it went
+		rest = s.takeAll()            // the ones after it: the entry is gone
+	default:
+		dones, again = g.endRun(s)
+	}
+	if g.stopped && told == ToldDeferred { // no look comes: it never goes
+		told = ToldClosed
+	}
+	if g.stopped && (again || told == ToldClosed) { // no look comes: the run after it never goes
+		rest, restTold, again = s.takeAll(), ToldClosed, false
+		s.ev = nil
+	}
 	e := s.e
 	g.mu.Unlock()
-	for _, d := range dones {
-		d()
-	}
+	tellAll(dones, told)
+	tellAll(rest, restTold)
 	if o.k == ranOK || o.k == ranFailed || gone {
 		g.moved(f.Key, e, gone)
 	}
@@ -749,36 +1087,49 @@ func (g *Engine[K, E, P]) runGate(f Firing[K, E]) {
 		r.Run.At = now
 	}
 	g.mu.Lock()
-	s, ok := g.items[f.Key]
-	if !ok {
+	s := f.slot.(*slot[E])
+	s.gating = false
+	if cur, ok := g.items[f.Key]; !ok || cur != s { // removed (or replaced) while its gate ran
+		ds := s.takeAll()
 		g.mu.Unlock()
+		tellAll(ds, ToldGone)
 		g.Poke()
 		return
 	}
-	s.gating = false
 	t := g.t(s)
-	if !t.At.Equal(ft.At) || t.Gate != ft.Gate {
-		dones, _ := g.endRun(s)
-		g.mu.Unlock()
-		for _, d := range dones {
-			d()
+	if !t.At.Equal(ft.At) || t.Gate != ft.Gate { // moved meanwhile: the result is for the old one
+		ds := g.deferLocked(s)
+		told := ToldDeferred
+		if g.stopped {
+			ds, told = append(ds, s.takeAll()...), ToldClosed
+			s.ev = nil
 		}
+		g.mu.Unlock()
+		tellAll(ds, told)
 		g.Poke()
 		return
 	}
 	run := r.Run
 	t.GateLast = &run
-	var dones []func()
+	var dones, rest []*done
+	told := ToldGated
 	moved := false
 	switch {
 	case r.Passed():
 		// It goes at the next look, through Ready like any run: a session
 		// gone busy meanwhile defers it, and the gate runs again then.
 		s.passed = &r
+		switch {
+		case g.stopped: // no look comes for it
+			s.passed = nil
+			dones, told = s.takeAll(), ToldClosed
+		case t.Paused && !s.forced(): // paused while its gate ran
+			dones, told = g.pauseLocked(s), ToldPaused
+		}
 	case r.Fail:
 		t.failed(now)
 		dones, _ = g.endRun(s)
-		moved = true
+		told, moved = ToldFailed, true
 	default:
 		t.Gated++
 		t.At = now.Add(g.retry(t, now))
@@ -786,11 +1137,13 @@ func (g *Engine[K, E, P]) runGate(f Firing[K, E]) {
 		dones, _ = g.endRun(s)
 		moved = true
 	}
+	if g.stopped && len(s.evDones) > 0 { // the run after it never goes
+		rest = s.takeAll()
+	}
 	e := s.e
 	g.mu.Unlock()
-	for _, d := range dones {
-		d()
-	}
+	tellAll(dones, told)
+	tellAll(rest, ToldClosed)
 	if moved {
 		g.moved(f.Key, e, false)
 	}

@@ -511,11 +511,14 @@ func Backoff(base time.Duration, fails int) time.Duration { return trigger.Backo
 // fire runs it on trigger why, by who. poke: the person asked; a paused
 // or backed-off item runs anyway. A run under way takes it as one more
 // after it. wait: a channel told the run's entry (nil none).
-func (l *Live) fire(it *litem, why, by string, poke bool, wait ...chan LiveRun) {
+func (l *Live) fire(it *litem, why, by string, poke bool, wait ...chan pokeEnd) {
 	l.mu.Lock()
 	closed, sp := l.closed, it.spec
 	l.mu.Unlock()
 	if closed {
+		for _, w := range wait {
+			w <- pokeEnd{told: trigger.ToldClosed}
+		}
 		return
 	}
 	k := ekey(it.plan, sp.Key)
@@ -528,12 +531,12 @@ func (l *Live) fire(it *litem, why, by string, poke bool, wait ...chan LiveRun) 
 	}
 	ev := trigger.Event{Why: why, By: by, Force: poke}
 	if len(wait) > 0 {
-		ev.Done = func() {
+		ev.Done = func(t trigger.Told) { // told once (the engine's invariant): each chan's one slot
 			l.mu.Lock()
 			r := it.last
 			l.mu.Unlock()
 			for _, w := range wait {
-				w <- r
+				w <- pokeEnd{r: r, told: t}
 			}
 		}
 	}
@@ -1047,14 +1050,39 @@ func (l *Live) Poke(ctx context.Context, id, key string, wait bool) (LiveRun, er
 		l.fire(it, "poke", "you", true)
 		return LiveRun{}, nil
 	}
-	ch := make(chan LiveRun, 1)
+	ch := make(chan pokeEnd, 1)
 	l.fire(it, "poke", "you", true, ch)
 	select {
-	case r := <-ch:
-		return r, nil
+	case e := <-ch:
+		if err := pokeErr(key, e.told); err != nil {
+			return LiveRun{}, err
+		}
+		return e.r, nil
 	case <-ctx.Done():
 		return LiveRun{}, ctx.Err()
 	}
+}
+
+// pokeEnd is how a waited poke ended: the item's last run, and why.
+type pokeEnd struct {
+	r    LiveRun
+	told trigger.Told
+}
+
+// pokeErr is a poke that did not run, in the person's words (nil: it ran,
+// failed, or its gate held it back: the run says which).
+func pokeErr(key string, t trigger.Told) error {
+	switch t {
+	case trigger.ToldRan, trigger.ToldFailed, trigger.ToldGated:
+		return nil
+	case trigger.ToldDeferred:
+		return fmt.Errorf("%s did not run yet: its session is in a turn, or it could not start; it runs when it can", key)
+	case trigger.ToldGone:
+		return fmt.Errorf("%s did not run: it was removed: %w", key, ErrNoItem)
+	case trigger.ToldClosed:
+		return fmt.Errorf("%s did not run: dun is stopping", key)
+	}
+	return fmt.Errorf("%s did not run (%s)", key, t)
 }
 
 // Pause pauses (or resumes) plan id's item key: paused, nothing runs it
