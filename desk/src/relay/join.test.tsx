@@ -122,14 +122,11 @@ const submit = async () => {
 /** The join waits for the other device: words, this device's key and name, Cancel; no field and no Join. */
 async function waiting() {
   // The join reaches the other device after this device's key is made: more than a flush on a busy box.
-  // Each look renders first (act); the test's deadline, not this, ends the wait.
-  await vi.waitFor(
-    async () => {
-      await act(async () => {});
-      expect(joins.length > 0 && !!el.querySelector(".sysJoinWait .mono")).toBe(true);
-    },
-    { timeout: 3_600_000 },
-  );
+  // Each look renders first (act); the test's deadline ends the wait (testsetup.ts).
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(joins.length > 0 && !!el.querySelector(".sysJoinWait .mono")).toBe(true);
+  });
   const mine = await keyPrint((await app.deviceKeys()).sign.pub);
   expect(mine).toMatch(/^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$/);
   const w = el.querySelector(".sysJoinWait") as HTMLElement;

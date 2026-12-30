@@ -682,7 +682,7 @@ describe("an ask full screen", () => {
     const approve = [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve")!;
     const n = posts.length;
     await act(async () => approve.click());
-    await vi.waitFor(() => expect(posts.length).toBe(n + 1), { timeout: 30_000 }); // the POST, after the answer path's own reads: a busy box takes longer
+    await vi.waitFor(() => expect(posts.length).toBe(n + 1)); // the POST, after the answer path's own reads: a busy box takes longer
     await flush();
     // The hash of the text on screen goes with it (dund refuses another: it changed since it was read), never the text.
     expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true, doc_hash: "sha256:6d7deec9a836decc0d03b7a257b0fbe08d747421b62ea9eafca673b939183d70" });
@@ -715,7 +715,7 @@ describe("an ask full screen", () => {
     answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
     const n = posts.length;
     await act(async () => approve().click());
-    await vi.waitFor(() => expect(posts.length).toBe(n + 1), { timeout: 30_000 }); // the POST, after the answer path's own reads: a busy box takes longer
+    await vi.waitFor(() => expect(posts.length).toBe(n + 1)); // the POST, after the answer path's own reads: a busy box takes longer
     expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true, version: 2, doc_hash: "sha256:b2a5b64fbe89902364d586c60c662121165a19aa0c55cf6ef7e3aac8fd9d7d7b" });
   });
 
@@ -768,7 +768,7 @@ describe("an ask full screen", () => {
     await act(async () => approve()!.click());
     // The POST goes after the answer path's own reads (the text's hash): on
     // a busy box past one flush, and then into the next test's posts.
-    await vi.waitFor(() => expect(posts.length).toBe(1), { timeout: 30_000 });
+    await vi.waitFor(() => expect(posts.length).toBe(1));
     await flush();
     expect(host.querySelector(".plRecord")!.textContent).toContain("step 8: you approved mail.txt");
     act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_push" }} />));

@@ -207,7 +207,7 @@ describe("the fresh user's New host window", () => {
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(state("dun")).toBe("ok");
-    }, { timeout: 5000 });
+    });
     expect(posts.map((p) => p[0])).toContain("/h/pantry/agents/install");
 
     // 4. dun has no model: the window says nothing works until it has one.
