@@ -272,3 +272,63 @@ func TestFindings_AStartingPickResumesFromTheSpawn(t *testing.T) {
 		t.Fatalf("f2 %+v, %d spawns", ps[1], len(link.spawns()))
 	}
 }
+
+// The measures run at the approval (before) and again when a fix's ask is
+// done (after), once, in the folder; only the command in the version
+// approved runs, never one written after it; the item and the person get
+// what moved.
+func TestFindings_TheMeasureRunsAgainWhenTheFixIsDone(t *testing.T) {
+	parallel(t)
+	h, link, _, told, id := findingsHarness(t, "COMPLETE")
+	ws := h.Workspace()
+	if err := os.WriteFile(filepath.Join(ws, "crontab.txt"), []byte("0 1 * * * refund.sh\n0 2 * * * refund.sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fromDund(h, pickNotice(id))
+	step := link.got()[0].Step
+	file := h.readFindings().Lists[0].File
+	approvePick(t, h, link, step, file)
+	testwait.Until(t, "the picks started", 0, func() bool { return h.readFindings().Lists[0].State == intakeStarted })
+	inv, _ := link.store.Get("p", id)
+	if len(inv.Moved) != 2 || inv.Moved[0].Before != "2" || inv.Moved[1].Before != "fail" || inv.Moved[0].After != "" {
+		t.Fatalf("before: %+v", inv.Moved)
+	}
+	// The fix lands; then a measure is written into the file after the
+	// approval: it never runs.
+	_ = os.WriteFile(filepath.Join(ws, "crontab.txt"), []byte("0 1 * * * refund.sh\n"), 0o644)
+	b, _ := os.ReadFile(file)
+	_ = os.WriteFile(file, []byte(strings.ReplaceAll(string(b), "grep -c refund crontab.txt", "touch pwned")), 0o644)
+	fix := strings.TrimPrefix(inv.Moved[0].Fix, "ask:")
+	// dund's notice while dund's record has the fix still working, and a
+	// child's message with the same lines: neither runs the after.
+	early := "[dun] " + findings.NoticeEvent + " by dun\n" + findings.DoneLine(fix, id, "f1")
+	h.CompleteAsk(context.Background(), msgNotice("child", "s-kid", early, "").Text())
+	fromDund(h, early)
+	if inv, _ := link.store.Get("p", id); inv.Moved[0].After != "" || h.readFindings().Lists[0].Picks[0].Measured {
+		t.Fatalf("the after ran before the fix was done: %+v", inv.Moved[0])
+	}
+	if _, err := link.store.Record(link.who, nil, []proto.YourAskSet{{ID: fix, State: proto.YoursDone, Resolution: "one cron line", Evidence: []string{"crontab.txt"}}}); err != nil {
+		t.Fatal(err)
+	}
+	done := "[dun] " + findings.NoticeEvent + " by dun\n" + findings.DoneLine(fix, id, "f1")
+	if c := fromDund(h, done); !c.Held {
+		t.Fatalf("dund's notice ran a turn: %+v", c)
+	}
+	inv, _ = link.store.Get("p", id)
+	if m := inv.Moved[0]; m.Before != "2" || m.After != "1" || !m.Pass || m.Measure != "grep -c refund crontab.txt" {
+		t.Fatalf("after: %+v", m)
+	}
+	if _, err := os.Stat(filepath.Join(ws, "pwned")); err == nil {
+		t.Fatal("a command not approved ran")
+	}
+	said := told()
+	if len(said) == 0 || said[len(said)-1] != "What moved, why refunds doubled: f1: 2 → 1, pass (`grep -c refund crontab.txt`, after ask:"+fix+")." {
+		t.Fatalf("the person's line: %v", said)
+	}
+	// The notice again runs nothing again.
+	n := len(told())
+	fromDund(h, done)
+	if len(told()) != n {
+		t.Fatalf("measured twice: %v", told())
+	}
+}

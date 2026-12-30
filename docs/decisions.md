@@ -15276,3 +15276,28 @@ F20 increment 2 (docs/notes/improve-process.md). Decided:
 - **A picked finding's done when names its measure first, in backticks**,
   so the existing done check runs it in the child's folder: the ask is not
   done until the measure passes.
+
+## Improve the process: the measure runs what was approved (2026-12-29)
+
+F20 increment 3 (docs/notes/improve-process.md). Decided:
+
+- **Before is run at the approval, after at the fix's done**, both by the
+  investigation's session, the one that showed the pick. The investigator's
+  own reading is evidence, not the before: it ran before the person saw
+  the command.
+- **Only the command in the version approved runs**: parsed from dund's
+  copy and checked against dund's record of the approval each time it
+  runs; findings.json, a later edit of the file, the report or the item
+  runs nothing.
+- **The after waits for dund's record**: the fix's ask done, fixing that
+  finding, from that investigation. A notice alone runs nothing.
+- **Only the investigation's session sets moved**: the store refuses a fix's
+  child.
+- **dund tells, the engine runs**: a fix's ask set done gets a waking
+  notice to its session (`findingsTell`), and the engine runs the measure
+  on its check runner (its backend, never its shell). A host backend runs
+  it in the investigation's folder; a sandboxed one only in its own folder,
+  else the reading is "not run: …". dund runs no command itself.
+- **One reading per side**: the last number of the output's last line,
+  else pass or fail by the exit. The item keeps `moved` per finding, and
+  the person is told the line.

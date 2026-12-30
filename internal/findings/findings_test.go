@@ -60,3 +60,16 @@ func TestParse_Refused(t *testing.T) {
 		t.Errorf("21 findings: %v", err)
 	}
 }
+
+// A measure's reading: the last number of its last line, else its exit.
+func TestReading(t *testing.T) {
+	for _, c := range []struct {
+		out  string
+		pass bool
+		want string
+	}{{"2\n", true, "2"}, {"ok  \tpkg\t0.3s\n", true, "0.3"}, {"PASS\n", true, "pass"}, {"", false, "fail"}, {"lines: 12 of 40\nleft 7", false, "7"}} {
+		if got := Reading(c.out, c.pass); got != c.want {
+			t.Errorf("Reading(%q, %v) = %q, want %q", c.out, c.pass, got, c.want)
+		}
+	}
+}

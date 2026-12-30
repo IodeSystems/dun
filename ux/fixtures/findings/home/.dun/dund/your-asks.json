@@ -1,0 +1,148 @@
+{
+  "next": 3,
+  "items": [
+    {
+      "id": "ya1",
+      "owner": "unix:1000",
+      "session": "20261222-181804",
+      "name": "homelab-horizon · Launch the site",
+      "workspace": "@HOME@/homelab-horizon",
+      "kind": "investigation",
+      "words": "why do the site's pages load slowly?",
+      "message": {
+        "id": "m1",
+        "at": "2026-12-22T18:20:00Z",
+        "text": "why do the site's pages load slowly?"
+      },
+      "state": "done",
+      "history": [
+        {
+          "at": "2026-12-22T18:20:00Z",
+          "state": "heard",
+          "by": "agent"
+        },
+        {
+          "at": "2026-12-22T18:21:00Z",
+          "state": "done",
+          "by": "agent"
+        }
+      ],
+      "created": "2026-12-22T18:20:00Z",
+      "done_when": "the report is in front of the person",
+      "resolution": "style.css is fetched twice; about.html has no cache header.",
+      "report": "@HOME@/homelab-horizon/slow-pages.md",
+      "folder": "@HOME@/homelab-horizon",
+      "evidence": [
+        "the report: @HOME@/homelab-horizon/slow-pages.md"
+      ],
+      "findings": [
+        {
+          "id": "f1",
+          "claim": "index.html links style.css twice",
+          "evidence": [
+            "index.html: two <link> lines"
+          ],
+          "fix": "drop the second link",
+          "measure": "grep -c style.css index.html"
+        },
+        {
+          "id": "f2",
+          "claim": "about.html has no cache header",
+          "evidence": [
+            "curl -I about.html: no Cache-Control"
+          ],
+          "fix": "add a Cache-Control header",
+          "measure": "grep -q Cache-Control about.html"
+        }
+      ],
+      "moved": [
+        {
+          "finding": "f1",
+          "fix": "ask:ya2",
+          "measure": "grep -c style.css index.html",
+          "before": "2",
+          "after": "1",
+          "pass": true
+        },
+        {
+          "finding": "f2",
+          "fix": "ask:ya3",
+          "measure": "grep -q Cache-Control about.html",
+          "before": "fail"
+        }
+      ],
+      "steps": [
+        "2"
+      ]
+    },
+    {
+      "id": "ya2",
+      "owner": "unix:1000",
+      "session": "20261222-181804",
+      "name": "homelab-horizon · Launch the site",
+      "workspace": "@HOME@/homelab-horizon",
+      "kind": "request",
+      "words": "f1 of why do the site's pages load slowly?: drop the second link",
+      "message": {
+        "at": "2026-12-22T18:40:00Z",
+        "text": "- [x] f1: index.html links style.css twice | fix: drop the second link | measure: `grep -c style.css index.html`"
+      },
+      "state": "done",
+      "history": [
+        {
+          "at": "2026-12-22T18:20:00Z",
+          "state": "heard",
+          "by": "agent"
+        },
+        {
+          "at": "2026-12-22T18:21:00Z",
+          "state": "working",
+          "by": "agent"
+        },
+        {
+          "at": "2026-12-22T18:22:00Z",
+          "state": "done",
+          "by": "agent"
+        }
+      ],
+      "created": "2026-12-22T18:40:00Z",
+      "from": "ya1",
+      "fixes": "f1",
+      "done_when": "`grep -c style.css index.html` passes, with the fix: drop the second link",
+      "evidence": [
+        "`grep -c style.css index.html` passed"
+      ],
+      "resolution": "Dropped the second link."
+    },
+    {
+      "id": "ya3",
+      "owner": "unix:1000",
+      "session": "20261222-181804",
+      "name": "homelab-horizon · Launch the site",
+      "workspace": "@HOME@/homelab-horizon",
+      "kind": "request",
+      "words": "f2 of why do the site's pages load slowly?: add a Cache-Control header",
+      "message": {
+        "at": "2026-12-22T18:40:00Z",
+        "text": "- [x] f2: about.html has no cache header | fix: add a Cache-Control header | measure: `grep -q Cache-Control about.html`"
+      },
+      "state": "working",
+      "history": [
+        {
+          "at": "2026-12-22T18:20:00Z",
+          "state": "heard",
+          "by": "agent"
+        },
+        {
+          "at": "2026-12-22T18:21:00Z",
+          "state": "working",
+          "by": "agent"
+        }
+      ],
+      "created": "2026-12-22T18:40:01Z",
+      "from": "ya1",
+      "fixes": "f2",
+      "done_when": "`grep -q Cache-Control about.html` passes, with the fix: add a Cache-Control header"
+    }
+  ]
+}

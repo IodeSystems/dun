@@ -61,6 +61,12 @@ type pick struct {
 	State   string `json:"state"`
 	Item    string `json:"item,omitempty"`
 	Why     string `json:"why,omitempty"`
+	// Before and After are its measure's readings at the approval and at
+	// its fix's done; Measured, the after ran (once).
+	Before   string `json:"before,omitempty"`
+	After    string `json:"after,omitempty"`
+	Pass     bool   `json:"pass,omitempty"`
+	Measured bool   `json:"measured,omitempty"`
 }
 
 type findingsRecord struct {
@@ -191,6 +197,9 @@ func (h *Harness) findingsTurn(ctx context.Context, text string) (rest, note str
 		return text, "", false
 	}
 	var notes []string
+	for _, fix := range findings.Dones(strings.Join(dunds, "\n")) {
+		h.findingsRerun(ctx, fix)
+	}
 	for _, inv := range findings.Picks(strings.Join(dunds, "\n")) {
 		if n, err := h.findingsPick(ctx, inv); err != nil {
 			notes = append(notes, "Findings of ask:"+inv+": no pick list ("+err.Error()+").")
@@ -499,14 +508,22 @@ func (h *Harness) findingsStart(ctx context.Context, inv string) {
 			continue
 		}
 		h.setPick(inv, k, func(p *pick) { p.State = lineStarting })
+		before := ""
+		if p.Measure != "" {
+			before, _ = h.measure(ctx, l.Folder, p.Measure)
+		}
 		item, why := h.pickAct(ctx, l, p, func(id string) { h.setPick(inv, k, func(p *pick) { p.Item = proto.KindAsk + ":" + id }) })
 		h.setPick(inv, k, func(p *pick) {
+			p.Before = before
 			if why != "" {
 				p.State, p.Why = lineSkipped, why
 			} else {
 				p.State, p.Item = lineDone, item
 			}
 		})
+		if why == "" {
+			h.recordMove(ctx, inv, proto.FindingMove{Finding: p.Finding, Fix: item, Measure: p.Measure, Before: before})
+		}
 	}
 	h.editPicks(inv, func(x *pickList) bool { x.State = intakeStarted; return true })
 	if x, ok := h.picksOf(inv, ""); ok {
@@ -657,4 +674,123 @@ func fixBrief(l pickList, f proto.Finding, p pick) string {
 		"\n\nThe finding (" + p.Finding + " of the investigation " + proto.KindAsk + ":" + l.Inv + ", " + l.Words + "): " + f.Claim +
 		"\nIts evidence:\n- " + strings.Join(f.Evidence, "\n- ") +
 		"\n\nThe person picked it for a fix. Its measure, `" + p.Measure + "`, runs again when you set the ask done."
+}
+
+// measure runs a picked finding's measure in folder on the session's
+// check runner (measureRunner): its reading (findings.Reading) and
+// whether it passed; "not run: …" when it could not run.
+func (h *Harness) measure(ctx context.Context, folder, cmd string) (string, bool) {
+	r, err := h.measureRunner(folder)
+	if err != nil {
+		return "not run: " + err.Error(), false
+	}
+	c := plansvc.RunCheck(ctx, r, &taskgraph.Node{DoneWhen: "`" + cmd + "`"}, checkTimeoutDefault())
+	if c.Command == "" {
+		return "not run: no command", false
+	}
+	pass := c.Problem == ""
+	if c.TimedOut {
+		return "not run: timed out", false
+	}
+	return findings.Reading(c.Output, pass), pass
+}
+
+// measureRunner runs a measure in folder: the session's check runner (its
+// backend, never its shell) in its own folder; on the host, in folder; a
+// sandboxed backend runs nothing outside its own folder.
+func (h *Harness) measureRunner(folder string) (plansvc.Runner, error) {
+	if filepath.Clean(folder) == filepath.Clean(h.Workspace()) {
+		return h.checkRunner(), nil
+	}
+	switch b := h.ExecBackend().(type) {
+	case *HostShell:
+		return execRunner{HostExec{Dir: folder, Env: b.Env, Live: b.Live}}, nil
+	case nil:
+		return execRunner{HostExec{Dir: folder}}, nil
+	}
+	return nil, errors.New("this session's sandbox runs commands in its own folder only (" + h.Workspace() + ")")
+}
+
+// recordMove puts m on investigation inv's item.
+func (h *Harness) recordMove(ctx context.Context, inv string, m proto.FindingMove) {
+	if link, err := h.yourAsksLink(); err == nil {
+		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv, Moved: []proto.FindingMove{m}}}})
+	}
+}
+
+// findingsRerun is dund's notice that fix, a picked finding's ask, is
+// done: its measure, the one in the version the person approved (as dund
+// recorded the approval, approvedPicks; never the report's, the file's
+// now or findings.json's), runs again, once; the investigation's item and
+// the person get what moved. It runs only when dund's record has the fix's
+// ask done, fixing that finding, from that investigation.
+func (h *Harness) findingsRerun(ctx context.Context, fix string) {
+	addr := proto.KindAsk + ":" + fix
+	var l pickList
+	k := -1
+	for _, x := range h.readFindings().Lists {
+		for i, p := range x.Picks {
+			if p.Item == addr && !p.Measured {
+				l, k = x, i
+			}
+		}
+	}
+	if k < 0 {
+		return
+	}
+	finding := l.Picks[k].Finding
+	if why := h.fixDone(ctx, fix, l.Inv, finding); why != "" {
+		h.notify("What moved, " + l.Words + ": " + finding + "'s measure not run again, " + why + ".")
+		return
+	}
+	picks, err := h.approvedPicks(ctx, l)
+	i := slices.IndexFunc(picks, func(p pick) bool { return p.Finding == finding })
+	if err == nil && (i < 0 || picks[i].Measure == "") {
+		err = errors.New("the version approved has no measure for it")
+	}
+	if err != nil {
+		h.notify("What moved, " + l.Words + ": " + finding + "'s measure not run again, " + err.Error() + ".")
+		return
+	}
+	measure := picks[i].Measure
+	claimed := false
+	h.editPicks(l.Inv, func(x *pickList) bool { // claimed before it runs: a second notice runs nothing
+		if k >= len(x.Picks) || x.Picks[k].Item != addr || x.Picks[k].Measured {
+			return false
+		}
+		x.Picks[k].Measured, claimed = true, true
+		return true
+	})
+	if !claimed {
+		return
+	}
+	p := l.Picks[k]
+	after, pass := h.measure(ctx, l.Folder, measure)
+	h.setPick(l.Inv, k, func(x *pick) { x.After, x.Pass = after, pass })
+	m := proto.FindingMove{Finding: p.Finding, Fix: addr, Measure: measure, Before: p.Before, After: after, Pass: pass}
+	h.recordMove(ctx, l.Inv, m)
+	h.notify("What moved, " + l.Words + ": " + findings.MoveLine(m) + " (`" + measure + "`, after " + addr + ").")
+}
+
+// fixDone is why dund's record does not have ask fix done, from
+// investigation inv, fixing finding ("" it does).
+func (h *Harness) fixDone(ctx context.Context, fix, inv, finding string) string {
+	link, err := h.yourAsksLink()
+	if err != nil {
+		return err.Error()
+	}
+	all, err := link.RecordAsks(ctx, proto.YoursRecord{List: true, All: true})
+	if err != nil {
+		return "dund was not read: " + err.Error()
+	}
+	i := slices.IndexFunc(all, func(it proto.YourAsk) bool { return it.ID == fix })
+	switch {
+	case i < 0:
+		return "dund has no ask:" + fix
+	case all[i].State != proto.YoursDone:
+		return "ask:" + fix + " is " + string(all[i].State) + ", not done"
+	case all[i].From != inv || all[i].Fixes != finding:
+		return "ask:" + fix + " is not the fix of " + finding + " of ask:" + inv
+	}
+	return ""
 }

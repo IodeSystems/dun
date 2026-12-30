@@ -16,17 +16,18 @@ const SideFile = "your-asks-findings.json"
 
 // sideItem is one item's fields in SideFile.
 type sideItem struct {
-	Findings []proto.Finding `json:"findings,omitempty"`
-	Folder   string          `json:"folder,omitempty"`
-	Fixes    string          `json:"fixes,omitempty"`
+	Findings []proto.Finding     `json:"findings,omitempty"`
+	Folder   string              `json:"folder,omitempty"`
+	Fixes    string              `json:"fixes,omitempty"`
+	Moved    []proto.FindingMove `json:"moved,omitempty"`
 }
 
 // sideOf takes it's SideFile fields off it: what they were, and whether
 // it has any.
 func sideOf(it *proto.YourAsk) (sideItem, bool) {
-	x := sideItem{Findings: it.Findings, Folder: it.Folder, Fixes: it.Fixes}
-	it.Findings, it.Folder, it.Fixes = nil, "", ""
-	return x, len(x.Findings) > 0 || x.Folder != "" || x.Fixes != ""
+	x := sideItem{Findings: it.Findings, Folder: it.Folder, Fixes: it.Fixes, Moved: it.Moved}
+	it.Findings, it.Folder, it.Fixes, it.Moved = nil, "", "", nil
+	return x, len(x.Findings) > 0 || x.Folder != "" || x.Fixes != "" || len(x.Moved) > 0
 }
 
 // into puts x's fields on it; a field x leaves empty keeps it's (File
@@ -40,6 +41,9 @@ func (x sideItem) into(it *proto.YourAsk) {
 	}
 	if x.Fixes != "" {
 		it.Fixes = x.Fixes
+	}
+	if len(x.Moved) > 0 {
+		it.Moved = x.Moved
 	}
 }
 

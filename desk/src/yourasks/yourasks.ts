@@ -40,6 +40,27 @@ export interface YSuggestion {
   agent: string;
 }
 
+/** An investigation's finding (F20, docs/notes/improve-process.md): its claim, evidence, suggested fix and measure, a command. */
+export interface YFinding {
+  id: string;
+  claim: string;
+  evidence: string[];
+  fix: string;
+  measure: string;
+  lesson: string;
+}
+
+/** A picked finding's measure before its fix and after (what moved); fix is the fix's ask (ask:ya7). */
+export interface YMove {
+  finding: string;
+  fix: string;
+  /** The command run, as the person approved it ("" a dund before it). */
+  measure: string;
+  before: string;
+  after: string;
+  pass: boolean;
+}
+
 export interface YourAsk {
   host: string;
   id: string;
@@ -68,6 +89,9 @@ export interface YourAsk {
   items: string[];
   /** An investigation's report, the file's path. */
   report: string;
+  /** An investigation's findings, as dund read them from its report, and what moved per picked finding. */
+  findings: YFinding[];
+  moved: YMove[];
   history: YChange[];
   created: string;
   archived?: string;
@@ -121,6 +145,8 @@ export function toYourAsk(host: string, r: any): YourAsk | undefined {
     into: str(r.into),
     items: strs(r.items),
     report: str(r.report),
+    findings: Array.isArray(r.findings) ? r.findings.filter((f: any) => str(f?.id)).map((f: any) => ({ id: f.id, claim: str(f.claim), evidence: strs(f.evidence), fix: str(f.fix), measure: str(f.measure), lesson: str(f.lesson) })) : [],
+    moved: Array.isArray(r.moved) ? r.moved.filter((m: any) => str(m?.finding)).map((m: any) => ({ finding: m.finding, fix: str(m.fix), measure: str(m.measure), before: str(m.before), after: str(m.after), pass: m.pass === true })) : [],
     history: Array.isArray(r.history) ? r.history.map((h: any) => ({ at: str(h?.at), state: str(h?.state), by: str(h?.by), what: str(h?.what) || undefined })) : [],
     created: str(r.created),
     archived: str(r.archived) || undefined,
@@ -480,4 +506,10 @@ export async function actOn(host: string, body: { op: string; item?: string; of?
   emit();
   void refreshYours(host, true);
   return got;
+}
+
+/** What moved for a picked finding, in words: "2 → 1, pass"; before its fix is done, "2 before the fix" (internal/findings MoveLine). */
+export function movedWords(m: YMove): string {
+  if (!m.after) return (m.before || "?") + " before the fix";
+  return (m.before || "?") + " → " + m.after + ", " + (m.pass ? "pass" : "fail");
 }

@@ -122,6 +122,9 @@ type YourAsk struct {
 	// written, the investigator's folder (F20, docs/notes/improve-process.md).
 	Findings []Finding `json:"findings,omitempty"`
 	Folder   string    `json:"folder,omitempty"`
+	// Moved is an investigation's: per finding picked, its measure before
+	// the fix and after it (F20 "what moved").
+	Moved []FindingMove `json:"moved,omitempty"`
 	// Fixes is a fix's: the finding of its From (an investigation) it
 	// fixes, by id (f1).
 	Fixes    string          `json:"fixes,omitempty"`
@@ -161,6 +164,20 @@ type Finding struct {
 	Fix      string   `json:"fix"`
 	Measure  string   `json:"measure"`
 	Lesson   string   `json:"lesson,omitempty"`
+}
+
+// FindingMove is a picked finding's measure, run at the pick's approval
+// (Before) and again when its fix's ask is done (After, Pass): each a
+// reading, a number or pass or fail ("not run: …" when it could not run).
+// Fix is the fix's ask (ask:ya7).
+type FindingMove struct {
+	Finding string `json:"finding"`
+	Fix     string `json:"fix,omitempty"`
+	// Measure is the command run, as the person approved it.
+	Measure string `json:"measure,omitempty"`
+	Before  string `json:"before,omitempty"`
+	After   string `json:"after,omitempty"`
+	Pass    bool   `json:"pass,omitempty"`
 }
 
 // YourAskSuggestion is a discussion's proposed refinement or correction
@@ -210,6 +227,9 @@ type YourAskSet struct {
 	// path (required to set one done).
 	Items  []string `json:"items,omitempty"`
 	Report string   `json:"report,omitempty"`
+	// Moved, on an investigation: each picked finding's measure, merged
+	// by finding (a field left "" keeps the one kept).
+	Moved []FindingMove `json:"moved,omitempty"`
 }
 
 // YoursRecord is the operation of peer op "your_asks": an engine's adds

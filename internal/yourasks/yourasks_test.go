@@ -441,7 +441,8 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\n"), 0o644)
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
 	fix := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil)[0]
-	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) {
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", Fix: "ask:" + fix.ID, Before: "2"}}}})
+	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) || strings.Contains(string(st[File]), `"moved"`) {
 		t.Fatalf("%s has the findings: an older dund would drop them", File)
 	}
 	// The older dund's shape: the item as it knows it, no F20 field.
@@ -463,10 +464,38 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	b, _ := json.Marshal(old)
 	st[File] = b
 	got, ok := Open(st).Get("carl", inv.ID)
-	if !ok || got.Words != "why, as the older dund left it" || len(got.Findings) != 1 || got.Findings[0].Measure != "true" || got.Folder != w.Workspace {
+	if !ok || got.Words != "why, as the older dund left it" || len(got.Findings) != 1 || got.Findings[0].Measure != "true" || got.Folder != w.Workspace || len(got.Moved) != 1 {
 		t.Fatalf("after the rollback: %+v", got)
 	}
 	if f, _ := Open(st).Get("carl", fix.ID); f.Fixes != "f1" {
 		t.Fatalf("the fix after the rollback: %+v", f)
+	}
+}
+
+// What moved: merged by finding, a finding of the investigation's only.
+func TestRecord_Moved(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	w := main1()
+	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
+	rep := filepath.Join(t.TempDir(), "r.md")
+	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\n"), 0o644)
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
+	if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f9", Before: "1"}}}}); err == nil {
+		t.Error("a finding it does not have")
+	}
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", Fix: "ask:ya9", Before: "3"}}}})
+	got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", After: "1", Pass: true}}}})[0]
+	if len(got.Moved) != 1 || got.Moved[0] != (proto.FindingMove{Finding: "f1", Fix: "ask:ya9", Before: "3", After: "1", Pass: true}) {
+		t.Fatalf("moved: %+v", got.Moved)
+	}
+	if _, err := s.Record(w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f2", Message: msg, From: inv.ID, Fixes: "f2", DoneWhen: "x"}}, nil); err == nil {
+		t.Error("a fix of a finding it does not have")
+	}
+	// A fix's child, under the investigation's session, sets no moved: the
+	// investigation's own session runs the measures.
+	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
+	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", After: "0", Pass: true}}}}); err == nil || !strings.Contains(err.Error(), "investigation's own session") {
+		t.Errorf("a child set moved: %v", err)
 	}
 }

@@ -41,7 +41,7 @@ import { baseName } from "../artifact/diff";
 import { openFile } from "../editor/open";
 import { openAsker } from "../plans/AskCard";
 import { ItemDiscussion, toItem, useAway } from "../plans/Discussion";
-import { actOn, ago, clock, keyOf, met, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
+import { actOn, ago, clock, keyOf, met, movedWords, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
 import "./yourasks.css";
 
 type Edit = "" | "reword" | "split" | "merge" | "drop" | "doneWhen";
@@ -230,6 +230,29 @@ export function AskItemView({ host, id, back }: { host: string; id: string; back
           </button>
         </p>
       )}
+      {it.findings.map((f) => {
+        const m = it.moved.find((x) => x.finding === f.id);
+        const fix = m?.fix ? all.find((y) => y.host === host && "ask:" + y.id === m.fix) : undefined;
+        return (
+          <div key={f.id} className="yaFinding">
+            <p className="yaRel">{f.id + ": " + f.claim}</p>
+            <p className="yaMeta">{"fix: " + f.fix + " · measure: " + (m?.measure || f.measure)}</p>
+            {m && (
+              <p className="yaMeta">
+                {"moved: " + movedWords(m)}
+                {fix && (
+                  <>
+                    {" · "}
+                    <button type="button" className="yaLink" onClick={() => open(fix)}>
+                      {"the fix: " + fix.state}
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+        );
+      })}
       {it.items.map((addr) => {
         const x = all.find((y) => y.host === host && "ask:" + y.id === addr);
         return (

@@ -5,7 +5,7 @@ docs/product.md F20. Builds on F19's `investigation` (docs/notes/intake.md). Gra
 docs/graphs/improve-process.yaml. Code: internal/findings, internal/yourasks,
 internal/harness/findings.go.
 
-Built: increments 1 and 2. Increments 3 and 4 are the design, not yet built.
+Built: increments 1 to 3. Increment 4 is the design, not yet built.
 
 Today (before F20): an investigation closes with `--report <file>`; dun checks the file exists
 and is not empty, and the item shows it. Its findings are the report's prose and the chat's
@@ -80,15 +80,22 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
 - At the approval dun runs each picked measure once (the before), in the folder.
 - dund tells the investigation's session when a fix's ask is set done; dun runs that finding's
   measure again (the after).
-- **Only the approved command runs**: the measure is the one in dund's copy of the version the
-  person approved, kept in findings.json at the approval; nothing in a report or a later edit
-  adds a command.
+- **Only the approved command runs**: the measure is parsed from dund's copy of the version the
+  person approved, checked against dund's record of the approval each time it runs
+  (`approvedPicks`); nothing in a report, findings.json or a later edit adds a command.
+- **The after runs only on dund's word**: dund's frame (a peer's message with the same lines
+  is words), and dund's record has the fix's ask done, `fixes` that finding, `from` that
+  investigation (`fixDone`). Else the person is told it did not run, and why.
+- **Only the investigation's own session sets `moved`** (the Your asks store refuses another,
+  a fix's child included): that session runs the measures.
 - It runs on the session's check runner: its backend (the sandbox), never its shell. A host
   backend runs it in the folder; a sandboxed one only when the folder is the session's own
   (else the line says it did not run).
 - The investigation's item gets one line per finding (`moved`): `f1: 2 → 1, pass`. The reading
   is the last number of the output's last line, else pass or fail by the exit. The person sees
-  the line too.
+  the line too. Each line keeps the command run (`measure`, as approved). The desk's item shows
+  each finding: its claim, its fix and the measure approved (the report's until a measure ran),
+  what moved, and a link to the fix's ask, `the fix: done` (ux/walks/desk-findings.json).
 
 ## Lessons (increment 4)
 

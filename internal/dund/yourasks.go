@@ -80,10 +80,11 @@ func (s *Service) yoursRecord(from *session, r *proto.YoursRecord) ([]proto.Your
 	return s.yoursShown(from.owner, got), err
 }
 
-// findingsTell tells an investigation's session (the item's) when sets
-// moved it to done with findings: its session lists them for the person
-// to pick (F20, docs/notes/improve-process.md). A waking notice; the
-// engine takes it before a turn and runs none.
+// findingsTell tells an item's session when sets moved it to done: an
+// investigation with findings, which the session lists for the person to
+// pick; a picked finding's fix, whose measure the session runs again (F20,
+// docs/notes/improve-process.md). A waking notice; the engine takes it
+// before a turn and runs none.
 func (s *Service) findingsTell(from *session, sets []proto.YourAskSet, got []proto.YourAsk) {
 	done := map[string]bool{}
 	for _, c := range sets {
@@ -93,8 +94,12 @@ func (s *Service) findingsTell(from *session, sets []proto.YourAskSet, got []pro
 	}
 	by := map[string][]string{}
 	for _, it := range got {
-		if done[it.ID] && it.Kind == proto.YoursInvestigation && len(it.Findings) > 0 {
+		switch {
+		case !done[it.ID]:
+		case it.Kind == proto.YoursInvestigation && len(it.Findings) > 0:
 			by[it.Session] = append(by[it.Session], findings.PickLine(it.ID, len(it.Findings)))
+		case it.Fixes != "" && it.From != "":
+			by[it.Session] = append(by[it.Session], findings.DoneLine(it.ID, it.From, it.Fixes))
 		}
 	}
 	for to, body := range by {

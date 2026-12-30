@@ -381,6 +381,27 @@ describe("one item", () => {
     act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya10" }} />));
     expect(button("refunds.md")).toBeDefined();
   });
+  it("an investigation's findings, each with its fix, its measure and what moved (F20)", () => {
+    const inv = row("ya10", {
+      kind: "investigation", words: "Why refunds doubled in December", state: "done", report: "/w/billing/refunds.md",
+      findings: [
+        { id: "f1", claim: "the refund job runs twice a night", evidence: ["crontab.txt"], fix: "drop the second cron line", measure: "grep -c refund crontab.txt" },
+        { id: "f2", claim: "no test runs the job twice", evidence: ["refund/"], fix: "a test", measure: "test -f twice_test.go" },
+      ],
+      moved: [{ finding: "f1", fix: "ask:ya11", measure: "grep -c refund crontab", before: "2", after: "1", pass: true }, { finding: "f2", before: "fail" }],
+    });
+    const fix = row("ya11", { kind: "request", words: "f1 of Why refunds doubled in December: drop the second cron line", state: "done", from: "ya10" });
+    setYoursForTest("hz", [inv, fix]);
+    act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya10" }} />));
+    const fs = [...host.querySelectorAll(".yaFinding")].map((f) => [...f.querySelectorAll("p")].map((p) => p.textContent));
+    expect(fs).toEqual([
+      ["f1: the refund job runs twice a night", "fix: drop the second cron line · measure: grep -c refund crontab", "moved: 2 → 1, pass · the fix: done"],
+      ["f2: no test runs the job twice", "fix: a test · measure: test -f twice_test.go", "moved: fail before the fix"],
+    ]);
+    expect(host.textContent).toContain('led to: "f1 of Why refunds doubled in December: drop the second cron line" · request · done');
+    act(() => button("the fix: done")!.click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view.yourAsk).toBe("ya11");
+  });
   it("an intake list's ask, closed: the meeting's items with their states, an investigation's report (F19)", () => {
     const meeting = row("ya9", { kind: "meeting", words: "Weekly sync with ACME", state: "working", steps: ["2"], items: ["ask:ya3", "ask:ya10"] });
     const inv = row("ya10", { kind: "investigation", words: "Why refunds doubled in December", state: "done", from: "ya9", report: "/w/billing/refunds.md" });

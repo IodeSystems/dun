@@ -157,6 +157,45 @@ nodes:
     artifacts:
       - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "Sub-agents are sessions",
          relevance: "a child is a session", implies: "no new op"}
+  - id: rerun
+    kind: service
+    status: added
+    group: "The engine"
+    title: "findingsRerun: what moved"
+    summary: "dund's notice, by dund's frame, that a fix's ask is done, checked against dund's record (fixDone: done, fixes the finding, from the investigation): the measure of the version approved (approvedPicks) runs once more; moved on the investigation's item, with the command; the person told f1: 2 → 1, pass."
+    source:
+      - {file: internal/harness/findings.go, symbol: findingsRerun}
+      - {file: internal/harness/findings.go, symbol: fixDone}
+      - {file: internal/harness/findings.go, symbol: recordMove}
+      - {file: internal/findings/findings.go, symbol: DoneLine}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#improve-the-process-the-measure-runs-what-was-approved-2026-12-29", title: "The measure runs what was approved",
+         relevance: "only the approved command", implies: "a later edit of the file or the report runs nothing"}
+  - id: measure
+    kind: service
+    status: added
+    group: "The engine"
+    title: "measure: the session's check runner, in the folder"
+    summary: "RunCheck on the check runner (the backend, never the shell): its own folder, or the folder on a host backend; a sandbox elsewhere: not run. The reading: the last number of the last line, else pass or fail."
+    source:
+      - {file: internal/harness/findings.go, symbol: measure}
+      - {file: internal/harness/findings.go, symbol: measureRunner}
+      - {file: internal/findings/findings.go, symbol: Reading}
+    artifacts:
+      - {type: doc, target: "docs/notes/improve-process.md#what-moved-increment-3", title: "What moved",
+         relevance: "where and how the measure runs", implies: "under the session's sandbox"}
+  - id: deskItem
+    kind: component
+    status: changed
+    group: "Desk"
+    title: "Your asks: an investigation's findings"
+    summary: "Each finding a plain line (f1: claim), its fix and the measure approved, and moved: 2 → 1, pass · the fix: done, a link to the fix's ask. The fixes are under led to too."
+    source:
+      - {file: desk/src/yourasks/AskItemView.tsx, text: "it.findings.map((f) => {"}
+      - {file: desk/src/yourasks/yourasks.ts, symbol: movedWords}
+    artifacts:
+      - {type: doc, target: "docs/notes/improve-process.md#what-moved-increment-3", title: "What moved (the walk: ux/walks/desk-findings.json)",
+         relevance: "the person reads what moved", implies: "plain lines, no chips"}
 edges:
   - from: reportFile
     to: store
@@ -174,3 +213,8 @@ edges:
   - {from: start, to: completeBrief, kind: calls, status: added}
   - {from: start, to: spawn, kind: calls, status: added}
   - {from: start, to: store, kind: uses, status: added}
+  - {from: tell, to: rerun, kind: calls, status: added, wire: [{file: internal/dund/yourasks.go, text: "findings.DoneLine(it.ID, it.From, it.Fixes)"}, {file: internal/harness/findings.go, text: "h.findingsRerun(ctx, fix)"}]}
+  - {from: start, to: measure, kind: calls, status: added}
+  - {from: rerun, to: measure, kind: calls, status: added}
+  - {from: rerun, to: store, kind: uses, status: added}
+  - {from: deskItem, to: store, kind: reads, status: added}

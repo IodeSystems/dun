@@ -392,6 +392,17 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			it.Resolution = res
 			what = append(what, "resolution: "+res)
 		}
+		if len(c.Moved) > 0 && w.Session != it.Session {
+			return nil, fmt.Errorf("item %s: what moved is set by the investigation's own session (%s), which runs the measures; not by a fix's", it.ID, it.Session)
+		}
+		for _, m := range c.Moved {
+			m.Finding = strings.ToLower(strings.TrimSpace(m.Finding))
+			if it.Kind != proto.YoursInvestigation || !slices.ContainsFunc(it.Findings, func(f proto.Finding) bool { return f.ID == m.Finding }) {
+				return nil, fmt.Errorf("item %s: moved %s: a finding of an investigation's", it.ID, m.Finding)
+			}
+			it.Moved = moveInto(it.Moved, m)
+			what = append(what, "moved: "+findings.MoveLine(m))
+		}
 		if len(c.Items) > 0 && it.Kind != proto.YoursMeeting {
 			return nil, fmt.Errorf("item %s: items are a meeting's; this is a %s", it.ID, it.Kind)
 		}
@@ -697,4 +708,29 @@ func (s *Store) Person(owner string, q proto.YourAsks) ([]proto.YourAsk, error) 
 		}
 	}
 	return s.copiesLocked(out), nil
+}
+
+// moveInto merges m into moved by its finding: a field m leaves "" keeps
+// the one kept; Pass is m's once m has an After.
+func moveInto(moved []proto.FindingMove, m proto.FindingMove) []proto.FindingMove {
+	for i := range moved {
+		if moved[i].Finding != m.Finding {
+			continue
+		}
+		o := &moved[i]
+		if m.Fix != "" {
+			o.Fix = m.Fix
+		}
+		if m.Measure != "" {
+			o.Measure = m.Measure
+		}
+		if m.Before != "" {
+			o.Before = m.Before
+		}
+		if m.After != "" {
+			o.After, o.Pass = m.After, m.Pass
+		}
+		return moved
+	}
+	return append(moved, m)
 }

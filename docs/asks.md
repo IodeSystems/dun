@@ -600,7 +600,11 @@ of item, both written by dun, never by the agent's `asks add`:
   refused. The item shows the report, and opens it. dund reads the
   report's findings (F20, docs/notes/improve-process.md): a report with
   none is refused with the format; the item keeps them (`findings`) and
-  the folder of the session that set it (`folder`).
+  the folder of the session that set it (`folder`). Each picked finding's
+  fix is a request `from` it (`fixes`: the finding), and the item keeps
+  what its measure moved (`moved`: the command approved, before, after,
+  pass), each shown with its finding; only the investigation's own
+  session sets `moved`.
 - **Every session's open items:** `dunctl asks ls --all` (op your_asks,
   `all`), each with its session and folder. Reading is open; `asks set`
   still changes only this session's tree's items.

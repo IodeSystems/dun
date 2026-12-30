@@ -1,0 +1,6 @@
+{
+  "about": "An investigation's findings on the horizon fixture's first session (load with horizon): the investigation done with two findings, f1 picked and fixed (its measure 2 → 1, pass), f2 picked, its fix working (fail before the fix). F20, docs/notes/improve-process.md.",
+  "repos": [],
+  "projects": [],
+  "sessions": []
+}

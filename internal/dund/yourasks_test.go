@@ -246,9 +246,10 @@ func TestYourAsks_ToldOnConfirmAndCorrection(t *testing.T) {
 	}
 }
 
-// An investigation set done with findings: dund tells its session, a
-// waking notice that names it, so the session lists them for the person
-// (F20, docs/notes/improve-process.md).
+// An investigation set done with findings, and a picked finding's fix set
+// done: dund tells the item's session, a waking notice that names it, so
+// the session lists the findings for the person, or runs the measure
+// again (F20, docs/notes/improve-process.md).
 func TestYourAsks_FindingsTellTheSession(t *testing.T) {
 	sp := &fakeSpawner{}
 	svc, err := New(t.TempDir(), sp)
@@ -268,4 +269,15 @@ func TestYourAsks_FindingsTellTheSession(t *testing.T) {
 	if !strings.Contains(n, "[dun] findings by dun") || !strings.Contains(n, "ask:"+inv.ID+" has 1 findings") {
 		t.Fatalf("the notice: %q", n)
 	}
+	// A picked finding's fix set done: told, so its measure runs again.
+	fix := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "f1: drop a line", Message: m, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}})[0]
+	yoursOn(t, svc, from, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: fix.ID, State: proto.YoursDone, Resolution: "dropped", Evidence: []string{"crontab.txt"}}}})
+	testwait.Until(t, "the fix's notice", 0, func() bool {
+		for _, r := range sp.received() {
+			if strings.HasPrefix(r, "waking notice "+a1+": ") && strings.Contains(r, "ask:"+fix.ID+" is done, the fix of ask:"+inv.ID+" f1") {
+				return true
+			}
+		}
+		return false
+	})
 }

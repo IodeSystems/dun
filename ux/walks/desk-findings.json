@@ -1,0 +1,95 @@
+{
+  "name": "desk-findings",
+  "kind": "desk",
+  "stub": "play",
+  "scenario": "desk-findings",
+  "fixtures": [
+    "horizon",
+    "findings"
+  ],
+  "role": "the owner of homelab-horizon, at the desk in your browser; you have used it before",
+  "goal": "See what the investigation found, which fixes landed, and what each one moved.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "about": "Improve the process (F20, docs/notes/improve-process.md): an investigation's item lists its findings, each with its fix, its measure and what moved; a fix's ask opens from its finding's moved line.",
+  "steps": [
+    {
+      "id": "list",
+      "promise": "Your asks lists the investigation and its two fixes.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk"
+        },
+        {
+          "wait_for": "Nothing open",
+          "optional": true,
+          "timeout_ms": 8000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        },
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "click": {
+            "name": "Your asks 3",
+            "role": "button",
+            "exact": true
+          },
+          "say": "clicked Your asks 3"
+        },
+        {
+          "wait_for": "why do the site's pages load slowly?"
+        }
+      ]
+    },
+    {
+      "id": "findings",
+      "promise": "The investigation shows each finding: its claim, its fix and measure, and what moved: f1 2 → 1, pass; f2 fail before the fix.",
+      "actions": [
+        {
+          "click": "why do the site's pages load slowly?",
+          "say": "opened the investigation"
+        },
+        {
+          "wait_for": "f1: index.html links style.css twice"
+        },
+        {
+          "wait_for": "moved: 2 → 1, pass"
+        },
+        {
+          "wait_for": "moved: fail before the fix"
+        }
+      ]
+    },
+    {
+      "id": "fix",
+      "promise": "The first finding's fix opens from its moved line: its ask, done, its done when its measure.",
+      "actions": [
+        {
+          "click": {
+            "name": "the fix: done",
+            "role": "button"
+          },
+          "say": "opened f1's fix"
+        },
+        {
+          "wait_for": "passes, with the fix: drop the second link"
+        }
+      ]
+    }
+  ]
+}
