@@ -125,6 +125,9 @@ type YourAsk struct {
 	// Moved is an investigation's: per finding picked, its measure before
 	// the fix and after it (F20 "what moved").
 	Moved []FindingMove `json:"moved,omitempty"`
+	// Lessons are an investigation's: each rule change proposed for a
+	// finding whose lesson was found before, and its outcome (F20 lessons).
+	Lessons []LessonOutcome `json:"lessons,omitempty"`
 	// Fixes is a fix's: the finding of its From (an investigation) it
 	// fixes, by id (f1).
 	Fixes    string          `json:"fixes,omitempty"`
@@ -156,7 +159,8 @@ type YourAsk struct {
 // Finding is one finding of an investigation's report (F20): its id (f1),
 // its claim, the evidence that shows it (a path, a command and its
 // output, or a link), the suggested fix, and the measure, a command that
-// prints a number or passes or fails. Lesson is its key, a short slug.
+// prints a number or passes or fails. Lesson is its key, a short slug,
+// the same in every report that finds it.
 type Finding struct {
 	ID       string   `json:"id"`
 	Claim    string   `json:"claim"`
@@ -164,6 +168,19 @@ type Finding struct {
 	Fix      string   `json:"fix"`
 	Measure  string   `json:"measure"`
 	Lesson   string   `json:"lesson,omitempty"`
+	// Seen is the first finding of the person's other investigations with
+	// the same Lesson, set by dund as it reads the report: a lesson found
+	// twice, which becomes a proposed rule change.
+	Seen *FindingSeen `json:"seen,omitempty"`
+}
+
+// FindingSeen is a finding of another investigation: its item, its id,
+// its claim and its fix.
+type FindingSeen struct {
+	Item    string `json:"item"`
+	Finding string `json:"finding"`
+	Claim   string `json:"claim"`
+	Fix     string `json:"fix"`
 }
 
 // FindingMove is a picked finding's measure, run at the pick's approval
@@ -179,6 +196,28 @@ type FindingMove struct {
 	After   string `json:"after,omitempty"`
 	Pass    bool   `json:"pass,omitempty"`
 }
+
+// LessonOutcome is a rule change proposed for an investigation's finding
+// whose lesson was found before: its key, the finding, the fix it names,
+// the proposal (ask id), its state (LessonProposed, LessonApplied,
+// LessonRejected), the rule file and the line the person approved, as
+// written there.
+type LessonOutcome struct {
+	Key      string `json:"key"`
+	Finding  string `json:"finding"`
+	Fix      string `json:"fix,omitempty"`
+	Proposal string `json:"proposal,omitempty"`
+	State    string `json:"state"`
+	File     string `json:"file,omitempty"`
+	Line     string `json:"line,omitempty"`
+}
+
+// A LessonOutcome's states.
+const (
+	LessonProposed = "proposed"
+	LessonApplied  = "applied"
+	LessonRejected = "rejected"
+)
 
 // YourAskSuggestion is a discussion's proposed refinement or correction
 // of an item: its words, its condensed answer, its done when (each ""
@@ -230,6 +269,9 @@ type YourAskSet struct {
 	// Moved, on an investigation: each picked finding's measure, merged
 	// by finding (a field left "" keeps the one kept).
 	Moved []FindingMove `json:"moved,omitempty"`
+	// Lessons, on an investigation: each lesson's outcome, merged by
+	// finding (a field left "" keeps the one kept).
+	Lessons []LessonOutcome `json:"lessons,omitempty"`
 }
 
 // YoursRecord is the operation of peer op "your_asks": an engine's adds

@@ -5,7 +5,7 @@ docs/product.md F20. Builds on F19's `investigation` (docs/notes/intake.md). Gra
 docs/graphs/improve-process.yaml. Code: internal/findings, internal/yourasks,
 internal/harness/findings.go.
 
-Built: increments 1 to 3. Increment 4 is the design, not yet built.
+Built: increments 1 to 4.
 
 Today (before F20): an investigation closes with `--report <file>`; dun checks the file exists
 and is not empty, and the item shows it. Its findings are the report's prose and the chat's
@@ -101,16 +101,34 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
 
 - dund, as it reads a report, looks for each finding's lesson in the person's other
   investigations (any session's, archived ones too). Found, the finding's `seen` names the
-  first one: `ask:ya3 f2`.
-- The pick then also proposes the rule change: one proposal per repeated lesson (the propose
-  path, an approve ask with the artifacts), its text naming both findings, the rule file to
-  edit (the folder's AGENTS.md, a prompt file, or docs/nudges.md) and the rule. One side call
-  (kind `lesson`) drafts the file and the rule; with none, AGENTS.md and the newer fix.
-- **Nothing is applied before approval.** An approved proposal becomes one ask, as a picked fix
-  does: a request in the folder, its brief the approved text, done when the file has the rule.
-  A rejected one is recorded, and nothing changes.
+  first one: its item, its id, its claim and its fix.
+- The pick then also proposes the rule change: one proposal per repeated lesson (`dunctl
+  propose`'s path: an approve ask with one text artifact, `lesson-<key>.md`), its text naming
+  both findings, the rule file and the rule. The rule file is the folder's AGENTS.md, else its
+  docs/nudges.md, else AGENTS.md; the rule is `- <key>: <the newer fix>. Found twice (…)`. No
+  model call drafts it: the person reads it, and revises it on the proposal card, before
+  anything changes.
+- **Once per key for the person** (`lessonProposed`, from the outcomes on the person's
+  investigations in dund's record, any session's): a key proposed or applied is not proposed
+  again; a key rejected is proposed again only with another fix. The pick's line says why one
+  was not.
+- **Nothing is applied before approval.** The proposal's answer is dund's control (its words,
+  `"): you approved "`, as `answeredCopy` reads them); its wake runs no turn, so no model acts
+  on the approval message. Approved, **dun writes the rule line itself, no child**
+  (`lessonStart`): the line and the rule file are read from dund's record of the decision (the
+  artifact as approved, a revision included, never findings.json or the first text). The file
+  must be AGENTS.md or docs/nudges.md under the investigation's folder (dund's record); else
+  nothing is written. A line the file has already is not written again. Rejected, nothing
+  changes. An approval found after a restart is written at the session's next turn
+  (`findingsResume`).
+- **The outcome goes on the investigation's item** (`lessons`: key, finding, fix, proposal,
+  proposed, applied or rejected, the file and the line written), set by the investigation's own
+  session only.
+- The desk's finding shows `lesson <key>, found before: <claim> (ask:ya3 f2); a rule change is
+  proposed` (then `its rule is in AGENTS.md`, or `you rejected its rule`); the proposal is the
+  existing proposal card.
 
 Gaps: a fix's after runs once, at its done (a later regression is a watch's, F23); a measure
-in a sandboxed coordinator outside its own folder does not run; the lesson's draft is one side
-call's (the person edits it in the proposal); a lesson is matched by its exact key, never by
-meaning.
+in a sandboxed coordinator outside its own folder does not run; the rule's draft is fixed words,
+appended as the last line of the file, not placed in a section; a prompt file is not a rule file
+here; a lesson is matched by its exact key, never by meaning.

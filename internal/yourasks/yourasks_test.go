@@ -438,11 +438,12 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	w := main1()
 	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
 	rep := filepath.Join(t.TempDir(), "r.md")
-	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\n"), 0o644)
+	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\nlesson: dup-cron\n"), 0o644)
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonApplied}}}})
 	fix := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil)[0]
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", Fix: "ask:" + fix.ID, Before: "2"}}}})
-	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) || strings.Contains(string(st[File]), `"moved"`) {
+	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) || strings.Contains(string(st[File]), `"moved"`) || strings.Contains(string(st[File]), `"lessons"`) {
 		t.Fatalf("%s has the findings: an older dund would drop them", File)
 	}
 	// The older dund's shape: the item as it knows it, no F20 field.
@@ -464,7 +465,7 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	b, _ := json.Marshal(old)
 	st[File] = b
 	got, ok := Open(st).Get("carl", inv.ID)
-	if !ok || got.Words != "why, as the older dund left it" || len(got.Findings) != 1 || got.Findings[0].Measure != "true" || got.Folder != w.Workspace || len(got.Moved) != 1 {
+	if !ok || got.Words != "why, as the older dund left it" || len(got.Findings) != 1 || got.Findings[0].Measure != "true" || got.Folder != w.Workspace || len(got.Moved) != 1 || len(got.Lessons) != 1 {
 		t.Fatalf("after the rollback: %+v", got)
 	}
 	if f, _ := Open(st).Get("carl", fix.ID); f.Fixes != "f1" {
@@ -497,5 +498,65 @@ func TestRecord_Moved(t *testing.T) {
 	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
 	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", After: "0", Pass: true}}}}); err == nil || !strings.Contains(err.Error(), "investigation's own session") {
 		t.Errorf("a child set moved: %v", err)
+	}
+}
+
+// A lesson found in another investigation of the person's (another
+// session's, archived too) is seen: the first one.
+func TestRecord_ALessonSeenBefore(t *testing.T) {
+	s := Open(memState{})
+	now := clock(s)
+	dir := t.TempDir()
+	rep := filepath.Join(dir, "r.md")
+	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\nlesson: dup-cron\n### f2: y\nevidence: a\nfix: c\nmeasure: `true`\nlesson: other\n"), 0o644)
+	var ids []string
+	for i, w := range []Who{{Owner: "carl", Session: "s2"}, main1(), {Owner: "bob", Session: "s3"}} {
+		*now = now.Add(time.Minute)
+		inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why " + string(rune('a'+i)), Message: msg}}, nil)[0]
+		got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})[0]
+		ids = append(ids, got.ID)
+		switch i {
+		case 0:
+			if got.Findings[0].Seen != nil {
+				t.Fatalf("the first: %+v", got.Findings[0].Seen)
+			}
+			if _, err := s.Person("carl", proto.YourAsks{Op: proto.YoursAccept, Item: inv.ID}); err != nil {
+				t.Fatal(err)
+			}
+		case 1:
+			if f := got.Findings[0]; f.Seen == nil || *f.Seen != (proto.FindingSeen{Item: "ask:" + ids[0], Finding: "f1", Claim: "x", Fix: "b"}) {
+				t.Fatalf("the second: %+v", f.Seen)
+			}
+		case 2:
+			if got.Findings[0].Seen != nil {
+				t.Fatalf("another person's: %+v", got.Findings[0].Seen)
+			}
+		}
+	}
+}
+
+// A lesson's outcome: merged by finding, a finding with that lesson only,
+// set by the investigation's own session only.
+func TestRecord_ALessonsOutcome(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	w := main1()
+	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
+	rep := filepath.Join(t.TempDir(), "r.md")
+	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\nlesson: dup-cron\n"), 0o644)
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
+	for _, bad := range []proto.LessonOutcome{{Key: "other", Finding: "f1", State: proto.LessonProposed}, {Key: "dup-cron", Finding: "f1", State: "done"}} {
+		if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{bad}}}); err == nil {
+			t.Errorf("refused: %+v", bad)
+		}
+	}
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", Fix: "b", Proposal: "pa2", State: proto.LessonProposed}}}})
+	got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonApplied, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"}}}})[0]
+	if len(got.Lessons) != 1 || got.Lessons[0] != (proto.LessonOutcome{Key: "dup-cron", Finding: "f1", Fix: "b", Proposal: "pa2", State: proto.LessonApplied, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"}) {
+		t.Fatalf("lessons: %+v", got.Lessons)
+	}
+	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
+	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonRejected}}}}); err == nil {
+		t.Error("a child set a lesson's outcome")
 	}
 }

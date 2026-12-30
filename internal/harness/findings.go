@@ -48,6 +48,28 @@ type pickList struct {
 	State    string `json:"state"`
 	Approved string `json:"approved,omitempty"`
 	Picks    []pick `json:"picks,omitempty"`
+	// Lessons are the rule changes proposed for its findings whose lesson
+	// was seen in another investigation.
+	Lessons []lesson `json:"lessons,omitempty"`
+}
+
+// lesson is one proposed rule change: the lesson's key, the finding here
+// and the one seen before, its fix, the rule file (relative to the
+// folder), the text proposed, its step and proposal, its state (intake's
+// list states, then lineDone or lineSkipped) and what dun did: the line
+// it wrote into the rule file, or why not.
+type lesson struct {
+	Key      string `json:"key"`
+	Finding  string `json:"finding"`
+	Seen     string `json:"seen"`
+	Fix      string `json:"fix,omitempty"`
+	File     string `json:"file"`
+	Text     string `json:"text"`
+	Step     string `json:"step"`
+	Proposal string `json:"proposal"`
+	State    string `json:"state"`
+	Line     string `json:"line,omitempty"`
+	Why      string `json:"why,omitempty"`
 }
 
 // pick is one finding of an approved pick: as approved (its fix and
@@ -182,6 +204,10 @@ func (h *Harness) findingsTurn(ctx context.Context, text string) (rest, note str
 			continue
 		case strings.HasPrefix(head, plansvc.NoticeMark) && !findings.IsNotice(head):
 			if m := noticeStep.FindStringSubmatch(head); m != nil {
+				if h.lessonStep(m[1]) { // its answer is the control's: no turn applies it
+					handled = true
+					continue
+				}
 				if pl, ok := h.picksOf("", m[1]); ok {
 					handled = true
 					if strings.Contains(head, "artifact "+filepath.Base(pl.File)+" edited") {
@@ -364,7 +390,21 @@ func (h *Harness) findingsPick(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("Findings of %s: %d, listed for you to pick (%s).", inv.Words, len(inv.Findings), file), nil
+	note := fmt.Sprintf("Findings of %s: %d, listed for you to pick (%s).", inv.Words, len(inv.Findings), file)
+	for _, f := range inv.Findings {
+		if f.Seen == nil {
+			continue
+		}
+		switch ok, why, err := h.lessonPropose(ctx, inv, l.Folder, f); {
+		case err != nil:
+			note += " The lesson " + f.Lesson + " (found twice) was not proposed: " + err.Error() + "."
+		case ok:
+			note += " The lesson " + f.Lesson + " was found twice: a rule change is proposed for you to approve."
+		default:
+			note += " The lesson " + f.Lesson + " was found again: not proposed, " + why + "."
+		}
+	}
+	return note, nil
 }
 
 // picksEdited is the person's edit of inv's pick file: asked again as it
@@ -393,6 +433,9 @@ func (h *Harness) picksEdited(ctx context.Context, inv string) {
 func (h *Harness) findingsAnswered(c proto.PlanAnswerCtl) bool {
 	approved, copyOf, hash := answeredCopy(c)
 	same, again := false, false
+	if h.lessonAnswered(c) {
+		return true
+	}
 	l, ok := h.picksOf("", c.Step)
 	if !ok {
 		return false
@@ -452,6 +495,12 @@ func (h *Harness) findingsResume() {
 		if l.State == intakeApproved {
 			inv := l.Inv
 			h.offCaller(func() { h.findingsStart(context.Background(), inv) })
+		}
+		for k, x := range l.Lessons {
+			if x.State == intakeApproved { // approved, the line not yet written: an engine stopped
+				inv, k := l.Inv, k
+				h.offCaller(func() { h.lessonStart(context.Background(), inv, k) })
+			}
 		}
 	}
 }
@@ -636,15 +685,13 @@ func (h *Harness) pickAct(ctx context.Context, l pickList, p pick, recorded func
 	if spawn == nil {
 		return "", "no dund to start it"
 	}
-	inv, err := h.investigation(ctx, l.Inv)
-	if err != nil {
-		return "", err.Error()
-	}
-	var f proto.Finding
-	if i := slices.IndexFunc(inv.Findings, func(f proto.Finding) bool { return f.ID == p.Finding }); i >= 0 {
-		f = inv.Findings[i]
-	} else {
-		return "", "no finding " + p.Finding + " in ask:" + l.Inv
+	// The brief's claim and evidence are the item's; the fix and measure the
+	// pick's. An item archived since the pick: the pick's words alone.
+	f := proto.Finding{ID: p.Finding}
+	if inv, err := h.investigation(ctx, l.Inv); err == nil {
+		if i := slices.IndexFunc(inv.Findings, func(f proto.Finding) bool { return f.ID == p.Finding }); i >= 0 {
+			f = inv.Findings[i]
+		}
 	}
 	words := p.Finding + " of " + l.Words + ": " + p.Fix
 	if len(words) > 300 {
@@ -671,8 +718,8 @@ func (h *Harness) pickAct(ctx context.Context, l pickList, p pick, recorded func
 // person approved them, with the finding's claim and evidence.
 func fixBrief(l pickList, f proto.Finding, p pick) string {
 	return p.Fix + "\n\nDone when: " + fixDoneWhen(p) + "\nFolder: " + l.Folder +
-		"\n\nThe finding (" + p.Finding + " of the investigation " + proto.KindAsk + ":" + l.Inv + ", " + l.Words + "): " + f.Claim +
-		"\nIts evidence:\n- " + strings.Join(f.Evidence, "\n- ") +
+		"\n\nThe finding (" + p.Finding + " of the investigation " + proto.KindAsk + ":" + l.Inv + ", " + l.Words + "): " + nameOr(f.Claim, "see the report") +
+		"\nIts evidence:\n- " + nameOr(strings.Join(f.Evidence, "\n- "), "the report's") +
 		"\n\nThe person picked it for a fix. Its measure, `" + p.Measure + "`, runs again when you set the ask done."
 }
 
@@ -793,4 +840,275 @@ func (h *Harness) fixDone(ctx context.Context, fix, inv, finding string) string 
 		return "ask:" + fix + " is not the fix of " + finding + " of ask:" + inv
 	}
 	return ""
+}
+
+// lessonStep: step is a lesson's proposal.
+func (h *Harness) lessonStep(step string) bool {
+	for _, l := range h.readFindings().Lists {
+		if slices.ContainsFunc(l.Lessons, func(x lesson) bool { return x.Step == step }) {
+			return true
+		}
+	}
+	return false
+}
+
+// ruleFile is the rule file a lesson's change is proposed for, relative
+// to folder: the folder's AGENTS.md, else its docs/nudges.md, else
+// AGENTS.md (made by the change).
+func ruleFile(folder string) string {
+	for _, f := range []string{"AGENTS.md", filepath.Join("docs", "nudges.md")} {
+		if st, err := os.Stat(filepath.Join(folder, f)); err == nil && st.Mode().IsRegular() {
+			return f
+		}
+	}
+	return "AGENTS.md"
+}
+
+// lessonText is the proposal's text: the lesson, both findings, the rule
+// file and the rule.
+func lessonText(inv proto.YourAsk, folder, file string, f proto.Finding) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# A lesson found twice: %s\n\n", f.Lesson)
+	fmt.Fprintf(&b, "- %s %s: %s (fix: %s)\n", f.Seen.Item, f.Seen.Finding, f.Seen.Claim, f.Seen.Fix)
+	fmt.Fprintf(&b, "- %s:%s %s: %s (fix: %s)\n\n", proto.KindAsk, inv.ID, f.ID, f.Claim, f.Fix)
+	fmt.Fprintf(&b, "The rule file: %s\n\n", filepath.Join(folder, file))
+	fmt.Fprintf(&b, "The rule, added to it:\n\n- %s: %s. Found twice (%s %s, %s:%s %s).\n", f.Lesson, f.Fix, f.Seen.Item, f.Seen.Finding, proto.KindAsk, inv.ID, f.ID)
+	return b.String()
+}
+
+// lessonPropose proposes the rule change for finding f, whose lesson was
+// seen in another investigation: one proposal for the person, the change
+// not made. Once per key for the person (lessonProposed): a key proposed
+// or applied is not proposed again; a key rejected is again only with
+// another fix. The outcome goes on the investigation's item (Lessons).
+// Proposed false: not proposed, and why.
+func (h *Harness) lessonPropose(ctx context.Context, inv proto.YourAsk, folder string, f proto.Finding) (proposed bool, why string, err error) {
+	if l, ok := h.picksOf(inv.ID, ""); ok && slices.ContainsFunc(l.Lessons, func(x lesson) bool { return x.Finding == f.ID }) {
+		return false, "proposed already", nil
+	}
+	if why := h.lessonProposed(ctx, f); why != "" {
+		return false, why, nil
+	}
+	file := ruleFile(folder)
+	text := lessonText(inv, folder, file, f)
+	p, err := h.propose(ctx, plansvc.ProposeOpts{
+		Artifacts: []proto.Artifact{{Name: lessonArtifact(f.Lesson), Text: text, Mime: "text/markdown"}},
+		Use:       "dun adds the rule line to " + filepath.Join(folder, file),
+		Why:       "the lesson " + f.Lesson + " was found in two investigations: " + f.Seen.Item + " " + f.Seen.Finding + " and " + proto.KindAsk + ":" + inv.ID + " " + f.ID,
+		TLDR:      "Add a rule for " + f.Lesson + " to " + file + ": it was found twice.",
+		Risks:     "a rule every agent in " + folder + " reads; nothing changes until you approve; dun writes the rule line as you approve it, and nothing else",
+	})
+	if err != nil {
+		return false, "", err
+	}
+	h.editPicks(inv.ID, func(x *pickList) bool {
+		x.Lessons = append(x.Lessons, lesson{Key: f.Lesson, Finding: f.ID, Seen: f.Seen.Item + " " + f.Seen.Finding, Fix: f.Fix, File: file, Text: text,
+			Step: p.Step, Proposal: p.ID, State: intakeAsked})
+		return true
+	})
+	h.lessonOutcome(ctx, inv.ID, proto.LessonOutcome{Key: f.Lesson, Finding: f.ID, Fix: f.Fix, Proposal: p.ID, State: proto.LessonProposed, File: filepath.Join(folder, file)})
+	return true, "", nil
+}
+
+// lessonArtifact is a lesson's proposal's artifact name.
+func lessonArtifact(key string) string { return "lesson-" + key + ".md" }
+
+// lessonProposed is why f's lesson is not proposed again, from the
+// person's investigations in dund's record (any session's): proposed or
+// applied there, or rejected with the same fix ("" propose it).
+func (h *Harness) lessonProposed(ctx context.Context, f proto.Finding) string {
+	link, err := h.yourAsksLink()
+	if err != nil {
+		return ""
+	}
+	all, err := link.RecordAsks(ctx, proto.YoursRecord{List: true, All: true})
+	if err != nil {
+		return ""
+	}
+	for _, it := range all {
+		for _, o := range it.Lessons {
+			switch {
+			case o.Key != f.Lesson:
+			case o.State == proto.LessonApplied:
+				return "its rule was applied already (" + proto.KindAsk + ":" + it.ID + " " + o.Finding + ")"
+			case o.State == proto.LessonProposed:
+				return "its rule is proposed already (" + proto.KindAsk + ":" + it.ID + " " + o.Finding + ")"
+			case o.State == proto.LessonRejected && strings.EqualFold(strings.TrimSpace(o.Fix), strings.TrimSpace(f.Fix)):
+				return "you rejected its rule with this fix (" + proto.KindAsk + ":" + it.ID + " " + o.Finding + ")"
+			}
+		}
+	}
+	return ""
+}
+
+// lessonOutcome puts o on investigation inv's item.
+func (h *Harness) lessonOutcome(ctx context.Context, inv string, o proto.LessonOutcome) {
+	if link, err := h.yourAsksLink(); err == nil {
+		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv, Lessons: []proto.LessonOutcome{o}}}})
+	}
+}
+
+// lessonAnswered is dund's plan-answer control on a lesson's proposal
+// (answeredCopy's words): approved, dun writes the rule line approved
+// (lessonStart); rejected, nothing changes. False when step is no waiting
+// lesson's.
+func (h *Harness) lessonAnswered(c proto.PlanAnswerCtl) bool {
+	var inv string
+	k := -1
+	for _, l := range h.readFindings().Lists {
+		for i, x := range l.Lessons {
+			if x.Step == c.Step && x.State == intakeAsked {
+				inv, k = l.Inv, i
+			}
+		}
+	}
+	if k < 0 {
+		return false
+	}
+	approved, _, _ := answeredCopy(c)
+	l, ok := h.editPicks(inv, func(x *pickList) bool {
+		if x.Lessons[k].State != intakeAsked {
+			return false
+		}
+		x.Lessons[k].State = map[bool]string{true: intakeApproved, false: intakeRejected}[approved]
+		return true
+	})
+	if !ok {
+		return true
+	}
+	x := l.Lessons[k]
+	if !approved {
+		h.offCaller(func() {
+			h.lessonOutcome(context.Background(), inv, proto.LessonOutcome{Key: x.Key, Finding: x.Finding, State: proto.LessonRejected})
+		})
+		return true
+	}
+	h.offCaller(func() { h.lessonStart(context.Background(), inv, k) })
+	return true
+}
+
+// lessonStart writes an approved rule change: dun appends the rule line
+// itself, no child. The line and the file are read from dund's record of
+// the approval (the proposal's artifact as approved, its revision
+// included), never from findings.json or the first text; the file must
+// be a rule file (AGENTS.md, docs/nudges.md) under the investigation's
+// folder, as dund's record has it. A line the file has already is not
+// written again (a resume). The outcome goes on the item and to the
+// person.
+func (h *Harness) lessonStart(ctx context.Context, inv string, k int) {
+	key := fmt.Sprintf("lesson %s %d", inv, k)
+	h.control.mu.Lock()
+	if h.control.findingsRunning == nil {
+		h.control.findingsRunning = map[string]bool{}
+	}
+	if h.control.findingsRunning[key] {
+		h.control.mu.Unlock()
+		return
+	}
+	h.control.findingsRunning[key] = true
+	h.control.mu.Unlock()
+	defer func() {
+		h.control.mu.Lock()
+		delete(h.control.findingsRunning, key)
+		h.control.mu.Unlock()
+	}()
+	l, ok := h.picksOf(inv, "")
+	if !ok || k >= len(l.Lessons) || l.Lessons[k].State != intakeApproved {
+		return
+	}
+	x := l.Lessons[k]
+	set := func(state, line, why string) {
+		h.editPicks(inv, func(p *pickList) bool {
+			p.Lessons[k].State, p.Lessons[k].Line, p.Lessons[k].Why = state, line, why
+			return true
+		})
+	}
+	file, line, err := h.lessonApproved(ctx, inv, x)
+	if errors.Is(err, errNotApproved) {
+		set(lineSkipped, "", err.Error())
+		h.notify("The rule for " + x.Key + ": not written, " + err.Error() + ".")
+		return
+	}
+	if err != nil {
+		h.notify("The rule for " + x.Key + ": not written yet, " + err.Error() + "; dun tries again at this session's next turn.")
+		return
+	}
+	if err := appendRule(file, line); err != nil {
+		h.notify("The rule for " + x.Key + ": not written yet, " + err.Error() + "; dun tries again at this session's next turn.")
+		return
+	}
+	set(lineDone, line, "")
+	h.lessonOutcome(ctx, inv, proto.LessonOutcome{Key: x.Key, Finding: x.Finding, State: proto.LessonApplied, File: file, Line: line})
+	h.notify("The rule for " + x.Key + ": written to " + file + ": " + line)
+}
+
+// lessonApproved is the rule file and line of lesson x as the person
+// approved them: the proposal's artifact in dund's record of the
+// decision. errNotApproved: dund has no approval of it, or its file is
+// not a rule file under the investigation's folder.
+func (h *Harness) lessonApproved(ctx context.Context, inv string, x lesson) (file, line string, err error) {
+	st, err := h.proposalStatus(ctx, x.Proposal, nil)
+	if err != nil {
+		return "", "", fmt.Errorf("dund's record of the approval was not read: %v", err)
+	}
+	if st.Status != proto.ProposalApproved {
+		return "", "", fmt.Errorf("%w: dund has no approval of proposal %s (%s)", errNotApproved, x.Proposal, st.Status)
+	}
+	i := slices.IndexFunc(st.Artifacts, func(a proto.Artifact) bool { return a.Name == lessonArtifact(x.Key) })
+	if i < 0 {
+		return "", "", fmt.Errorf("%w: the proposal approved has no %s", errNotApproved, lessonArtifact(x.Key))
+	}
+	file, line = lessonParts(st.Artifacts[i].Text)
+	if line == "" {
+		return "", "", fmt.Errorf("%w: the text approved has no rule line", errNotApproved)
+	}
+	it, err := h.investigation(ctx, inv)
+	if err != nil {
+		return "", "", err
+	}
+	folder := filepath.Clean(nameOr(it.Folder, it.Workspace))
+	rel, err := filepath.Rel(folder, file)
+	if !filepath.IsAbs(file) || err != nil || (rel != "AGENTS.md" && rel != filepath.Join("docs", "nudges.md")) {
+		return "", "", fmt.Errorf("%w: %s is not AGENTS.md or docs/nudges.md in %s", errNotApproved, file, folder)
+	}
+	return filepath.Join(folder, rel), line, nil
+}
+
+// lessonParts reads a lesson's text (lessonText, as the person left it):
+// the rule file and the rule line, the first line after "The rule, added
+// to it:".
+func lessonParts(text string) (file, line string) {
+	after := false
+	for _, s := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(s)
+		switch {
+		case strings.HasPrefix(t, "The rule file:"):
+			file = filepath.Clean(strings.TrimSpace(strings.TrimPrefix(t, "The rule file:")))
+		case strings.HasPrefix(t, "The rule, added to it:"):
+			after = true
+		case after && t != "":
+			return file, t
+		}
+	}
+	return file, ""
+}
+
+// appendRule adds line to the end of file (made when there is none),
+// once: a file with that line already is left as it is.
+func appendRule(file, line string) error {
+	b, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if slices.Contains(strings.Split(string(b), "\n"), line) {
+		return nil
+	}
+	s := string(b)
+	if s != "" && !strings.HasSuffix(s, "\n") {
+		s += "\n"
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	return fsutil.WriteAtomic(file, []byte(s+line+"\n"), 0o644)
 }

@@ -48,6 +48,8 @@ export interface YFinding {
   fix: string;
   measure: string;
   lesson: string;
+  /** The same lesson's first finding in another investigation: a lesson found twice, proposed as a rule change. */
+  seen?: { item: string; finding: string; claim: string };
 }
 
 /** A picked finding's measure before its fix and after (what moved); fix is the fix's ask (ask:ya7). */
@@ -59,6 +61,15 @@ export interface YMove {
   before: string;
   after: string;
   pass: boolean;
+}
+
+/** A lesson's rule change and its outcome: proposed, applied (line written to file) or rejected. */
+export interface YLesson {
+  key: string;
+  finding: string;
+  state: string;
+  file: string;
+  line: string;
 }
 
 export interface YourAsk {
@@ -92,6 +103,7 @@ export interface YourAsk {
   /** An investigation's findings, as dund read them from its report, and what moved per picked finding. */
   findings: YFinding[];
   moved: YMove[];
+  lessons: YLesson[];
   history: YChange[];
   created: string;
   archived?: string;
@@ -145,8 +157,9 @@ export function toYourAsk(host: string, r: any): YourAsk | undefined {
     into: str(r.into),
     items: strs(r.items),
     report: str(r.report),
-    findings: Array.isArray(r.findings) ? r.findings.filter((f: any) => str(f?.id)).map((f: any) => ({ id: f.id, claim: str(f.claim), evidence: strs(f.evidence), fix: str(f.fix), measure: str(f.measure), lesson: str(f.lesson) })) : [],
+    findings: Array.isArray(r.findings) ? r.findings.filter((f: any) => str(f?.id)).map((f: any) => ({ id: f.id, claim: str(f.claim), evidence: strs(f.evidence), fix: str(f.fix), measure: str(f.measure), lesson: str(f.lesson), seen: f.seen && str(f.seen.item) ? { item: f.seen.item, finding: str(f.seen.finding), claim: str(f.seen.claim) } : undefined })) : [],
     moved: Array.isArray(r.moved) ? r.moved.filter((m: any) => str(m?.finding)).map((m: any) => ({ finding: m.finding, fix: str(m.fix), measure: str(m.measure), before: str(m.before), after: str(m.after), pass: m.pass === true })) : [],
+    lessons: Array.isArray(r.lessons) ? r.lessons.filter((l: any) => str(l?.finding)).map((l: any) => ({ key: str(l.key), finding: l.finding, state: str(l.state), file: str(l.file), line: str(l.line) })) : [],
     history: Array.isArray(r.history) ? r.history.map((h: any) => ({ at: str(h?.at), state: str(h?.state), by: str(h?.by), what: str(h?.what) || undefined })) : [],
     created: str(r.created),
     archived: str(r.archived) || undefined,
@@ -512,4 +525,11 @@ export async function actOn(host: string, body: { op: string; item?: string; of?
 export function movedWords(m: YMove): string {
   if (!m.after) return (m.before || "?") + " before the fix";
   return (m.before || "?") + " → " + m.after + ", " + (m.pass ? "pass" : "fail");
+}
+
+/** A lesson's rule change in words: "a rule change is proposed", "its rule is in AGENTS.md", "you rejected its rule". */
+export function lessonWords(l: YLesson | undefined): string {
+  if (l?.state === "applied") return "its rule is in " + (l.file.split("/").pop() || l.file);
+  if (l?.state === "rejected") return "you rejected its rule";
+  return "a rule change is proposed";
 }

@@ -41,7 +41,7 @@ import { baseName } from "../artifact/diff";
 import { openFile } from "../editor/open";
 import { openAsker } from "../plans/AskCard";
 import { ItemDiscussion, toItem, useAway } from "../plans/Discussion";
-import { actOn, ago, clock, keyOf, met, movedWords, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
+import { actOn, ago, clock, keyOf, met, movedWords, lessonWords, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
 import "./yourasks.css";
 
 type Edit = "" | "reword" | "split" | "merge" | "drop" | "doneWhen";
@@ -250,6 +250,7 @@ export function AskItemView({ host, id, back }: { host: string; id: string; back
                 )}
               </p>
             )}
+            {f.seen && <p className="yaMeta">{"lesson " + f.lesson + ", found before: " + f.seen.claim + " (" + f.seen.item + " " + f.seen.finding + "); " + lessonWords(it.lessons.find((l) => l.finding === f.id))}</p>}
           </div>
         );
       })}

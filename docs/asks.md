@@ -604,7 +604,11 @@ of item, both written by dun, never by the agent's `asks add`:
   fix is a request `from` it (`fixes`: the finding), and the item keeps
   what its measure moved (`moved`: the command approved, before, after,
   pass), each shown with its finding; only the investigation's own
-  session sets `moved`.
+  session sets `moved`. A finding whose `lesson` is in another
+  investigation of the person's has `seen`, the first one: its rule change
+  is proposed, and the item keeps its outcome (`lessons`: proposed,
+  applied with the line written, or rejected), set by its own session
+  only.
 - **Every session's open items:** `dunctl asks ls --all` (op your_asks,
   `all`), each with its session and folder. Reading is open; `asks set`
   still changes only this session's tree's items.

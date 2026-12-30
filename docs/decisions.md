@@ -15301,3 +15301,33 @@ F20 increment 3 (docs/notes/improve-process.md). Decided:
 - **One reading per side**: the last number of the output's last line,
   else pass or fail by the exit. The item keeps `moved` per finding, and
   the person is told the line.
+
+## Improve the process: a lesson found twice is a proposal (2026-12-29)
+
+F20 increment 4 (docs/notes/improve-process.md). Decided:
+
+- **dund finds the repeat**, as it reads a report: the same `lesson:` key
+  in another investigation of the person's, any session's, archived too
+  (the first one goes on the finding, `seen`). The key is the match; a
+  lesson is never matched by meaning.
+- **The session that shows the pick proposes the change**, on the propose
+  path (an approve ask with one text artifact), because a proposal lives
+  on a session's plan. The text names both findings, the rule file and the
+  rule.
+- **No side call drafts the rule.** The rule file is the folder's
+  AGENTS.md, else docs/nudges.md, else AGENTS.md; the rule is the key and
+  the newer fix. The person reads it, and revises it, before anything
+  changes. A new side call kind is a tier, a config entry and a cost for
+  words the person rewrites anyway.
+- **Approval is the person's, and only the control acts on it.** The
+  proposal's wake runs no turn, so no model applies the approval message.
+  On the control dun appends the rule line itself, no child: the line and
+  file from dund's record of the decision (the revision approved), the file
+  AGENTS.md or docs/nudges.md under the investigation's folder. A child
+  would write its own words, not the ones approved. Rejected: recorded,
+  nothing changes.
+- **Once per key for the person.** Proposed or applied, a key is not
+  proposed again; rejected, again only with another fix (the other choice,
+  never again after a rejection, would bury a lesson the next fix gets
+  right). The outcome is on the investigation's item in dund's record, so
+  every session of the person's reads it.

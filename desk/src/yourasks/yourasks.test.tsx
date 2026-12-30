@@ -386,9 +386,10 @@ describe("one item", () => {
       kind: "investigation", words: "Why refunds doubled in December", state: "done", report: "/w/billing/refunds.md",
       findings: [
         { id: "f1", claim: "the refund job runs twice a night", evidence: ["crontab.txt"], fix: "drop the second cron line", measure: "grep -c refund crontab.txt" },
-        { id: "f2", claim: "no test runs the job twice", evidence: ["refund/"], fix: "a test", measure: "test -f twice_test.go" },
+        { id: "f2", claim: "no test runs the job twice", evidence: ["refund/"], fix: "a test", measure: "test -f twice_test.go", lesson: "untested-job", seen: { item: "ask:ya4", finding: "f3", claim: "the export job has no test" } },
       ],
       moved: [{ finding: "f1", fix: "ask:ya11", measure: "grep -c refund crontab", before: "2", after: "1", pass: true }, { finding: "f2", before: "fail" }],
+      lessons: [{ key: "untested-job", finding: "f2", state: "applied", file: "/w/billing/AGENTS.md", line: "- untested-job: a test" }],
     });
     const fix = row("ya11", { kind: "request", words: "f1 of Why refunds doubled in December: drop the second cron line", state: "done", from: "ya10" });
     setYoursForTest("hz", [inv, fix]);
@@ -396,7 +397,7 @@ describe("one item", () => {
     const fs = [...host.querySelectorAll(".yaFinding")].map((f) => [...f.querySelectorAll("p")].map((p) => p.textContent));
     expect(fs).toEqual([
       ["f1: the refund job runs twice a night", "fix: drop the second cron line · measure: grep -c refund crontab", "moved: 2 → 1, pass · the fix: done"],
-      ["f2: no test runs the job twice", "fix: a test · measure: test -f twice_test.go", "moved: fail before the fix"],
+      ["f2: no test runs the job twice", "fix: a test · measure: test -f twice_test.go", "moved: fail before the fix", "lesson untested-job, found before: the export job has no test (ask:ya4 f3); its rule is in AGENTS.md"],
     ]);
     expect(host.textContent).toContain('led to: "f1 of Why refunds doubled in December: drop the second cron line" · request · done');
     act(() => button("the fix: done")!.click());

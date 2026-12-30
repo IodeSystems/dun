@@ -189,13 +189,66 @@ nodes:
     status: changed
     group: "Desk"
     title: "Your asks: an investigation's findings"
-    summary: "Each finding a plain line (f1: claim), its fix and the measure approved, and moved: 2 → 1, pass · the fix: done, a link to the fix's ask. The fixes are under led to too."
+    summary: "Each finding a plain line (f1: claim), its fix and the measure approved, moved: 2 → 1, pass · the fix: done (a link to the fix's ask), and a lesson found before. The fixes are under led to too."
     source:
       - {file: desk/src/yourasks/AskItemView.tsx, text: "it.findings.map((f) => {"}
       - {file: desk/src/yourasks/yourasks.ts, symbol: movedWords}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#what-moved-increment-3", title: "What moved (the walk: ux/walks/desk-findings.json)",
          relevance: "the person reads what moved", implies: "plain lines, no chips"}
+  - id: seen
+    kind: service
+    status: added
+    group: "dund"
+    title: "seenBefore: a lesson found twice"
+    summary: "As a report is read: each finding's lesson in the person's other investigations, any session's, archived too; the first goes on the finding (seen)."
+    source:
+      - {file: internal/yourasks/yourasks.go, symbol: seenBefore}
+      - {file: proto/yourasks.go, symbol: FindingSeen}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#improve-the-process-a-lesson-found-twice-is-a-proposal-2026-12-29", title: "A lesson found twice is a proposal",
+         relevance: "dund finds the repeat", implies: "the key is the match"}
+  - id: lessonPropose
+    kind: service
+    status: added
+    group: "The engine"
+    title: "lessonPropose: the rule change, proposed"
+    summary: "One proposal per repeated lesson, once per key for the person (lessonProposed: proposed or applied, not again; rejected, only with another fix): lesson-<key>.md naming both findings, the rule file (AGENTS.md, else docs/nudges.md) and the rule; nothing changes. The outcome on the item (lessons)."
+    source:
+      - {file: internal/harness/findings.go, symbol: lessonPropose}
+      - {file: internal/harness/findings.go, symbol: lessonProposed}
+      - {file: proto/yourasks.go, symbol: LessonOutcome}
+      - {file: internal/harness/findings.go, symbol: ruleFile}
+      - {file: internal/harness/findings.go, symbol: lessonText}
+    artifacts:
+      - {type: doc, target: "docs/notes/improve-process.md#lessons-increment-4", title: "Lessons",
+         relevance: "what is proposed", implies: "no model call drafts it"}
+  - id: propose
+    kind: service
+    status: current
+    group: "The engine"
+    title: "propose: a proposal on the session's plan"
+    summary: "An approve ask with the artifacts, kept by dund; the answer is dund's control."
+    source:
+      - {file: internal/harness/propose.go, symbol: propose}
+    artifacts:
+      - {type: doc, target: "docs/plan-format.md#proposals", title: "Proposals",
+         relevance: "the existing proposal shape", implies: "no new card kind"}
+  - id: lessonAnswered
+    kind: service
+    status: added
+    group: "The engine"
+    title: "lessonAnswered, lessonStart: dun writes the line approved"
+    summary: "The proposal's control (answeredCopy's words): approved, dun appends the rule line itself, no child, the line and file from dund's record of the decision (the revision approved), the file AGENTS.md or docs/nudges.md under the investigation's folder; rejected, nothing. Resumed after a restart; the outcome on the item. Its wake runs no turn."
+    source:
+      - {file: internal/harness/findings.go, symbol: lessonAnswered}
+      - {file: internal/harness/findings.go, symbol: lessonStart}
+      - {file: internal/harness/findings.go, symbol: lessonApproved}
+      - {file: internal/harness/findings.go, symbol: appendRule}
+      - {file: internal/harness/findings.go, symbol: lessonStep}
+    artifacts:
+      - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F20",
+         relevance: "the person approves it", implies: "never applied without it"}
 edges:
   - from: reportFile
     to: store
@@ -218,3 +271,10 @@ edges:
   - {from: rerun, to: measure, kind: calls, status: added}
   - {from: rerun, to: store, kind: uses, status: added}
   - {from: deskItem, to: store, kind: reads, status: added}
+  - {from: store, to: seen, kind: calls, status: added}
+  - {from: pick, to: lessonPropose, kind: calls, status: added}
+  - {from: lessonPropose, to: propose, kind: calls, status: added}
+  - {from: answered, to: lessonAnswered, kind: calls, status: added}
+  - {from: lessonAnswered, to: propose, kind: uses, status: added}
+  - {from: lessonAnswered, to: store, kind: uses, status: added}
+  - {from: lessonPropose, to: store, kind: uses, status: added}

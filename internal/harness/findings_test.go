@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/yourasks"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -330,5 +331,202 @@ func TestFindings_TheMeasureRunsAgainWhenTheFixIsDone(t *testing.T) {
 	fromDund(h, done)
 	if len(told()) != n {
 		t.Fatalf("measured twice: %v", told())
+	}
+}
+
+// lessonHarness is intakeHarness with two investigations whose f1 has
+// the lesson duplicate-cron: the first heard in another session (coordA),
+// the second here and the one returned, both done with their reports.
+func lessonHarness(t *testing.T) (*Harness, *intakeLink, string, string) {
+	t.Helper()
+	h, link, _, _ := intakeHarness(t, "COMPLETE")
+	other := link.who
+	other.Session, other.Workspace = "coordA", t.TempDir()
+	var ids []string
+	for _, w := range []struct {
+		who  yourasks.Who
+		dir  string
+		name string
+	}{{other, other.Workspace, "first.md"}, {link.who, h.Workspace(), "report.md"}} {
+		got, err := link.store.Record(w.who, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why refunds doubled " + w.name, Message: proto.YourQuote{Text: "x"}}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep := filepath.Join(w.dir, w.name)
+		_ = os.WriteFile(rep, []byte(findingsReport), 0o644)
+		if _, err := link.store.Record(w.who, nil, []proto.YourAskSet{{ID: got[0].ID, State: proto.YoursDone, Resolution: "twice", Report: rep}}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, got[0].ID)
+	}
+	return h, link, ids[0], ids[1]
+}
+
+// approveProposal is dund's record of the person's approval of proposal
+// id on step, with its artifacts as approved (a revision's included).
+func (l *intakeLink) approveProposal(id, step string, as []proto.Artifact) {
+	l.dmu.Lock()
+	defer l.dmu.Unlock()
+	if l.decided == nil {
+		l.decided = map[string]proto.ProposalStatus{}
+	}
+	l.decided[id] = proto.ProposalStatus{ID: id, Status: proto.ProposalApproved, Step: step, Artifacts: as}
+}
+
+// files is every file under dir and its text.
+func files(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := os.ReadFile(p)
+			out[p] = string(b)
+		}
+		return nil
+	})
+	return out
+}
+
+// A lesson key in a second investigation (another session's first) is a
+// proposed rule change: its text names both findings and the rule file;
+// nothing is applied, nothing starts, and its wake runs no turn, until the
+// person approves. Approved as revised (v2), dun writes v2's rule line into
+// the rule file itself: no child, no other file changed; the item has the
+// outcome.
+func TestFindings_ALessonFoundTwiceIsProposed(t *testing.T) {
+	parallel(t)
+	h, link, first, id := lessonHarness(t)
+	if inv, _ := link.store.Get("p", id); inv.Findings[0].Seen == nil || inv.Findings[0].Seen.Item != "ask:"+first || inv.Findings[1].Seen != nil {
+		t.Fatalf("seen: %+v", inv.Findings)
+	}
+	c := fromDund(h, pickNotice(id))
+	if !c.Held || !strings.Contains(c.Note, "The lesson duplicate-cron was found twice: a rule change is proposed for you to approve.") {
+		t.Fatalf("the turn: %+v", c)
+	}
+	asks := link.got()
+	if len(asks) != 2 || len(asks[1].Artifacts) != 1 {
+		t.Fatalf("the pick and the proposal: %+v", asks)
+	}
+	text := asks[1].Artifacts[0].Text
+	agents := filepath.Join(h.Workspace(), "AGENTS.md")
+	for _, want := range []string{"ask:" + first + " f1: the refund job runs twice a night", "ask:" + id + " f1:", "The rule file: " + agents, "- duplicate-cron: drop the second cron line."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the proposal has no %q:\n%s", want, text)
+		}
+	}
+	if inv, _ := link.store.Get("p", id); len(inv.Lessons) != 1 || inv.Lessons[0].State != proto.LessonProposed || inv.Lessons[0].Proposal != asks[1].ID {
+		t.Fatalf("the item's lesson: %+v", inv.Lessons)
+	}
+	step := asks[1].Step
+	if c := h.CompleteAsk(context.Background(), `[dun] step `+step+` ("lesson-duplicate-cron.md") approved by you`); !c.Held {
+		t.Fatalf("the proposal's wake ran a turn: %+v", c)
+	}
+	if _, err := os.Stat(agents); err == nil || len(link.spawns()) != 0 {
+		t.Fatal("applied before the person approved")
+	}
+	before := files(t, h.Workspace())
+	v2 := strings.Replace(text, "- duplicate-cron: drop the second cron line.", "- duplicate-cron: one line per job in a crontab; check with grep -c.", 1)
+	link.approveProposal(asks[1].ID, step, []proto.Artifact{{Name: "lesson-duplicate-cron.md", Text: v2, Mime: "text/markdown"}})
+	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: step, Line: `step ` + step + ` (asked "…"): you approved proposal ` + asks[1].ID + ` (dun adds the rule line): v2.`, Closes: string(taskgraph.Done)}); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the rule written", 0, func() bool { return h.readFindings().Lists[0].Lessons[0].State == lineDone })
+	after := files(t, h.Workspace())
+	want := "- duplicate-cron: one line per job in a crontab; check with grep -c. Found twice (ask:" + first + " f1, ask:" + id + " f1)."
+	if after[agents] != want+"\n" || len(link.spawns()) != 0 {
+		t.Fatalf("AGENTS.md %q, %d spawns", after[agents], len(link.spawns()))
+	}
+	delete(after, agents)
+	for f, b := range after {
+		if before[f] != b {
+			t.Errorf("%s changed", f)
+		}
+	}
+	if len(after) != len(before) {
+		t.Errorf("%d files before, %d after AGENTS.md", len(before), len(after))
+	}
+	if inv, _ := link.store.Get("p", id); inv.Lessons[0].State != proto.LessonApplied || inv.Lessons[0].Line != want || inv.Lessons[0].File != agents {
+		t.Fatalf("the outcome: %+v", inv.Lessons)
+	}
+}
+
+// A rejected lesson starts nothing, and the item says so.
+func TestFindings_ARejectedLessonStartsNothing(t *testing.T) {
+	parallel(t)
+	h, link, _, id := lessonHarness(t)
+	fromDund(h, pickNotice(id))
+	step := link.got()[1].Step
+	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: step, Line: `step ` + step + ` (asked "…"): you rejected proposal x.`, Closes: string(taskgraph.Dropped)}); err != nil {
+		t.Fatal(err)
+	}
+	if l := h.readFindings().Lists[0].Lessons[0]; l.State != intakeRejected || len(link.spawns()) != 0 {
+		t.Fatalf("state %s, %d spawns", l.State, len(link.spawns()))
+	}
+	testwait.Until(t, "the item's outcome", 0, func() bool {
+		inv, _ := link.store.Get("p", id)
+		return len(inv.Lessons) == 1 && inv.Lessons[0].State == proto.LessonRejected
+	})
+	if _, err := os.Stat(filepath.Join(h.Workspace(), "AGENTS.md")); err == nil {
+		t.Fatal("written")
+	}
+}
+
+// A lesson approved while the engine stopped is written at the next turn;
+// one approved in findings.json and not in dund's record is not.
+func TestFindings_AnApprovedLessonResumes(t *testing.T) {
+	parallel(t)
+	for _, name := range []string{"dund approved", "findings.json only"} {
+		t.Run(name, func(t *testing.T) {
+			h, link, _, id := lessonHarness(t)
+			fromDund(h, pickNotice(id))
+			ask := link.got()[1]
+			if name == "dund approved" {
+				link.approveProposal(ask.ID, ask.Step, ask.Artifacts)
+			}
+			h.editPicks(id, func(l *pickList) bool { l.Lessons[0].State = intakeApproved; return true })
+			h.CompleteAsk(context.Background(), "the person's next message")
+			agents := filepath.Join(h.Workspace(), "AGENTS.md")
+			if name == "dund approved" {
+				testwait.Until(t, "the rule written", 0, func() bool {
+					b, _ := os.ReadFile(agents)
+					return strings.Contains(string(b), "- duplicate-cron: drop the second cron line.")
+				})
+				return
+			}
+			testwait.Until(t, "refused", 0, func() bool { return h.readFindings().Lists[0].Lessons[0].State == lineSkipped })
+			if _, err := os.Stat(agents); err == nil {
+				t.Fatal("written without dund's approval")
+			}
+		})
+	}
+}
+
+// A lesson's key is proposed once for the person: proposed or applied in
+// any investigation of theirs, not again; rejected, again only with
+// another fix.
+func TestFindings_ALessonIsProposedOncePerKey(t *testing.T) {
+	parallel(t)
+	h, link, first, _ := lessonHarness(t)
+	other := link.who
+	other.Session = "coordA"
+	f := proto.Finding{ID: "f1", Lesson: "duplicate-cron", Fix: "drop the second cron line"}
+	if why := h.lessonProposed(context.Background(), f); why != "" {
+		t.Fatalf("nothing proposed yet: %s", why)
+	}
+	for _, c := range []struct {
+		state, fix string
+		again      bool
+	}{
+		{proto.LessonProposed, "", false},
+		{proto.LessonApplied, "", false},
+		{proto.LessonRejected, "drop the second cron line", false},
+		{proto.LessonRejected, "a lock file", true},
+	} {
+		if _, err := link.store.Record(other, nil, []proto.YourAskSet{{ID: first, Lessons: []proto.LessonOutcome{{Key: f.Lesson, Finding: "f1", Fix: c.fix, State: c.state}}}}); err != nil {
+			t.Fatal(err)
+		}
+		if why := h.lessonProposed(context.Background(), f); (why == "") != c.again {
+			t.Errorf("%s with fix %q: %q", c.state, c.fix, why)
+		}
 	}
 }

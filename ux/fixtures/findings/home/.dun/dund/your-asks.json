@@ -52,7 +52,14 @@
             "curl -I about.html: no Cache-Control"
           ],
           "fix": "add a Cache-Control header",
-          "measure": "grep -q Cache-Control about.html"
+          "measure": "grep -q Cache-Control about.html",
+          "lesson": "uncached-page",
+          "seen": {
+            "item": "ask:ya0",
+            "finding": "f2",
+            "claim": "index.html has no cache header",
+            "fix": "add a Cache-Control header"
+          }
         }
       ],
       "moved": [

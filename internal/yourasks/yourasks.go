@@ -364,6 +364,9 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			if err != nil {
 				return nil, fmt.Errorf("item %s: the report %s: %w", it.ID, rep, err)
 			}
+			for i := range fs {
+				fs[i].Seen = seenBefore(items, it, fs[i].Lesson)
+			}
 			it.Report, it.Findings, it.Folder = rep, fs, w.Workspace
 			what = append(what, fmt.Sprintf("report: %s (%d findings)", rep, len(fs)))
 		}
@@ -392,8 +395,19 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			it.Resolution = res
 			what = append(what, "resolution: "+res)
 		}
-		if len(c.Moved) > 0 && w.Session != it.Session {
-			return nil, fmt.Errorf("item %s: what moved is set by the investigation's own session (%s), which runs the measures; not by a fix's", it.ID, it.Session)
+		if (len(c.Moved) > 0 || len(c.Lessons) > 0) && w.Session != it.Session {
+			return nil, fmt.Errorf("item %s: what moved and a lesson's outcome are set by the investigation's own session (%s), which runs the measures and the rule changes; not by a fix's", it.ID, it.Session)
+		}
+		for _, l := range c.Lessons {
+			l.Finding = strings.ToLower(strings.TrimSpace(l.Finding))
+			switch {
+			case it.Kind != proto.YoursInvestigation || !slices.ContainsFunc(it.Findings, func(f proto.Finding) bool { return f.ID == l.Finding && f.Lesson == l.Key }):
+				return nil, fmt.Errorf("item %s: lesson %s of %s: a finding of an investigation's, with that lesson", it.ID, l.Key, l.Finding)
+			case l.State != proto.LessonProposed && l.State != proto.LessonApplied && l.State != proto.LessonRejected:
+				return nil, fmt.Errorf("item %s: lesson %s: state %q (proposed, applied or rejected)", it.ID, l.Key, l.State)
+			}
+			it.Lessons = lessonInto(it.Lessons, l)
+			what = append(what, "lesson "+l.Key+": "+l.State)
 		}
 		for _, m := range c.Moved {
 			m.Finding = strings.ToLower(strings.TrimSpace(m.Finding))
@@ -710,6 +724,28 @@ func (s *Store) Person(owner string, q proto.YourAsks) ([]proto.YourAsk, error) 
 	return s.copiesLocked(out), nil
 }
 
+// lessonInto merges l into ls by its finding: a field l leaves "" keeps
+// the one kept.
+func lessonInto(ls []proto.LessonOutcome, l proto.LessonOutcome) []proto.LessonOutcome {
+	for i := range ls {
+		if ls[i].Finding != l.Finding {
+			continue
+		}
+		o := &ls[i]
+		o.State = l.State
+		for _, f := range []struct {
+			to *string
+			v  string
+		}{{&o.Fix, l.Fix}, {&o.Proposal, l.Proposal}, {&o.File, l.File}, {&o.Line, l.Line}} {
+			if f.v != "" {
+				*f.to = f.v
+			}
+		}
+		return ls
+	}
+	return append(ls, l)
+}
+
 // moveInto merges m into moved by its finding: a field m leaves "" keeps
 // the one kept; Pass is m's once m has an After.
 func moveInto(moved []proto.FindingMove, m proto.FindingMove) []proto.FindingMove {
@@ -733,4 +769,26 @@ func moveInto(moved []proto.FindingMove, m proto.FindingMove) []proto.FindingMov
 		return moved
 	}
 	return append(moved, m)
+}
+
+// seenBefore is the first finding with lesson in it's owner's other
+// investigations (archived too, any session's), nil none (F20: a lesson
+// found twice).
+func seenBefore(items []proto.YourAsk, it *proto.YourAsk, lesson string) *proto.FindingSeen {
+	if lesson == "" {
+		return nil
+	}
+	var first *proto.FindingSeen
+	var at time.Time
+	for _, x := range items {
+		if x.ID == it.ID || x.Owner != it.Owner || x.Kind != proto.YoursInvestigation {
+			continue
+		}
+		for _, f := range x.Findings {
+			if f.Lesson == lesson && (first == nil || x.Created.Before(at)) {
+				first, at = &proto.FindingSeen{Item: proto.KindAsk + ":" + x.ID, Finding: f.ID, Claim: f.Claim, Fix: f.Fix}, x.Created
+			}
+		}
+	}
+	return first
 }

@@ -58,7 +58,7 @@
     },
     {
       "id": "findings",
-      "promise": "The investigation shows each finding: its claim, its fix and measure, and what moved: f1 2 → 1, pass; f2 fail before the fix.",
+      "promise": "The investigation shows each finding: its claim, its fix and measure, and what moved: f1 2 → 1, pass; f2 fail before the fix, and its lesson found before, a rule change proposed.",
       "actions": [
         {
           "click": "why do the site's pages load slowly?",
@@ -72,6 +72,9 @@
         },
         {
           "wait_for": "moved: fail before the fix"
+        },
+        {
+          "wait_for": "lesson uncached-page, found before"
         }
       ]
     },
