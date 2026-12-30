@@ -1586,9 +1586,14 @@ type Snapshot struct {
 // DroppedEntry is an entry dropped from a session (Snapshot.Dropped): its
 // record seq, and its text, by which a client finds the message it
 // showed.
+//
+// Later is how many messages of the same text came after it, up to the
+// snapshot's record_after, not dropped: the client counts them back from
+// that seq's line.
 type DroppedEntry struct {
-	Seq  uint64 `json:"seq"`
-	Text string `json:"text,omitempty"`
+	Seq   uint64 `json:"seq"`
+	Text  string `json:"text,omitempty"`
+	Later int    `json:"later,omitempty"`
 }
 
 // Switches is a kind of scoped switches (skills; dun/switches.go): every item

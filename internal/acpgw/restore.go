@@ -237,7 +237,7 @@ func (a *Agent) restored(o *outReq, m msg) {
 		}
 		r := s.restoring
 		if seq, dropped := loadedAfter(m.get("result")); r.after > 0 && seq == r.after {
-			incremental, rewrite = true, s.withTombstones(dropped) // recordseq.go
+			incremental, rewrite = true, s.withTombstones(dropped, r.after) // recordseq.go
 		} else {
 			if r.after > 0 {
 				s.dropSaved(r.saved.wAt + 1) // the replay is the whole conversation: today's path

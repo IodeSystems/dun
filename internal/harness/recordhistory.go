@@ -149,9 +149,15 @@ type RecordTail struct {
 // DroppedEntry is an entry dropped from the session (dropEntry: a
 // person's message the engine gave back): its record seq, and its text,
 // by which a client finds the message it showed.
+//
+// Later is how many messages of the same text came after it up to the
+// seq asked after, not dropped: the client counts them back from that
+// seq's line to find this one among same-text messages (the seqs of a
+// turn come together at its end, after all its messages).
 type DroppedEntry struct {
-	Seq  uint64
-	Text string
+	Seq   uint64
+	Text  string
+	Later int
 }
 
 // HistoryAfter is the record after record seq after: what entered the
@@ -169,6 +175,7 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 	var entries []agent.Entry
 	seqs := map[string]uint64{}
 	gone := map[string]bool{}        // ids dropped after after
+	goneBefore := map[string]bool{}  // ids dropped at or before it: the client removed them
 	openBelow := map[string][]byte{} // call id: the line of a call at or below after with no result yet
 	broken, seen := false, false
 	scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
@@ -181,6 +188,8 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 				broken = true
 			case seq > after && m.Mark == markDrop:
 				gone[m.Entry] = true
+			case m.Mark == markDrop:
+				goneBefore[m.Entry] = true
 			}
 			return
 		}
@@ -236,14 +245,39 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 			below[s] = true
 		}
 	}
-	if len(below) > 0 { // rare: read their lines again for their text
+	if len(below) > 0 { // rare: read the user lines from the first again, for their text
+		first := after
+		for s := range below {
+			first = min(first, s)
+		}
+		type userLine struct {
+			seq  uint64
+			text string
+			gone bool
+		}
+		var users []userLine
 		scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
-			if m == nil && below[seq] {
-				var e lightEntry
-				_ = json.Unmarshal(line, &e)
-				tail.Dropped = append(tail.Dropped, DroppedEntry{Seq: seq, Text: st.resolved(e.Content)})
+			if m != nil || seq < first || seq > after {
+				return
 			}
+			var e lightEntry
+			if json.Unmarshal(line, &e) != nil || (e.Kind != agent.KindUser && e.Kind != kindDelivered) {
+				return
+			}
+			users = append(users, userLine{seq: seq, text: strings.TrimSpace(st.resolved(e.Content)), gone: below[seq] || goneBefore[e.ID]})
 		})
+		for i, u := range users {
+			if !below[u.seq] {
+				continue
+			}
+			d := DroppedEntry{Seq: u.seq, Text: u.text}
+			for _, v := range users[i+1:] {
+				if !v.gone && v.text == u.text {
+					d.Later++
+				}
+			}
+			tail.Dropped = append(tail.Dropped, d)
+		}
 	}
 	// The calls open at after go through the items too, so a result after
 	// after is named as its call was (ask_user: clientNames), and are then

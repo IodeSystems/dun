@@ -4131,7 +4131,8 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       `record_max`); dund's snapshot says `record_after` back only when
       the record has W and nothing after it that it cannot replay (a
       gap mark, a `/clear`, more than `record_max` entries), with
-      `dropped`, the entries at or below W dropped since (`{seq, text}`). The
+      `dropped`, the entries at or below W dropped since (`{seq, text,
+      later}`). The
       bridge's answer then says `_meta["dun/afterSeq"]` W, and
       `["dun/dropped"]`. With no `dun/afterSeq` in the answer (an older
       bridge or dund, a gap, over the cap) the replay is the whole
@@ -4141,10 +4142,13 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       them (the restore's note is sent again), and appends the replay.
       The file is cut to that line's end and appended to; a tombstone
       rewrites it (rare: a person's message the engine gave back). A
-      tombstone removes its seq line and its message: the nearest user
-      chunk before the seq line whose text is the entry's, with the
-      blocks that are not text right after it. Not every user chunk since
-      the seq line before: seqs flushed together share those. The load's
+      tombstone removes its seq line and its message, with the blocks
+      that are not text right after it. The message is the user chunk of
+      the entry's text found counting back from W's line, past `later`
+      others of that text (dund counts the ones after it up to W, not
+      dropped). Not every user chunk since the seq line before, nor the
+      nearest of its text: a turn's seqs come together at its end, after
+      all its messages. The load's
       own `_meta` keys stay out of the header's `info`.
     - The bridge holds a committed entry's seq until the entry's own
       update has gone out (a user message by id, a tool call or result

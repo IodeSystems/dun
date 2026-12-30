@@ -230,3 +230,34 @@ func TestHistoryAfter_RecapIsNotNew(t *testing.T) {
 		t.Fatalf("items %v, want [a2]: the recap's summary is not new", got)
 	}
 }
+
+// A dropped message says how many of its text came after it, up to W,
+// not dropped: the client finds it among alike ones by that count.
+func TestHistoryAfter_DroppedAmongAlike(t *testing.T) {
+	parallel(t)
+	path := testSessionFile(t, t.TempDir())
+	ctx := context.Background()
+	s := engineStore(t, path)
+	for i, id := range []string{"u1", "a1", "u2", "u3"} {
+		kind, text := agent.KindUser, "again"
+		if id[0] == 'a' {
+			kind, text = agent.KindAssistant, "ok"
+		}
+		s.Append(ctx, "x", agent.Entry{ID: id, Kind: kind, Content: text, CreatedAt: int64(i + 1)})
+	}
+	var w uint64
+	for _, l := range readRecord(path).Lines {
+		if l.Entry != nil && l.Entry.ID == "u3" {
+			w = l.Seq
+		}
+	}
+	s.dropEntry("u3") // dropped too: not counted
+	s.dropEntry("u1")
+	tail, ok := HistoryAfter(path, w, 10)
+	if !ok {
+		t.Fatal("not ok")
+	}
+	if fmt.Sprint(tail.Dropped) != "[{1 again 1} {4 again 0}]" {
+		t.Fatalf("dropped %v, want u1 with 1 later (u2), u3 with 0", tail.Dropped)
+	}
+}

@@ -10,8 +10,10 @@ package acpgw
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,48 +75,61 @@ func loadedAfter(result json.RawMessage) (seq uint64, dropped []droppedEntry) {
 // droppedEntry is one of a load's dropped entries (_meta["dun/dropped"]):
 // its record seq, and its text.
 type droppedEntry struct {
-	Seq  uint64 `json:"seq"`
-	Text string `json:"text,omitempty"`
+	Seq   uint64 `json:"seq"`
+	Text  string `json:"text,omitempty"`
+	Later int    `json:"later,omitempty"`
 }
 
-// withTombstones removes from log the entries in dropped, and reports
-// whether it removed any. A dropped entry is a person's message the
-// engine gave back (dropEntry): what goes is its seq line and its
-// message, the nearest user_message_chunk before the seq line whose text
-// is the entry's, with the blocks that are not text right after it (its
-// prompt's other blocks). Not the chunks between the seq line before it
-// and its own: seqs flushed together (a turn's end) share those, and a
-// neighbour's message went too. A message not found is left.
-func (s *session) withTombstones(dropped []droppedEntry) bool {
+// withTombstones removes from log the entries in dropped, at or below w,
+// and reports whether it removed any. A dropped entry is a person's
+// message the engine gave back (dropEntry): what goes is its seq line
+// and its message, with the blocks that are not text right after it (its
+// prompt's other blocks). Its message is found by its text, counted back
+// from W's line: the user chunk of that text after Later others of it
+// (dund counts them in the record). Not the chunks between the seq line
+// before it and its own, nor the nearest of its text before its seq
+// line: a turn's seqs come together at its end, after all its messages.
+// A message not found is left.
+func (s *session) withTombstones(dropped []droppedEntry, w uint64) bool {
 	if len(dropped) == 0 {
 		return false
 	}
-	gone := map[uint64]string{}
-	for _, d := range dropped {
-		gone[d.Seq] = strings.TrimSpace(d.Text)
+	at := map[uint64]int{} // record seq: its line
+	wi := -1
+	for i, m := range s.log {
+		if seq, ok := recordSeqOf(m); ok {
+			at[seq] = i
+			if seq == w {
+				wi = i
+			}
+		}
 	}
 	keep := make([]bool, len(s.log))
 	for i := range keep {
 		keep[i] = true
 	}
 	cut := false
-	for i, m := range s.log {
-		seq, ok := recordSeqOf(m)
-		if !ok {
-			continue
-		}
-		text, ok := gone[seq]
+	// Newest first: an older one's Later does not count a newer dropped
+	// one, whose chunk is gone by then.
+	slices.SortFunc(dropped, func(a, b droppedEntry) int { return cmp.Compare(b.Seq, a.Seq) })
+	for _, d := range dropped {
+		i, ok := at[d.Seq]
 		if !ok {
 			continue
 		}
 		keep[i], cut = false, true
-		for j := i - 1; j >= 0 && text != ""; j-- {
+		text, skip := strings.TrimSpace(d.Text), d.Later
+		for j := max(wi, i); j >= 0 && text != ""; j-- {
 			kind, t, ok := textChunkOf(s.log[j])
 			if !keep[j] || !ok || kind != "user_message_chunk" || strings.TrimSpace(t) != text {
 				continue
 			}
+			if skip > 0 {
+				skip--
+				continue
+			}
 			keep[j] = false
-			for k := j + 1; k < i && s.log[k].updateKind() == "user_message_chunk"; k++ {
+			for k := j + 1; k < len(s.log) && s.log[k].updateKind() == "user_message_chunk"; k++ {
 				if _, _, isText := textChunkOf(s.log[k]); isText {
 					break // the next message
 				}

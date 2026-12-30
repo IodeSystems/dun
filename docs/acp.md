@@ -127,7 +127,7 @@ shows the editor's default icon. No change to `internal/acp` helps.
   `agentCapabilities._meta["dun/loadAfterSeq"]`: a load with
   `_meta["dun/afterSeq"]` N (and `["dun/max"]`) streams only the
   record's entries after record seq N, and its answer says
-  `_meta["dun/afterSeq"]` N, and `["dun/dropped"]` (`[{seq, text}]`, the
+  `_meta["dun/afterSeq"]` N, and `["dun/dropped"]` (`[{seq, text, later}]`, the
   entries at or below N dropped since), when dund could
   (docs/session-events.md "Snapshots and reconnects"); otherwise the
   whole conversation and no `dun/afterSeq`. A committed entry's seq is

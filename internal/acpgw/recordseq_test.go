@@ -205,7 +205,7 @@ func TestRecordSeq_TombstoneLeavesTheNeighbour(t *testing.T) {
 		}
 		s.remember(m)
 	}
-	if !s.withTombstones([]droppedEntry{{Seq: 1, Text: "look at this"}}) {
+	if !s.withTombstones([]droppedEntry{{Seq: 1, Text: "look at this"}}, 2) {
 		t.Fatal("nothing removed")
 	}
 	var got []string
@@ -213,6 +213,38 @@ func TestRecordSeq_TombstoneLeavesTheNeighbour(t *testing.T) {
 		got = append(got, string(m.raw))
 	}
 	if want := []string{user("and this"), seq(2)}; strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("log after the tombstone:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Two messages of one text, their seqs together after both (a turn's
+// end): dropping the first removes the first, not the one nearest its
+// seq line. dund says how many of that text came after it (Later), and
+// the gateway counts them back from W's line.
+func TestRecordSeq_TombstoneOfTwoAlike(t *testing.T) {
+	user := func(text string) string {
+		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"` + text + `","type":"text"},"sessionUpdate":"user_message_chunk"}}}`
+	}
+	reply := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"ok","type":"text"},"sessionUpdate":"agent_message_chunk"}}}`
+	seq := func(n int) string {
+		return fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"dun/recordSeq":%d},"sessionUpdate":"session_info_update"}}}`, n)
+	}
+	s := &session{}
+	for _, l := range []string{user("again"), reply, user("again"), seq(1), seq(2), seq(3)} {
+		m, err := parseMsg([]byte(l))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.remember(m)
+	}
+	if !s.withTombstones([]droppedEntry{{Seq: 1, Text: "again", Later: 1}}, 3) {
+		t.Fatal("nothing removed")
+	}
+	var got []string
+	for _, m := range s.log {
+		got = append(got, string(m.raw))
+	}
+	if want := []string{reply, user("again"), seq(2), seq(3)}; strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("log after the tombstone:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

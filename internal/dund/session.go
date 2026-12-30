@@ -1753,7 +1753,7 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 	if h.recOK {
 		sn.RecordAfter, sn.OpenCalls = recAfter, h.tail.Open
 		for _, d := range h.tail.Dropped {
-			sn.Dropped = append(sn.Dropped, proto.DroppedEntry{Seq: d.Seq, Text: d.Text})
+			sn.Dropped = append(sn.Dropped, proto.DroppedEntry{Seq: d.Seq, Text: d.Text, Later: d.Later})
 		}
 	}
 	snap := proto.NewEvent(sn)
