@@ -27,7 +27,7 @@ import { AskCard } from "./AskCard";
 import { ArtifactWin } from "../artifact/ArtifactWin";
 import { lineDiff, setDiff } from "../artifact/diff";
 import { changedLines, resetSeenForTest } from "./ProposalDoc";
-import { answerBody, asksFrom, docHash, kindOf, filePath, markOf, plansNow, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, usePlans, type PlanStep } from "./plans";
+import { answerBody, asksFrom, docHash, kindOf, filePath, markOf, plansNow, progressText, refreshPlans, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, usePlans, type PlanStep } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -648,6 +648,8 @@ describe("an ask full screen", () => {
     expect(store.get().layout.zoom).toBeNull(); // never zoomed on the desktop (Carl 2026-12-30)
     act(() => root.render(<PlansWin view={(w as any).view} />));
   };
+  // The view's own read (GET /plans, started on open) ended: a list the test sets after it is not overwritten by it.
+  const opened = () => act(async () => void (await refreshPlans("hz")));
 
   it("is one column: the head, the document, the context folded, the bar at the bottom; no chat until Discuss (Carl 2026-12-29)", async () => {
     open(mail(), { held: true });
@@ -694,7 +696,7 @@ describe("an ask full screen", () => {
 
   it("a revision while open shows as revised and waits to be read; Approve then sends the hash of the new text", async () => {
     open(mail(), { held: true });
-    await flush();
+    await opened();
     const approve = () => [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve")!;
     expect(approve().disabled).toBe(false);
     listed = { plans: [plan8], asks: [mail({ docText: "Hi,\nthe beta is open now.", version: 2 })] };
@@ -715,7 +717,7 @@ describe("an ask full screen", () => {
 
   it("a revision read by scrolling it can be approved", async () => {
     open(mail(), { held: true });
-    await flush();
+    await opened();
     listed = { plans: [plan8], asks: [mail({ docText: "Hi,\nthe beta is open now.", version: 2 })] };
     act(() => setPlansForTest("hz", listed!));
     await flush();
