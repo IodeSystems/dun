@@ -406,11 +406,11 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	// The calls agents made for the person (proto.PlanListing.Decisions, F13), newest first.
 	decisions := []decisionRow{}
 	for _, d := range append(gw.Decisions, l.Decisions...) {
-		row := decisionRow{Decision: d}
+		row := decisionRow{Decision: d.Decision}
 		if p := bySession[d.Session]; p != nil {
 			row.planSession, row.SpawnedBy = p.planSession, p.SpawnedBy
 		} else {
-			row.planSession = open(d.Session, "", "")
+			row.planSession = open(d.Session, d.SessionName, d.Workspace) // a session with no plan: named as its host has it
 		}
 		decisions = append(decisions, row)
 	}

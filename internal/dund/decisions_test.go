@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
@@ -19,7 +20,8 @@ func TestDecide_FromAnEngineIsListedToItsPrincipal(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.Close)
-	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ws := t.TempDir()
+	a1, _ := svc.Create(alice, ws, nil, "")
 	b1, _ := svc.Create(bob, t.TempDir(), nil, "")
 	from, _ := svc.Get(alice, a1)
 	other, _ := svc.Get(bob, b1)
@@ -41,6 +43,9 @@ func TestDecide_FromAnEngineIsListedToItsPrincipal(t *testing.T) {
 	}
 	if d := l.Decisions[1]; d.Session != a1 || d.Source != proto.DecisionBrief || d.Evidence[0] != "/p/ask-rewrite.md" {
 		t.Fatalf("the brief's, on the asking session (not the one it named): %+v", d)
+	}
+	if d := l.Decisions[1]; d.Workspace != ws {
+		t.Fatalf("listed with its session's folder (it has no plan to name it by): %+v", d)
 	}
 	if l := svc.PlanList(bob); len(l.Decisions) != 1 || l.Decisions[0].ID != rb.ID {
 		t.Fatalf("bob's: %+v", l.Decisions)
@@ -135,5 +140,83 @@ func TestDecisionReverse_ReachesTheDecidingSession(t *testing.T) {
 	}
 	if _, err := svc.DecisionReverseFrom(alice, 0, proto.DecisionReverse{ID: r.ID, Words: "again"}); err == nil || !strings.Contains(err.Error(), "reversed already") {
 		t.Fatalf("a second reversal: %v", err)
+	}
+}
+
+// Two reversals of one decision at once: one reaches the session, the
+// other is refused before anything is sent, and the agent gets one item.
+// A person's reversal is not a peer's message: a full peer budget to the
+// session does not stop it.
+func TestDecisionReverse_TwoAtOnceOneGoes(t *testing.T) {
+	sp := &fakeSpawner{pidBase: 4000}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	from, _ := svc.Get(alice, a1)
+	r := svc.peerOp(from, nil, proto.PeerRequest{Op: "decide", Decision: &proto.Decision{Question: "Which date format?", Choice: "ISO 8601", Source: proto.DecisionAgent}})
+	if r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	for i := 0; i < peerRateMax; i++ { // dun's messages to a1 at the peer rate
+		if !svc.peerAllow("dun", a1, time.Now()) {
+			t.Fatal("the budget filled early")
+		}
+	}
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	for _, words := range []string{"use US dates", "use UK dates"} {
+		go func() {
+			<-start
+			_, err := svc.DecisionReverseFrom(alice, 0, proto.DecisionReverse{ID: r.ID, Words: words})
+			errs <- err
+		}()
+	}
+	close(start)
+	var refused []error
+	for range 2 {
+		if err := <-errs; err != nil {
+			refused = append(refused, err)
+		}
+	}
+	if len(refused) != 1 || !(strings.Contains(refused[0].Error(), "on its way") || strings.Contains(refused[0].Error(), "reversed already")) {
+		t.Fatalf("one goes, one is refused: %v", refused)
+	}
+	testwait.Until(t, "the reversal at the deciding session", 0, func() bool {
+		return strings.Contains(strings.Join(sp.received(), "\n"), "reverses "+a1+": "+r.ID)
+	})
+	if n := strings.Count(strings.Join(sp.received(), "\n"), "reverses "+a1+": "+r.ID); n != 1 {
+		t.Fatalf("the agent got %d reversals:\n%s", n, strings.Join(sp.received(), "\n"))
+	}
+	if d, _ := svc.asks.Decision(alice, r.ID); d.Reversed == nil {
+		t.Fatalf("not marked: %+v", d)
+	}
+}
+
+// A session records at most peerRateMax decisions a minute.
+func TestDecide_RateLimited(t *testing.T) {
+	sp := &fakeSpawner{pidBase: 4000}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	from, _ := svc.Get(alice, a1)
+	decide := func() proto.PeerReply {
+		return svc.peerOp(from, nil, proto.PeerRequest{Op: "decide", Decision: &proto.Decision{Question: "q", Choice: "c", Source: proto.DecisionAgent}})
+	}
+	for i := 0; i < peerRateMax; i++ {
+		if r := decide(); r.Error != "" {
+			t.Fatalf("decision %d: %s", i+1, r.Error)
+		}
+	}
+	if r := decide(); !strings.Contains(r.Error, "rate limit") {
+		t.Fatalf("past the rate: %+v", r)
+	}
+	if n := len(svc.PlanList(alice).Decisions); n != peerRateMax {
+		t.Fatalf("kept %d", n)
 	}
 }

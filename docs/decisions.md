@@ -15194,3 +15194,20 @@ Answered (docs/asks.md "Decided for you").
   "reversed" tells it nothing to do.
 - **A decided question leaves Answered** once it has its record; a host
   that keeps none leaves it there.
+
+## Decisions in their own file, a reversal claimed before it sends (F13 review, 2026-12-30)
+
+- **decisions.json, not a field of plan-asks.json.** A dund rolled back
+  to before F13 reads plan-asks.json into its own struct and writes it
+  back: a field it does not know is gone. It never opens decisions.json.
+  The file numbers its ids itself, so an index set aside (.bad) gives no
+  id twice.
+- **Claimed, then sent, then marked.** Two reversals at once both read
+  "not reversed" and both reached the session. The record is now
+  claimed under the store's lock first: the second is refused before
+  anything goes. A claim whose message did not go is given back.
+- **500 per principal, reversed first.** A global cap let one tree's
+  loop evict another person's list. A reversed decision has been dealt
+  with: it goes before an open one.
+- **decide at the peer rate.** 6 a minute per session, the peer
+  budget's shape. A reversal is exempt: the person's, once per decision.

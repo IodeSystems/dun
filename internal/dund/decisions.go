@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
@@ -14,15 +15,24 @@ import (
 // decisions.go), lists them (PlanList), and takes the person's reversal
 // (DecisionReverseFrom).
 
+// decideTarget is the peer budget's key for a session's decisions
+// (peerAllow): peerRateMax a minute, as its messages to one peer.
+const decideTarget = "\x00decide"
+
 // decideFor keeps the decision a session's engine made (peer op decide):
 // a brief's start (F22) or the agent's own call (dunctl decide). The
-// session is the asker; the other sources are dund's own.
+// session is the asker; the other sources are dund's own. At most
+// peerRateMax a minute per session (decideTarget): an agent that records
+// calls faster is looping, and would push the person's list past its cap.
 func (s *Service) decideFor(from *session, d *proto.Decision) (proto.Decision, error) {
 	if d == nil {
 		return proto.Decision{}, errors.New("decide: no decision")
 	}
 	if d.Source != proto.DecisionBrief && d.Source != proto.DecisionAgent {
 		return proto.Decision{}, fmt.Errorf("decide: an engine's decision is a brief's or its own (agent), not %q", d.Source)
+	}
+	if !s.peerAllow(from.id, decideTarget, time.Now()) {
+		return proto.Decision{}, fmt.Errorf("decide: rate limit: at most %d decisions a minute from a session: a call a minute is a person's pace, more is a loop", peerRateMax)
 	}
 	in := *d
 	in.ID, in.Session, in.At, in.Ask, in.Reversed = "", from.id, "", "", nil
@@ -49,14 +59,24 @@ func (s *Service) deadlineDecided(id, step, fallback string) {
 	}
 }
 
-// decisionsOf is principal's decisions, newest first.
-func (s *Service) decisionsOf(principal string) []proto.Decision {
-	var out []proto.Decision
+// decisionsOf is principal's decisions, newest first, each with its
+// session's name and folder.
+func (s *Service) decisionsOf(principal string) []proto.ListedDecision {
+	var out []proto.ListedDecision
 	all := s.asks.Decisions()
+	var names map[string]string
 	for i := len(all) - 1; i >= 0; i-- {
-		if all[i].Owner == principal {
-			out = append(out, all[i].Decision)
+		if all[i].Owner != principal {
+			continue
 		}
+		ld := proto.ListedDecision{Decision: all[i].Decision}
+		if ses := s.byID(ld.Session); ses != nil {
+			if names == nil {
+				names = s.sessionNames(principal)
+			}
+			ld.SessionName, ld.Workspace = names[ld.Session], ses.workspace
+		}
+		out = append(out, ld)
 	}
 	return out
 }
@@ -71,7 +91,10 @@ var errReverseInSession = errors.New("a reversal is the person's (the desk, an A
 // and for a decision that is not principal's. Their words reach the
 // deciding session as a work item naming the decision (PeerMsg.Reverses,
 // woken, as a person's message); the record is then marked reversed.
-// Nothing is marked when the message does not go.
+// The record is claimed first (plansvc ClaimReversal): a second reversal,
+// while one is on its way or after, is refused before anything is sent;
+// the claim is given back when the message does not go, and nothing is
+// marked.
 func (s *Service) DecisionReverseFrom(principal string, pid int, p proto.DecisionReverse) (proto.PlanAnswered, error) {
 	if pid > 0 && (inSession(pid) || s.callerSession(pid) != nil) {
 		return proto.PlanAnswered{}, errReverseInSession
@@ -80,19 +103,18 @@ func (s *Service) DecisionReverseFrom(principal string, pid int, p proto.Decisio
 	if words == "" {
 		return proto.PlanAnswered{}, errors.New("a reversal needs your words: what to do instead, or why")
 	}
-	d, err := s.asks.Decision(principal, p.ID)
+	d, err := s.asks.ClaimReversal(principal, p.ID) // a second reversal is refused before anything goes
 	if err != nil {
 		return proto.PlanAnswered{}, err
 	}
-	if d.Reversed != nil {
-		return proto.PlanAnswered{}, fmt.Errorf("decision %s was reversed already, at %s", d.ID, d.Reversed.At)
-	}
 	if _, err := s.Get(principal, d.Session); err != nil {
+		s.asks.ReleaseReversal(d.ID)
 		return proto.PlanAnswered{}, fmt.Errorf("decision %s: its session is gone", d.ID)
 	}
 	ref := &proto.DecisionRef{ID: d.ID, Step: d.Step, Question: d.Question, Choice: d.Choice, Words: words}
 	text := plansvc.ReversalText(*ref)
 	if _, err := s.deliver(principal, message{from: "dun", fromName: "you", to: d.Session, text: text, wake: true, human: true, reverses: ref}); err != nil {
+		s.asks.ReleaseReversal(d.ID)
 		return proto.PlanAnswered{}, fmt.Errorf("decision %s: the reversal did not reach its session: %w", d.ID, err)
 	}
 	if _, err := s.asks.Reverse(principal, d.ID, principal, words); err != nil {

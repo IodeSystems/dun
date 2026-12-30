@@ -447,7 +447,17 @@ type PlanListing struct {
 	// Decisions are the calls agents made for the person (Decision, F13),
 	// the caller's sessions', newest first: apart from Closed, a closed
 	// ask decided for the person is one of them too (DecisionAsk).
-	Decisions []Decision `json:"decisions,omitempty"`
+	Decisions []ListedDecision `json:"decisions,omitempty"`
+}
+
+// ListedDecision is a decision as a listing gives it: with its deciding
+// session's name and folder as the host has them, so a surface names the
+// session that has no plan to name it by. The record kept is the
+// Decision; these two are the listing's.
+type ListedDecision struct {
+	Decision
+	SessionName string `json:"session_name,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
 }
 
 // LowStep is a row of the low-priority list: the plan's session, name and

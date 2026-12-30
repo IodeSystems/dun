@@ -14,7 +14,7 @@
     "390x844",
     "1440x900"
   ],
-  "about": "Your asks' Decided for you (F13, docs/asks.md \"Decided for you\"): the folded line per root session, a row opened to its reasoning (the choice, why, what it went by, how it came to be), Reverse on the right after the person's words, and the record shown reversed.",
+  "about": "Your asks' Decided for you (F13, docs/asks.md \"Decided for you\"): the folded line per root session, a row opened to its reasoning (the choice, why, what it went by, how it came to be), Reverse on the right after the person's words, the record shown reversed, and Open to the chat that decided.",
   "steps": [
     {
       "id": "list",
@@ -120,6 +120,23 @@
         {
           "wait_for": "You reversed it",
           "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "open",
+      "promise": "Open the chat takes me to the session that decided: its chat, what I asked it first.",
+      "actions": [
+        {
+          "click": {
+            "name": "Open the chat",
+            "role": "button",
+            "exact": true
+          },
+          "say": "opened the chat that decided"
+        },
+        {
+          "wait_for": "Write a launch checklist for the site"
         }
       ]
     }

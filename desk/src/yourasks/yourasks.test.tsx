@@ -243,7 +243,7 @@ describe("the list", () => {
     expect(api.querySelector('[aria-label="Its reasoning"]')!.textContent).toContain('You reversed it Fri 18 Dec, 13:30: "use US dates"');
     act(() => rows[0].click()); // one open at a time
     const why = api.querySelector('[aria-label="Its reasoning"]')!;
-    expect([...why.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Chose: C pad3", "Why: W pad3", "Went by: internal/export/csv.go", "parser: its own call"]);
+    expect([...why.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Chose: C pad3", "Why: W pad3", "Went by: internal/export/csv.go", "parser: its own call", "Open the chat"]);
     const reverse = [...why.querySelectorAll("button")].find((b) => b.textContent === "Reverse")!;
     expect(reverse.disabled).toBe(true); // your words first
     let sent: any;
@@ -271,6 +271,30 @@ describe("the list", () => {
     expect(now.textContent).toContain('You reversed it Fri 18 Dec, 16:00: "use US dates"');
     expect(now.querySelector("input")).toBeNull();
     expect(rows[0].querySelector(".yaRes")!.textContent).toBe("reversed");
+  });
+  it("a decision that was a question opens the question; another opens the chat that decided", () => {
+    setPlansForTest("hz", {
+      plans: [{ session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/api", goal: "Write the parser", closed: 0, total: 1, spawnedBy: "", steps: [] }],
+      asks: [],
+      decisions: [
+        { id: "pad2", session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/api", question: "cards or a list?", choice: "cards", at: "2026-12-18T14:00:00Z", source: "ask", ask: "pa18" },
+        { id: "pad1", session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/api", question: "Which date format?", choice: "ISO", at: "2026-12-18T13:00:00Z", source: "agent" },
+      ],
+    });
+    act(() => root.render(<PlansWin view={{ yours: "open" }} />));
+    const api = host.querySelector('[aria-label="api · Write the parser"]')!;
+    act(() => api.querySelector<HTMLButtonElement>(".yaFold")!.click());
+    const rows = [...api.querySelectorAll<HTMLButtonElement>('[aria-label="Decided for you"] .yaRow')];
+    act(() => rows[0].click());
+    act(() => button("Open the question")!.click());
+    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ host: "hz", ask: "pa18" });
+    act(() => root.render(<PlansWin view={{ yours: "open" }} />));
+    const again = host.querySelector('[aria-label="api · Write the parser"]')!;
+    if (!again.querySelector('[aria-label="Decided for you"]')) act(() => again.querySelector<HTMLButtonElement>(".yaFold")!.click());
+    act(() => again.querySelectorAll<HTMLButtonElement>('[aria-label="Decided for you"] .yaRow')[1].click());
+    expect(button("Open the question")).toBeUndefined();
+    act(() => button("Open the chat")!.click());
+    expect(Object.keys(store.get().sessions)).toContain("hz/dun/d1");
   });
   it("a group's Archive answered names its root session, though its first item was heard in a child", async () => {
     setYoursForTest("hz", [answered("ya5", { session: "d1.2", chain: ["d1"], created: "2026-12-18T15:01:00Z", open: { agent: "dun", sessionId: "d1.2", cwd: "/w/api" } }), answered("ya1")]);

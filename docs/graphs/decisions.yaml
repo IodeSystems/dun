@@ -75,7 +75,7 @@ nodes:
     status: added
     group: "The ask store"
     title: "Decisions: one record kind beside closed asks"
-    summary: "plan-asks.json decisions: id, session, step, question, choice, why, evidence, at, source, ask; reversed (by, at, words). Dropped with its session; at most decisionsMax."
+    summary: "decisions.json beside plan-asks.json (an older dund rewrites the index, never this file): id, session, step, question, choice, why, evidence, at, source, ask; reversed (by, at, words). Dropped with its session; at most 500 per principal, reversed first. A reversal claims the record before it sends."
     source:
       - {file: internal/plansvc/decisions.go, symbol: Decide}
       - {file: proto/decisions.go, symbol: Decision}

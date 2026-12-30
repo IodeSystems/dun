@@ -1,8 +1,10 @@
 package plansvc
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,14 +15,22 @@ import (
 
 // Decisions made for the person (proto.Decision, F13; docs/asks.md
 // "Decided for you"). The calls agents made that the person could have
-// made, kept in the ask store beside the closed asks, in the same file
-// and for the same life: dropped with their session (DropSession), at
-// most decisionsMax, the oldest first. Not the person's answers to
+// made. They live in their own state file (DecisionsState), not in the
+// asks' index: a dund rolled back to before F13 rewrites plan-asks.json
+// without them, and never opens decisions.json. Dropped with their
+// session (DropSession); at most decisionsPerOwner per principal, the
+// reversed ones first, then the oldest. Not the person's answers to
 // proposals (Asks.decided, ProposalDecision): those are the person's
 // own; these were made for them.
 
-// decisionsMax is how many decisions a host keeps; the oldest go first.
-const decisionsMax = 2000
+// DecisionsState is the decisions' file's name in State.
+const DecisionsState = "decisions.json"
+
+// decisionsPerOwner is how many decisions a principal keeps. A person
+// reads them as a list in Your asks; past a few hundred, the old ones say
+// nothing the session's chat does not. Past it, the reversed ones go
+// first (dealt with), then the oldest.
+const decisionsPerOwner = 500
 
 // DecisionRec is a decision as the store keeps it: whose (Owner, the
 // principal of its session) and the record.
@@ -29,12 +39,75 @@ type DecisionRec struct {
 	proto.Decision
 }
 
+type decisionFile struct {
+	// Next numbers the decisions apart from the asks: the asks' index
+	// may be rewritten or set aside (.bad) while this file stays.
+	Next      int           `json:"next"`
+	Decisions []DecisionRec `json:"decisions"`
+}
+
 // ErrNoDecision: no decision has that id for the caller.
 var ErrNoDecision = errors.New("no such decision")
 
+// openDecisions reads the decisions kept in st (OpenAsks). A file that
+// does not read is kept aside (.bad), as the asks' index is.
+func (a *Asks) openDecisions() {
+	b, err := a.st.ReadState(DecisionsState)
+	if err != nil || len(b) == 0 {
+		return
+	}
+	var f decisionFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		log.Printf("tasks: decisions: %s: %v (kept as %s.bad)", DecisionsState, err, DecisionsState)
+		_ = a.st.WriteState(DecisionsState+".bad", b)
+		_ = a.st.WriteState(DecisionsState, nil)
+		return
+	}
+	a.decisionsNext, a.decisions = f.Next, f.Decisions
+}
+
+// saveDecisionsLocked writes the decisions, when they changed since the
+// last write (saveLocked calls it).
+func (a *Asks) saveDecisionsLocked() {
+	if !a.decisionsDirty {
+		return
+	}
+	b, err := json.MarshalIndent(decisionFile{Next: a.decisionsNext, Decisions: a.decisions}, "", "  ")
+	if err == nil {
+		err = a.st.WriteState(DecisionsState, b)
+	}
+	if err != nil {
+		log.Printf("tasks: decisions: %v", err)
+		return
+	}
+	a.decisionsDirty = false
+}
+
+// capDecisionsLocked keeps owner's decisions to decisionsPerOwner: the
+// reversed ones go first, oldest first, then the oldest of the rest.
+func (a *Asks) capDecisionsLocked(owner string) {
+	n := 0
+	for _, d := range a.decisions {
+		if d.Owner == owner {
+			n++
+		}
+	}
+	for _, reversed := range []bool{true, false} {
+		for i := 0; i < len(a.decisions) && n > decisionsPerOwner; {
+			if d := a.decisions[i]; d.Owner == owner && (!reversed || d.Reversed != nil) && !a.reversing[d.ID] {
+				a.decisions = slices.Delete(a.decisions, i, i+1)
+				n--
+				continue
+			}
+			i++
+		}
+	}
+}
+
 // Decide keeps d for owner, with its id and time, and returns it. A
 // decision with no question or no choice is refused: it is what the
-// person reads. A second of source ask on the same ask replaces the first.
+// person reads. A second of source ask on the same ask replaces the first,
+// keeping its id, time and reversal.
 func (a *Asks) Decide(owner string, d proto.Decision) (proto.Decision, error) {
 	d.Question, d.Choice = strings.TrimSpace(d.Question), strings.TrimSpace(d.Choice)
 	if d.Question == "" || d.Choice == "" {
@@ -51,7 +124,7 @@ func (a *Asks) Decide(owner string, d proto.Decision) (proto.Decision, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	d = a.decideLocked(owner, d)
-	a.saveLocked()
+	a.saveDecisionsLocked()
 	return d, nil
 }
 
@@ -60,20 +133,23 @@ func (a *Asks) decideLocked(owner string, d proto.Decision) proto.Decision {
 	if d.At == "" {
 		d.At = time.Now().UTC().Format(time.RFC3339)
 	}
+	a.decisionsDirty = true
 	if d.Source == proto.DecisionAsk && d.Ask != "" {
 		if i := slices.IndexFunc(a.decisions, func(x DecisionRec) bool { return x.Source == proto.DecisionAsk && x.Ask == d.Ask }); i >= 0 {
-			d.ID = a.decisions[i].ID
+			was := a.decisions[i]
+			d.ID, d.At, d.Reversed = was.ID, was.At, was.Reversed // the same call, recorded again: when it was made and its reversal stay
 			a.decisions[i] = DecisionRec{Owner: owner, Decision: d}
 			return d
 		}
 	}
-	a.next++
+	a.decisionsNext++
 	prefix := a.Prefix
 	if prefix == "" {
 		prefix = "pa"
 	}
-	d.ID = prefix + "d" + strconv.Itoa(a.next)
+	d.ID = prefix + "d" + strconv.Itoa(a.decisionsNext)
 	a.decisions = append(a.decisions, DecisionRec{Owner: owner, Decision: d})
+	a.capDecisionsLocked(owner)
 	return d
 }
 
@@ -97,9 +173,44 @@ func (a *Asks) Decision(owner, id string) (DecisionRec, error) {
 	return DecisionRec{}, fmt.Errorf("%w: %s", ErrNoDecision, id)
 }
 
+// ClaimReversal starts the person's reversal of owner's decision id: it
+// is marked under way, so a second reversal is refused before anything is
+// sent. The caller sends the words to the deciding session, then confirms
+// (Reverse), or gives the claim back when they did not go
+// (ReleaseReversal).
+func (a *Asks) ClaimReversal(owner, id string) (DecisionRec, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, d := range a.decisions {
+		if d.ID != id || d.Owner != owner {
+			continue
+		}
+		if d.Reversed != nil {
+			return DecisionRec{}, fmt.Errorf("decision %s was reversed already, at %s", id, d.Reversed.At)
+		}
+		if a.reversing[id] {
+			return DecisionRec{}, fmt.Errorf("decision %s: a reversal of it is on its way to its session", id)
+		}
+		if a.reversing == nil {
+			a.reversing = map[string]bool{}
+		}
+		a.reversing[id] = true
+		return d, nil
+	}
+	return DecisionRec{}, fmt.Errorf("%w: %s", ErrNoDecision, id)
+}
+
+// ReleaseReversal gives back the claim on decision id: its reversal did
+// not reach the session, and may be asked again.
+func (a *Asks) ReleaseReversal(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.reversing, id)
+}
+
 // Reverse marks owner's decision id reversed by by, with the person's
-// words. A decision reversed once is refused a second time: its session
-// has the first.
+// words, and ends its claim (ClaimReversal). A decision reversed once is
+// refused a second time: its session has the first.
 func (a *Asks) Reverse(owner, id, by, words string) (proto.Decision, error) {
 	words = strings.TrimSpace(words)
 	if words == "" {
@@ -112,11 +223,13 @@ func (a *Asks) Reverse(owner, id, by, words string) (proto.Decision, error) {
 		if d.ID != id || d.Owner != owner {
 			continue
 		}
+		delete(a.reversing, id)
 		if d.Reversed != nil {
 			return proto.Decision{}, fmt.Errorf("decision %s was reversed already, at %s", id, d.Reversed.At)
 		}
 		d.Reversed = &proto.DecisionReversal{By: by, At: time.Now().UTC().Format(time.RFC3339), Words: words}
-		a.saveLocked()
+		a.decisionsDirty = true
+		a.saveDecisionsLocked()
 		return d.Decision, nil
 	}
 	return proto.Decision{}, fmt.Errorf("%w: %s", ErrNoDecision, id)

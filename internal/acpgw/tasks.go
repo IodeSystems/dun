@@ -1357,23 +1357,23 @@ func (h *taskHub) hasDecision(id string) bool {
 	return err == nil
 }
 
-// reverse is the person's reversal of the gateway's decision p.ID: their
-// words go to its session (deliver), then the record is marked reversed;
-// nothing is marked when they do not go.
+// reverse is the person's reversal of the gateway's decision p.ID: the
+// record is claimed (a second reversal refused before anything goes),
+// their words go to its session (deliver), then the record is marked
+// reversed; when they do not go, the claim is given back and nothing is
+// marked.
 func (h *taskHub) reverse(ctx context.Context, p proto.DecisionReverse) (proto.PlanAnswered, error) {
-	d, err := h.asks.Decision("", p.ID)
-	if err != nil {
-		return proto.PlanAnswered{}, err
-	}
 	words := strings.TrimSpace(p.Words)
 	if words == "" {
 		return proto.PlanAnswered{}, errors.New("a reversal needs your words: what to do instead, or why")
 	}
-	if d.Reversed != nil {
-		return proto.PlanAnswered{}, fmt.Errorf("decision %s was reversed already, at %s", d.ID, d.Reversed.At)
+	d, err := h.asks.ClaimReversal("", p.ID) // a second reversal is refused before anything goes
+	if err != nil {
+		return proto.PlanAnswered{}, err
 	}
 	text := plansvc.ReversalText(proto.DecisionRef{ID: d.ID, Step: d.Step, Question: d.Question, Choice: d.Choice, Words: words})
 	if err := h.deliver(ctx, d.Session, []string{text}); err != nil {
+		h.asks.ReleaseReversal(d.ID)
 		return proto.PlanAnswered{}, fmt.Errorf("decision %s: the reversal did not reach its session: %w", d.ID, err)
 	}
 	if _, err := h.asks.Reverse("", d.ID, "", words); err != nil {
@@ -1446,7 +1446,7 @@ func (h *taskHub) listing() proto.PlanListing {
 	}
 	for _, d := range h.asks.Decisions() {
 		if h.view(d.Session).Known {
-			l.Decisions = append(l.Decisions, d.Decision)
+			l.Decisions = append(l.Decisions, proto.ListedDecision{Decision: d.Decision}) // its session's name and folder: tasks.opener
 		}
 	}
 	return l

@@ -14,7 +14,8 @@ package main
 //	               {path: text}}], "projects": [dir…], "sessions": [id…]}
 //	home/…         the session state, at its own paths under the home:
 //	               .dun/sessions/<slug>/<id>.*, .dun/acp/<agent>-<id>/,
-//	               .dun/dund/sessions.json and plan-asks.json, .dun/projects.json,
+//	               .dun/dund/sessions.json, plan-asks.json and decisions.json,
+//	               .dun/projects.json,
 //	               .config/dun-acp/logs/<agent>/<id>*.jsonl, the gateway's
 //	               projects.json, dund-origins.json, …; every text with the
 //	               home's path as @HOME@

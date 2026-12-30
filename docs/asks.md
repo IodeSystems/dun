@@ -1099,18 +1099,23 @@ mitigation/change"; "each node gets its own agent".
 The calls agents made that the person could have made. Graph:
 docs/graphs/decisions.yaml. Note: docs/notes/decisions.md.
 
-- **One record kind, beside closed asks.** plan-asks.json `decisions`
-  (plansvc decisions.go, proto.Decision): `id` (dund's `pad<n>`, the
-  gateway's `pagd<n>`), `session` and `step` (who decided), `question`
-  and `choice` (what), `why` (the agent's account), `evidence` (paths,
-  links, ids), `at`, `source`, `ask` (the closed ask's id, for source
-  `ask`), `reversed` (`by`, `at`, `words`). Dropped with its session
-  (DropSession); at most `decisionsMax` (2000), the oldest first. Not
+- **One record kind, beside closed asks.** decisions.json, beside
+  plan-asks.json in the same state dir (plansvc decisions.go,
+  proto.Decision): `id` (dund's `pad<n>`, the gateway's `pagd<n>`,
+  numbered by the file's own `next`), `session` and `step` (who
+  decided), `question` and `choice` (what), `why` (the agent's account),
+  `evidence` (paths, links, ids), `at`, `source`, `ask` (the closed
+  ask's id, for source `ask`), `reversed` (`by`, `at`, `words`). Its own
+  file: a dund rolled back to before F13 rewrites plan-asks.json without
+  a field it does not know, and never opens decisions.json. Dropped with
+  its session (DropSession); at most `decisionsPerOwner` (500) per
+  principal: past it the reversed ones go first, then the oldest. Not
   the person's answers to proposals (`decided`): those are theirs.
 - **Its sources.**
   - `ask`: a question its asker closed done with no answer (DecidedFor).
     The closed ask stays, `decided`; the record names it. The step's
-    account is the choice. One record per ask, however often it prunes.
+    account is the choice. One record per ask, however often it prunes:
+    recorded again, it keeps its `at` and its reversal.
   - `brief`: work started on a completed brief (F22, harness
     completeask.go): what the rewrite filled in, why it started without
     a question, the rewrite's file as evidence. The chat line stays.
@@ -1121,11 +1126,16 @@ docs/graphs/decisions.yaml. Note: docs/notes/decisions.md.
     [--evidence …] [--step N]`, the agent's own call. Without dund it
     is refused: nothing would list it.
   - An engine records only `brief` and `agent` (peer op `decide`, on its
-    own session); `ask` and `deadline` are dund's.
+    own session), at most 6 a minute per session (the peer budget's
+    shape and rate, `peerRateMax`: a call a minute is a person's pace,
+    more is a loop filling the person's list); `ask` and `deadline` are
+    dund's.
 - **Listed apart.** dund's PlanList gives the principal's as
   `decisions`, newest first, whatever plan their session has. GET /plans
   gives the gateway's and dund's as `decisions`, each with its session
-  as the desk opens it and `spawnedBy`.
+  as the desk opens it and `spawnedBy`. dund's listing names each
+  deciding session (proto.ListedDecision: `session_name`, `workspace`),
+  so one with no plan is named too.
 - **Reverse: one step, the person's.** The mutation `reverseDecision`
   `{id, words}` (proto.DecisionReverse; dund's DecisionReverseFrom, the
   gateway's taskHub.reverse). The words are required. The person's words
@@ -1134,26 +1144,36 @@ docs/graphs/decisions.yaml. Note: docs/notes/decisions.md.
   and their words) with the same in `text` for an older engine
   (plansvc.ReversalText). The engine hands the agent that text
   (harness DecisionReversed): undo or redo what the call led to, and say
-  what changed. Then the record is marked `reversed` (`by`: the
-  principal, `at`, `words`). Nothing is marked when the message does not
-  go.
+  what changed. The record is claimed before the words go
+  (ClaimReversal, under the store's lock): a second reversal, while one
+  is on its way or after it holds, is refused before anything is sent,
+  so the agent gets one item. Once sent, the record is marked
+  `reversed` (`by`: the principal, `at`, `words`). When the message does
+  not go, the claim is given back and nothing is marked. A reversal does
+  not count against the peer rate (`peerRateMax`): it is the person's
+  message, once per decision, not a peer's.
 - **In the desk.** Your asks has a folded "Decided for you N" line per
   root session, above Answered: the decisions of that session's tree,
   newest first, one row each (the question; step and when; the choice on
   the right, or "reversed"). A row opens to its reasoning under it, on a
   quiet background, one open at a time: "Chose:", "Why:", "Went by:",
   and who decided with how it came to be ("parser: its own call"; "the
-  agent" when the listing names no session). Then
-  a box, "What to do instead", and Reverse on the right, enabled once
-  there are words. A reversed one says "You reversed it <when>: "<their
+  agent" when the listing names no session). Then Open: "Open the
+  question" for source `ask` (the ask in full), else "Open the chat"
+  (the deciding session). Then a box, "What to do instead", and Reverse
+  on the right, enabled once there are words. A reversed one says "You reversed it <when>: "<their
   words>"" instead. A decided question with its record is listed here,
   not in Answered; one from a host that keeps no records stays in
   Answered. Walk: ux/walks/desk-decided.json.
 - **Refused**, nothing sent or marked: from a process inside a session
   (its environment, an ancestor's, or its engine's process tree: as an
   approval, insession.go); for a decision of another principal's tree
-  ("no such decision"); a second time ("reversed already"); with no
-  words.
+  ("no such decision"); a second time ("reversed already", or "on its
+  way" while the first is); with no words. The in-session check is
+  dund's, on the caller's process. The gateway's person ops
+  (`reverseDecision` among them) rely on the desk token instead: a
+  request that carries it is the person's, and a process in a session
+  is never given it.
 
 ## A review is a proposal (Carl 2026-12-19)
 

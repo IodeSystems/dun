@@ -19,6 +19,7 @@ import { folderName } from "../hosts";
 import * as store from "../store";
 import { answeredByRoot, decisionsByRoot, reverseDecision, usePlans, type Decision, type PlanAsk } from "../plans/plans";
 import { whenText } from "../plans/AskFullView";
+import { openAsker } from "../plans/AskCard";
 import { loggedNow } from "../recent";
 import { queueOf } from "../plans/waitqueue";
 import { actOn, bySession, clock, dotOf, endOf, headCount, inChat, inView, journalDays, keyOf, listed, marks, matches, metaOf, sessionLabel, useYours, type YourAsk, type YView } from "./yourasks";
@@ -231,7 +232,7 @@ function DecidedFold({ ds }: { ds: Decision[] }) {
   );
 }
 
-/** A decision opened: who decided, what, why, what it went by, how it came to be; Reverse on the right, the person's words for the deciding session. A reversed one says what they said. */
+/** A decision opened: who decided, what, why, what it went by, how it came to be; Open (the question it was, for source ask; else the deciding chat); Reverse on the right, the person's words for the deciding session. A reversed one says what they said. */
 function DecisionReasoning({ d }: { d: Decision }) {
   const [words, setWords] = useState("");
   const [busy, setBusy] = useState(false);
@@ -251,6 +252,17 @@ function DecisionReasoning({ d }: { d: Decision }) {
       {d.why && <p className="yaRel">{"Why: " + d.why}</p>}
       {d.evidence.length > 0 && <p className="yaRel">{"Went by: " + d.evidence.join(", ")}</p>}
       <p className="yaRel">{[d.name || folderName(d.cwd) || "the agent", sourceWords[d.source]].join(": ")}</p>
+      <p className="yaRel">
+        {d.source === "ask" && d.ask ? (
+          <button type="button" className="yaLink" onClick={() => store.openAskFull(d.host, d.ask)}>
+            Open the question
+          </button>
+        ) : (
+          <button type="button" className="yaLink" onClick={() => openAsker(d.host, d)}>
+            Open the chat
+          </button>
+        )}
+      </p>
       {d.reversed ? (
         <p className="yaRel">{`You reversed it ${whenText(d.reversed.at)}: "${d.reversed.words}"`}</p>
       ) : sent ? (

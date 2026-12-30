@@ -317,7 +317,7 @@ func (s *Service) deliver(principal string, m message) (PeerDelivery, error) {
 		return PeerDelivery{}, err
 	}
 	name := nameOr(s.sessionNames(principal)[id], id)
-	if !s.peerAllow(m.from, id, time.Now()) {
+	if m.reverses == nil && !s.peerAllow(m.from, id, time.Now()) { // a person's reversal is theirs, not a peer's: once per decision (ClaimReversal)
 		return PeerDelivery{}, fmt.Errorf("rate limit: at most %d messages a minute to %s: wait for its reply", peerRateMax, name)
 	}
 	if s.stopReason() != "" {
