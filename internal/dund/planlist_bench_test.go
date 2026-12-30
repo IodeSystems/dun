@@ -146,3 +146,30 @@ func BenchmarkPlanListingCodec(b *testing.B) {
 	}
 	b.ReportMetric(float64(len(bs)), "bytes/listing")
 }
+
+// BenchmarkFirstLoad times dund's other answers on the desk's first load,
+// on benchHost's host: the session list (the side bar), the model's
+// snapshot, and Your asks.
+func BenchmarkFirstLoad(b *testing.B) {
+	svc, _ := benchHost(b, 100, false)
+	for _, c := range []struct {
+		name string
+		f    func()
+	}{
+		{"List", func() { svc.List(alice) }},
+		{"ModelSnapshot", func() { svc.ModelGet(alice, proto.ModelGet{}) }},
+		{"YourAsks", func() {
+			if _, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursList}); err != nil {
+				b.Fatal(err)
+			}
+		}},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			c.f() // the first answer may build what the next ones reuse: timed apart
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				c.f()
+			}
+		})
+	}
+}
