@@ -16,7 +16,12 @@ const nodeModules = fileURLToPath(new URL("./node_modules/", import.meta.url));
 export default defineConfig({
   plugins: [react()],
   cacheDir: nodeModules + ".vite",
-  test: { fsModuleCachePath: nodeModules + ".vitest-cache" },
+  // A test's deadline is a stuck test's, not a slow box's (AGENTS.md
+  // "Tests wait on events"): vitest's own, 5 s a test and 10 s a hook, is
+  // wall-clock, and on a loaded box a whole-desk render (baseproof, plans,
+  // yourasks) or gen.test's codegen alone takes longer, so they failed only
+  // in a full run under load. A wait inside a test ends within this.
+  test: { fsModuleCachePath: nodeModules + ".vitest-cache", testTimeout: 120_000, hookTimeout: 120_000 },
   // React's profiling build in the release: its Profiler counts commits
   // (the debug panel, src/debug/prof.tsx); the production build's does
   // nothing. A little slower than production, a lot less than development.
