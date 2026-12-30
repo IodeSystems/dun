@@ -524,6 +524,21 @@ describe("the index opens the card", () => {
     expect(Object.values(store.get().wins).filter((w) => w.kind === "artifact")).toHaveLength(1);
   });
 
+  it("the phone: the Full Ask View takes the screen; back in the chat its card is marked", () => {
+    hold(sess("d0"));
+    store.set({ phone: true });
+    setPlansForTest("hz", { asks: [row("k1", "d0")] });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />)); // the chat is the screen
+    act(() => {
+      openCard("hz\nk1");
+      root.render(<div />); // the Full Ask View is the screen now: the chat is not drawn
+    });
+    expect(fullAsks(store.get())).toEqual(["hz\nk1"]);
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />)); // Back: the chat is drawn again
+    expect(host.querySelector('.askLine[data-ask="hz\nk1"]')!.classList.contains("askLineMark")).toBe(true);
+    store.set({ phone: false });
+  });
+
   it("an item no listing has: the queue at it, the one place that knows it", () => {
     act(() => openCard("hz\nnope"));
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\nnope" } });

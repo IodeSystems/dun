@@ -2337,6 +2337,11 @@ export function subAgentsOf(host: string, session: string): SubTitle[] {
   return (loggedNow()[host] ?? []).filter((l) => l.spawnedBy === session).map((l) => ({ id: l.sessionId, title: l.title }));
 }
 
+/** Where a window opened from the desk goes: beside ("new"); on the phone, a tab, the screen. */
+export function besideHow(): wm.How {
+  return state.phone ? "tab" : "new";
+}
+
 /**
  * Opens the chat of whoever works a step (Carl 2026-12-17: a tracked step's
  * click lands in the chat of whoever works it): id is an address
@@ -2349,7 +2354,7 @@ export function subAgentsOf(host: string, session: string): SubTitle[] {
  * a tab on the phone. False, with a toast saying why, when the desk knows
  * neither.
  */
-export function openAgent(host: string, id: string, how: wm.How = state.phone ? "tab" : "new"): boolean {
+export function openAgent(host: string, id: string, how: wm.How = besideHow()): boolean {
   const a = readAddress(id);
   if (!a || a.kind) {
     toast("That session is not on this desk's hosts.");

@@ -135,7 +135,7 @@ export function useChatAsks(skey: string, len: number, spawnAt?: ReadonlyMap<str
 
 /** Opens Waiting on you filtered to session skey, at item key ("" the first). */
 export function openWaiting(skey: string, key = "") {
-  store.openQueue(key, store.get().phone ? "tab" : "new", skey);
+  store.openQueue(key, store.besideHow(), skey);
 }
 
 /**
@@ -218,7 +218,7 @@ export function AskWaitLine({ skey }: { skey: string }) {
 
 /** Opens a node's chat as the model says to open it (its agent, session id and folder), else by its id. */
 function openNode(n: AskNode) {
-  if (n.open.agent && n.open.sessionId) store.resumeSession(n.host, n.open.agent, n.open.sessionId, n.open.cwd || n.cwd, store.get().phone ? "tab" : "new");
+  if (n.open.agent && n.open.sessionId) store.resumeSession(n.host, n.open.agent, n.open.sessionId, n.open.cwd || n.cwd, store.besideHow());
   else store.openAgent(n.host, n.id);
 }
 
@@ -357,7 +357,10 @@ export function openCard(key: string, how: wm.How = "new", known?: PlanAsk) {
   const full = !!a && !a.live;
   if (full) store.openAskFull(a.host, a.id, a);
   wanted.set(chat, { key, open: !full });
-  takeWantedCard(chat);
+  // The phone: the Full Ask View is the screen, and the chat's log, drawn
+  // until React draws it, goes; a mark made in it now is lost. Its next
+  // draw (Back) takes the card instead.
+  if (!(full && store.get().phone)) takeWantedCard(chat);
 }
 
 /**
@@ -459,7 +462,7 @@ export function YourAsksLink({ skey }: { skey: string }) {
   const n = useYourAsksCount(skey);
   if (n === 0) return null;
   return (
-    <button type="button" className="waitLink" onClick={() => store.openYourAsks("open", store.get().phone ? "tab" : "new", skey)} title="Open Your asks: what you asked in this chat and its sub-agents">
+    <button type="button" className="waitLink" onClick={() => store.openYourAsks("open", store.besideHow(), skey)} title="Open Your asks: what you asked in this chat and its sub-agents">
       Your asks {n}
     </button>
   );

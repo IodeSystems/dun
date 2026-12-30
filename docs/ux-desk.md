@@ -153,7 +153,7 @@ there; the answer picked and sent; the card one quiet line, "· you chose
 the stub's second ask (tools/ux/deskstub.go deskAsk2Command); Needs you's
 Answer on the session's row, which opens its Full Ask View and marks its
 card in the chat (e). On the phone the Full Ask View takes the screen;
-back in the chat the card is not marked.
+back in the chat its card is marked.
 
 desk-ask-full changed with b (above). Since e, desk-asks' "the
 question waiting in Waiting on you" row opens the question's card in its

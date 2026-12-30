@@ -975,6 +975,8 @@ line said neither who answered nor that the turn ended.
   the item's chat (the asking chat; a sub-agent's ask, its own), its Full
   Ask View beside it, and mark its card once the log draws it
   (`takeWantedCard`); the live question's card opens its form in place.
+  On the phone the Full Ask View is the screen: the chat's next draw,
+  after Back, marks the card.
   A step item opens its line there: its ask, else its place in its plan
   (stepask.ts `openStepAsk`). An item no listing has: the queue at it.
   The index passes the ask it read (the host's model's) so one /plans
