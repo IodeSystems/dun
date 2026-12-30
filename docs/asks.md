@@ -928,15 +928,23 @@ line said neither who answered nor that the turn ended.
   the live question's form in place, any other's Full Ask View; with
   the card not drawn, the Full Ask View (`openLineItem`). Nothing in a
   chat opens the queue (Carl 2026-12-30): the queue opens from the
-  switcher and the index.
+  switcher and the index. A `dunctl ask` or `dunctl propose` line whose ask the
+  listing does not have yet reads "· Reading…", no act; its act comes
+  with the ask.
 - **A sub-agent's ask** (increment d). Its conversation is the sub-agent's
   chat, and that is what its Full Ask View shows. The parent's chat has
   the light card at the place the sub-agent was started, with the
   sub-agent's status in the side bar's words for a sub-agent's row
   (nav/rowstate.ts `stateWords`): working, waiting on you, waiting on
   <session>, done, dropped, stopped, idle. Expanding it opens the Full Ask
-  View on the sub-agent's chat. The ask is never copied up. Before (d):
-  the parent's line is "Sub-agent 2 proposed: … · open", the queue at it.
+  View on the sub-agent's chat. The ask is never copied up. Built
+  (plans/subcards.ts `subCards`, ChatAsks.tsx `SubLine`): one card per
+  chat the parent started in the host's model, "Sub-agent 2: Write the
+  tests · waiting on you", Open at the right, its own chat; its state is
+  the side bar's (nav/asktree.ts `chatState`, nav/tree.ts `agentWord`);
+  a card waiting on you is a stop of the title bar's jump. Its anchor is
+  where the parent's chat first saw it, as an ask line's. A host with no
+  model: "Sub-agent 2 proposed: …" as before, opening it in full.
 - **Waiting on you stays the cross-session index, and is fast**
   (increment e; nav/SideNav.tsx `QueueRow`, the chat's details' Needs you,
   the switcher). It reads the same live data as the cards (the hosts'

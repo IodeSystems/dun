@@ -306,15 +306,19 @@ describe("a dunctl ask in the chat", () => {
     expect(askOfCall(t("dunctl ask --help"))).toBeUndefined();
   });
 
-  it("draws the call as its question's line at once, open leading to the queue; then answered, with what was chosen", () => {
+  it("draws the call as its question's line at once, Reading… until its ask is listed, then Answer opening it; then answered, with what was chosen", () => {
     let s = applyNotes(sess("d0"), [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Get greet ready" } }), ...call("completed"), said("I have asked you.", "m.1"), said("\n\nWaiting on you:\n- Which greeting…: waiting on the person's answer", "m.1.end", { "dun/turnNote": true })], 0);
     hold(s);
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print?Answer"]); // before the plan is read
+    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print? · Reading…"]); // before the plan is read: no act, never the queue
+    expect(host.querySelector(".askLine button")).toBeNull();
     expect(host.querySelector(".tool, .trunBlock")).toBeNull(); // no RUN bash: dunctl ask …
     expect(host.textContent).not.toContain("waiting on the person's answer"); // the turn's end note is the desk's own lines
+    act(() => setPlansForTest("hz", { asks: [row("a1", "d0", { question: "Which greeting should Friday's release print?" })] }));
+    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print?Answer"]);
     act(() => btn(".askLine button", "Answer").click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { of: "hz/dun/d0" } });
+    expect(fullAsks(store.get())).toEqual(["hz\na1"]);
+    act(() => setPlansForTest("hz", { asks: [] }));
     s = applyNotes(s, [notice, said("You chose to keep it. greet is ready.", "m.2"), said("Noted: nothing else is waiting.", "m.3")], 0);
     act(() => hold(s));
     expect(lines()).toEqual(['Asked you: Which greeting should Friday\'s release print? · you chose "Keep it as it is"']);
@@ -347,11 +351,11 @@ describe("a dunctl ask in the chat", () => {
     let s = applyNotes(sess("d0"), [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Write the release note" } }), ...prop("p1", "greet 1.1"), said("I put it to you.", "m.1")], 0);
     hold(s);
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    expect(lines()).toEqual([`Proposed: ${use}Review`]);
+    expect(lines()).toEqual([`Proposed: ${use} · Reading…`]); // not listed yet: no act
     expect(host.querySelector(".tool, .trunBlock")).toBeNull(); // no RUN bash: dunctl propose …
     s = applyNotes(s, [back, ...prop("p2", "greet 1.1: a quiet release"), said("I revised it.", "m.2")], 0);
     act(() => hold(s));
-    expect(lines().reverse()).toEqual([`Proposed: ${use} · you sent it back: say it is a quiet release`, `Proposed: ${use}Review`]); // the log is newest first
+    expect(lines().reverse()).toEqual([`Proposed: ${use} · you sent it back: say it is a quiet release`, `Proposed: ${use} · Reading…`]); // the log is newest first
     const ok = upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: `[dun] step 2 ("${use}") approved by you\nyou approved proposal pa2 (${use}): text release-note.md.` } });
     act(() => hold(applyNotes(s, [ok], 0)));
     expect(lines().reverse()).toEqual([`Proposed: ${use} · you sent it back: say it is a quiet release`, `Proposed: ${use} · you approved it`]);

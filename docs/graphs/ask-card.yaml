@@ -90,7 +90,7 @@ nodes:
     phase: c
     group: "The chat"
     title: "openWaiting: the queue filtered to a chat"
-    summary: "Today every line's 'open' and the title bar's act call it. After a (lines) and c (title bar) nothing in the chat does; it goes in e with the queue's other openers."
+    summary: "No chat line calls it (a, c, d: done). The title bar calls it only when the chat draws no open card and several items wait (stepask.ts waitGo). It goes in e with the queue's other openers."
     source:
       - {file: desk/src/plans/ChatAsks.tsx, symbol: openWaiting}
     artifacts:
@@ -295,7 +295,6 @@ edges:
   # today
   - {from: sessionTile, to: askLine, kind: uses, status: current, label: "an ask line at its anchor"}
   - {from: sessionTile, to: chatAsks, kind: reads, status: current, label: "the lines and anchors"}
-  - {from: sessionTile, to: openWaiting, kind: calls, status: removed, phase: a, label: "the line's open: the queue at it"}
   - {from: chatAsks, to: usePlans, kind: reads, status: current, label: "the items"}
   - {from: waitLine, to: openWaiting, kind: calls, status: removed, phase: c, label: "Review / Answer: the queue filtered"}
   - {from: openWaiting, to: openQueue, kind: calls, status: current, label: "filtered to the chat"}

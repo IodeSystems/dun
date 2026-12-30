@@ -37,7 +37,7 @@ import { UpLink } from "./UpLink";
 import { AskCard, PermissionCard } from "../plans/AskCard";
 import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
-import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, openWaiting, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
+import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, SubLine as SubLineOf, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
 import { FailedOnFolder } from "../MissingFolder";
 import { noFolder } from "../folders";
@@ -53,6 +53,11 @@ const AskLine = (p: Parameters<typeof AskLineOf>[0]) => (
     <AskLineOf {...p} />
   </AskLayer>
 );
+const SubLine = (p: Parameters<typeof SubLineOf>[0]) => (
+  <AskLayer where="chat: a sub-agent's card">
+    <SubLineOf {...p} />
+  </AskLayer>
+);
 const answerNotice = (text: string) => askSafe("chat: an answer's notice", () => answerNoticeOf(text), false);
 const callToPerson = (t: Parameters<typeof callToPersonOf>[0]) => askSafe("chat: a call to the person", () => callToPersonOf(t), undefined);
 const changesPlans = (t: Parameters<typeof changesPlansOf>[0]) => askSafe("chat: a plan call", () => changesPlansOf(t), false);
@@ -61,7 +66,7 @@ const resolvedAsks = (items: Item[]) => askSafe("chat: the answered asks", () =>
 
 type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void; /** Its form, answered in place, once opened (liveForm). */ expanded?: React.ReactNode; /** A withdrawn question's: the chat asks it again now (its open request, or a later form of it). */ reasked?: boolean; /** A `dunctl ask` or `dunctl propose` call: its line, drawn in place of the call (callToPerson). */ askLine?: CallAsk; /** A sub-agent's first message, its brief from its parent (named): folded, it is not the person's. */ briefFrom?: string; /** The engine did not start, why: said under this message, the person's that waits (session.ts startFailedAt). */ startFailed?: string };
 /** A `dunctl ask` call's line: what it asked, and "open" or how it ended. */
-type CallAsk = { text: string; outcome?: string; onOpen?: () => void; /** Its item's queue key, once listed (AskLine askKey). */ key?: string };
+type CallAsk = { text: string; outcome?: string; onOpen?: () => void; /** Its item's queue key, once listed (AskLine askKey). */ key?: string; /** Not listed yet: "Reading…", no act (never the queue from a chat). */ reading?: boolean };
 /** A queued message's row (queue.ts): its state and what can be done to it. */
 type QRow = { state: Queued["state"]; now?: () => void; remove?: () => void; /** Back into the composer, out of the queue. */ edit?: () => void; /** The session is not ready (starting, reconnecting): it waits on this device. */ waiting?: boolean; /** The chat is not made yet (a discussion's first message, store.queuePending). */ starting?: boolean };
 const Row = memo(function Row(p: RowProps) {
@@ -196,7 +201,7 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, expanded
         </div>
       );
     case "tool":
-      if (askLine) return <AskLine text={askLine.text} outcome={askLine.outcome} onOpen={askLine.onOpen} askKey={askLine.key} />;
+      if (askLine) return <AskLine text={askLine.text} outcome={askLine.reading ? "Reading…" : askLine.outcome} onOpen={askLine.onOpen} askKey={askLine.key} />;
       return t ? <ToolCard t={t} cwd={cwd} host={host} /> : null;
   }
 }
@@ -774,7 +779,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               // The item's line: the open one first (a proposal sent back and made again has the same question).
               const l = askLines.find((x) => x.question === q && !x.outcome) ?? askLines.find((x) => x.question === q);
               const outcome = resolved.get(t.id) ?? l?.outcome;
-              return { text: (c.kind === "ask" ? "Asked you: " : "Proposed: ") + firstLine(q), outcome, onOpen: discussion || outcome ? undefined : () => (l ? openLineItem(skey, l.key) : openWaiting(skey, "")), key: l?.key };
+              return { text: (c.kind === "ask" ? "Asked you: " : "Proposed: ") + firstLine(q), outcome, onOpen: discussion || outcome || !l ? undefined : () => openLineItem(skey, l.key), key: l?.key, reading: !outcome && !l && !discussion };
             };
             for (const it of s.items) if (it.kind === "tool") callAsk(s.tools[it.id]);
             // A sub-agent's session: its first message is its parent's brief, unless the brief is in its system prompt (a discussion's, shown by its own folded line).
@@ -798,7 +803,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               let k = 0;
               // A line of the plan's own (an ask its import or a write made): how it ended, as its notice says it, else the queue's word.
               const byQ = resolvedAsks(s.items);
-              const line = (l: ChatAskLine) => <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome && l.question ? byQ.get(l.question) ?? l.outcome : l.outcome} onOpen={discussion ? undefined : () => openLineItem(skey, l.key)} askKey={l.key} />;
+              const line = (l: ChatAskLine) => l.sub ? <SubLine key={"ask " + l.key} text={l.text} word={l.sub.word} waiting={l.sub.waiting} node={l.sub.node} /> : <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome && l.question ? byQ.get(l.question) ?? l.outcome : l.outcome} onOpen={discussion ? undefined : () => openLineItem(skey, l.key)} askKey={l.key} />;
               for (const [at, el] of rows) {
                 for (; k < ls.length && ls[k].anchor <= at; k++) out.push(line(ls[k]));
                 out.push(el);

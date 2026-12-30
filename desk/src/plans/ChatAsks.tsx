@@ -31,6 +31,7 @@ import { callToPerson, outcomeOf, resolutionOf } from "./askcall";
 export { answerNotice, askOfCall, autoTrace, callToPerson, changesPlans, proposeOfCall, resolutionOf } from "./askcall";
 import { openCount, useYours } from "../yourasks/yourasks";
 import { waitGo, type WaitGo } from "./stepask";
+import { subCards } from "./subcards";
 import { stepNeedOf } from "../nav/askrows";
 
 /** A line of the chat for one of its items: where it goes (before log item anchor), what it says, and how it ended once it is no longer waiting. */
@@ -41,6 +42,8 @@ export interface ChatAskLine {
   outcome?: string;
   /** The item's question: a `dunctl ask` in the log for it is its line instead (askOfCall). */
   question?: string;
+  /** A sub-agent's light card (subcards.ts): its state's words and its chat. */
+  sub?: { word: string; waiting: boolean; node: AskNode };
 }
 
 // Where each line goes, by session and item: the log's length when this
@@ -84,11 +87,19 @@ export function useWaitingCount(skey: string): number {
 export function useChatAsks(skey: string, len: number): ChatAskLine[] {
   const hosts = store.useStore((s) => s.hosts);
   const st = usePlans({ hosts });
+  const host = skey.slice(0, skey.indexOf("/"));
+  const models = useModels(hosts.some((h) => h.name === host && h.reachable) ? [host] : []);
+  const byChat = useMemo(() => askSafe("chat: the asks", () => asksByChat(models), undefined), [models]);
   // Its hooks above, its reading below: a throw in the reading is the ask layer's, and the chat draws with no lines (asklayer.tsx).
   return askSafe("chat: its ask lines", () => {
     let mine = seen.get(skey);
-    const now = itemsOf(skey, st).filter(({ it, who }) => !(who === "" && it.kind === "ask" && it.a.live));
+    // Its sub-agents' cards (increment d); an item of a sub-agent with a card is in its chat, not copied up here.
+    const subs = byChat ? subCards(byChat, host, skey.slice(skey.lastIndexOf("/") + 1)) : [];
+    const carded = new Set(subs.map((c) => c.who));
+    const now = itemsOf(skey, st).filter(({ it, who }) => !(who === "" && it.kind === "ask" && it.a.live) && !carded.has(who));
     if (!mine) seen.set(skey, (mine = new Map()));
+    for (const c of subs) if (!mine.has(c.key)) mine.set(c.key, { anchor: len > 0 ? len : -1, text: c.text });
+    const subOfKey = new Map(subs.map((c) => [c.key, c]));
     const open = new Set<string>();
     for (const { it, who } of now) {
       open.add(it.key);
@@ -102,7 +113,14 @@ export function useChatAsks(skey: string, len: number): ChatAskLine[] {
       if (v) v.answered = true; // answered here: said so once it has gone
     }
     const at = (n: number) => (n < 0 ? Infinity : n);
-    return [...mine].map(([key, v]) => ({ key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) }));
+    return [...mine].flatMap(([key, v]): ChatAskLine[] => {
+      if (key.startsWith("sub:")) {
+        const c = subOfKey.get(key);
+        // A card whose sub-agent the model no longer lists (not read yet, or another epoch): not drawn until it does.
+        return c ? [{ key, text: c.text, anchor: at(v.anchor), sub: { word: c.word, waiting: c.state === "waiting", node: c.node } }] : [];
+      }
+      return [{ key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) }];
+    });
   }, []);
 }
 
@@ -294,6 +312,29 @@ export function AskLine({ text, outcome, onOpen, expanded, askKey: key }: { text
           {review ? "Review" : "Answer"}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * A sub-agent's light card (docs/asks.md increment d): its name and title,
+ * its state in the side bar's words, and Open at the right, its chat (the
+ * Full Ask View of a sub-agent's ask is its own chat). Marked waiting, for
+ * the title bar's jump, while it waits on the person.
+ */
+export function SubLine({ text, word, waiting, node }: { text: string; word: string; waiting: boolean; node: AskNode }) {
+  const open = () => openNode(node);
+  return (
+    <div className={"msg askLine subCard" + (waiting ? " waiting" : "")} data-ask={"sub:" + node.id}>
+      <span className="askLineText">
+        <button type="button" className="askLineGo" onClick={open} title="Open its chat">
+          {text}
+        </button>
+        {" · " + word}
+      </span>
+      <button type="button" className="askLineAct" onClick={open}>
+        Open
+      </button>
     </div>
   );
 }
