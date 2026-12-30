@@ -325,7 +325,14 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow 
 			e.emit(enc, &proto.Done{})
 			e.next(enc, id, false)
 		case proto.NextNone:
+			// The answer to a Mid Next. A turn that ended since sent its
+			// idle Next before reading this, so dund dropped it (Prev
+			// older than this answer): idle, it asks again, as cmd/dun's
+			// answered, then at(idle), does.
 			e.answered()
+			if !slow {
+				e.next(enc, id, false)
+			}
 		}
 		return true
 	}
