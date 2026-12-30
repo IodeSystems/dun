@@ -1,6 +1,10 @@
 package dund
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/iodesystems/dun/internal/harness"
@@ -85,5 +89,66 @@ func TestAfterSnapshotDedupesRepliesByID(t *testing.T) {
 	old := afterSnapshot(items, []proto.Event{proto.NewEvent(&proto.Message{Role: "assistant", Content: "pong"})})
 	if len(old) != 0 {
 		t.Errorf("an old engine's repeat of the last reply was kept")
+	}
+}
+
+// A snapshot by record seq while the engine writes: an entry that enters
+// the record during dund's read, its event in the log after it, is sent
+// once, in the items or the replay, never both (the review of I2c: the
+// tail was read apart from the read that agreed with last, and the
+// replay was dropped by the whole history, not by what was sent).
+func TestSnapshotAfterRecordSeq_EntryWrittenDuringTheRead(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	id, _ := svc.Create(alice, t.TempDir(), []string{"--model", "m"}, "")
+	ses, _ := svc.Get(alice, id)
+	f := harness.SessionFile(ses.workspace, id)
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := `{"ID":"u1","Kind":"user","Content":"go","CreatedAt":1}` + "\n" + `{"ID":"a1","Kind":"assistant","Content":"ok","CreatedAt":2}` + "\n"
+	for _, p := range []string{f, strings.TrimSuffix(f, ".jsonl") + ".record.jsonl"} {
+		if err := os.WriteFile(p, []byte(lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u2 := `{"ID":"u2","Kind":"user","Content":"next","CreatedAt":3}` + "\n"
+	var once sync.Once
+	afterHistoryRead = func() {
+		once.Do(func() {
+			for _, p := range []string{strings.TrimSuffix(f, ".jsonl") + ".record.jsonl", f} { // the record first, as the store writes
+				fh, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_, _ = fh.WriteString(u2)
+				fh.Close()
+			}
+			ses.log.Append(proto.NewEvent(&proto.UserEcho{ID: "u2", Content: "next"}))
+		})
+	}
+	t.Cleanup(func() { afterHistoryRead = nil })
+	snap, replay, sub, err := ses.subscribeRecord(0, "an old epoch", 2, 10)
+	if err != nil || snap == nil {
+		t.Fatalf("no snapshot: %v", err)
+	}
+	sub.Close()
+	sn := snap.Payload.(*proto.Snapshot)
+	if sn.RecordAfter != 2 {
+		t.Fatalf("record_after %d, want 2", sn.RecordAfter)
+	}
+	n := 0
+	for _, it := range sn.Items {
+		if it.ID == "u2" {
+			n++
+		}
+	}
+	for _, ev := range replay {
+		if e, ok := ev.Payload.(*proto.UserEcho); ok && e.ID == "u2" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("u2 sent %d times (items %+v, replay %d events), want once", n, sn.Items, len(replay))
 	}
 }

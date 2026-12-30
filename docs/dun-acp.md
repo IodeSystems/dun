@@ -4141,6 +4141,12 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       the line that carries W comes after every update of the entries up
       to W: a gateway killed mid-message has the partial reply after W,
       and the load replaces it with the record's.
+    - dund reads the record's tail in the try that agrees with its log's
+      last seq (`historyAt`), and not the whole history: an entry written
+      during the read is read again, and the replay after the snapshot is
+      dropped by what the snapshot sends. Before, the tail was a second
+      read after that try and the replay was dropped by the whole
+      history: an entry written between the two showed twice.
     - A call at or below W with no result in the record is running as
       far as the desk knows, and the items after W do not start it. dund's
       snapshot says such calls (`open_calls`); the bridge notes them as

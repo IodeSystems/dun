@@ -1712,23 +1712,10 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 		return nil, nil, nil, err
 	}
 	// The conversation and the seq it is current to, read so they agree: a
-	// read during which the engine wrote an event is read again. What a
-	// snapshot's items hold is then dropped from the replay after it
-	// (afterSnapshot), so an entry is never in both.
-	last, items := s.historyAt()
-	// The whole history is read still: it agrees with last, and
-	// afterSnapshot drops by it what the replay repeats. The record's tail
-	// is what the snapshot sends.
-	sent := items
-	var dropped []uint64
-	var open []string
-	recOK := false
-	if recAfter > 0 {
-		var tail harness.RecordTail
-		if tail, recOK = harness.HistoryAfter(harness.SessionFile(s.workspace, s.id), recAfter, recMax); recOK {
-			sent, dropped, open = tail.Items, tail.Dropped, tail.Open
-		}
-	}
+	// read during which the engine wrote an event is read again. What the
+	// snapshot sends is then dropped from the replay after it
+	// (afterSnapshot), so an entry is never in both, nor in neither.
+	last, h := s.historyAt(recAfter, recMax)
 	// Last before State: a state event newer than last is sent twice (once
 	// here, once replayed); the copy here is marked replayed, so a client
 	// shows no note for it. One older than the state read would otherwise
@@ -1749,26 +1736,54 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	replay = afterSnapshot(items, replay)
-	sn := &proto.Snapshot{After: last, Items: historyItems(sent), State: state}
-	if recOK {
-		sn.RecordAfter, sn.Dropped, sn.OpenCalls = recAfter, dropped, open
+	replay = afterSnapshot(h.sent, replay)
+	sn := &proto.Snapshot{After: last, Items: historyItems(h.sent), State: state}
+	if h.recOK {
+		sn.RecordAfter, sn.Dropped, sn.OpenCalls = recAfter, h.tail.Dropped, h.tail.Open
 	}
 	snap := proto.NewEvent(sn)
 	snap.Session, snap.Epoch, snap.TS = s.id, s.log.Epoch(), time.Now()
 	return &snap, replay, sub, nil
 }
 
+// snapshotHistory is what a snapshot sends of the conversation: sent,
+// the record's entries after recAfter when recOK (tail), else the whole
+// history.
+type snapshotHistory struct {
+	sent  []harness.HistoryItem
+	tail  harness.RecordTail
+	recOK bool
+}
+
+// afterHistoryRead, when set, runs after historyAt's read and before its
+// check of the log (a test's: an entry written while dund read).
+var afterHistoryRead func()
+
 // historyAt reads the conversation and the log's last seq so that they
-// agree: when an event was written while the file was read, it reads again
-// (a few times; a session that never pauses is read as it is, and
-// afterSnapshot drops what repeats).
-func (s *session) historyAt() (uint64, []harness.HistoryItem) {
+// agree: when an event was written while the files were read, it reads
+// again (a few times; a session that never pauses is read as it is, and
+// afterSnapshot drops what repeats). With recAfter it reads the record's
+// tail after it (harness.HistoryAfter) and, when the record can say it,
+// not the whole history: what the snapshot sends is the one read that
+// agrees with last, and afterSnapshot drops by it.
+func (s *session) historyAt(recAfter uint64, recMax int) (uint64, snapshotHistory) {
+	file := harness.SessionFile(s.workspace, s.id)
 	for try := 0; ; try++ {
 		last := s.log.Last()
-		items := harness.SessionHistory(harness.SessionFile(s.workspace, s.id))
+		var h snapshotHistory
+		if recAfter > 0 {
+			if h.tail, h.recOK = harness.HistoryAfter(file, recAfter, recMax); h.recOK {
+				h.sent = h.tail.Items
+			}
+		}
+		if !h.recOK {
+			h.sent = harness.SessionHistory(file)
+		}
+		if f := afterHistoryRead; f != nil {
+			f()
+		}
 		if s.log.Last() == last || try == 4 {
-			return last, items
+			return last, h
 		}
 	}
 }

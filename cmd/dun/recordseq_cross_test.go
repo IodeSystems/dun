@@ -345,3 +345,93 @@ func (g *gatewayRun) logLines(sid string, seq bool) []string {
 	}
 	return lines
 }
+
+// A gateway that stops mid-turn and loads the session again after the
+// turn ends: the reply it saw a part of is in its log once, whole, after
+// the message, and the message once (the review of I2c: the snapshot's
+// two reads could send an entry twice, or lose one).
+func TestRecordSeq_GatewayRestartMidTurn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dund, a bridge and gateways")
+	}
+	t.Parallel()
+	release := make(chan struct{})
+	var gated sync.Once
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		mine := false
+		if strings.Contains(string(body), "more please") {
+			gated.Do(func() { mine = true })
+		}
+		if !mine {
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"part\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\" rest\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(llm.Close)
+	exe := testDun(t)
+	home, err := os.MkdirTemp("", "dx") // short: socket paths
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	d := startCrossDundIn(t, home, exe, llm.URL, "--dun", exe)
+	g := startGateway(t, d, exe, t.TempDir())
+	cwd := t.TempDir()
+	sid := g.newSession(cwd)
+	g.prompt(sid, "hello")
+	g.logLines(sid, true)
+	g.k.request("session/prompt", map[string]any{"sessionId": sid, "prompt": []any{map[string]any{"type": "text", "text": "more please"}}})
+	g.k.until("the reply's first part", func(m deskMsg) bool { return strings.Contains(string(m.Params), `"text":"part"`) })
+	g.close() // mid-turn
+	close(release)
+	g = startGateway(t, d, exe, g.home)
+	g.load(sid, cwd)
+	var joined string
+	// The turn ends after the load or before it: the log has the whole
+	// reply once either way, when it has settled.
+	if !testwait.Eventually(t, func() bool {
+		joined = strings.Join(g.logLines(sid, false), "\n")
+		return strings.Contains(joined, `"text":"part rest"`) || strings.Contains(joined, `"text":" rest"`)
+	}) {
+		t.Fatalf("the reply never ended in the log:\n%s", joined)
+	}
+	if n := strings.Count(joined, `"text":"more please"`); n != 1 {
+		t.Fatalf("the message %d times in the log:\n%s", n, joined)
+	}
+	reply := ""
+	after := false
+	for _, l := range strings.Split(joined, "\n") {
+		if strings.Contains(l, `"text":"more please"`) {
+			after = true
+			continue
+		}
+		if !after || !strings.Contains(l, `"agent_message_chunk"`) {
+			continue
+		}
+		var m struct {
+			Params struct {
+				Update struct {
+					Content struct {
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"update"`
+			} `json:"params"`
+		}
+		if json.Unmarshal([]byte(l), &m) == nil {
+			reply += m.Params.Update.Content.Text
+		}
+	}
+	if reply != "part rest" {
+		t.Fatalf("the reply after the message is %q, want %q once:\n%s", reply, "part rest", joined)
+	}
+}
