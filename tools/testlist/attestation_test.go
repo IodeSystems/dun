@@ -100,9 +100,6 @@ func splitNames(stdout string) []string {
 // bare identifier segment is re-split, and a citation the listing does
 // not name is refused.
 func TestListingNameFormsSurviveAttestationParsing(t *testing.T) {
-	if testing.Short() {
-		t.Skip("lists the whole module's tests (go test -list, 12-50 s): not in -short")
-	}
 	t.Parallel() // the listing it reads is shared
 	root := repoRoot(t)
 	stdout, stderr, code := runEntryFullPath(t, root)

@@ -521,7 +521,7 @@ difference under 10 s is noise):
 | package | test skipped | why | full (s) | -short (s) |
 |---|---|---|---:|---:|
 | tools/graphview | TestBuild_WritesOnePage, TestAreas_EveryEdgeHasCodeBehindIt | the whole page's build; the code behind every edge (20-25 s each). Since 2026-12-30 not skipped: 2.3 s and 0.7 s ("The nightly's slowest") | 50.9 | 8.3 |
-| tools/testlist | TestTestListDegradesWhenToolchainsMissing, TestTestListCoversNonGoCorpus, TestListingNameFormsSurviveAttestationParsing | `go test -list` of the module (12-50 s) | 64.4 | 2.1 |
+| tools/testlist | TestTestListDegradesWhenToolchainsMissing, TestTestListCoversNonGoCorpus, TestListingNameFormsSurviveAttestationParsing | `go test -list` of the module (12-50 s). Since 2026-12-30 not skipped: the listing reads the source, 1 s | 64.4 | 2.1 |
 | cmd/dun | TestEngine_NamesItsSessionBeforeTheSlowPhases | waits out the start's slow phases (12 s) | 138.6 | 45.5 |
 | internal/harness | TestMode_InstanceSetterByOnScope, TestStart_AddedServerStartsInTheBackground | 27 server starts in series (9 s); a server's 5 s timeout | 56.9 | 78.1 |
 | internal/dund | TestDeleteEmpty_RacingPromptNeverDeletesAUsedSession | 40 rounds of a race (6.5 s) | 28.0 | 32.6 |
@@ -639,8 +639,7 @@ no cmd/dun. Now:
   root-relative literal naming that file (docs/dun-acp.md for cmd/dun). A
   name used as data (tui's "Makefile") picks a package for nothing; that
   costs time, not a miss.
-- Left to the full suite: tools/testlist (whole-module listing, skipped
-  under -short) and tools/mkregistry's manifest files (named inside
+- Left to the full suite: tools/mkregistry's manifest files (named inside
   site/registry, not in its test).
 
 **The guard**: test-changed ends with the smoke's 5 slowest packages and
@@ -685,3 +684,15 @@ passed over before any regexp. The page and the `-code` listing are byte
 for byte the same. TestAreas_EveryEdgeHasCodeBehindIt 26.1 -> 0.7 s,
 TestBuild_WritesOnePage 27.7 -> 2.3 s, the package 58.9 -> 7.5 s (load
 48-74). Both run under -short again.
+
+**tools/testlist** (aw4 i_1mahw3tby2cbfrxawqyfwt): the Go section ran
+`go test ./... -list .*`, which links every test binary of the module,
+twice a test run (once with PATH cut to the go command): 30-36 s and
+about 150 s of CPU each. It reads the `_test.go` files now (gosrc.go:
+go/build for the files, go/parser for the names, the go command's rules
+from cmd/go/internal/load/test.go) and needs no toolchain on PATH. The
+module's listing is the same 5107 lines, in order; a synthetic module of
+the rules' edge cases matched `go test -vet=off ./... -list .*` too, and
+TestGoSourceNames_TheGoCommandsRules pins it. The package 65.3 -> 1.8 s
+(314 -> 2 s of CPU, load 54-70). Its three listing tests run under
+-short again.

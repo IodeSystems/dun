@@ -4,7 +4,8 @@
 // feature attestation and test listing) takes every non-empty stdout line
 // as a test name, so the shapes below are chosen to survive that reading:
 //
-//	Go      bare test identifiers, from `go test ./... -list .*`.
+//	Go      bare test identifiers: what `go test ./... -list .*` prints,
+//	        read from the source with no build (gosrc.go).
 //	Python  unittest node-ids: examples/harbor/test_dun_agent.py::T::test_arms_run_lean_no_profile_flag
 //	        (path::Class::method). The tail carries "." and "::", so aw4's
 //	        ParseTestRef — which splits a name at its last slash only when
@@ -48,9 +49,6 @@ import (
 
 // goIdent is a bare Go identifier: a Go test name as `go test -list` prints it.
 var goIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-
-// goStatus are words `go test` prints that are never a test name.
-var goStatus = map[string]bool{"ok": true, "FAIL": true, "PASS": true, "SKIP": true, "?": true}
 
 // pyScript loads each test file given as an argument (paths relative to the
 // working directory, which is the repo root) and prints one unittest
@@ -194,40 +192,25 @@ func emit(out io.Writer, names []string) {
 	w.Flush()
 }
 
-// goSection runs the declared Go listing and keeps the bare identifiers.
-// `go test -list` compiles the module's test binaries to ask them: that is
-// this tool's job (the Go tests are only known by asking), not a build
-// its own tests do to get a binary.
+// goSection lists the module's Go tests from the source (goSourceNames:
+// what `go test ./... -list .*` prints, with no build). A name that is not
+// a bare identifier is dropped with a note; none should be.
 func goSection(root string) ([]string, string, error) {
-	cmd := exec.Command("go", "test", "./...", "-list", ".*")
-	cmd.Dir = root
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	all, err := goSourceNames(root)
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			return nil, "", fmt.Errorf("go test -list failed: %v: %s", err, strings.TrimSpace(stderr.String()))
-		}
-		return nil, "", fmt.Errorf("go test -list: %w (is go on PATH?)", err)
+		return nil, "", fmt.Errorf("go listing failed: %w", err)
 	}
 	var names, dropped []string
-	s := bufio.NewScanner(bytes.NewReader(out))
-	s.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for s.Scan() {
-		line := strings.TrimSpace(s.Text())
-		if line == "" {
-			continue
-		}
-		if goIdent.MatchString(line) && !goStatus[line] {
-			names = append(names, line)
+	for _, n := range all {
+		if goIdent.MatchString(n) {
+			names = append(names, n)
 		} else {
-			dropped = append(dropped, line)
+			dropped = append(dropped, n)
 		}
 	}
 	note := ""
 	if len(dropped) > 0 {
-		note = fmt.Sprintf("go listing: dropped %d non-identifier line(s): %s", len(dropped), strings.Join(dropped, " | "))
+		note = fmt.Sprintf("go listing: dropped %d non-identifier name(s): %s", len(dropped), strings.Join(dropped, " | "))
 	}
 	return names, note, nil
 }

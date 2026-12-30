@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -46,9 +45,9 @@ type entryRun struct {
 }
 
 // fullPath is the run with the box's PATH, made once: two tests read the
-// same listing. Each run is a `go test ./... -list` of the whole module
-// (every test binary linked), 7-9 s under load, and the three tests ran
-// one after another (docs/notes/test-times.md, 2026-12-11).
+// same listing. A run reads every _test.go file of the module, about 1 s
+// (a `go test ./... -list` of it, every test binary linked, until
+// 2026-12-30: 30 s under load).
 var fullPath struct {
 	once sync.Once
 	r    entryRun
@@ -69,34 +68,6 @@ func entry(root string) entryRun {
 	return entryRun{stdout: stdout.String(), stderr: stderr.String(), code: code}
 }
 
-// goOnlyPath is a PATH of one temp dir holding the go command and the C
-// compilers go may use (CC, or gcc, clang and cc, whichever are on PATH),
-// nothing else: python3, node and jest are not on it. The C compiler is
-// there so the listing's builds are the ones this run's go test made:
-// without it cgo is off, and every package of the module compiled again,
-// under keys of its own (34 s of the package's 51, 2026-12-11). They are
-// found by name, not by asking `go env CC`: a test does not run the go
-// command.
-func goOnlyPath(t *testing.T, goBin string) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.Symlink(goBin, filepath.Join(dir, "go")); err != nil {
-		t.Fatal(err)
-	}
-	ccs := []string{"gcc", "clang", "cc"}
-	if cc := os.Getenv("CC"); cc != "" && !strings.ContainsAny(cc, " /") {
-		ccs = []string{cc}
-	}
-	for _, cc := range ccs {
-		if p, err := exec.LookPath(cc); err == nil {
-			if err := os.Symlink(p, filepath.Join(dir, cc)); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	return dir
-}
-
 // The shapes every stdout line must have: a bare Go identifier, a Python
 // unittest node-id under examples/, or a desk test-file path. A status line
 // or any other shape is a leak onto the name stream and fails the listing's
@@ -111,9 +82,6 @@ var (
 // whole corpus — the Python test under examples/ under its own node-id —
 // with nothing on stdout that is not a test name.
 func TestTestListCoversNonGoCorpus(t *testing.T) {
-	if testing.Short() {
-		t.Skip("lists the whole module's tests (go test -list, 12-50 s): not in -short")
-	}
 	t.Parallel() // the listing it reads is shared
 	root := repoRoot(t)
 	stdout, stderr, code := runEntryFullPath(t, root)
@@ -202,26 +170,17 @@ func TestDeskSectionListsTestFilesOnly(t *testing.T) {
 	}
 }
 
-// TestTestListDegradesWhenToolchainsMissing runs the entry point with only
-// the Go toolchain on PATH: the Python section must degrade with a
-// stderr note while the toolchain-free desk section still lists.
-// Exit status must stay 0, and stdout must hold nothing but
-// Go and desk names — no note may leak onto the name stream. The desk
-// section walks files only and needs no toolchain, so desk names still
-// appear without python3/node; Python names do not.
+// TestTestListDegradesWhenToolchainsMissing runs the entry point with
+// nothing on PATH: the Python section must degrade with a stderr note
+// while the Go and desk sections, which read files and need no toolchain,
+// still list. Exit status must stay 0, and stdout must hold nothing but
+// Go and desk names — no note may leak onto the name stream.
 //
 // Serial: the entry point runs in this process, so the PATH it sees is the
 // process's (t.Setenv).
 func TestTestListDegradesWhenToolchainsMissing(t *testing.T) {
-	if testing.Short() {
-		t.Skip("lists the whole module's tests (go test -list, 12-50 s): not in -short")
-	}
 	root := repoRoot(t)
-	goBin, err := exec.LookPath("go")
-	if err != nil {
-		t.Skip("go not found")
-	}
-	t.Setenv("PATH", goOnlyPath(t, goBin))
+	t.Setenv("PATH", t.TempDir())
 	stdout, stderr, code := runEntry(t, root)
 	if code != 0 {
 		t.Fatalf("exit status %d with the other toolchains missing, want 0\nstderr:\n%s", code, stderr)
