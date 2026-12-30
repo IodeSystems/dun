@@ -1572,6 +1572,12 @@ type Snapshot struct {
 	After uint64        `json:"after"`
 	Items []HistoryItem `json:"items"`
 	State []Event       `json:"state"`
+	// RecordAfter: the items are only the record's entries after this
+	// record seq (Subscribe.RecordAfter). Dropped are the record seqs, at
+	// or below it, of entries dropped from the session since. 0: the
+	// items are the whole conversation.
+	RecordAfter uint64   `json:"record_after,omitempty"`
+	Dropped     []uint64 `json:"dropped,omitempty"`
 }
 
 // Switches is a kind of scoped switches (skills; dun/switches.go): every item

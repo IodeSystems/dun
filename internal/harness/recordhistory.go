@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/iodesystems/agentkit/agent"
@@ -128,4 +129,75 @@ func (st *sessionStore) resolved(content string) string {
 		return full
 	}
 	return "[dun: session blob missing]"
+}
+
+// HistoryAfter is the history items of the record's entries after record
+// seq after, in the record's order, each with its seq: what entered the
+// session since a client that has everything up to after (docs/dun-acp.md
+// "The incremental load", I2c). An entry a fold or a drop took from the
+// transcript since is here too, as it entered; a rehead's stub is its
+// original. dropped are the seqs, at or below after, of entries dropped
+// since (a drop mark): the client removes them. ok is false when the
+// record cannot say what came after after: no record; after is not one
+// of its seqs (the cap removed it, or another record); a gap or cleared
+// mark after it (a fold it did not see, a /clear); or more than max
+// entries after it. The caller then loads in full. Only the lines up
+// to after are read for their keys, not decoded whole.
+func HistoryAfter(sessionFile string, after uint64, max int) (items []HistoryItem, dropped []uint64, ok bool) {
+	st := &sessionStore{path: sessionFile, onDisk: -1} // its blob and media readers
+	var entries []agent.Entry
+	seqs := map[string]uint64{}
+	gone := map[string]bool{} // ids dropped after after
+	broken, seen := false, false
+	scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
+		if broken {
+			return
+		}
+		if m != nil {
+			switch {
+			case seq > after && (m.Mark == markGap || m.Mark == markCleared):
+				broken = true
+			case seq > after && m.Mark == markDrop:
+				gone[m.Entry] = true
+			}
+			return
+		}
+		if seq <= after {
+			seen = seen || seq == after // W is an entry's seq
+			if k, kok := lineKey(line); kok {
+				seqs[k] = seq
+			}
+			return
+		}
+		if len(entries) >= max {
+			broken = true
+			return
+		}
+		var e agent.Entry
+		if json.Unmarshal(line, &e) != nil {
+			return
+		}
+		e.Content, e.Parts = st.resolved(e.Content), st.loadMedia(e.Parts)
+		entries = append(entries, e)
+		seqs[recordKey(e.ID, string(e.Kind), e.CreatedAt)] = seq
+	})
+	if broken || !seen {
+		return nil, nil, false
+	}
+	kept := entries[:0]
+	for _, e := range entries {
+		if e.Kind == kindRecap || e.Kind == kindTurnError || (e.ID != "" && gone[e.ID]) {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	for id := range gone {
+		if s, have := seqs[id]; have && s <= after {
+			dropped = append(dropped, s)
+		}
+	}
+	slices.Sort(dropped)
+	names := newClientNames(planFileOf(sessionFile))
+	items = attachEdits(withSpawns(historyItemsSeq(kept, names, seqs), agentSpawns(sessionFile)), st.edits())
+	return items, dropped, true
 }

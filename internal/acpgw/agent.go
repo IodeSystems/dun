@@ -303,6 +303,13 @@ type restoring struct {
 	mcpServers json.RawMessage // the desk's, for a rebuild's session/new
 	waiters    []waiter        // other desks' session/loads meanwhile
 	win        int             // the asking desk's window request, 0 for the whole log
+	// after is the record seq the load asked the agent to replay after
+	// (saved.w), 0 for the whole conversation; the log then starts as the
+	// saved entries up to its line (recordseq.go).
+	after uint64
+	// unwindowed: the asking desk asked no window and is held out of
+	// the replay; restored sends it the log.
+	unwindowed bool
 }
 
 type waiter struct {

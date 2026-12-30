@@ -4117,6 +4117,30 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       line rewrites the file. `logs.read` reads only the file's tail (the
       window and W).
     - An agent that does not declare it keeps today's load.
+    - **As built (I2c).** The bridge's `initialize` says
+      `agentCapabilities._meta["dun/loadAfterSeq"]`. The gateway's
+      `session/load` then carries `_meta["dun/afterSeq"]` (W) and
+      `["dun/max"]` (the window's entry cap). The bridge asks dund for the
+      record's entries after W (`subscribe` `record_after`,
+      `record_max`); dund's snapshot says `record_after` back only when
+      the record has W and nothing after it that it cannot replay (a
+      gap mark, a `/clear`, more than `record_max` entries), with
+      `dropped`, the seqs at or below W of entries dropped since. The
+      bridge's answer then says `_meta["dun/afterSeq"]` W, and
+      `["dun/dropped"]`. With no `dun/afterSeq` in the answer (an older
+      bridge or dund, a gap, over the cap) the replay is the whole
+      conversation and the gateway takes today's path.
+    - The cut: the gateway keeps its saved entries up to the line that
+      carried W, drops the ones after it, the gateway's own lines among
+      them (the restore's note is sent again), and appends the replay.
+      The file is cut to that line's end and appended to; a tombstone
+      rewrites it (rare: a drop is an expired hint).
+    - The bridge holds a committed entry's seq until the entry's own
+      update has gone out (a user message by id, a tool call or result
+      by call id, a reply by id), or the turn ends, in record order. So
+      the line that carries W comes after every update of the entries up
+      to W: a gateway killed mid-message has the partial reply after W,
+      and the load replaces it with the record's.
   - **An agent without** (or that failed) gets a **rebuild** (Carl: "We
     rebuild the session with our message log"): the desk is sent the
     logged entries, the agent gets a `session/new` in the session's

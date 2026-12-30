@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,5 +90,65 @@ func TestSessionHistory_RecordSeqsAndOriginals(t *testing.T) {
 		if it.RecordSeq != 0 || it.Content != "hi" {
 			t.Fatalf("no record: %+v", it)
 		}
+	}
+}
+
+// HistoryAfter is the record's entries after a seq, as they entered:
+// one a fold took since is there, one dropped since is not and its seq
+// is said when it is at or below the seq. The record cannot say (no
+// line at the seq, a gap after it, over max) means not ok.
+func TestHistoryAfter(t *testing.T) {
+	parallel(t)
+	path := testSessionFile(t, t.TempDir())
+	ctx := context.Background()
+	s := engineStore(t, path)
+	for i, id := range []string{"u1", "a1", "u2", "a2"} {
+		kind := agent.KindUser
+		if id[0] == 'a' {
+			kind = agent.KindAssistant
+		}
+		s.Append(ctx, "x", agent.Entry{ID: id, Kind: kind, Content: "text " + id, CreatedAt: int64(i + 1)})
+	}
+	seq := map[string]uint64{}
+	for _, l := range readRecord(path).Lines {
+		if l.Entry != nil {
+			seq[l.Entry.ID] = l.Seq
+		}
+	}
+	w := seq["a1"]
+	s.dropEntry("u1")
+	if err := s.Compact(ctx, "x", agent.Compaction{Subsumes: []agent.Entry{{ID: "u2"}},
+		Marker: agent.Entry{ID: "m1", Kind: agent.KindCompaction, Content: "fold", CreatedAt: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	items, dropped, ok := HistoryAfter(path, w, 10)
+	if !ok {
+		t.Fatal("not ok")
+	}
+	var got []string
+	for _, it := range items {
+		got = append(got, it.ID+"@"+strconv.FormatUint(it.RecordSeq, 10)+":"+it.Content)
+	}
+	want := []string{"u2@" + strconv.FormatUint(seq["u2"], 10) + ":text u2", "a2@" + strconv.FormatUint(seq["a2"], 10) + ":text a2"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("after %d: %v, want %v", w, got, want)
+	}
+	if len(dropped) != 1 || dropped[0] != seq["u1"] {
+		t.Fatalf("dropped %v, want [%d]", dropped, seq["u1"])
+	}
+	if _, _, ok := HistoryAfter(path, w, 1); ok {
+		t.Error("ok with more entries after it than max")
+	}
+	if _, _, ok := HistoryAfter(path, 999, 10); ok {
+		t.Error("ok for a seq the record does not have")
+	}
+	if _, _, ok := HistoryAfter(testSessionFile(t, t.TempDir()), 1, 10); ok {
+		t.Error("ok with no record")
+	}
+	s.mu.Lock()
+	s.markLocked(recordMark{Mark: markGap, Entry: "m9"})
+	s.mu.Unlock()
+	if _, _, ok := HistoryAfter(path, w, 10); ok {
+		t.Error("ok with a fold the record did not see after it")
 	}
 }

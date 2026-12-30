@@ -404,7 +404,17 @@ nodes:
       renumbering, no whole-file rewrite. A gap over max drops the cache
       (today's full load); a tombstone removes its entry. Paging below the
       cap (phase 3) is out of scope. An agent that does not declare it
-      keeps today's load.
+      keeps today's load. As built: initialize's
+      _meta["dun/loadAfterSeq"]; session/load's _meta dun/afterSeq and
+      dun/max; dund's subscribe record_after and record_max
+      (HistoryAfter); the answer's dun/afterSeq and dun/dropped. The
+      bridge holds a commit's seq until the entry's update went out or
+      the turn ends (commits), so W's line follows every update up to W.
+    source:
+      - {file: internal/harness/recordhistory.go, symbol: HistoryAfter}
+      - {file: internal/acp/loadafter.go, symbol: commits}
+      - {file: internal/acpgw/recordseq.go, symbol: appendLog}
+      - {file: internal/acpgw/recordseq.go, symbol: withTombstones}
     artifacts:
       - {type: decision, target: "docs/decisions.md#scrollback-loads-and-lets-go-both-ways-carl-2026-12-28", title: "Scrollback loads and lets go both ways",
          relevance: "why the splice exists", implies: "the splice goes only for an agent whose replay is keyed by record seq"}
@@ -505,7 +515,7 @@ edges:
     kind: calls
     status: current
     wire:
-      - {file: internal/dund/session.go, text: "proto.NewEvent(&proto.Snapshot{After: last, Items: historyItems(items), State: state})"}
+      - {file: internal/dund/session.go, text: "sn := &proto.Snapshot{After: last, Items: historyItems(sent), State: state}"}
       - {file: internal/acp/session.go, text: "case *proto.Snapshot:"}
   - from: bridgeReplay
     to: gwLog

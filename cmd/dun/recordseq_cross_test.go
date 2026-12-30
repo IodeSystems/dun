@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
+	"github.com/iodesystems/dun/internal/acpgw"
 	"github.com/iodesystems/dun/internal/testfixture"
 	"github.com/iodesystems/std/testwait"
 )
@@ -186,4 +188,160 @@ func (a *acpRun) seqs(want int) []uint64 {
 	a.ed.mu.Lock()
 	defer a.ed.mu.Unlock()
 	return append([]uint64(nil), a.ed.seqs...)
+}
+
+// The incremental load across versions (docs/dun-acp.md "The incremental
+// load"): this gateway, its agent `dun acp`, dund and the engines. With
+// this build throughout, a reload keeps the gateway's log up to its
+// newest record seq byte for byte and appends after it. With the
+// release's bridge, dund and engines (no record seqs), and with this
+// bridge on the release's dund after a rollback (it ignores the ask),
+// the load takes today's path. Each way the turn is in the log once.
+func TestRecordSeq_IncrementalLoadMatrix(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dunds, bridges and gateways")
+	}
+	t.Parallel()
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(llm.Close) // the subtests run after this returns
+	newExe := testDun(t)
+	for _, c := range []struct {
+		name              string
+		first, then       string // dund (and its engines) before and after the reload
+		bridge            string
+		seqs, incremental bool
+	}{
+		{name: "this build", first: newExe, then: newExe, bridge: newExe, seqs: true, incremental: true},
+		{name: "the release's bridge and dund", first: "old", then: "old", bridge: "old"},
+		{name: "this bridge on a rolled back dund", first: newExe, then: "old", bridge: newExe, seqs: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			exe := func(e string) string {
+				if e == "old" {
+					return testfixture.Release(t, crossRelease)
+				}
+				return e
+			}
+			home, err := os.MkdirTemp("", "dx") // short: socket paths
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.RemoveAll(home) })
+			d := startCrossDundIn(t, home, exe(c.first), llm.URL, "--dun", exe(c.first))
+			g := startGateway(t, d, exe(c.bridge), t.TempDir())
+			cwd := t.TempDir()
+			sid := g.newSession(cwd)
+			g.prompt(sid, "hello")
+			before := g.logLines(sid, c.seqs) // a seq line, when it is to come, has come
+			g.close()
+			if got := strings.Contains(strings.Join(before, "\n"), "dun/recordSeq"); got != c.seqs {
+				t.Fatalf("record seqs in the log: %v, want %v:\n%s", got, c.seqs, strings.Join(before, "\n"))
+			}
+			if c.then != c.first {
+				d.stop()
+				d = startCrossDundIn(t, home, exe(c.then), llm.URL, "--dun", exe(c.then))
+			}
+			g = startGateway(t, d, exe(c.bridge), g.home)
+			g.load(sid, cwd)
+			after := g.logLines(sid, false)
+			g.close()
+			joined := strings.Join(after, "\n")
+			if n := strings.Count(joined, `"text":"ok"`); n != 1 {
+				t.Fatalf("the reply %d times in the log after the reload:\n%s", n, joined)
+			}
+			if n := strings.Count(joined, `"text":"hello"`); n != 1 {
+				t.Fatalf("the message %d times in the log after the reload:\n%s", n, joined)
+			}
+			w := -1
+			for i, l := range before {
+				if strings.Contains(l, "dun/recordSeq") {
+					w = i
+				}
+			}
+			kept := w >= 0 && len(after) > w && slices.Equal(after[:w+1], before[:w+1])
+			if kept != c.incremental {
+				t.Fatalf("the log up to W kept as it was: %v, want %v\nbefore:\n%s\nafter:\n%s", kept, c.incremental, strings.Join(before, "\n"), joined)
+			}
+		})
+	}
+}
+
+// gatewayRun is a gateway in this process with `bridge acp` as its dun
+// agent against d, and a desk on it.
+type gatewayRun struct {
+	t    *testing.T
+	home string // the gateway's
+	hs   *httptest.Server
+	gw   *acpgw.Server
+	k    *deskConn
+	once sync.Once
+}
+
+func startGateway(t *testing.T, d *crossDund, bridge, home string) *gatewayRun {
+	t.Helper()
+	env := map[string]string{}
+	for _, kv := range d.env {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	yes := true
+	gw := acpgw.NewServer(acpgw.Config{Agents: map[string]acpgw.AgentConfig{
+		"dun": {Command: bridge, Args: []string{"acp"}, Dun: &yes, Env: env}}}, "tok", t.Logf)
+	gw.Home = home
+	g := &gatewayRun{t: t, home: home, hs: httptest.NewServer(gw), gw: gw}
+	t.Cleanup(g.close)
+	g.k = dialDesk(t, g.hs)
+	g.k.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{
+		"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false}})
+	return g
+}
+
+func (g *gatewayRun) close() { g.once.Do(func() { g.hs.Close(); g.gw.Close() }) }
+
+func (g *gatewayRun) newSession(cwd string) string {
+	g.t.Helper()
+	var ns struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(g.k.call("session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}), &ns)
+	if ns.SessionID == "" {
+		g.t.Fatal("session/new gave no id")
+	}
+	return ns.SessionID
+}
+
+func (g *gatewayRun) prompt(sid, text string) {
+	g.t.Helper()
+	g.k.call("session/prompt", map[string]any{"sessionId": sid, "prompt": []any{map[string]any{"type": "text", "text": text}}})
+}
+
+func (g *gatewayRun) load(sid, cwd string) {
+	g.t.Helper()
+	g.k.call("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}})
+}
+
+// logLines are the gateway's log of sid, once it has a record seq line
+// when seq.
+func (g *gatewayRun) logLines(sid string, seq bool) []string {
+	g.t.Helper()
+	var lines []string
+	read := func() bool {
+		files, _ := filepath.Glob(filepath.Join(g.home, "logs", "dun", "*.jsonl"))
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err == nil && strings.Contains(string(b), `"sessionId":"`+sid+`"`) {
+				lines = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+				return !seq || strings.Contains(string(b), "dun/recordSeq")
+			}
+		}
+		return false
+	}
+	if !testwait.Eventually(g.t, read) {
+		g.t.Fatalf("no log of %s in %s (seq line %v): %q", sid, g.home, seq, lines)
+	}
+	return lines
 }

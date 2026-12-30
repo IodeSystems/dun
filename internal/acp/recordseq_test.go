@@ -93,3 +93,32 @@ func TestRecordSeq_Replay(t *testing.T) {
 		t.Fatalf("replay %v, want %s", got, want)
 	}
 }
+
+// A committed entry's seq waits for the entry's own update, in record
+// order: a reply's commit comes before its message event at the turn's
+// end, and the tool call after it waits behind it; the turn's end sends
+// what is left. An entry with no update of its own waits only for the
+// ones before it.
+func TestRecordSeq_CommitWaitsForItsUpdate(t *testing.T) {
+	var c commits
+	var sent []uint64
+	take := func(s []uint64) { sent = append(sent, s...) }
+	take(c.passed("user", "u1"))                                     // the echo first
+	take(c.commit(&proto.Committed{Kind: "user", ID: "u1"}, 1))      // then its commit: at once
+	take(c.commit(&proto.Committed{Kind: "assistant", ID: "a1"}, 2)) // the message event comes at the turn's end
+	take(c.commit(&proto.Committed{Kind: "notification"}, 3))        // no update of its own: behind 2
+	take(c.commit(&proto.Committed{Kind: "tool_call", CallID: "k1"}, 4))
+	take(c.passed("tool_call", "k1"))
+	if fmt.Sprint(sent) != "[1]" {
+		t.Fatalf("sent %v before the reply's message event, want [1]", sent)
+	}
+	take(c.passed("assistant", "a1"))
+	if fmt.Sprint(sent) != "[1 2 3 4]" {
+		t.Fatalf("sent %v after it, want [1 2 3 4]", sent)
+	}
+	take(c.commit(&proto.Committed{Kind: "tool_result", CallID: "k2"}, 5)) // its event never comes
+	take(c.flush())
+	if fmt.Sprint(sent) != "[1 2 3 4 5]" || len(c.held) != 0 || len(c.sent) != 0 {
+		t.Fatalf("after the turn's end: sent %v, held %v, %v", sent, c.held, c.sent)
+	}
+}

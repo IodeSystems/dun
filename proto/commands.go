@@ -103,4 +103,11 @@ type Stop struct{}
 type Subscribe struct {
 	After uint64 `json:"after"`
 	Epoch string `json:"epoch,omitempty"`
+	// RecordAfter, when set, asks that a snapshot's items be only the
+	// record's entries after this record seq, at most RecordMax of them
+	// (docs/dun-acp.md "The incremental load"). The snapshot says
+	// RecordAfter back when they are; otherwise its items are the whole
+	// conversation. A dund that predates it ignores it.
+	RecordAfter uint64 `json:"record_after,omitempty"`
+	RecordMax   int    `json:"record_max,omitempty"`
 }

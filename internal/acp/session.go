@@ -97,6 +97,15 @@ type session struct {
 	// prompt is never sent after a newer one went live (phases.go).
 	phasesMu sync.Mutex
 	replay   bool // session/load: stream the first snapshot's history
+	// loadAfter: the session/load asked for the record's entries after a
+	// seq; loadedAfter is that seq once the first snapshot gave only them,
+	// and loadDropped its dropped entries' seqs (loadafter.go).
+	loadAfter   loadAfter
+	loadedAfter uint64
+	loadDropped []uint64
+	// cm orders the record seqs after their entries' updates; handle's
+	// only (loadafter.go).
+	cm commits
 	// rulesAns gets the engine's answer to rules-text while open waits
 	// for it (holdRules, server.go).
 	rulesAns chan proto.ControlEvent
@@ -552,6 +561,7 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.Ack:
 		s.onAck(ev.Re, p)
 	case *proto.Snapshot:
+		s.recordSeqs(s.cm.flush()) // what the gap held is in the snapshot or gone
 		s.onSnapshot(ev, p)
 	case *proto.Phases:
 		s.onPhases(p)
@@ -573,19 +583,22 @@ func (s *session) handle(ev proto.Event) {
 		if p.Role == "assistant" && !streamed && strings.TrimSpace(p.Content) != "" {
 			s.text(p.Content)
 		}
+		s.recordSeqs(s.cm.passed("assistant", p.ID))
 	case *proto.ToolCall:
 		if p.CallID != "" {
 			s.callStarted(p.CallID)
 			s.update(startCall(p, s.cwd))
 		}
+		s.recordSeqs(s.cm.passed("tool_call", p.CallID))
 	case *proto.ToolResult:
 		if p.CallID != "" {
 			s.callEnded(p.CallID)
 			s.update(endCall(p))
 		}
+		s.recordSeqs(s.cm.passed("tool_result", p.CallID))
 	case *proto.Committed:
-		if ev.RecordSeq > 0 {
-			s.update(recordSeqUpdate(ev.RecordSeq)) // the gateway's watermark (docs/acp.md "Updates")
+		if ev.RecordSeq > 0 { // the gateway's watermark (docs/acp.md "Updates"), after the entry's update
+			s.recordSeqs(s.cm.commit(p, ev.RecordSeq))
 		}
 	case *proto.Plan:
 		s.sendPlan(p)
@@ -628,6 +641,7 @@ func (s *session) handle(ev proto.Event) {
 		s.onIdle(p)
 	case *proto.UserEcho:
 		s.onEcho(p)
+		s.recordSeqs(s.cm.passed("user", p.ID))
 	case *proto.Delivered:
 		s.onDelivered(p)
 	case *proto.Withdrawn:
@@ -641,6 +655,7 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.Turn:
 		s.onTurn()
 	case *proto.Done:
+		s.recordSeqs(s.cm.flush()) // the turn's updates went out
 		s.onDone(p)
 	case *proto.Error:
 		s.onError(p)
@@ -807,6 +822,9 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 		s.seq, s.epoch = sn.After, ev.Epoch
 	}
 	replay := first && s.replay
+	if first && s.loadAfter.Seq > 0 && sn.RecordAfter == s.loadAfter.Seq {
+		s.loadedAfter, s.loadDropped = sn.RecordAfter, sn.Dropped // the items are only the record's after it
+	}
 	s.mu.Unlock()
 	s.noteHistoryCalls(sn.Items) // orphans.go
 	if replay {

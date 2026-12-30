@@ -123,7 +123,15 @@ shows the editor's default icon. No change to `internal/acp` helps.
   own notices are left out. After each entry's updates comes its record
   seq, as the `committed` row below sends it live (an entry the record
   does not have, none). Each text is what entered the session: a result
-  stubbed or clipped since is sent whole.
+  stubbed or clipped since is sent whole. `initialize` says
+  `agentCapabilities._meta["dun/loadAfterSeq"]`: a load with
+  `_meta["dun/afterSeq"]` N (and `["dun/max"]`) streams only the
+  record's entries after record seq N, and its answer says
+  `_meta["dun/afterSeq"]` N, and `["dun/dropped"]`, when dund could
+  (docs/session-events.md "Snapshots and reconnects"); otherwise the
+  whole conversation and no `dun/afterSeq`. A committed entry's seq is
+  sent after the entry's own update (user message and reply by id, tool
+  call and result by call id) or at the turn's end, in record order.
 - Closing the editor detaches; dund keeps the session. `session/close`
   (advertised) cancels the session's turn as `session/cancel` does, ends
   its prompts `cancelled`, and detaches.

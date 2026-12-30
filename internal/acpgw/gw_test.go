@@ -179,8 +179,8 @@ func fakeAgent() {
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,
-				"agentCapabilities": fakeListCaps(namer.capsOf(discussion.capsOf(fakeCaps()))), // mcp_test.go, listed_test.go, fakediscuss_test.go, fakename_test.go
-				"agentInfo":         fakeInfo(),                                                // detect_test.go
+				"agentCapabilities": fakeRecordCaps(fakeListCaps(namer.capsOf(discussion.capsOf(fakeCaps())))), // mcp_test.go, listed_test.go, fakediscuss_test.go, fakename_test.go
+				"agentInfo":         fakeInfo(),                                                                // detect_test.go
 				"_meta":             map[string]any{"sawClientCapabilities": p.ClientCapabilities}}})
 		case "session/new":
 			n++
@@ -193,6 +193,9 @@ func fakeAgent() {
 			fakeListed(send, update, m.ID, m.Method, m.Params) // listed_test.go
 		case "session/load":
 			if fakeListedLoad(send, update, m.ID, p.SessionID) { // listed_test.go
+				break
+			}
+			if fakeRecordLoad(send, m.ID, p.SessionID, m.Params) { // fakerecord_test.go
 				break
 			}
 			mcpServers[p.SessionID] = p.MCPServers
@@ -307,6 +310,9 @@ func fakeAgent() {
 				break
 			}
 			if forms.prompt(m.ID, p.SessionID, text) {
+				break
+			}
+			if fakeRecordPrompt(send, m.ID, p.SessionID, text) { // fakerecord_test.go
 				break
 			}
 			if cid, ok := strings.CutPrefix(text, "call "); ok { // one tool call by its id (earlier_test.go)

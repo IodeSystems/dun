@@ -1676,6 +1676,14 @@ func (s *session) stopEngine(paused bool) {
 // is another log's (the service restarted since) — and the live stream. An
 // empty epoch is this log's.
 func (s *session) subscribe(after uint64, epoch string) (*proto.Event, []proto.Event, *proto.Subscription, error) {
+	return s.subscribeRecord(after, epoch, 0, 0)
+}
+
+// subscribeRecord is subscribe whose snapshot, when recAfter is set, has
+// only the record's entries after record seq recAfter, at most recMax,
+// when the record can say them (harness.HistoryAfter); the snapshot then
+// says RecordAfter. Otherwise it is subscribe's.
+func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, recMax int) (*proto.Event, []proto.Event, *proto.Subscription, error) {
 	s.touch()
 	s.mu.Lock()
 	s.claimed = time.Time{} // its client is here: the subscription holds it now
@@ -1708,6 +1716,18 @@ func (s *session) subscribe(after uint64, epoch string) (*proto.Event, []proto.E
 	// snapshot's items hold is then dropped from the replay after it
 	// (afterSnapshot), so an entry is never in both.
 	last, items := s.historyAt()
+	// The whole history is read still: it agrees with last, and
+	// afterSnapshot drops by it what the replay repeats. The record's tail
+	// is what the snapshot sends.
+	sent := items
+	var dropped []uint64
+	recOK := false
+	if recAfter > 0 {
+		var tail []harness.HistoryItem
+		if tail, dropped, recOK = harness.HistoryAfter(harness.SessionFile(s.workspace, s.id), recAfter, recMax); recOK {
+			sent = tail
+		}
+	}
 	// Last before State: a state event newer than last is sent twice (once
 	// here, once replayed); the copy here is marked replayed, so a client
 	// shows no note for it. One older than the state read would otherwise
@@ -1729,7 +1749,11 @@ func (s *session) subscribe(after uint64, epoch string) (*proto.Event, []proto.E
 		return nil, nil, nil, err
 	}
 	replay = afterSnapshot(items, replay)
-	snap := proto.NewEvent(&proto.Snapshot{After: last, Items: historyItems(items), State: state})
+	sn := &proto.Snapshot{After: last, Items: historyItems(sent), State: state}
+	if recOK {
+		sn.RecordAfter, sn.Dropped = recAfter, dropped
+	}
+	snap := proto.NewEvent(sn)
 	snap.Session, snap.Epoch, snap.TS = s.id, s.log.Epoch(), time.Now()
 	return &snap, replay, sub, nil
 }

@@ -135,6 +135,15 @@ derive them from `turn`, tokens, tool calls or `done`.
   seq is the record's, so a dund restart (a new log epoch) does not
   change it. An entry the record does not have yet (its line comes after
   the transcript's), or a session an older engine wrote, has none.
+- A `subscribe` with `record_after` N (and `record_max`) asks for a
+  snapshot whose items are only the record's entries after record seq N,
+  as they entered (one a fold or a drop took since included, a stub as
+  its original), at most `record_max`. The snapshot says `record_after`
+  N back when they are, and `dropped`: the seqs at or below N of entries
+  dropped since. It says none, and its items are the whole conversation,
+  when the record cannot: no line N, a gap or `/clear` mark after it,
+  more than `record_max` entries. A dund that predates the field ignores
+  it the same way.
 - A client that gets a snapshot on a reconnect replaces its conversation
   with the snapshot's items: what happened while it was away is only there.
   The TUI keeps the splash, the draft, the open question and its picker,

@@ -137,6 +137,20 @@ func (a *Agent) restore(c peer, m msg) bool {
 		// log is kept for that, and for a rebuild if the agent cannot load it.
 		s.log, s.logSizes, s.logSeqs, s.logBytes = nil, nil, nil, 0
 		s.sideSeeded = false // the agent's replay is its log now (sidebar.go)
+		// A dun agent replays only the record's entries after W: the log
+		// starts as the saved entries up to W's line (recordseq.go).
+		incremental := agentLoadsAfter(a.initRes) && saved.wAt >= 0
+		if incremental {
+			s.keepSaved(saved.wAt + 1)
+			s.restoring.after = saved.w
+			// A desk that asked no window waits out the replay too, and
+			// is sent the whole log after it (restored): the kept entries
+			// come before the replay, and a tombstone may take one.
+			if win == 0 {
+				s.detach(c)
+				s.restoring.unwindowed = true
+			}
+		}
 		as := saved.hdr.AgentSessionID
 		if as == "" {
 			as = sid
@@ -146,6 +160,9 @@ func (a *Agent) restore(c peer, m msg) bool {
 		}
 		proc.sids[as] = sid
 		lm := setParam(m.withSessionID(as), "cwd", s.cwd)
+		if incremental {
+			lm = withLoadAfter(lm, saved.w, maxLogEntries)
+		}
 		st := a.setupFor(sid, s.cwd)
 		lm = a.offerSetup(lm, st)
 		lm, mcp := a.offerBrowser(lm, sid)
@@ -211,13 +228,22 @@ func (a *Agent) restored(o *outReq, m msg) {
 		return
 	}
 	how, text := "reloaded", msgReloaded
+	incremental, rewrite := false, false
 	if o.method == "session/load" {
 		if failed {
 			a.logf("dun-acp: %s: session/load %s failed (%s); rebuilding it from the log", a.Name, s.id, m.get("error"))
 			a.rebuild(o.proc, o.from, o.id, s)
 			return
 		}
-		s.keepEarlier(s.restoring.saved.log)
+		r := s.restoring
+		if seq, dropped := loadedAfter(m.get("result")); r.after > 0 && seq == r.after {
+			incremental, rewrite = true, s.withTombstones(dropped) // recordseq.go
+		} else {
+			if r.after > 0 {
+				s.dropSaved(r.saved.wAt + 1) // the replay is the whole conversation: today's path
+			}
+			s.keepEarlier(r.saved.log)
+		}
 	} else {
 		if failed {
 			if o.proc != nil && o.proc != a.proc {
@@ -244,10 +270,16 @@ func (a *Agent) restored(o *outReq, m msg) {
 	s.instrPending = true
 	waiters := s.restoring.waiters
 	win := s.restoring.win
+	saved, unwindowed := s.restoring.saved, s.restoring.unwindowed
 	s.restoring = nil
 	note := notification(noteSessionRestored, map[string]string{"sessionId": s.id, "how": how, "message": text})
-	s.record(note)
-	a.startLog(s) // logs.go: the header has the agent's id and the new info
+	if incremental && !rewrite && samePin(saved.hdr.Agent, s.pin) {
+		a.appendLog(s, saved) // recordseq.go: the file cut at W's line, the replay appended
+		s.record(note)
+	} else {
+		s.record(note)
+		a.startLog(s) // logs.go: the header has the agent's id and the new info
+	}
 	a.adopt(o.proc, s)
 	s.broadcast(note, nil)
 	a.replayExtras(s) // a load's replay started the log over without them
@@ -258,6 +290,11 @@ func (a *Agent) restored(o *outReq, m msg) {
 		s.attach(o.from)
 		if o.method == "session/load" {
 			a.sendWindow(o.from, s, win)
+		}
+	} else if unwindowed && a.peers[o.from] {
+		s.attach(o.from)
+		for _, m := range s.log {
+			o.from.send(m)
 		}
 	}
 	if a.peers[o.from] {

@@ -126,6 +126,12 @@ type savedLog struct {
 	seqs    []int64
 	nextSeq int64 // the seq after the last entry, for a rebuild's session
 	bytes   int
+	// ends is each entry's end in the file (the byte after its newline).
+	// w is the newest record seq the window's entries carry and wAt its
+	// entry's index; wAt is -1 with none (recordseq.go).
+	ends []int64
+	w    uint64
+	wAt  int
 }
 
 // read reads sid's log, nil if there is none. A line that does not parse
@@ -150,15 +156,31 @@ func (l *logStore) read(sid string) (*savedLog, error) {
 	}
 	s := &session{}
 	s.nextSeq = out.hdr.FirstSeq // 0 in a pre-window log: remember starts at 1
+	off := int64(len(first))
+	var ends []int64
+	var ws []uint64 // each entry's record seq, 0 for none
 	for err == nil {
 		var line []byte
 		line, err = br.ReadBytes('\n')
+		off += int64(len(line))
 		if m, perr := parseMsg(line); perr == nil {
 			s.remember(m)
+			ends = append(ends, off)
+			w, _ := recordSeqOf(m)
+			ws = append(ws, w)
 		}
 	}
 	out.log, out.sizes, out.seqs, out.bytes = s.log, s.logSizes, s.logSeqs, s.logBytes
 	out.nextSeq = s.nextSeq
+	// The window is the last len(log) entries read.
+	out.ends, ws = ends[len(ends)-len(out.log):], ws[len(ws)-len(out.log):]
+	out.wAt = -1
+	for i := len(ws) - 1; i >= 0; i-- {
+		if ws[i] > 0 {
+			out.w, out.wAt = ws[i], i
+			break
+		}
+	}
 	return &out, nil
 }
 
@@ -172,6 +194,11 @@ type logFile struct {
 	logf    func(string, ...any)
 }
 
+// newLogFile is f, at path, buffered for appending.
+func newLogFile(path string, f *os.File, logf func(string, ...any)) *logFile {
+	return &logFile{path: path, f: f, w: bufio.NewWriterSize(f, 64<<10), logf: logf}
+}
+
 // writeLog writes s's log afresh, header and window (a temporary file
 // renamed over the old), and opens it for appending.
 func writeLog(path string, s *session, logf func(string, ...any)) (*logFile, error) {
@@ -183,7 +210,7 @@ func writeLog(path string, s *session, logf func(string, ...any)) (*logFile, err
 	if err != nil {
 		return nil, err
 	}
-	lf := &logFile{path: path, f: f, w: bufio.NewWriterSize(f, 64<<10), logf: logf}
+	lf := newLogFile(path, f, logf)
 	firstSeq := s.nextSeq
 	if len(s.logSeqs) > 0 {
 		firstSeq = s.logSeqs[0]

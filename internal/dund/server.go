@@ -617,7 +617,7 @@ func (c *conn) handle(cmd proto.Command) {
 			c.reply(cmd, id, &proto.Ack{Reused: true})
 		}()
 	case *proto.Subscribe:
-		c.subscribe(cmd, p.After, p.Epoch)
+		c.subscribe(cmd, p)
 	case *proto.Detach:
 		c.mu.Lock()
 		if sub, ok := c.subs[cmd.Session]; ok {
@@ -948,13 +948,13 @@ func (c *conn) leaveViews(session string, views map[string]int) {
 
 // subscribe catches the connection up on a session and follows it live.
 // Following starts the engine if it is not running.
-func (c *conn) subscribe(cmd proto.Command, after uint64, epoch string) {
+func (c *conn) subscribe(cmd proto.Command, p *proto.Subscribe) {
 	ses, err := c.srv.svc.Get(c.who, cmd.Session)
 	if err != nil {
 		c.ack(cmd, cmd.Session, err)
 		return
 	}
-	snap, replay, sub, err := ses.subscribe(after, epoch)
+	snap, replay, sub, err := ses.subscribeRecord(p.After, p.Epoch, p.RecordAfter, p.RecordMax)
 	if err != nil {
 		c.ack(cmd, cmd.Session, err)
 		return

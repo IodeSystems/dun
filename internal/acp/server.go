@@ -228,7 +228,7 @@ func (a *Agent) NewSession(ctx context.Context, p sdk.NewSessionRequest) (sdk.Ne
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
-	s, err := a.open(ctx, p.Cwd, "", want, p.McpServers, sysText, extra...)
+	s, err := a.open(ctx, p.Cwd, "", want, p.McpServers, sysText, loadAfter{}, extra...)
 	if err != nil {
 		return sdk.NewSessionResponse{}, err
 	}
@@ -250,12 +250,15 @@ func (a *Agent) LoadSession(ctx context.Context, p sdk.LoadSessionRequest) (sdk.
 	if err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
-	s, err := a.open(ctx, p.Cwd, string(p.SessionId), "", p.McpServers, sysText)
+	s, err := a.open(ctx, p.Cwd, string(p.SessionId), "", p.McpServers, sysText, loadAfterOf(p.Meta))
 	if err != nil {
 		return sdk.LoadSessionResponse{}, err
 	}
 	s.presence() // the person opened it
-	return sdk.LoadSessionResponse{ConfigOptions: s.liveConfig(), Modes: s.modeList()}, nil
+	s.mu.Lock()
+	meta := loadAfterMeta(s.loadedAfter, s.loadDropped) // loadafter.go
+	s.mu.Unlock()
+	return sdk.LoadSessionResponse{ConfigOptions: s.liveConfig(), Modes: s.modeList(), Meta: meta}, nil
 }
 
 // waitsForEngine: session id's open waits, bounded, for its engine to hold
@@ -358,7 +361,7 @@ func systemPromptText(sp *sdk.SystemPrompt) (string, error) {
 // systemPrompt text, installed as session-scope rules once the session is
 // established. extra are engine flags for a new session's create (its
 // --sandbox, --profile).
-func (a *Agent) open(ctx context.Context, cwd, resume, want string, mcpServers []sdk.McpServer, sysText string, extra ...string) (*session, error) {
+func (a *Agent) open(ctx context.Context, cwd, resume, want string, mcpServers []sdk.McpServer, sysText string, after loadAfter, extra ...string) (*session, error) {
 	if !filepath.IsAbs(cwd) {
 		return nil, sdk.NewInvalidParams(map[string]any{"error": "cwd must be an absolute path", "cwd": cwd})
 	}
@@ -406,7 +409,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume, want string, mcpServers [
 	}
 	// Past the end: dund answers with a snapshot, the session as it is.
 	clk.Begin("subscribe")
-	sub := &proto.Subscribe{After: math.MaxUint64}
+	sub := &proto.Subscribe{After: math.MaxUint64, RecordAfter: after.Seq, RecordMax: after.Max}
 	if _, err := l.call(id, sub); err != nil {
 		if resume == "" || !strings.Contains(err.Error(), "no such session") {
 			l.close()
@@ -429,6 +432,7 @@ func (a *Agent) open(ctx context.Context, cwd, resume, want string, mcpServers [
 		}
 	}
 	s := newSession(a.ctx, id, cwd, a.peer, a.log, a.dial, resume != "")
+	s.loadAfter = after
 	s.modes.guess = guessProfile(cwd, resume, extra) // modes.go
 	s.link = l
 	s.dundCmds = l.dundCmds // offered with the engine's, at the first snapshot's
