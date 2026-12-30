@@ -677,9 +677,12 @@ describe("an ask full screen", () => {
 
   it("closes once answered, here or anywhere: what was sent, then the host's record; Discuss stays", async () => {
     open(mail(), { held: true });
+    await opened();
     answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
     const approve = [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve")!;
+    const n = posts.length;
     await act(async () => approve.click());
+    await vi.waitFor(() => expect(posts.length).toBe(n + 1), { timeout: 30_000 }); // the POST, after the answer path's own reads: a busy box takes longer
     await flush();
     // The hash of the text on screen goes with it (dund refuses another: it changed since it was read), never the text.
     expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true, doc_hash: "sha256:6d7deec9a836decc0d03b7a257b0fbe08d747421b62ea9eafca673b939183d70" });
