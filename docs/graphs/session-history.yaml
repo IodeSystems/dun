@@ -197,7 +197,7 @@ nodes:
     phase: "2"
     group: dund
     title: "historyAt: the snapshot's items and the log's seq"
-    summary: "Reads SessionHistory and the log's last seq until they agree; the snapshot carries them (proto.Snapshot). Phase 2: the span is unchanged (what the transcript holds), each item's text is the record's original (no stub, no clip). I2c: with record_after it reads the record's tail (HistoryAfter) in the same try instead, the whole history only when the record cannot say the tail; afterSnapshot drops the replay by what is sent."
+    summary: "Reads SessionHistory and the log's last seq until they agree; the snapshot carries them (proto.Snapshot). Phase 2: the span is unchanged (what the transcript holds), each item's text is the record's original (no stub, no clip). I2c: with record_after it reads the record's tail (HistoryAfter) in the same try instead, the whole history only when the record cannot say the tail; afterSnapshot drops the replay by what is sent. The replay starts after W's committed event (afterW), so an entry whose event went out before its record write is not lost."
     source:
       - {file: internal/dund/session.go, symbol: historyAt}
       - {file: internal/dund/session.go, symbol: afterSnapshot}
@@ -533,7 +533,7 @@ edges:
     kind: calls
     status: current
     wire:
-      - {file: internal/dund/session.go, text: "sn := &proto.Snapshot{After: last, Items: historyItems(h.sent), State: state}"}
+      - {file: internal/dund/session.go, text: "sn := &proto.Snapshot{After: from, Items: historyItems(h.sent), State: state}"}
       - {file: internal/acp/session.go, text: "case *proto.Snapshot:"}
   - from: bridgeReplay
     to: gwLog
