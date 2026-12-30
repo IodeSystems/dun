@@ -115,3 +115,23 @@ describe("the plan window, a plan /plans does not list open", () => {
     expect(text()).not.toMatch(/or its host has not said yet/);
   });
 });
+
+// Carl 2026-12-30: "! 197 Proposal: Push branch … waiting on you" did nothing on click.
+describe("a step marked you", () => {
+  const blocked = { ...row, closed: 0, total: 1, steps: [{ id: "197", title: "Push branch", status: "blocked", blockedBy: "you", ask: "approve" }] };
+  const prop = (more: object) => ({ id: "pa9", session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/site", step: "197", kind: "approve", question: "Push?", spawnedBy: "", ...more });
+  it("whose ask waits on a session says whom, not you", async () => {
+    listed = { plans: [blocked], asks: [prop({ to: "d7", toName: "site:0912" })] };
+    await act(async () => void (await refreshPlans(H, true)));
+    show("d1");
+    expect(el.querySelector(".plStep .plState")!.textContent).toBe("waiting on site:0912");
+    expect(el.querySelector(".plStep.go")).not.toBeNull();
+  });
+  it("with no ask listed opens its place, which says why", async () => {
+    listed = { plans: [blocked], asks: [] };
+    await act(async () => void (await refreshPlans(H, true)));
+    act(() => root.render(<PlansWin view={{ host: H, session: "d1", step: "197" }} />));
+    expect(el.querySelector(".plStep.go")).not.toBeNull(); // never dead
+    expect(el.querySelector(".plSteps .plSaid")!.textContent).toBe("Its ask is not listed: no ask names this step");
+  });
+});

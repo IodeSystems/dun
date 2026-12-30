@@ -18,7 +18,7 @@ import { useLiving, watchOf } from "./living";
 import { PlanArtifacts, StepWatch } from "./Living";
 import { useModels } from "../model/store";
 import { planInModel } from "../model/asks";
-import { askMissing, asksOf, plansNow, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, stepWorker, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession } from "./plans";
+import { askMissing, asksOf, plansNow, refreshPlans, MARK_GLYPH, markOf, planName, runText, spendText, stateOf, usePlans, stepWorker, xLabel, xWaiting, type Plan, type PlanAsk, type PlanSession, type PlanStep } from "./plans";
 import "./plans.css";
 import { YourAsksView } from "../yourasks/YourAsksView";
 import { AskItemView } from "../yourasks/AskItemView";
@@ -37,12 +37,26 @@ export function PlansWin({ view }: { view: store.PlansView }) {
   if ("yourAsk" in view) return <AskItemView key={view.host + "\n" + view.yourAsk} host={view.host} id={view.yourAsk} back={view.back} />;
   const p = planAt(plans, finished, view.host, view.session) ?? planInModel(view.host, models[view.host], view.session);
   if (!p) return <div className="pane plansWin muted">{noPlan(view.host, !!st.hosts.find((h) => h.name === view.host)?.reachable)}</div>;
-  return <PlanView p={p} asks={asksOf(asks, p)} elsewhere={asksOf(elsewhere, p)} at={view.step} />;
+  return <PlanView p={p} asks={asksOf(asks, p)} elsewhere={asksOf(elsewhere, p)} pool={[...asks, ...elsewhere]} at={view.step} />;
 }
 
 /** Session's plan on host from GET /plans: an open one, else a finished one (served apart). */
 const planAt = (open: Plan[], finished: Plan[], host: string, session: string) =>
   [...open, ...finished].find((x) => x.host === host && x.session === session);
+
+/** Why a step marked "you" shows no ask: its host still reading, or none names it. */
+function noStepAsk(host: string, reachable: boolean): string {
+  switch (askMissing(host, reachable)) {
+    case "reading":
+      return `Its ask is not listed yet: ${host} is reading`;
+    case "slow":
+      return `Its ask is not listed: ${host} is slow to answer`;
+    case "unread":
+      return `Its ask is not listed: ${host} has not answered`;
+    default:
+      return "Its ask is not listed: no ask names this step";
+  }
+}
 
 /** Why there is no plan to show: the host's word, never a guess between two (Carl 2026-12-28). */
 function noPlan(host: string, reachable: boolean): string {
@@ -76,7 +90,8 @@ function SessionLink({ host, s, label }: { host: string; s: PlanSession; label?:
 
 /** One plan: at, a step to show (a tracked step nobody works, from the side bar): scrolled to and marked. */
 /** A plan: its steps, artifacts, the asks waiting on you, then its asks waiting on a session (owner first: each card says on whom). */
-function PlanView({ p, asks, elsewhere = [], at }: { p: Plan; asks: PlanAsk[]; elsewhere?: PlanAsk[]; at?: string }) {
+function PlanView({ p, asks, elsewhere = [], pool = [...asks, ...elsewhere], at }: { p: Plan; asks: PlanAsk[]; elsewhere?: PlanAsk[]; /** Every open ask listed, the steps' asks looked up in (stepAskOf). */ pool?: PlanAsk[]; at?: string }) {
+  const hosts = store.useStore((st) => st.hosts);
   const n = planName(p);
   const run = runText(p);
   const live = useLiving(p.host, p.session);
@@ -100,7 +115,9 @@ function PlanView({ p, asks, elsewhere = [], at }: { p: Plan; asks: PlanAsk[]; e
           const m = markOf(s);
           const x = m === "todo" || (m === "other" && s.blockedBy?.startsWith('"')) ? xWaiting(s) : undefined;
           const w = watchOf(items, s.id);
-          const go = stepOpens(p, s, asks);
+          const go = stepOpens(p, s, pool);
+          const sa = m === "you" ? stepAskOf(p, s, pool) : undefined;
+          const missing = m === "you" && !sa && at === s.id ? noStepAsk(p.host, !!hosts.find((h) => h.name === p.host)?.reachable) : undefined;
           const tip = [go?.tip, s.reason, s.readyWhen && "ready when " + s.readyWhen].filter(Boolean).join(" · ") || undefined;
           return (
             <Fragment key={s.id}>
@@ -127,11 +144,14 @@ function PlanView({ p, asks, elsewhere = [], at }: { p: Plan; asks: PlanAsk[]; e
                       {xLabel(x)}
                     </button>
                   </>
+                ) : sa?.to && !sa.status ? (
+                  `waiting on ${sa.toName || sa.to}` // owner first: its ask waits on a session, not the person
                 ) : (
                   stateOf(s, p.steps)
                 )}
               </span>
             </li>
+            {missing && <li className="plSaid">{missing}</li>}
             {w && <StepWatch p={p} it={w} again={live.again} />}
             </Fragment>
           );
@@ -158,6 +178,22 @@ function PlanView({ p, asks, elsewhere = [], at }: { p: Plan; asks: PlanAsk[]; e
   );
 }
 
+/** Whether session id is plan p's or in its tree: a sub-agent ("<p>.<n>"), or a session it spawned. */
+const inTree = (p: Pick<Plan, "session">, a: Pick<PlanAsk, "session" | "spawnedBy">) => a.session === p.session || a.session.startsWith(p.session + ".") || a.spawnedBy === p.session;
+
+/**
+ * The ask on plan p's step s (s.id): an open one first (waiting on the
+ * person, or on a session: owner first), else a closed one; the plan's own
+ * session first, then any session in its tree. open: the listed open asks
+ * (asks and elsewhere), closed: the closed ones.
+ */
+export function stepAskOf(p: Pick<Plan, "host" | "session">, s: { id?: string }, open: PlanAsk[], closed: PlanAsk[] = plansNow().closed): PlanAsk | undefined {
+  if (!s.id) return undefined;
+  const on = (l: PlanAsk[], own: boolean) => l.findLast((a) => a.host === p.host && a.step === s.id && (own ? a.session === p.session : inTree(p, a)));
+  const opened = open.filter((a) => !a.status);
+  return on(opened, true) ?? on(opened, false) ?? on(closed, true) ?? on(closed, false);
+}
+
 /**
  * Whom a step's row opens: a step whose ask waits on the person, that ask
  * in full (its Approve, Reject and Withdraw; Carl 2026-12-28: "I am unable
@@ -166,22 +202,38 @@ function PlanView({ p, asks, elsewhere = [], at }: { p: Plan; asks: PlanAsk[]; e
  * worker, the sub-agent titled for it once "child N" is cleared), that
  * session's own tab (store.openAgent; Carl 2026-12-28: a sub-agent opens as
  * its own tab, not its parent's); a step being worked by the plan's own
- * session, that session. Nothing for the rest (a need on another plan's
- * step is its own link). subs: the session's sub-agents (store.subAgentsOf).
+ * session, that session. A step marked "you" always opens something
+ * (Carl 2026-12-30: a "waiting on you" row did nothing): its ask, found by
+ * step across the open and closed asks of the plan's tree (stepAskOf),
+ * else the step's place in the plan, which says why no ask shows
+ * (noStepAsk). Nothing for the rest (a need on another plan's step is its
+ * own link). asks: the open asks listed (the person's and the ones waiting
+ * on a session). subs: the session's sub-agents (store.subAgentsOf).
  */
 export function stepOpens(
   p: Plan,
-  s: { id?: string; title?: string; status: string; owner?: string },
+  s: Partial<PlanStep> & { status: PlanStep["status"] },
   asks: PlanAsk[] = [],
   subs = store.subAgentsOf(p.host, p.session),
 ): { open: () => void; tip: string } | undefined {
-  const ask = s.id ? asks.find((a) => a.host === p.host && a.session === p.session && a.step === s.id && !a.status) : undefined;
-  if (ask) return { open: () => store.openAskFull(p.host, ask.id), tip: "waits on you: open it to answer" };
+  const how = () => (store.get().phone ? "tab" : "new");
+  const you = markOf(s as PlanStep) === "you"; // markOf reads status, ask, blockedBy and owner only
+  const ask = s.id ? stepAskOf(p, s, asks, you ? undefined : []) : undefined;
+  if (ask && !ask.status) return { open: () => store.openAskFull(p.host, ask.id), tip: ask.to ? `waits on ${ask.toName || ask.to}: open it` : "waits on you: open it to answer" };
+  if (you) {
+    if (ask) return { open: () => store.openAskFull(p.host, ask.id), tip: "you were asked: open it to see the answer" };
+    return {
+      open: () => {
+        void refreshPlans(p.host, true);
+        store.openPlans({ host: p.host, session: p.session, step: s.id }, how());
+      },
+      tip: "its ask is not listed: open the step",
+    };
+  }
   const w = stepWorker(p, s, subs);
   // A step whose ask closed, worked by no one else: that ask, its answer and what happened after (docs/asks.md "Closed asks").
   const was = s.id && s.status !== "doing" ? plansNow().closed.findLast((a) => a.host === p.host && a.session === p.session && a.step === s.id) : undefined;
   if (was && w === p.session) return { open: () => store.openAskFull(p.host, was.id), tip: "you were asked: open it to see the answer" };
-  const how = () => (store.get().phone ? "tab" : "new");
   const ran = s.status === "doing" || s.status === "done" || s.status === "dropped";
   if (w !== p.session && ran) {
     const n = w.startsWith(p.session + ".") ? w.slice(p.session.length + 1) : "";

@@ -2430,7 +2430,16 @@ across hosts as it does sessions.
   them"); a step a sub-agent works or worked opens that sub-agent's own tab
   (`stepWorker`, below: "sub-agent N works it" or "worked it" in its
   tooltip; `store.openAgent` opens one sub-agent's chat); another step
-  being worked opens its owner's session.
+  being worked opens its owner's session. A step marked "you" (!) always
+  opens something (Carl 2026-12-30: "waiting on you" did nothing on
+  click; PlansWin `stepAskOf`): its ask, found by the step across the
+  open asks (the person's and those waiting on a session) and the closed
+  ones, the plan's own session first, then its tree (a sub-agent
+  "<plan>.<n>", a session it spawned), opened with `openAskFull` (the
+  head at once, the rest from `GET /plans/ask`); with none listed, the
+  step's place in the plan, under it one line: "Its ask is not listed
+  yet: <host> is reading", or "…: no ask names this step". An ask waiting
+  on a session reads "waiting on <session>", not "waiting on you".
 - **The queue** (Carl 2026-12-17, docs/asks.md; the Plans window's
   `{queue: <host>\n<id>}`, `plans/QueueView.tsx`, `plans/waitqueue.ts`):
   one item at a time. On the desktop, one pane beside the list and the
