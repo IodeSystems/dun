@@ -388,6 +388,43 @@ describe("the resource tab", () => {
     expect(kids.indexOf(log().querySelector(":scope > .logEnd")!)).toBeLessThan(kids.indexOf(under)); // the gap under the messages, not over them
   });
 
+  // docs/asks.md "Where an ask renders", increment b: the Full Ask View.
+  it("in full (openAskFull): beside the chat that asked, its head the ask and its state, the card folds to its line, and back", async () => {
+    act(() => store.openAskFull("hz", "pa1"));
+    const w = resWins()[0];
+    expect(w).toMatchObject({ kind: "artifact", host: "hz", ask: "pa1", of: MAIN }); // beside the chat, not the item pane
+    expect(store.get().wins[store.PLANS_WIN]).toBeUndefined();
+    expect(shown("w0")).toBe(true); // the chat stays in view
+    await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
+    expect(host.querySelector(".resHead .resState")!.textContent).toBe("waiting on you");
+    const fold = host.querySelector<HTMLButtonElement>(".resHead .resFold")!;
+    expect(fold.textContent).toBe("Fold");
+    act(() => fold.click());
+    const item = () => host.querySelector(".logHead > .resItem")!;
+    expect(item().className).toBe("resItem folded");
+    expect(item().querySelector(".plActs")).toBeNull(); // only its version line
+    expect(item().querySelector(".resVer")).toBeTruthy();
+    act(() => host.querySelector<HTMLButtonElement>(".resHead .resBack")!.click()); // the head's name: back to it, unfolded
+    expect(item().className).toBe("resItem");
+    expect(item().querySelector(".plActs")).toBeTruthy();
+  });
+
+  it("in full once closed: how it ended in the head and the card, no answer", async () => {
+    setPlansForTest("hz", { asks: [], closed: [{ ...proposal, status: "answered", answer: { by: "", at: "2026-12-24T09:30:00Z", words: "approved" } }] });
+    act(() => store.openAskFull("hz", "pa1"));
+    const w = resWins()[0];
+    await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
+    expect(host.querySelector(".resHead .resState")!.textContent).toBe("Answered: approved");
+    expect(host.querySelector(".resItem .plActs")).toBeNull();
+  });
+
+  it("in full, its chat not held here: the one column in the item pane", () => {
+    setPlansForTest("hz", { asks: [{ ...proposal, sessionId: "d7", session: "d7" }] });
+    act(() => store.openAskFull("hz", "pa1"));
+    expect(resWins()).toEqual([]);
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "pa1" } });
+  });
+
   it("says each version: what changed, by whom, when", () => {
     const now = Date.parse("2026-12-24T10:00:00Z");
     const a = { ...proposal, host: "hz", version: 3, edits: [{ kind: "revised", version: 3, by: "discussion", at: "2026-12-24T09:58:00Z", before: { title: "a", use: "x" }, after: { title: "a", use: "y" } }] } as any;

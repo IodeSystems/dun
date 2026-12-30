@@ -6,6 +6,7 @@
 // person folds it, a state change (done among them) leaving it as it is;
 // with nothing there, today's tree from /plans, as it was.
 
+import { fullAsks } from "../plans/testfull";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -366,7 +367,7 @@ describe("what needs you opens its ask", () => {
     const words = rowItem().querySelector<HTMLElement>(".navStateGo")!;
     expect(words.textContent).toBe("needs you");
     act(() => words.click());
-    expect(pane()?.view).toEqual({ host: H, ask: "pa4" });
+    expect(fullAsks(store.get())).toEqual([H + "\npa4"]);
     expect(store.get().wins[Object.keys(store.get().wins).find((k) => store.get().wins[k].kind === "session") ?? ""]).toBeUndefined(); // not the chat
     expect(rowItem().querySelector(".navRowAct button")!.textContent).toBe("Open");
   });
@@ -385,7 +386,7 @@ describe("what needs you opens its ask", () => {
     await show();
     expect(shown()).toEqual(["Proposal: Push branch fix-login", "Proposal: Push branch docs"]);
     act(() => treeRow("Proposal: Push branch fix-login").click());
-    expect(pane()?.view).toEqual({ host: H, ask: "pa4" });
+    expect(fullAsks(store.get())).toEqual([H + "\npa4"]);
     expect(treeRow("Proposal: Push branch fix-login").getAttribute("aria-label")).toMatch(/opens its ask$/);
   });
 

@@ -279,7 +279,7 @@ export function withdrawnWords(skey: string, question: string): string {
   const a = [...st.answered, ...st.closed].findLast((x) => sessionKey(x.host, x.agent, x.sessionId) === skey && (x.question ?? "").trim() === q);
   if (!a) return "the turn ended";
   const words = a.answer?.words?.trim();
-  const by = "answered by " + (a.answer?.by || "you"); // the person's answer has no by
+  const by = a.answer?.by ? "answered by " + a.answer.by : "you answered"; // the person's answer has no by
   return a.status && a.status !== "answered" ? a.status : words ? `${by}: ${words.split("\n")[0]}` : by;
 }
 

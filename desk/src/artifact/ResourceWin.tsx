@@ -24,6 +24,7 @@ import type { Row } from "../tiles/cbar";
 import { readFile } from "../editor/open";
 import { sessionKey, sessionName, winTitle } from "../hosts";
 import { AskAnswerBar } from "../plans/AskAnswerBar";
+import { ClosedRecord } from "../plans/AskFullView";
 import { useShownCopy } from "../plans/askcopy";
 import { ItemDiscussion, toItem, useAway, useItemChat } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
@@ -112,6 +113,7 @@ function ResourceTab({ win }: { win: ResWin }) {
   const now = useNow();
   const fv = useFileVersion(win.path ?? "", win.of, win.chat);
   const [itemEl, setItemEl] = useState<HTMLElement | null>(null);
+  const [folded, setFolded] = useState(false);
   const away = useAway(itemEl);
   let top: React.ReactNode;
   let ver = "";
@@ -133,25 +135,42 @@ function ResourceTab({ win }: { win: ResWin }) {
   );
   if (!win.path) {
     // A proposal or a question: the first entry of its chat, in the chat's one scroll (docs/dun-acp.md "A resource's tab").
+    // The Full Ask View (docs/asks.md "Where an ask renders", increment b): the card, the conversation's first entry, folds to its version line.
     const item = (
-      <div className="resItem" ref={setItemEl}>
-        {top}
+      <div className={"resItem" + (folded ? " folded" : "")} ref={setItemEl}>
+        {!folded && top}
         {ver && <p className="resVer">{ver}</p>}
       </div>
     );
     const open = !!a && !answeredNow && !a.status;
+    // Its state, in the head over the conversation: whom it waits on, or how it ended.
+    const state = !a ? "" : open ? "waiting on " + (a.to ? a.toName || a.to : "you") : a.status ? closedLine(a) || a.status : "answered";
     return (
       <div className={"pane resWin" + (phone ? " resPhone" : "")} aria-label={name}>
         <ResTabs of={win.of} cur={win.id} />
         <p className="resHead">
           {up}
-          {away && itemEl ? (
-            <button type="button" className="linkish resName resBack" onClick={() => toItem(itemEl, "smooth")} title="Back to it">
+          {(away || folded) && itemEl ? (
+            <button
+              type="button"
+              className="linkish resName resBack"
+              onClick={() => {
+                setFolded(false);
+                toItem(itemEl, "smooth");
+              }}
+              title="Back to it"
+            >
               {name}
               {open ? " · Answer" : ""}
             </button>
           ) : (
             <strong className="resName">{name}</strong>
+          )}
+          {state && <span className={"resState" + (open ? " wait" : "")}>{state}</span>}
+          {a && (
+            <button type="button" className="linkish resFold" aria-expanded={!folded} onClick={() => setFolded((f) => !f)} title={folded ? "Show the card" : "Fold the card to its line"}>
+              {folded ? "Show" : "Fold"}
+            </button>
           )}
         </p>
         <div className="resChat">
@@ -368,8 +387,10 @@ function AskTop({ a, answered }: { a: PlanAsk; answered: boolean }) {
         <p className="plSaid" role="status">
           Sent: {said}
         </p>
+      ) : a.status ? (
+        <ClosedRecord a={a} />
       ) : (
-        !answered && !a.status && !a.live && <AskAnswerBar a={a} pick={pick} onSent={setSaid} inTab unread={unread} />
+        !answered && !a.live && <AskAnswerBar a={a} pick={pick} onSent={setSaid} inTab unread={unread} />
       )}
     </div>
   );

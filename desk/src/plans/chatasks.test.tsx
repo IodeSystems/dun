@@ -8,6 +8,7 @@
 // and "open the chat" lead back. A tool's permission and a form the turn
 // needs typed into stay in the chat.
 
+import { fullAsks } from "./testfull";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -156,7 +157,7 @@ describe("the chat", () => {
     expect(host.querySelector(".plAsk")).toBeNull();
     expect(lines().sort()).toEqual(["Asked you: Which error format?Answer", "Sub-agent 2 proposed: Approve PR #41 for mergeReview"]);
     act(() => btn(".askLine button", "Answer").click()); // the condensed card's act: the ask in full (docs/asks.md increment a)
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "k1" } });
+    expect(fullAsks(store.get())).toEqual(["hz\nk1"]);
     act(() => markAnswered("hz", "k1"));
     act(() => setPlansForTest("hz", { asks: [proposal("p2", "d0.2"), row("x9", "d9")] }));
     expect(lines()).toContain("Asked you: Which error format? · answered");
@@ -313,7 +314,7 @@ describe("a dunctl ask in the chat", () => {
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print?Answer"]);
     act(() => btn(".askLine button", "Answer").click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "a1" } }); // the ask in full
+    expect(fullAsks(store.get())).toEqual(["hz\na1"]); // the ask in full
   });
 
   it("draws a dunctl propose as its proposal's line; one sent back and made again: each call its own outcome", async () => {
@@ -438,7 +439,7 @@ describe("the condensed card (Carl's gemini case)", () => {
     hold(applyNotes(sess("d0"), [asked("f1", q, askSchema), done("f1")], 0));
     setPlansForTest("hz", { asks: [], closed: [row("a1", "d0", { question: q, status: "answered", answer: { by: "", at: "2026-12-30T10:00:00Z", words: "yes, gemini" } })] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    expect(lines()).toEqual([shown + " · answered by you: yes, gemini"]);
+    expect(lines()).toEqual([shown + " · you answered: yes, gemini"]);
     expect(acts()).toEqual([]);
   });
 
@@ -462,6 +463,6 @@ describe("the condensed card (Carl's gemini case)", () => {
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(acts()).toEqual(["Review"]);
     act(() => host.querySelector<HTMLButtonElement>(".askLineGo")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "p1" } });
+    expect(Object.values(store.get().wins).find((w) => w.kind === "artifact")).toMatchObject({ host: "hz", ask: "p1", of: "hz/dun/d0" }); // the Full Ask View, beside the chat that asked
   });
 });

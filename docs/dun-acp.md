@@ -2509,7 +2509,10 @@ across hosts as it does sessions.
   the list and the chat he came from, "very annoying on desktop"): the
   Plans window, reused, placed right of the focused pane when it is not
   in the layout. An item opened from Needs you or Waiting on you
-  (`store.openQueue`, `store.openAskFull`) goes there. Once the person
+  (`store.openQueue`) goes there. `store.openAskFull` opens the Full Ask
+  View instead (docs/asks.md increment b): the ask's tab beside the chat
+  that asked; the item pane only when the desk does not hold that chat,
+  or the listing does not have the ask yet. Once the person
   answers, the pane shows the next waiting item, or closes when none is
   left (`plans/queue.test.tsx` "the item pane"). The phone: the whole
   screen, as before.

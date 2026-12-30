@@ -241,7 +241,7 @@ describe("the item pane", () => {
 
   it("after an answer shows the next item, and closes once none is left", () => {
     setPlansForTest("hz", { plans: [], asks: [keptAsk("a")] });
-    act(() => store.openAskFull("hz", "a"));
+    act(() => store.openQueue("hz\na"));
     act(() => store.itemAnswered());
     expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ queue: "", after: true });
     act(() => root.render(<PlansWin view={(store.get().wins[store.PLANS_WIN] as any).view} />));

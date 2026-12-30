@@ -6,6 +6,7 @@
 // hidden when nothing waits. A chat that is no ask, or a throw computing
 // or drawing it: today's "N waiting on you".
 
+import { fullAsks } from "./testfull";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -200,7 +201,7 @@ describe("every waiting on you opens what waits", () => {
     draw();
     expect(words().getAttribute("title")).toBe("Approve or reject: Approve PR #41 for merge");
     act(() => words().click());
-    expect(pane()).toMatchObject({ view: { host: H, ask: "p1" } });
+    expect(fullAsks(store.get())).toEqual([H + "\np1"]);
   });
 
   it("several: Waiting on you, filtered to this chat", () => {
@@ -218,7 +219,7 @@ describe("every waiting on you opens what waits", () => {
     expect(words().textContent).toBe("Waiting on you");
     expect(words().getAttribute("title")).toBe("Approve or reject: Push the branch?");
     act(() => words().click());
-    expect(pane()).toMatchObject({ view: { host: H, ask: "pa4" } });
+    expect(fullAsks(store.get())).toEqual([H + "\npa4"]);
   });
 
   it("none listed: says the host is reading, and opens the plan's step", () => {

@@ -44,7 +44,7 @@ import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
 import { reasonLabel, type Archived, type Reason } from "./close/close";
 import { plansNow, refreshPlans, type SubTitle } from "./plans/plans";
-import type { Res } from "./artifact/res";
+import { askName, type Res } from "./artifact/res";
 import { noteOpened } from "./artifact/opened";
 
 /**
@@ -2139,13 +2139,21 @@ export function openPlans(view: PlansView, how: wm.How = "new", back = false) {
 }
 
 /**
- * One ask (plans/AskFullView.tsx): one column, its document, then its own
- * discussion once asked for, the answer at the bottom; in the item pane
- * (openItemPane), the phone's whole screen.
+ * One ask in full: the Full Ask View (docs/asks.md "Where an ask renders",
+ * increment b), the ask's conversation beside the chat that asked
+ * (openResource, artifact/ResourceWin.tsx), its card the first entry, its
+ * head and state over it. A chat the desk does not hold, or an ask the
+ * listing does not have yet: the one column (plans/AskFullView.tsx) in
+ * the item pane (openItemPane), the phone's whole screen, as before.
  */
 export function openAskFull(host: string, ask: string) {
+  const st = plansNow();
+  const a = [...st.asks, ...st.elsewhere, ...st.answered, ...st.closed].find((x) => x.host === host && x.id === ask);
+  const of = a && !a.live ? sessionKey(a.host, a.agent, a.sessionId) : "";
+  if (a && state.sessions[of]) return openResource(of, { key: "ask:" + a.id, kind: a.kind === "approve" ? "proposal" : "question", name: askName(a), ask: a });
   openItemPane({ host, ask });
 }
+
 
 /**
  * The item pane (docs/dun-acp.md "The queue"): on the desktop the Plans

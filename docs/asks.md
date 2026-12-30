@@ -881,7 +881,7 @@ line said neither who answered nor that the turn ended.
   answered ("· you picked A", "· answered by fix-login", "· withdrawn"),
   or "· the turn ended" when no one did; no action. A question the agent
   withdrew reads its closed ask of that question in the chat, by whom
-  and what ("· answered by you: yes, gemini"), else "· the turn ended"
+  and what ("· you answered: yes, gemini", "· answered by <session>"), else "· the turn ended"
   (ChatAsks.tsx `withdrawnWords`); one asked again shows once, open. A click expands it
   to its record. Expanding never opens a second tab of a chat already
   open: that window is focused.
@@ -898,6 +898,16 @@ line said neither who answered nor that the turn ended.
   chat (store `openResource`, artifact/ResourceWin.tsx); nothing is
   written into the asking session's chat. It replaces AskFullView's one
   column (plans/AskFullView.tsx) and the queue's item pane.
+  Built (store `openAskFull`, ResourceWin `ResourceTab`): the head is the
+  ask's name, its state ("waiting on you", "waiting on <session>", how
+  it ended: ProposalEdits `closedLine`) and Fold/Show; the card folds to
+  its version line, and the head's name unfolds it and scrolls back to
+  it. The answer's actions stay in the card, Approve on the right: an
+  approval sends the hash of the text it was shown. A closed ask's card
+  shows its record (AskFullView `ClosedRecord`), no answer. Not yet: the
+  one column stays for an ask whose chat the desk does not hold, or one
+  the listing does not have yet, and for the queue (opened from the
+  index, until e).
 - **Its update history** (increment f): in the expanded card, each
   revision folded, "revised", with what changed (ProposalEdits), and how
   it ended once closed (ProposalEdits `closedLine`).

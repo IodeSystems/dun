@@ -11,6 +11,7 @@
 // answer there is POST /plans/answer, word for word, and nothing goes to
 // main as a message; typing in main's composer stays a message to main.
 
+import { fullAsks } from "./testfull";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -118,7 +119,7 @@ describe("a main agent's ask node", () => {
     const outside = [...host.querySelector(".pane.session")!.children].filter((c) => !c.contains(log));
     expect(outside.map((c) => c.textContent).join(" ")).not.toContain("Which database?");
     act(() => btn(".askLine button", "Answer")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "pa3" } }); // the ask in full
+    expect(fullAsks(store.get())).toEqual(["hz\npa3"]); // the ask in full
   });
 
   it("is a step of the plan sheet that opens its item in Waiting on you; the sheet pins no question", () => {

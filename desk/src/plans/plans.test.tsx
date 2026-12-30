@@ -642,7 +642,7 @@ describe("an ask full screen", () => {
       const f = applyNotes(newSession("d1", "dun", "/w/site", "hz"), [], 0); // the session that asked
       store.set((st) => ({ sessions: { ...st.sessions, [f.key]: f } }));
     }
-    act(() => store.openAskFull("hz", (a as any).id));
+    act(() => store.openPlans({ host: "hz", ask: (a as any).id })); // the one column (openAskFull's for a chat the desk does not hold; held, the Full Ask View)
     const w = store.get().wins[store.PLANS_WIN];
     expect(wm.leafOf(store.get().layout, store.PLANS_WIN)).toBeTruthy(); // the item pane, beside
     expect(store.get().layout.zoom).toBeNull(); // never zoomed on the desktop (Carl 2026-12-30)
