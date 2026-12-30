@@ -48,7 +48,7 @@ func (h *Harness) FollowServersIfIdle(ctx context.Context) bool {
 	if !h.turnMu.TryLock() {
 		return false
 	}
-	h.turnMu.Unlock()
+	h.unlockTurn()
 	h.followServers(ctx)
 	return true
 }

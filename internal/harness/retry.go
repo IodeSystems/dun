@@ -326,12 +326,7 @@ func (h *Harness) runTurn(ctx context.Context, turn func(context.Context) (agent
 	h.compactTurn, h.compactOverflow, h.compactBoundary = 0, 0, 0
 	h.compactThrashSaid = false
 	h.compactMu.Unlock()
-	defer func() {
-		h.turnMu.Unlock()
-		if h.applyPending.Load() {
-			h.applyTools()
-		}
-	}()
+	defer h.unlockTurn()
 	initial, maxBackoff, budget := turnRetryPolicy(h.client)
 	backoff := initial
 	start := time.Now()

@@ -659,11 +659,33 @@ func (h *Harness) startServer(ctx context.Context, s mcpserver.Server) error {
 	}
 	h.srvMu.Unlock()
 	h.noteStartDone(ctx, s.ID, t0, err)
+	if err != nil {
+		// A failure stops counting as in flight before the rebuild: the
+		// rebuild's notice (mCPAnnounce) reads the server's line, and a
+		// start still marked reads "(starting)", the line the prompt has,
+		// so the failure was never told.
+		h.unmarkStarting(s.ID, gen)
+		h.applyTools()
+		h.cfg.startApplied.call(h, s.ID)
+		return err
+	}
 	// The tools join before the start stops counting as in flight: WaitServers
-	// returns once nothing is starting, and its caller wants the tools in.
+	// returns once nothing is starting, and its caller wants the tools in. A
+	// server up reads "(n tools)" with its marker set (mcpxServer).
 	h.applyTools()
+	h.cfg.startApplied.call(h, s.ID)
 	h.unmarkStarting(s.ID, gen)
-	return err
+	return nil
+}
+
+// startHook runs in a test after a server start's rebuild (startServer):
+// the test holds the start there. nil: none.
+type startHook func(h *Harness, id string)
+
+func (f startHook) call(h *Harness, id string) {
+	if f != nil {
+		f(h, id)
+	}
 }
 
 // startHost is what a session offers a built-in's start
@@ -743,6 +765,18 @@ func (h *Harness) applyTools() {
 			h.rebuildTools()
 		}
 		h.turnMu.Unlock()
+	}
+}
+
+// unlockTurn ends a hold of turnMu (a turn, a fork, Start's build, a
+// look) and runs the rebuild a server start or stop asked for while it
+// was held (applyTools). Every holder ends with it: one that unlocked
+// bare lost that rebuild until the next turn's end, and a failed
+// server's notice with it.
+func (h *Harness) unlockTurn() {
+	h.turnMu.Unlock()
+	if h.applyPending.Load() {
+		h.applyTools()
 	}
 }
 

@@ -311,6 +311,9 @@ type Config struct {
 	// default. For tests, which used to set package vars and so could not
 	// run in parallel (i_1m7rcydjs33e96z8aghtwq, 2026-12-07).
 	Waits Waits
+	// startApplied: a test's hold after a server start's rebuild
+	// (startServer). Unexported: no caller outside the package sets it.
+	startApplied startHook
 	// Nudges is config.json's "nudges": each nudge's on and knob values
 	// (nudges.go, docs/nudges.md). The flags above and the env vars win
 	// over it. Used only when Live is nil (a test, an
@@ -797,7 +800,8 @@ type Harness struct {
 	// turnMu is held for the length of a turn. A server command arrives on
 	// another goroutine (the --engine reader), and swapping the Session's tools out
 	// from under a running turn is a data race — so a rebuild that cannot take
-	// the lock sets applyPending and the turn applies it on the way out.
+	// the lock sets applyPending, and the holder (a turn, a fork, Start)
+	// applies it as it lets go (unlockTurn).
 	turnMu       sync.Mutex
 	applyPending atomic.Bool
 	// toolNames is the tool set's names as of the last rebuild, sorted.
@@ -1314,10 +1318,7 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	h.applyPending.Store(false)
 	cfg.StartClock.Begin("tools") // the tool list and the system prompt
 	h.rebuildTools()
-	h.turnMu.Unlock()
-	if h.applyPending.Load() { // a server came up while the lock was held
-		h.applyTools()
-	}
+	h.unlockTurn() // a server came up while the lock was held: it joins now
 	cfg.StartClock.Begin("index")
 	// The workspace into dund's code and docs indexes, in the background
 	// (codesearch.go); again at each turn end.

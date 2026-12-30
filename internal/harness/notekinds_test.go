@@ -104,7 +104,7 @@ func TestStrategies_ScopeAndIndexAreSeparate(t *testing.T) {
 
 func systemOf(h *Harness) string {
 	h.turnMu.Lock()
-	defer h.turnMu.Unlock()
+	defer h.unlockTurn() // a rebuild asked for meanwhile runs: a turn's lock, as a turn ends it
 	return h.Session.System
 }
 

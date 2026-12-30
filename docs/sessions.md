@@ -271,7 +271,12 @@ notice in the same form (`MCP servers changed:`); `dunctl mcp` prints the
 same lines, off servers too. The notice is an aside: it rides the next tool
 result or the next turn that runs anyway, and never wakes an idle session
 (i_1m99g3s3m9qw91121yv5f0, 2026-12-07: a gdrive start that timed out after
-the answer was given cost a model turn of its own, to say so).
+the answer was given cost a model turn of its own, to say so). A start
+that fails stops counting as starting before the notice reads its line,
+so the notice says why it is not available; one read with the start still
+marked said "(starting)", the prompt's line, and nothing was told
+(i_1mb28jj8600yncv4m90w95). A rebuild asked for while a turn, a fork or
+Start holds the session runs when that holder lets go.
 
 The runtimes are written into `<isoTmp>/lib` (a child's `lib.<n>`), and
 each running server's generated module is linked there

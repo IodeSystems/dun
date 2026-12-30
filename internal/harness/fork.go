@@ -29,7 +29,7 @@ import (
 // only, and hands each call of it to run. It returns run's results, in order.
 func (h *Harness) fork(ctx context.Context, kind, instruction string, only llm.ToolDef, run func(args string) string) ([]string, error) {
 	h.turnMu.Lock()
-	defer h.turnMu.Unlock()
+	defer h.unlockTurn()
 	s := h.Session
 	if s == nil || s.Build == nil || s.Runner == nil {
 		return nil, fmt.Errorf("no session")

@@ -833,6 +833,11 @@ func TestMCP_BackgroundFailureIsAnAside(t *testing.T) {
 		c.Waits.ServerGrace = 200 * time.Millisecond
 		c.Servers = []mcpserver.Server{{ID: "slow", Command: "sh", Timeout: 1, Autostart: true,
 			Args: []string{"-c", "sleep 30"}}} // never speaks MCP
+		// The failure's rebuild announces (mCPAnnounce) before its start
+		// returns: the start waits here for that read. A start still marked
+		// in flight then read "(starting)", the prompt's line, and the
+		// failure was never told (i_1mb28jj8600yncv4m90w95: under load).
+		c.startApplied = func(h *Harness, _ string) { h.control.announcing.Wait() }
 	})
 	// Under turnMu (systemOf): the slow server's failure rebuilds the prompt
 	// from its own goroutine, and an unlocked read raced it
