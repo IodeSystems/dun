@@ -2,6 +2,7 @@ package plansvc
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -139,12 +140,29 @@ func (b *Inbox) Wakes(to string) bool {
 
 // Take is what is kept for to, as one message ("" none), and whether it
 // needs action; it is no longer kept.
-func (b *Inbox) Take(to string) (string, bool) {
+func (b *Inbox) Take(to string) (string, bool) { return Digest(b.TakeNotices(to)) }
+
+// TakeNotices removes the notices stored for to and returns them, in order.
+func (b *Inbox) TakeNotices(to string) []Notice {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	ns := b.m[to]
 	delete(b.m, to)
-	b.mu.Unlock()
-	return Digest(ns)
+	return ns
+}
+
+// Return puts ns, taken and not delivered, back for to, ahead of any put
+// since.
+func (b *Inbox) Return(to string, ns []Notice) {
+	if len(ns) == 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.m == nil {
+		b.m = map[string][]Notice{}
+	}
+	b.m[to] = append(slices.Clone(ns), b.m[to]...)
 }
 
 // RouteOpts is who a change is by, and what the plan is called.

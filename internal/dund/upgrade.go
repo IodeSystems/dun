@@ -823,7 +823,7 @@ func (s *session) restoredReply(c proto.Command) (done bool, err error) {
 		s.log.Append(proto.NewEvent(idleTurn()))
 		err = s.send(proto.NewCommand("", &proto.ServiceNotice{Quiet: true, Text: dismissedNote(q.Question, note)}))
 		if err == nil {
-			err = s.ensureRunning() // it reads the note now, with no turn; a quiet item alone starts none (pull.go wakes)
+			err = s.svc.startToRead(s) // it reads the note with no turn; a quiet item alone starts none (pull.go wakes)
 		}
 	}
 	if err != nil {
@@ -957,10 +957,10 @@ func (s *Service) resumeFlagged() {
 				err = ses.send(proto.NewCommand("", &proto.ServiceNotice{Quiet: true,
 					Text: strings.TrimPrefix(msg, resumePrefix) + notContinued}))
 				if err == nil {
-					// The engine ran before the restart: it starts again, and
-					// reads the notice. A quiet item alone starts none (pull.go
-					// wakes).
-					err = ses.ensureRunning()
+					// The engine ran before the restart: it starts again to
+					// read the notice (a quiet item alone starts none, pull.go
+					// wakes): a root now, an owner by the queue (startToRead).
+					err = s.startToRead(ses)
 				}
 			} else {
 				err = ses.send(proto.NewCommand("", &proto.User{Content: msg}))

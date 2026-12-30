@@ -45,7 +45,7 @@ func heldNotice(t *testing.T, dir, id, text string) bool {
 
 // A quiet notice to a stopped root is an item in the registry, starts no
 // engine and leaves no owner owed; the person's next message starts the
-// engine, and the notice rides that turn.
+// engine; the notice is handed after it (the person's message goes first).
 func TestPull_AQuietNoticeIsKeptAndStartsNothing(t *testing.T) {
 	svc, sp, _ := pullSvc(t, 1, 0)
 	root := stoppedRoot(t, svc)
@@ -212,4 +212,149 @@ func TestPull_NoticesAcrossAnUpgradeHandoff(t *testing.T) {
 	testwait.Never(t, "a notice read twice", 100*time.Millisecond, func() bool {
 		return reads(t, svc2, root.id, "one") > 1 || said("quiet two") > 1 || said("waking three") > 1
 	})
+}
+
+// A quiet notice to an owner idle in its Next with no slot is handed at
+// once (it costs no turn): the owner commits it, and the tree of a `dun -p`
+// run settles after it, so the run ends (tree_settled).
+func TestPull_AQuietNoticeToAnIdleOwnerIsHandedAndTheTreeSettles(t *testing.T) {
+	svc, sp, root, settled := pullTree(t)
+	testwait.Until(t, "the root's first settle", 0, func() bool { return settled() == 1 })
+	o := idle(t, svc, sp, root, "child")[0]
+	testwait.Until(t, "the tree settled with the child", 0, func() bool { return settled() >= 2 })
+	before := settled()
+	if err := (planHost{svc}).Tell(alice, o.id, "", plansvc.Notice{Event: "changed", By: "you", Body: []string{"fyi"}}); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "notice "+o.id+": ")
+	testwait.Until(t, "the child's queue empty", 0, func() bool {
+		o.actMu.Lock()
+		defer o.actMu.Unlock()
+		return len(o.queued) == 0 && o.pullSettled()
+	})
+	if err := root.write(proto.NewCommand("", &proto.User{Content: "hi"})); err != nil { // arms the next settle
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the tree settled again", 0, func() bool { return settled() > before })
+}
+
+// dund's own quiet note after a restart (startToRead) starts a root, but
+// never an owner past the queue, nor a paused session: the note waits as
+// an item.
+func TestRestart_ADismissedQuestionStartsNoOwnerAndNoPausedSession(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(ses *session)
+	}{
+		{"owner", func(ses *session) { ses.spawnedBy = "owner-of-it" }},
+		{"paused", func(ses *session) { ses.spend.Paused = plansvc.PausedStopped }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc2, sp2, id, _ := restartWithAsk(t)
+			ses, _ := svc2.Get(alice, id)
+			waitFor(t, func() bool { return ses.log.Last() >= 2 })
+			ses.actMu.Lock()
+			tc.set(ses)
+			ses.actMu.Unlock()
+			if err := svc2.Send(alice, id, proto.NewCommand("", &proto.Interrupt{})); err != nil {
+				t.Fatal(err)
+			}
+			testwait.Never(t, "an engine started for the note", 100*time.Millisecond, func() bool { return spawnCount(sp2) > 0 })
+			ses.actMu.Lock()
+			n := len(ses.queued)
+			ses.actMu.Unlock()
+			if n != 1 {
+				t.Fatalf("the note is not queued: %d items", n)
+			}
+		})
+	}
+}
+
+// resumeFlagged's quiet note (a cut turn not continued) is the same:
+// a root starts to read it; an owner or a paused session does not.
+func TestRestart_ANotContinuedNoteStartsOnlyARoot(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		set   func(ses *session)
+		start bool
+	}{
+		{"root", func(*session) {}, true},
+		{"owner", func(ses *session) { ses.spawnedBy = "owner-of-it" }, false},
+		{"paused", func(ses *session) { ses.spend.Paused = plansvc.PausedStopped }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, sp, _ := newSvc(t)
+			id, _ := svc.Create(alice, t.TempDir(), nil, "")
+			ses, _ := svc.Get(alice, id)
+			readyRead(t, ses)
+			if _, _, err := svc.SetPersist(alice, id, "on"); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.Stop(alice, id); err != nil {
+				t.Fatal(err)
+			}
+			testwait.Until(t, "the engine gone", 0, func() bool { return !ses.loaded() })
+			starts := spawnCount(sp)
+			ses.actMu.Lock()
+			ses.resume, ses.resumeQuiet = resumePrefix+"dund restarted", true
+			tc.set(ses)
+			ses.actMu.Unlock()
+			svc.resumeFlagged()
+			if tc.start {
+				waitRecord(t, sp, "notice "+id+": ")
+				return
+			}
+			testwait.Never(t, "an engine started for the note", 100*time.Millisecond, func() bool { return spawnCount(sp) > starts })
+		})
+	}
+}
+
+// Forget of a session mid-turn on a peer message (handed, not committed):
+// its sender is told it was being read, not that it was not read.
+func TestForget_AMessageBeingReadIsSaidSo(t *testing.T) {
+	svc, sp, _ := pullSvc(t, 1, 0)
+	to := pullRoot(t, svc)
+	from := pullRoot(t, svc)
+	gate := make(chan struct{})
+	sp.mu.Lock()
+	sp.peerGate = gate
+	sp.mu.Unlock()
+	t.Cleanup(func() { close(gate) })
+	if rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "msg", To: to.id, Text: "mid read", Wake: true}); rep.Error != "" {
+		t.Fatalf("msg: %+v", rep)
+	}
+	waitRecord(t, sp, "peer "+to.id+": from ") // handed; the gate stops its turn before the commit
+	if err := svc.Forget(alice, to.id); err != nil {
+		t.Fatal(err)
+	}
+	got := waitRecord(t, sp, "waking notice "+from.id+": ")
+	if !strings.Contains(got, "was being read when the session was forgotten") || strings.Contains(got, "was not read") {
+		t.Errorf("the sender's notice: %q", got)
+	}
+}
+
+// A notice whose send fails (its engine does not start) goes back to the
+// inbox, and goes with the next one.
+func TestTell_ANoticeNotSentIsPutBack(t *testing.T) {
+	svc, sp, _ := pullSvc(t, 1, 0)
+	root := stoppedRoot(t, svc)
+	sp.mu.Lock()
+	sp.fail = errors.New("no such binary")
+	sp.mu.Unlock()
+	if err := (planHost{svc}).Tell(alice, root.id, "", plansvc.Notice{Event: "answered", By: "you", Body: []string{"first"}, Wake: true}); err == nil {
+		t.Fatal("told sent with no engine to start")
+	}
+	if !svc.notices.Has(root.id) {
+		t.Fatal("the notice not sent is gone")
+	}
+	sp.mu.Lock()
+	sp.fail = nil
+	sp.mu.Unlock()
+	if err := (planHost{svc}).Tell(alice, root.id, "", plansvc.Notice{Event: "answered", By: "you", Body: []string{"second"}, Wake: true}); err != nil {
+		t.Fatal(err)
+	}
+	got := waitRecord(t, sp, "waking notice "+root.id+": ")
+	if !strings.Contains(got, "first") || !strings.Contains(got, "second") || strings.Index(got, "first") > strings.Index(got, "second") {
+		t.Errorf("the notice: %q", got)
+	}
 }

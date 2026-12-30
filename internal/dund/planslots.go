@@ -298,7 +298,7 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	pending := o.Pull && ses.next != nil && !ses.next.Mid && (work || ses.next.OwnWake)
 	o.Owed = !o.Paused && !ses.startFailed && ((!o.Loaded && (work || ses.untilOwed)) || pending)
 	o.Idle = ses.act.Idle(plansvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
-		Queued: len(ses.queued), Paused: o.Paused})
+		Queued: ses.wakingQueued(), Paused: o.Paused})
 	o.IdleFor = time.Since(ses.lastActive)
 	return o, true
 }
@@ -417,13 +417,18 @@ func (h planHost) Tell(principal, to, from string, n plansvc.Notice) error {
 }
 
 // sendNotices sends what waits for ses as one notice, waking it when one
-// in it needs action.
+// in it needs action. Not sent: they go back, for the next try.
 func (s *Service) sendNotices(ses *session) error {
-	text, wake := s.notices.Take(ses.id)
+	ns := s.notices.TakeNotices(ses.id)
+	text, wake := plansvc.Digest(ns)
 	if text == "" {
 		return nil
 	}
-	return ses.send(proto.NewCommand("", &proto.ServiceNotice{Text: text, Quiet: !wake}))
+	if err := ses.send(proto.NewCommand("", &proto.ServiceNotice{Text: text, Quiet: !wake})); err != nil {
+		s.notices.Return(ses.id, ns)
+		return err
+	}
+	return nil
 }
 
 // byID is the session id, of any principal (nil: none).

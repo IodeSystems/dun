@@ -74,6 +74,37 @@ func wakes(c proto.Command) bool {
 // queuedWakes reports whether an item queued for s needs a turn (the caller locks actMu).
 func (s *session) queuedWakes() bool { return slices.ContainsFunc(s.queued, wakes) }
 
+// startToRead starts ses's engine for dund's own quiet note after a
+// restart (resumeFlagged, restoredReply): a root at once; an owner by the
+// queue's wait, never past the cap (one owed nothing else reads it with
+// its next work); a paused one not at all.
+func (s *Service) startToRead(ses *session) error {
+	ses.actMu.Lock()
+	inQ, paused := ses.inQueue(), ses.spend.Paused != ""
+	ses.actMu.Unlock()
+	switch {
+	case paused:
+		return nil
+	case inQ:
+		s.plans.Wait(ses.id)
+		s.plans.Poke()
+		return nil
+	}
+	return ses.ensureRunning()
+}
+
+// wakingQueued is how many items queued for s need a turn (the caller
+// locks actMu): what the idle rules count (a quiet one waits on no turn).
+func (s *session) wakingQueued() int {
+	n := 0
+	for _, c := range s.queued {
+		if wakes(c) {
+			n++
+		}
+	}
+	return n
+}
+
 // personItem reports whether c is the person's own message, an item.
 func personItem(c proto.Command) bool { return strings.HasPrefix(c.WorkItem, personItemPrefix) }
 
@@ -252,6 +283,10 @@ func (s *Service) answerNext(ses *session) {
 	// is their word, and goes.
 	want := owed || n.OwnWake && !paused
 	held := inQ && holds
+	// A quiet head (pull.go wakes) costs no turn: an engine in its Next
+	// commits it with none, so it goes with no slot, in or out of the
+	// queue (owed nothing for it, the owner would wait forever).
+	quiet := owed && !paused && !wakes(ses.queued[0])
 	var c *proto.Command
 	switch {
 	case n.Mid:
@@ -260,6 +295,8 @@ func (s *Service) answerNext(ses *session) {
 		if owed {
 			c = &ses.queued[0]
 		}
+	case quiet:
+		c = &ses.queued[0]
 	case !want || (inQ && !held) || (held && over && !person):
 	case len(ses.queued) > 0:
 		c = &ses.queued[0]
@@ -269,6 +306,9 @@ func (s *Service) answerNext(ses *session) {
 	}
 	if c != nil {
 		ses.next, ses.nextDone = nil, n.Seq
+		if c.WorkItem != "" {
+			ses.handed = c.WorkItem // the engine has it, until a Next names it (forget's word)
+		}
 	}
 	ses.actMu.Unlock()
 	defer ses.mu.Unlock()
@@ -407,7 +447,7 @@ func (ses *session) pullSettled() bool {
 	if ses.next == nil || ses.next.OwnWake || ses.inTurn || ses.loudJobs() || len(ses.agents) > 0 {
 		return false
 	}
-	return len(ses.queued) == 0 || ses.spend.Paused != ""
+	return !ses.queuedWakes() || ses.spend.Paused != "" // a quiet item waits on no turn
 }
 
 // setPull decides pull for eng, this session's engine now; its Next

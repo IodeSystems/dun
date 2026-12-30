@@ -243,6 +243,10 @@ type session struct {
 	// pullReadyOwed: an engine on stdio taken to pull until its Ready
 	// says whether it can (pullReady). Under actMu.
 	pullReadyOwed bool
+	// handed is the work id answerNext last handed the engine (pull):
+	// in ses.queued until a Next names it, the engine reads it meanwhile.
+	// Under actMu.
+	handed string
 	// heldWake: the engine, held (proto.UpgradeHold), kept news that would
 	// have started a turn (proto.WakeHeld); the session is woken for it
 	// after the restart.
@@ -1317,10 +1321,8 @@ func (s *session) sendPerson(c proto.Command) error {
 		}
 	}
 	if _, ok := c.Payload.(*proto.User); ok { // notices that waited ride the person's turn
-		if text, wake := s.svc.notices.Take(s.id); text != "" {
-			if err := s.sendNow(proto.NewCommand("", &proto.ServiceNotice{Text: text, Quiet: !wake})); err != nil {
-				return err
-			}
+		if err := s.svc.sendNotices(s); err != nil {
+			return err
 		}
 		if s.host == nil && s.pulls() {
 			// Kept before it returns: an item (pull.go pullPersonGate).

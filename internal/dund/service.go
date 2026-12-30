@@ -1020,15 +1020,20 @@ func (s *Service) Forget(principal, id string) error {
 // session forgotten or ended (a `dun -p` run's), that it was not read; a
 // sender in gone (forgotten or stopped with it) is not told. Every other item is the session's own (the person's message, a
 // notice, a loop's firing) and goes with it, in dund's log.
-func (s *Service) undelivered(principal, name string, items []proto.Command, gone map[string]bool) {
+func (s *Service) undelivered(principal, name string, items []proto.Command, handed string, gone map[string]bool) {
 	for _, c := range items {
 		m, ok := c.Payload.(*proto.PeerMsg)
 		if !ok || m.Human || m.From == "" || gone[m.From] {
 			log.Printf("dund: forget %s: item %s (%s) dropped unread", name, c.WorkItem, c.Type)
 			continue
 		}
+		said := "Your message to " + name + " was not read: that session is gone."
+		if c.WorkItem != "" && c.WorkItem == handed {
+			// Its engine had it (handed, not yet committed): maybe read in part.
+			said = "Your message to " + name + " was being read when the session was forgotten."
+		}
 		n := plansvc.Notice{Plan: name, Event: "not delivered", By: "dun", Wake: true,
-			Body: []string{"Your message to " + name + " was not read: that session is gone.", "It began: " + firstLine(m.Text)}}
+			Body: []string{said, "It began: " + firstLine(m.Text)}}
 		if err := (planHost{s}).Tell(principal, m.From, "", n); err != nil {
 			log.Printf("dund: forget %s: tell %s its message was not read: %v", name, m.From, err)
 		}
@@ -1059,10 +1064,10 @@ func (s *Service) forgetOne(principal, id string, gone map[string]bool) error {
 	up := ses.spawnedBy
 	// Out of the queue before the stop: the engine's end must not start
 	// another for them (planHeld, owedNow).
-	items := ses.queued
+	items, handed := ses.queued, ses.handed
 	ses.queued = nil
 	ses.actMu.Unlock()
-	defer s.undelivered(principal, name, items, gone)
+	defer s.undelivered(principal, name, items, handed, gone)
 	ses.stop()
 	ses.log.Close()
 	s.mu.Lock()

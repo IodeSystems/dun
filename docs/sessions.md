@@ -2273,15 +2273,24 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   sent a loop's firing twice.
 - **On pull, a notice is an item when it is posted.** A quiet one (a
   quiet ServiceNotice, a peer message with no wake) starts no engine and
-  makes no owner owed a slot; it is handed with the next work, or at once
-  to an engine in its Next, which commits it with no turn. dund's own
+  makes no owner owed a slot. An engine in its Next (not Mid) is handed it
+  at once with no slot, an owner's too, and commits it with no turn; a
+  paused one waits. Quiet items count in no idle rule: not the tree's
+  settle (pullSettled, settleIdle), not the queue's idle. dund's own
   quiet note after a restart (a cut turn not continued, a restored
-  question dismissed) starts the engine that ran before, to read it.
+  question dismissed) starts a root to read it; an owner goes by the
+  queue's wait, so one owed nothing else reads it with its next work; a
+  paused session is not started (startToRead).
+- **A notice not sent goes back.** sendNotices puts the notices it took
+  back in the inbox, ahead of any posted since, when the send fails (its
+  engine did not start): they go with the next.
 - **A session with items waiting is not dropped.** An engine's stop does
   not remove it (dropIfEmpty), and DeleteEmpty refuses. A forget, or a
   `dun -p` run's end, goes on: each peer message's sender outside the
-  tree gets a waking notice that it was not read; the session's own
-  items are dropped with it, in dund's log.
+  tree gets a waking notice that it was not read, or, for the item its
+  engine was handed and had not committed (`handed`), that it was being
+  read when the session was forgotten; the session's own items are
+  dropped with it, in dund's log.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn
   ended waiting on another session holds none.
