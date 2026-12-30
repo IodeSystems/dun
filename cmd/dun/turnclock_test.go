@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/std/testwait"
 )
 
 // pauseClock is nil-safe when no turn is running: it must not panic and must
@@ -260,4 +261,42 @@ func (k *fakeTime) advance(d time.Duration) {
 	}
 	k.now = end
 	k.mu.Unlock()
+}
+
+// A client run's engine's clock (runClock) is the run's, as a standalone
+// one-shot's: every turn spends from it, a turn's end leaves it running,
+// an ask pauses it, and its cut ends the turn then running with the
+// budget as the cause, and every turn after.
+func TestRunClock_SpansTheTurns(t *testing.T) {
+	k := useFakeTime(t)
+	runClock = newTurnClock(context.Background(), 100*time.Millisecond, 0)
+	curClock.Store(runClock)
+	t.Cleanup(func() { runClock.Stop(); runClock = nil; curClock.Store(nil) })
+
+	t1, end1 := beginTurn(context.Background())
+	k.advance(60 * time.Millisecond)
+	end1()
+	if t1.Err() == nil {
+		t.Fatal("the turn's end did not end its context")
+	}
+	if curClock.Load() != runClock {
+		t.Fatal("a turn's end let go of the run's clock")
+	}
+	t2, end2 := beginTurn(context.Background())
+	defer end2()
+	resume := pauseClock() // an ask: the person's time is not the run's
+	k.advance(time.Second)
+	resume()
+	if t2.Err() != nil {
+		t.Fatal("cut while an ask waited")
+	}
+	k.advance(40 * time.Millisecond)                                                         // 60 + 40: the run's budget
+	testwait.Until(t, "the cut reaches the turn", 0, func() bool { return t2.Err() != nil }) // context.AfterFunc's goroutine
+	var cut harness.BudgetCut
+	if !errors.As(context.Cause(t2), &cut) || cut.Budget != 100*time.Millisecond {
+		t.Fatalf("cause = %v, want the budget cut", context.Cause(t2))
+	}
+	t3, end3 := beginTurn(context.Background())
+	defer end3()
+	testwait.Until(t, "a turn after the cut ends", 0, func() bool { return t3.Err() != nil })
 }

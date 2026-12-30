@@ -63,3 +63,15 @@ func TestCheckArgs_Data(t *testing.T) {
 		t.Error("--data maybe taken")
 	}
 }
+
+// --timeout and --timeout-grace are durations, as --settle-delay is.
+func TestCheckArgs_TimeoutIsADuration(t *testing.T) {
+	for _, a := range []string{"--timeout=abc", "--timeout-grace=soon"} {
+		if err := checkArgs([]string{a}); err == nil {
+			t.Errorf("%s taken", a)
+		}
+	}
+	if err := checkArgs([]string{"--timeout=0s", "--timeout-grace=-1s"}); err != nil {
+		t.Fatal(err)
+	}
+}

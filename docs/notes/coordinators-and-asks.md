@@ -621,13 +621,13 @@ makes the event printer the only one first, then moves its feed.
    golden cases keep their stdout and exit code. The engine asks in the
    turn (`DUN_P_CLIENT`, harness `AsksInTurn`): a main chat's question
    under dund is a plan node, and `-p`'s person answers on stdin. The cut:
-   any flag the feed does not carry (`--timeout` too), and a dund that
-   does not start or lacks `client_run`, run standalone.
+   any flag the feed does not carry, and a dund that does not start or
+   lacks `client_run`, run standalone.
 4. **The default**: what A lists moves (`--media`, the `--worktree` diff
-   report, `--docker`'s re-run, `--continue`/`--resume`, `--timeout`'s
-   paused clock), and the knob goes. The quiet end is carried (built
-   2026-12-29 on dunp-default): the engine's `jobs` says `quiet`, and
-   dund's tree check counts quiet jobs as nothing left.
+   report, `--docker`'s re-run, `--continue`/`--resume`), and the knob
+   goes. Carried on dunp-default (2026-12-29): the quiet end (the engine's
+   `jobs` says `quiet`; dund's tree check counts quiet jobs as nothing
+   left) and `--timeout` (the engine's run clock, `runClock`).
 
 **Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
 only parent link. A legacy `S.n` is read by one loader. No registry record

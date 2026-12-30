@@ -128,11 +128,15 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   engine (`EngineState.Move` on its stopping, until the next `started`)
   is no exit. A failure says
   `resume with: dun --workspace <ws> --resume <id> -p ...`.
-- **--timeout.** A set `--timeout` runs standalone: there it is a clock
-  that pauses for a question and grants a wrap-up (turnclock.go), and an
-  engine dund runs takes `--timeout` as one turn's bound. Unset, its
-  default (30m) is a wall clock on the whole run: the dial, the create and
-  the session.
+- **--timeout, as standalone.** The run passes `--timeout` and
+  `--timeout-grace` to the engine. A client run's engine (`DUN_P_CLIENT=1`)
+  runs them as the run's clock (`runClock`, turnclock.go), as a standalone
+  one-shot does: every turn spends from it, an ask pauses it, the model is
+  told at the budget, the grace follows, then the turn is cut; 0 is none.
+  Another engine takes `--timeout` as one turn's bound. The clock is the
+  engine's: the engine is the client's own build, and both marks (tell
+  the model, cut the turn) act in it. The client bounds only its dial and
+  create by it, on the wall clock.
 - **`DUN_P_CLIENT=1`** (proto.ClientRunEnv) makes the engine ask the main
   agent's questions in the turn (harness `AsksInTurn`), as a standalone
   `-p` does, not as plan nodes: the printer reads the answer on stdin.
@@ -140,7 +144,7 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   flag: the engine is the client's build, whatever dund's is.
 - **Not yet through dund** (increment 4): a run with a flag the feed does
   not carry (`--media`, `--worktree`, `--docker`, `--continue`,
-  `--resume`, `--timeout`, an engine-only flag) or a dund that does not
+  `--resume`, an engine-only flag) or a dund that does not
   start; it runs standalone and says so.
 - **Quiet jobs end the run, as standalone.** A standalone run ends once
   every job left printed nothing for `harness.QuietJobEnd` (30s), none

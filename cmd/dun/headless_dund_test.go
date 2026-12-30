@@ -34,6 +34,8 @@ func TestHeadlessThroughDund(t *testing.T) {
 		{name: "ask", args: []string{"-p", "ask: pick a color"}, stdin: "2\n"},
 		{name: "fatal", args: []string{"-p", "fail: the endpoint refuses"}},
 		{name: "interrupted", args: []string{"-p", "hang: until interrupted"}, signal: true},
+		{name: "timeout", args: []string{"--timeout", "2s", "--timeout-grace", "-1s", "-p", "hang: until the clock cuts it"}},
+		{name: "plain", args: []string{"--timeout", "0", "-p", "plain: say the answer"}}, // 0: no clock, here or in the engine
 		{name: "job-quiet", args: []string{"-p", "job: start the server"}, env: []string{quietJobEndEnv + "=1s"}},
 	}
 	for _, c := range cases {
@@ -65,6 +67,9 @@ func TestHeadlessThroughDund(t *testing.T) {
 			head, _, _ := strings.Cut(string(want), "--- stderr ---\n")
 			got := "exit: " + strconv.Itoa(cmd.ProcessState.ExitCode()) + "\n--- stdout ---\n" + out.String()
 			stderr := errb.String()
+			if c.name == "timeout" && !strings.Contains(stderr, "ran past its 2s budget (--timeout)") { // the engine's run clock, not this client's
+				t.Fatalf("not the engine's cut:\n%s", stderr)
+			}
 			if c.name == "job-quiet" && !strings.Contains(stderr, "--- all jobs quiet; ending one-shot run ---") {
 				t.Fatalf("no quiet end said:\n%s", stderr)
 			}
@@ -101,7 +106,7 @@ func TestHeadlessDundCut(t *testing.T) {
 	if cut := headlessDundCut([]string{"p", "workspace", "model"}); cut != "" {
 		t.Fatalf("carried flags cut: %q", cut)
 	}
-	if cut := headlessDundCut([]string{"p", "worktree", "media", "timeout"}); cut != "--worktree, --media, --timeout" {
+	if cut := headlessDundCut([]string{"p", "worktree", "media", "timeout"}); cut != "--worktree, --media" {
 		t.Fatalf("cut = %q", cut)
 	}
 }

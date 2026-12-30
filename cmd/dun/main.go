@@ -651,7 +651,7 @@ func main() {
 		if cut := headlessDundCut(set); cut != "" {
 			fmt.Fprintf(os.Stderr, "dun: DUN_P_DUND: not with %s yet; this run is standalone\n", cut)
 		} else {
-			code, err := runHeadlessDund(dundRun{task: firstTask, answer: answerMode, key: clientKey, noTools: *noTools, timeout: *timeout,
+			code, err := runHeadlessDund(dundRun{task: firstTask, answer: answerMode, key: clientKey, noTools: *noTools, timeout: *timeout, grace: *timeoutGrace,
 				opts: tui.TuiOpts{Workspace: absWS, Model: clientModel, Url: clientURL, Suggest: suggestEnabled, Rag: ragFlag.String(), Rephrase: *rephrase,
 					NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag),
 					Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), Plan: *planFlag, Conduct: *conductFlag}})
@@ -876,7 +876,15 @@ func main() {
 	// human spends answering ask_user is not dun working, and must not be
 	// charged to dun's budget (see turnclock.go).
 	turnGrace = *timeoutGrace
-	if *prog {
+	if *prog && os.Getenv(proto.ClientRunEnv) == "1" {
+		// A `dun -p` run through dund (headless_dund.go): --timeout is the
+		// run's, as a standalone one-shot's, on a clock every turn of this
+		// engine shares (runClock): an ask pauses it, the grace follows.
+		go refreshRegistry(ctx)
+		runClock = newTurnClock(ctx, *timeout, graceFor(*timeout))
+		curClock.Store(runClock)
+		defer runClock.Stop()
+	} else if *prog {
 		go refreshRegistry(ctx) // for the next start
 		turnTimeout = *timeout
 	} else {

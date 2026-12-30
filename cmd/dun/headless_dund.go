@@ -30,9 +30,10 @@ import (
 // tree_settled after its first turn: no turn, question, job or child of
 // the tree left; its leave ends the session and its tree (dund's Stop
 // all), and dund's ack of it is the run's last word. Increment 4 makes it
-// the default and moves --media, --worktree's diff report, --docker and
-// --timeout onto it; until then a run with one of them, or a flag dund
-// does not take, stays standalone. Quiet jobs end it as standalone: the
+// the default and moves --media, --worktree's diff report and --docker
+// onto it; until then a run with one of them, or a flag dund does not
+// take, stays standalone. --timeout is the engine's run clock
+// (headlessDundFlags). Quiet jobs end it as standalone: the
 // engine's jobs event says quiet (harness.QuietJobEnd), and dund's tree
 // check counts them as nothing left (CapQuietJobs).
 
@@ -41,12 +42,15 @@ func headlessDundWanted() bool { return os.Getenv("DUN_P_DUND") == "1" }
 
 // headlessDundFlags are the flags a run through dund carries: the TUI's
 // engine flags (tui.EngineArgs), the key dund is started with, and the
-// task's. Another set flag keeps the run standalone. --timeout is not
-// carried: standalone it is a clock that pauses for a question and gives
-// a wrap-up grace (turnclock.go), and an engine dund runs takes it as a
-// turn's bound, not the run's.
+// task's. Another set flag keeps the run standalone. --timeout and
+// --timeout-grace go to the engine: a client run's engine (DUN_P_CLIENT)
+// runs them as the run's clock, as standalone (main's runClock): it
+// pauses for a question, grants the grace, 0 is none. The engine is the
+// client's own build, and the clock's marks (tell the model, cut the
+// turn) are the engine's.
 var headlessDundFlags = []string{"p", "workspace", "model", "url", "key", "rag", "no-rag", "no-dir",
-	"no-tools", "profile", "outbox", "sandbox", "plan", "conduct", "rephrase", "suggest", "no-suggest"}
+	"no-tools", "profile", "outbox", "sandbox", "plan", "conduct", "rephrase", "suggest", "no-suggest",
+	"timeout", "timeout-grace"}
 
 // headlessDundCut is why a run stays standalone: the flags set that the
 // feed does not carry yet, by name; "" when it carries them all.
@@ -70,9 +74,10 @@ type dundRun struct {
 	key     string
 	opts    tui.TuiOpts // its engine flags, as the TUI's (Workspace is the run's)
 	noTools bool
-	// timeout bounds the whole run, the dial and the create too: --timeout's
-	// default, a wall clock here (a set --timeout runs standalone).
-	timeout time.Duration
+	// timeout and grace are --timeout and --timeout-grace: the engine's
+	// run clock (headlessDundFlags); timeout also bounds the dial and the
+	// create, here, on the wall clock. 0: none.
+	timeout, grace time.Duration
 }
 
 // errDundFallback is a run that cannot go through dund (none starts, or
@@ -84,8 +89,9 @@ func (e errDundFallback) Error() string { return e.why }
 // runHeadlessDund runs r through dund and returns its exit code; an
 // errDundFallback before anything is sent.
 func runHeadlessDund(r dundRun) (int, error) {
-	// --timeout and ctrl-c end the run: the dial and the create too. Once
-	// the session is up they end it, and the connection after its ack.
+	// ctrl-c ends the run: the dial and the create too, as --timeout does
+	// until the session is up (then the engine's run clock bounds it). Once
+	// the session is up ctrl-c ends it, and the connection after its ack.
 	var cut atomic.Value
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -95,8 +101,12 @@ func runHeadlessDund(r dundRun) (int, error) {
 			cancel()
 		}
 	}
-	tm := time.AfterFunc(r.timeout, func() { end(fmt.Sprintf("--timeout %s: the run was cut", r.timeout)) })
-	defer tm.Stop()
+	stopTimer := func() {}
+	if r.timeout > 0 { // 0: none
+		tm := time.AfterFunc(r.timeout, func() { end(fmt.Sprintf("--timeout %s: the run was cut", r.timeout)) })
+		stopTimer = func() { tm.Stop() }
+	}
+	defer stopTimer()
 	// The first ctrl-c ends the run (the session's end is waited for);
 	// a second closes the connection.
 	var conns atomic.Pointer[dundConn]
@@ -167,7 +177,8 @@ func runHeadlessDund(r dundRun) (int, error) {
 		return 0, errDundFallback{err.Error()}
 	}
 	ev, err = c.roundTrip(proto.NewCommand("p-create", &proto.Create{Workspace: r.opts.Workspace,
-		Args: tui.EngineArgs(r.opts), Env: os.Environ(), Exe: exe, ClientOwned: true}))
+		Args: append(tui.EngineArgs(r.opts), "--timeout="+r.timeout.String(), "--timeout-grace="+r.grace.String()),
+		Env:  os.Environ(), Exe: exe, ClientOwned: true}))
 	if why := cutWhy(); why != "" {
 		fmt.Fprintf(os.Stderr, "dun: %s (creating the session)\n", why)
 		return 1, nil
@@ -176,6 +187,7 @@ func runHeadlessDund(r dundRun) (int, error) {
 		fmt.Fprintf(os.Stderr, "dun: dund did not create the session: %v\n", err)
 		return 1, nil
 	}
+	stopTimer()        // the engine's run clock from here
 	if !stopBefore() { // a cut after the check above closed the connection
 		fmt.Fprintf(os.Stderr, "dun: %s (creating the session)\n", cutWhy())
 		return 1, nil

@@ -151,12 +151,15 @@ var allowedFlags = map[string]bool{
 	// --step-files: a step's child's watch of its spawner's plan's files:
 	// (harness stepwatch.go).
 	"--step-files": true,
+	// --timeout, --timeout-grace: a client run's run clock (cmd/dun
+	// headless_dund.go); another engine takes --timeout as a turn's bound.
+	"--timeout": true, "--timeout-grace": true,
 }
 
 // takesValue are the allowed flags whose value may be the next argument.
 var takesValue = map[string]bool{"--model": true, "--url": true, "--docker": true, "--settle-delay": true,
 	"--profile": true, "--sandbox": true, "--plan": true, "--data": true, "--outbox": true, "--deadline": true,
-	"--step-files": true}
+	"--step-files": true, "--timeout": true, "--timeout-grace": true}
 
 // minSettleDelay: a worker's settle self-prompt is a paid turn; a client may
 // turn it off or leave it at least this long, not make it frequent.
@@ -223,6 +226,11 @@ func checkArgs(args []string) error {
 		if name == "--settle-delay" {
 			if err := checkSettleDelay(val); err != nil {
 				return err
+			}
+		}
+		if name == "--timeout" || name == "--timeout-grace" {
+			if _, err := time.ParseDuration(val); err != nil {
+				return fmt.Errorf("engine flag %s: %q is not a duration", name, val)
 			}
 		}
 	}

@@ -200,6 +200,11 @@ func (c *turnClock) Stop() {
 // turn that is running when it fires.
 var curClock atomic.Pointer[turnClock]
 
+// runClock is a client run's engine's clock (main): --timeout over every
+// turn of the run, as a standalone one-shot's run clock; nil otherwise.
+// Set once before the engine reads a command.
+var runClock *turnClock
+
 // beginTurn bounds one turn and makes its clock the one an ask pauses.
 // The returned func ends the turn; it must be called.
 //
@@ -207,6 +212,14 @@ var curClock atomic.Pointer[turnClock]
 // and stays installed — a turn must not shadow it, or an ask would pause
 // nothing.
 func beginTurn(ctx context.Context) (context.Context, func()) {
+	if rc := runClock; rc != nil { // each turn ends with the run's clock, its cause kept
+		tctx, cancel := context.WithCancelCause(ctx)
+		stop := context.AfterFunc(rc.ctx, func() { cancel(context.Cause(rc.ctx)) })
+		return tctx, func() {
+			stop()
+			cancel(context.Canceled)
+		}
+	}
 	if turnTimeout <= 0 {
 		return ctx, func() {}
 	}
