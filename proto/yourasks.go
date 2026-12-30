@@ -228,7 +228,7 @@ const (
 
 // An Act's states. Started is an act with its child, as dund recorded it.
 const (
-	ActPending  = "pending"  // written at the decision, before the answer's control went: never started; recorded once the control went, refused at dund's start
+	ActPending  = "pending"  // written at the decision, before the answer's control went: never started; recorded once the control went; at dund's start, recorded if the engine took the control, else taken back and its ask reopened
 	ActRecorded = "recorded" // the answer's control went: started next (its spawn)
 	ActStarted  = "started"  // its child spawned (Child)
 	ActSent     = "sent"     // an extend or refine, told to the ask's session

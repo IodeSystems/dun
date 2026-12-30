@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iodesystems/agentkit/taskgraph"
+
 	"github.com/iodesystems/dun/internal/acttext"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/yourasks"
@@ -638,37 +640,72 @@ func TestActs_AStartBeforeTheControlSpawnsNothing(t *testing.T) {
 	}
 }
 
-// A restart with an act still pending (dund stopped between the decision
-// and Start): whether the control went is not known, so it is refused
-// with why, and nothing spawns.
-func TestActs_APendingActAtStartIsRefused(t *testing.T) {
-	dir := t.TempDir()
-	svc, from, inv := actsSetup(t, dir)
-	rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
-	if err := answerActs(svc, rec, true); err != nil {
-		t.Fatal(err)
-	}
-	a := waitAct(t, svc, inv.ID, "f1")
-	if err := svc.yours.Acts(alice, func(tx *yourasks.Tx) error {
-		x := yourasks.Act(tx.Find(inv.ID), a.Approval, a.Line)
-		x.State, x.Child = proto.ActPending, ""
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	n := len(svc.all())
-	svc.Close()
-	svc, err := New(dir, &fakeSpawner{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(svc.Close)
-	b, _ := actOn(svc, inv.ID, "f1") // refused before New returns
-	if b.State != proto.ActRefused || !strings.Contains(b.Why, "dund stopped before its answer went") {
-		t.Fatalf("at the restart: %+v", b)
-	}
-	if m := len(svc.all()); m != n {
-		t.Errorf("%d sessions, was %d: a pending act spawned", m, n)
+// A restart with an approval's acts still pending (dund stopped between
+// the decision and Start; its state as on disk then): its step still
+// blocked, the control did not go, so the acts and their asks go, the
+// decision is taken back, the item says so once, and the ask is open
+// again: approving it again starts the act. Its step closed, the engine
+// took the control: the act starts.
+func TestActs_APendingApprovalAtStartIsReopenedOrStarted(t *testing.T) {
+	for _, taken := range []bool{false, true} {
+		t.Run(map[bool]string{false: "step blocked", true: "step closed"}[taken], func(t *testing.T) {
+			svc, from, inv := actsSetup(t, t.TempDir())
+			t.Cleanup(svc.Close)
+			st := taskgraph.Blocked
+			if taken {
+				st = taskgraph.Done
+			}
+			writeSidecar(t, from.workspace, from.id, &taskgraph.Graph{Goal: "fix refunds", Nodes: []*taskgraph.Node{{ID: "2", Title: "Pick fixes", Status: st, DoneWhen: "true"}}})
+			rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+			stopped := t.TempDir()
+			w := windowWriter{sent: true, host: planHost{svc}, in: func() {
+				if err := os.CopyFS(stopped, os.DirFS(svc.dir)); err != nil { // dund's state as a stop here leaves it
+					t.Error(err)
+				}
+			}}
+			if err := answerWith(svc, rec, true, w); err != nil {
+				t.Fatal(err)
+			}
+			waitAct(t, svc, inv.ID, "f1")
+			svc.Close()
+			svc2, err := New(stopped, &fakeSpawner{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(svc2.Close)
+			if taken {
+				if a := waitAct(t, svc2, inv.ID, "f1"); a.State != proto.ActStarted {
+					t.Fatalf("its control taken: %+v", a)
+				}
+				return
+			}
+			it, _ := svc2.yours.Get(alice, inv.ID) // settled before New returns
+			why := "dund stopped before your answer to ask:" + rec.ID + " went: nothing started; it waits on you again"
+			if len(it.Acts) != 1 || it.Acts[0].State != proto.ActRefused || it.Acts[0].Why != why || it.Refused != "nothing started: "+why {
+				t.Fatalf("the item: acts %+v, refused %q", it.Acts, it.Refused)
+			}
+			for _, x := range svc2.yours.List(alice) {
+				if x.From == inv.ID {
+					t.Fatalf("a pending act's ask kept: %+v", x)
+				}
+			}
+			if svc2.asks.Known(rec.ID) {
+				t.Fatal("the decision kept")
+			}
+			open, ok := svc2.asks.Get(alice, rec.ID)
+			if !ok || open.Answer != nil || open.Status != "" {
+				t.Fatalf("the ask not open again: %+v %v", open, ok)
+			}
+			if err := answerActs(svc2, open, true); err != nil {
+				t.Fatal(err)
+			}
+			if a := waitAct(t, svc2, inv.ID, "f1"); a.State != proto.ActStarted {
+				t.Fatalf("approved again: %+v", a)
+			}
+			if it, _ := svc2.yours.Get(alice, inv.ID); it.Refused != "" || len(it.Acts) != 1 {
+				t.Fatalf("after: acts %+v, refused %q", it.Acts, it.Refused)
+			}
+		})
 	}
 }
 

@@ -273,10 +273,10 @@ nodes:
     status: added
     group: "dund"
     title: "Replay: the child by the act's key"
-    summary: "At dund's start, before it takes an answer, each act still pending refused (refusePending: whether the control went is not known); then each act still recorded: a child with its key on its registry record is the act's (started, no second child); none, it is started now; unknown only when the key cannot be checked (the spawner gone from the registry, a child whose registry save failed); its decision pruned (30 days), refused: the approval expired before it started."
+    summary: "At dund's start, before it takes an answer, each approval still pending settled by its step in the session's plan (reopenPending): blocked, its acts and their asks go, the decision is taken back and the ask open again (plansvc Reopen), the item saying so once; closed, the acts recorded; then each act still recorded: a child with its key on its registry record is the act's (started, no second child); none, it is started now; unknown only when the key cannot be checked (the spawner gone from the registry, a child whose registry save failed); its decision pruned (30 days), refused: the approval expired before it started."
     source:
       - {file: internal/dund/acts.go, symbol: replayActs}
-      - {file: internal/dund/acts.go, symbol: refusePending}
+      - {file: internal/dund/acts.go, symbol: reopenPending}
       - {file: internal/dund/acts.go, symbol: actChildLocked}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#what-is-trusted", title: "What is trusted",

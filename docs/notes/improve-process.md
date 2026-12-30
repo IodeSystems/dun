@@ -43,8 +43,13 @@ The design:
 - **Pending until the control went.** A `pending` act is never started: a startActs of the item
   (another approval's) before the control went skips it. Once the control went, dund marks the
   approval's pending acts `recorded`; when it did not, Undo takes them back. At dund's start,
-  before it takes an answer, an act still `pending` is `refused`, "dund stopped before its
-  answer went: nothing started; answer again for it": whether the control went is not known.
+  before it takes an answer, an approval still `pending` is settled by its step in the
+  session's plan. Still blocked: the control did not go; its acts and their asks go, the
+  decision is taken back, the ask is open again as it was shown (`plansvc.Asks.Reopen`, from
+  its record as answered, kept before the acts), and the item says once "nothing started:
+  dund stopped before your answer to ask:X went: nothing started; it waits on you again". An
+  answer again parses its own text. Closed: the engine took the control; the acts are
+  `recorded` and start.
 - **No spawn under a lock.** Once the control went, dund spawns each recorded act's child off the
   answer's call, outside every lock, under the item's session, in the subject's folder; the
   spawn writes the act's key on the child's registry record in the same step. Then the act is

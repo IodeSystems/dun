@@ -240,15 +240,53 @@ func (a *Asks) Take(owner, id string) (Rec, bool) {
 }
 
 // Restore puts back an ask taken for an answer that did not reach its
-// session, unless a newer one took its step meanwhile.
+// session, unless a newer one took its step meanwhile; its record as
+// answered, kept before the acts (answer), goes.
 func (a *Asks) Restore(r Rec) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.restoreLocked(r)
+	a.saveLocked()
+}
+
+// restoreLocked is Restore. Called with a.mu held; the caller saves.
+func (a *Asks) restoreLocked(r Rec) {
+	a.closed = slices.DeleteFunc(a.closed, func(x Rec) bool { return x.ID == r.ID && x.Status == proto.AskAnswered })
 	if slices.ContainsFunc(a.asks, func(x Rec) bool { return x.Session == r.Session && x.Step == r.Step }) {
 		return
 	}
 	a.asks = append(a.asks, r)
+}
+
+// Reopen takes back the person's decision on ask id and puts the ask back
+// open, as it was shown (its record as answered: answer keeps it before
+// the acts), unless a newer ask took its step: the ask, and whether it
+// was found. dund's, for an approval whose acts were pending when dund
+// stopped (internal/dund/acts.go reopenPending).
+func (a *Asks) Reopen(id string) (Rec, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	i := slices.IndexFunc(a.closed, func(x Rec) bool { return x.ID == id && x.Status == proto.AskAnswered })
+	if i < 0 {
+		return Rec{}, false
+	}
+	r := a.closed[i]
+	r.Status, r.Answer = "", nil
+	a.decided = slices.DeleteFunc(a.decided, func(x ProposalDecision) bool { return x.ID == id })
+	a.restoreLocked(r)
 	a.saveLocked()
+	return r, true
+}
+
+// DecisionOn is the person's decision on ask id, kept (false: none).
+func (a *Asks) DecisionOn(id string) (ProposalDecision, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	i := slices.IndexFunc(a.decided, func(d ProposalDecision) bool { return d.ID == id })
+	if i < 0 {
+		return ProposalDecision{}, false
+	}
+	return a.decided[i], true
 }
 
 // Drop removes every ask gone says is gone; whether any went.
@@ -816,6 +854,12 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	// before the control goes, so the engine that acts on the control finds
 	// it, and taken back when the control does not go.
 	decided := len(r.Artifacts) > 0 || r.Kind == proto.AskApprove
+	sent := what
+	if strings.TrimSpace(r.Step) != "" {
+		sent = "step " + r.Step + ": " + what
+	}
+	ans := proto.AskAnswer{By: to.By, At: time.Now().UTC().Format(time.RFC3339), Words: sent,
+		Choice: strings.TrimSpace(p.Choice), Pick: p.Pick, Note: strings.TrimSpace(p.Note), Ask: strings.TrimSpace(p.Ask), Rejected: Rejected(p)}
 	var acts DecidedActs
 	if decided {
 		st := proto.ProposalApproved
@@ -826,6 +870,12 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 			Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts, Subject: r.Subject, DocHash: docHash, Person: to.Person && to.By == ""}
 		a.decide(d)
 		if MakesActs(r.StepAsk) && to.Decided != nil {
+			// Its record as answered, before the acts: what a dund that
+			// stops before Start reopens (Reopen); Restore takes it back.
+			a.mu.Lock()
+			a.answeredLocked(r, ans)
+			a.saveLocked()
+			a.mu.Unlock()
 			got, err := to.Decided(d, r.DocText) // the text whose hash the client said (above)
 			if err != nil {
 				a.undecide(r.ID)
@@ -854,13 +904,8 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	if acts.Start != nil {
 		acts.Start()
 	}
-	sent := what
-	if strings.TrimSpace(r.Step) != "" {
-		sent = "step " + r.Step + ": " + what
-	}
 	a.mu.Lock()
-	a.answeredLocked(r, proto.AskAnswer{By: to.By, At: time.Now().UTC().Format(time.RFC3339), Words: sent,
-		Choice: strings.TrimSpace(p.Choice), Pick: p.Pick, Note: strings.TrimSpace(p.Note), Ask: strings.TrimSpace(p.Ask), Rejected: Rejected(p)})
+	a.answeredLocked(r, ans)
 	a.saveLocked()
 	a.mu.Unlock()
 	return proto.PlanAnswered{Sent: sent}, nil

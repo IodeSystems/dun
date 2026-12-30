@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/iodesystems/agentkit/taskgraph"
+
 	"github.com/iodesystems/dun/internal/acttext"
 	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/harness"
@@ -30,8 +32,9 @@ import (
 //     it makes (from the item, its done when the person's), then returns.
 //     startActs skips a pending act. Once the answer's control went,
 //     Start (armActs) marks them recorded; when it did not, Undo takes
-//     them back. refusePending, at dund's start before it takes an
-//     answer, refuses each act still pending. A parse
+//     them back. reopenPending, at dund's start before it takes an
+//     answer, reopens the ask of each approval still pending (its step
+//     still blocked), or records its acts (the engine took the control). A parse
 //     error refuses every act, with the parser's reason, and the item
 //     shows it (Refused): never a silent no-op.
 //   - startActs, off the answer's call and outside every lock, spawns each
@@ -529,24 +532,70 @@ func (s *Service) armActs(principal, item, approval string) {
 	}
 }
 
-// refusePending, at dund's start and before it takes an answer, refuses
-// each act still pending: dund stopped between the decision and Start,
-// and whether the answer's control went is not known.
-func (s *Service) refusePending() {
+// reopenPending, at dund's start and before it takes an answer, settles
+// each approval whose acts are still pending: dund stopped between the
+// decision and Start. Its step still blocked in the session's plan, the
+// control did not reach the engine: the acts and the asks they made go,
+// the decision is taken back, the ask is open again as it was shown
+// (plansvc.Asks.Reopen), and the item says so once (Refused, and one
+// refused act), so the person answers again. Its step closed, the engine
+// took the control: the acts are recorded, and replayActs starts them.
+func (s *Service) reopenPending() {
 	for _, it := range s.yours.WithActs(proto.ActPending) {
-		err := s.yours.Acts(it.Owner, func(t *yourasks.Tx) error {
-			if x := t.Find(it.ID); x != nil {
-				for i := range x.Acts {
-					if a := &x.Acts[i]; a.State == proto.ActPending {
-						a.State, a.Why, a.At = proto.ActRefused, "dund stopped before its answer went: nothing started; answer again for it", t.At
-					}
-				}
+		seen := map[string]bool{}
+		for _, a := range it.Acts {
+			if a.State != proto.ActPending || seen[a.Approval] {
+				continue
 			}
-			return nil
-		})
-		if err != nil {
-			log.Printf("dund: the pending acts on ask:%s not refused: %v", it.ID, err)
+			seen[a.Approval] = true
+			if s.controlTaken(a.Approval) {
+				s.armActs(it.Owner, it.ID, a.Approval)
+				continue
+			}
+			s.reopenActs(it.Owner, it.ID, a)
 		}
+	}
+}
+
+// controlTaken: the engine took approval's control: its decision is kept
+// and its step, in its session's plan on disk, is no longer blocked.
+func (s *Service) controlTaken(approval string) bool {
+	d, ok := s.asks.DecisionOn(approval)
+	if !ok || d.Step == "" {
+		return false
+	}
+	ses := s.byID(d.Session)
+	if ses == nil {
+		return false
+	}
+	p := readPlan(ses)
+	if !p.ok {
+		return false
+	}
+	n := p.g.Get(d.Step)
+	return n != nil && n.Status != taskgraph.Blocked
+}
+
+// reopenActs takes approval a's acts on item back and reopens its ask
+// (reopenPending).
+func (s *Service) reopenActs(owner, item string, a proto.Act) {
+	why := "dund stopped before your answer to " + proto.KindAsk + ":" + a.Approval + " went: nothing started; it waits on you again"
+	err := s.yours.Acts(owner, func(t *yourasks.Tx) error {
+		it := t.Find(item)
+		if it == nil {
+			return nil
+		}
+		dropActs(t, it, a.Approval)
+		it.Acts = append(it.Acts, proto.Act{Approval: a.Approval, Kind: a.Kind, State: proto.ActRefused, Why: why, At: t.At})
+		it.Refused = clipLine("nothing started: "+why, 400)
+		return nil
+	})
+	if err != nil {
+		log.Printf("dund: the pending acts of ask:%s on ask:%s not taken back: %v", a.Approval, item, err)
+		return
+	}
+	if _, ok := s.asks.Reopen(a.Approval); !ok {
+		log.Printf("dund: ask:%s not reopened: no record of it as answered", a.Approval)
 	}
 }
 

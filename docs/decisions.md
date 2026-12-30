@@ -15503,10 +15503,11 @@ read the text (the version check was for proposals only). Decided:
   whole**, never a substring.
 - **The acts are pending until the control went.** The hook records them
   `pending`; Start marks them `recorded`, then spawns. A startActs in the
-  window skips them, so an Undo never races a spawn. A pending act at
-  dund's start is refused before dund takes an answer: whether the
-  control went is not known, and a spawn without it is worse than an
-  answer again.
+  window skips them, so an Undo never races a spawn. At dund's start,
+  before it takes an answer, a pending approval whose step is still
+  blocked is reopened: its acts go, its decision is taken back, its ask
+  is open again, and the item says so once; the person answers again.
+  One whose step is closed (the engine took the control) starts.
 - **A subject is an approval's.** dund refuses `AskSubject` at ask time
   unless the ask is an approve ask with a document, or a proposal.
 - **The desk approves the text on screen.** A revision while the ask is
