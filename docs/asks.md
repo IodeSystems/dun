@@ -1102,7 +1102,9 @@ docs/graphs/decisions.yaml. Note: docs/notes/decisions.md.
 - **One record kind, beside closed asks.** decisions.json, beside
   plan-asks.json in the same state dir (plansvc decisions.go,
   proto.Decision): `id` (dund's `pad<n>`, the gateway's `pagd<n>`,
-  numbered by the file's own `next`), `session` and `step` (who
+  numbered by the asks' count, which both files store: OpenAsks starts
+  from the higher, so losing either file gives no id twice), `session`
+  and `step` (who
   decided), `question` and `choice` (what), `why` (the agent's account),
   `evidence` (paths, links, ids), `at`, `source`, `ask` (the closed
   ask's id, for source `ask`), `reversed` (`by`, `at`, `words`). Its own
@@ -1146,10 +1148,14 @@ docs/graphs/decisions.yaml. Note: docs/notes/decisions.md.
   (harness DecisionReversed): undo or redo what the call led to, and say
   what changed. The record is claimed before the words go
   (ClaimReversal, under the store's lock): a second reversal, while one
-  is on its way or after it holds, is refused before anything is sent,
-  so the agent gets one item. Once sent, the record is marked
-  `reversed` (`by`: the principal, `at`, `words`). When the message does
-  not go, the claim is given back and nothing is marked. A reversal does
+  is on its way or once the record is marked reversed, is refused
+  before anything is sent, so the agent gets one item. Once sent, the
+  record is marked `reversed` (`by`: the principal, `at`, `words`). When
+  the message does not go, the claim is given back (a deferred release,
+  so a panic gives it back too) and nothing is marked; a dropped
+  session's decisions take their claims with them. The claim lives in
+  memory: a crash between the send and the mark loses it, and a second
+  reversal of that decision can then go. A reversal does
   not count against the peer rate (`peerRateMax`): it is the person's
   message, once per decision, not a peer's.
 - **In the desk.** Your asks has a folded "Decided for you N" line per

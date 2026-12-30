@@ -1371,9 +1371,9 @@ func (h *taskHub) reverse(ctx context.Context, p proto.DecisionReverse) (proto.P
 	if err != nil {
 		return proto.PlanAnswered{}, err
 	}
+	defer h.asks.ReleaseReversal(d.ID) // on every way out, a panic too; after Reverse confirmed it, a no-op
 	text := plansvc.ReversalText(proto.DecisionRef{ID: d.ID, Step: d.Step, Question: d.Question, Choice: d.Choice, Words: words})
 	if err := h.deliver(ctx, d.Session, []string{text}); err != nil {
-		h.asks.ReleaseReversal(d.ID)
 		return proto.PlanAnswered{}, fmt.Errorf("decision %s: the reversal did not reach its session: %w", d.ID, err)
 	}
 	if _, err := h.asks.Reverse("", d.ID, "", words); err != nil {

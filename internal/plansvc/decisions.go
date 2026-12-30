@@ -40,8 +40,10 @@ type DecisionRec struct {
 }
 
 type decisionFile struct {
-	// Next numbers the decisions apart from the asks: the asks' index
-	// may be rewritten or set aside (.bad) while this file stays.
+	// Next is the asks' count (plan-asks.json's next) at the last
+	// decision: the two files keep one count, and OpenAsks starts from
+	// the higher, so losing either file (gone, or set aside as .bad)
+	// gives no id twice. An older dund keeps plan-asks.json's.
 	Next      int           `json:"next"`
 	Decisions []DecisionRec `json:"decisions"`
 }
@@ -124,7 +126,7 @@ func (a *Asks) Decide(owner string, d proto.Decision) (proto.Decision, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	d = a.decideLocked(owner, d)
-	a.saveDecisionsLocked()
+	a.saveLocked() // both files: the count goes to plan-asks.json too
 	return d, nil
 }
 
@@ -142,12 +144,13 @@ func (a *Asks) decideLocked(owner string, d proto.Decision) proto.Decision {
 			return d
 		}
 	}
-	a.decisionsNext++
+	a.next++ // the asks' count: kept in both files, so either one lost gives no id twice
+	a.decisionsNext = a.next
 	prefix := a.Prefix
 	if prefix == "" {
 		prefix = "pa"
 	}
-	d.ID = prefix + "d" + strconv.Itoa(a.decisionsNext)
+	d.ID = prefix + "d" + strconv.Itoa(a.next)
 	a.decisions = append(a.decisions, DecisionRec{Owner: owner, Decision: d})
 	a.capDecisionsLocked(owner)
 	return d

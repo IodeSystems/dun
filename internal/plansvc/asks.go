@@ -135,6 +135,7 @@ var (
 func OpenAsks(st State, dir string) *Asks {
 	a := &Asks{st: st, dir: dir}
 	a.openDecisions()
+	defer func() { a.next = max(a.next, a.decisionsNext) }() // one count for both files (decideLocked)
 	b, err := st.ReadState(AsksState)
 	if err != nil || len(b) == 0 {
 		return a
@@ -272,7 +273,13 @@ func (a *Asks) DropSession(id string) {
 	defer a.mu.Unlock()
 	a.closed = slices.DeleteFunc(a.closed, func(r Rec) bool { return r.Session == id })
 	if n := len(a.decisions); n > 0 {
-		a.decisions = slices.DeleteFunc(a.decisions, func(d DecisionRec) bool { return d.Session == id })
+		a.decisions = slices.DeleteFunc(a.decisions, func(d DecisionRec) bool {
+			if d.Session == id {
+				delete(a.reversing, d.ID) // its claim goes with it
+				return true
+			}
+			return false
+		})
 		a.decisionsDirty = a.decisionsDirty || len(a.decisions) != n
 	}
 	if !a.dropLocked(func(r Rec) bool { return r.Session == id }, false) {

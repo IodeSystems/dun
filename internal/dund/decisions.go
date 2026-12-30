@@ -107,14 +107,13 @@ func (s *Service) DecisionReverseFrom(principal string, pid int, p proto.Decisio
 	if err != nil {
 		return proto.PlanAnswered{}, err
 	}
+	defer s.asks.ReleaseReversal(d.ID) // on every way out, a panic too; after Reverse confirmed it, a no-op
 	if _, err := s.Get(principal, d.Session); err != nil {
-		s.asks.ReleaseReversal(d.ID)
 		return proto.PlanAnswered{}, fmt.Errorf("decision %s: its session is gone", d.ID)
 	}
 	ref := &proto.DecisionRef{ID: d.ID, Step: d.Step, Question: d.Question, Choice: d.Choice, Words: words}
 	text := plansvc.ReversalText(*ref)
 	if _, err := s.deliver(principal, message{from: "dun", fromName: "you", to: d.Session, text: text, wake: true, human: true, reverses: ref}); err != nil {
-		s.asks.ReleaseReversal(d.ID)
 		return proto.PlanAnswered{}, fmt.Errorf("decision %s: the reversal did not reach its session: %w", d.ID, err)
 	}
 	if _, err := s.asks.Reverse(principal, d.ID, principal, words); err != nil {

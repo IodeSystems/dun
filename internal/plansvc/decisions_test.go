@@ -187,3 +187,44 @@ func TestDecisions_RecordedAgainKeepsReversalAndTime(t *testing.T) {
 		t.Fatalf("recorded again: %+v", got)
 	}
 }
+
+// decisions.json lost (gone, or set aside as .bad) gives no id twice: the
+// asks' index keeps the same count.
+func TestDecisions_IDsNotReusedWhenTheFileIsLost(t *testing.T) {
+	for _, lose := range []string{"gone", "bad"} {
+		dir := t.TempDir()
+		st := DirState(dir)
+		a := OpenAsks(st, dir)
+		d, _ := a.Decide("alice", proto.Decision{Session: "s1", Question: "q", Choice: "c", Source: proto.DecisionAgent})
+		var err error
+		if lose == "gone" {
+			err = st.WriteState(DecisionsState, nil)
+		} else {
+			err = st.WriteState(DecisionsState, []byte("{not json"))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, _ := OpenAsks(st, dir).Decide("alice", proto.Decision{Session: "s1", Question: "q", Choice: "c", Source: proto.DecisionAgent})
+		if next.ID == d.ID {
+			t.Fatalf("%s: id %s given twice", lose, d.ID)
+		}
+	}
+}
+
+// A dropped session's decisions take their claims with them.
+func TestDecisions_DropSessionDropsTheClaim(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	d, _ := a.Decide("alice", proto.Decision{Session: "s1", Question: "q", Choice: "c", Source: proto.DecisionAgent})
+	if _, err := a.ClaimReversal("alice", d.ID); err != nil {
+		t.Fatal(err)
+	}
+	a.DropSession("s1")
+	a.mu.Lock()
+	claimed := a.reversing[d.ID]
+	a.mu.Unlock()
+	if claimed {
+		t.Fatal("the claim outlived its decision")
+	}
+}
