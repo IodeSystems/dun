@@ -91,9 +91,12 @@ added a hold for one of those edges: heldAnswers, the stop refusal
 (b24669bd), heldCmds (b79ceb87, dropped). A third store would be one
 more. Graph: docs/graphs/work-queue.yaml.
 
-- **Every session pulls.** Roots too, and client engines that negotiate
-  CapPull: wantsPull is the engine's caps, not spawnedBy. A root outside
-  the queue is answered at once at its Next, as a discussion is.
+- **Every session pulls** (built: increment 1). Roots too: wantsPull is
+  every engine dund runs, and the engine's caps decide. A client's engine
+  (Create's Exe) stays on push: dund cannot start it again for an item.
+  A root outside the queue is answered at once at its Next, as a
+  discussion is; one with no engine is started by the send (a failed
+  start is the sender's error, the item not kept), unless paused.
 - **Every must-deliver kind is an item.** A user message, an answer, a
   loop firing, a notice, a peer report, a tell: queued in ses.queued
   with a work id and saved before the send returns. Controls (an
@@ -103,7 +106,12 @@ more. Graph: docs/graphs/work-queue.yaml.
   written, or queued for an owner only. A quiet one commits when the
   engine queues it, as a quiet item does today.
 - **The person's message is an item that takes its slot at once**
-  (Take), in every session, as pullPerson does for an owner today.
+  (built: increment 1). Its work id has the prefix `p`, so it is known
+  in the registry too. It goes in ahead of every item but the person's
+  earlier ones, and answerNext hands it past the cap (Take, then
+  givesBack at the next Next) and past a pause. nextIn drops the item a
+  Next names wherever it is in the queue: one handed may now sit behind
+  the person's.
 - **A full queue refuses.** An item past the session's cap is an error
   to its sender ("this session has N items waiting: not sent; send
   again"), never queued and dropped later. No silent cap.
@@ -244,5 +252,6 @@ with no CapPull or a dund that never says `next on`:
 - dun inputstream's strip of WorkItem with pull off; pull.go mayRun with
   pull off.
 
-Roots and client engines stay on push (not wantsPull): flushQueued,
-queueIfUpgrading and failUpgrade's push branches serve them and stay.
+Client engines, and a root's engine of an older build, stay on push:
+flushQueued, queueIfUpgrading and failUpgrade's push branches serve them
+and stay.

@@ -361,6 +361,7 @@ func TestUpgradeKeepsUndeliveredQueuedMessages(t *testing.T) {
 	idle, _ := svc.Create(alice, t.TempDir(), nil, "")
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	is, _ := svc.Get(alice, idle)
+	readyRead(t, is) // an older engine, on push: its messages are held
 	for _, m := range []string{"one", "two"} {
 		if held, err := svc.queueIfUpgrading(is, proto.NewCommand("", &proto.User{Content: m, Auto: true})); !held || err != nil {
 			t.Fatalf("held %v, %v", held, err)

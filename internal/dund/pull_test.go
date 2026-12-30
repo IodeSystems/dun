@@ -846,3 +846,109 @@ func askStep(t *testing.T, svc *Service, cs *session, to string) string {
 	}
 	return rep.ID
 }
+
+// readyRead waits for ses's engine's Ready: until it is read, a stdio
+// engine is taken to pull (setPull), and a send is kept as an item. A
+// test of an older engine's push path waits for it.
+func readyRead(t *testing.T, ses *session) {
+	t.Helper()
+	testwait.Until(t, "the engine's Ready", 0, func() bool {
+		ses.actMu.Lock()
+		defer ses.actMu.Unlock()
+		return !ses.pullReadyOwed
+	})
+}
+
+// A root pulls (docs/notes/work-queue-pull.md "Sent means kept"): the
+// person's message is an item, kept in the registry before Send returns.
+// Across an upgrade's handoff (Detach; the next dund adopts the linked
+// engine), the items waiting are each read once: the report in its turn,
+// held over the handoff, and the person's message behind it.
+func TestPull_ARootsItemsAcrossAnUpgradeHandoff(t *testing.T) {
+	dir := t.TempDir()
+	sp := newLinkSpawner(t, engDir(t))
+	sp.pull.Store(true)
+	sp.peerTurns.Store(true)
+	svc, err := New(dir, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	rid, _ := svc.Create(alice, t.TempDir(), nil, "")
+	root, _ := svc.Get(alice, rid)
+	testwait.Until(t, "the root in its Next", 0, func() bool {
+		root.actMu.Lock()
+		defer root.actMu.Unlock()
+		return root.pull && root.pullSettled()
+	})
+	gate := make(chan struct{})
+	sp.mu.Lock()
+	sp.peerGate = gate
+	sp.mu.Unlock()
+	reportTo(t, svc, rid, "one")
+	waitRecord(t, sp.fakeSpawner, "peer "+rid+": from ") // handed; its turn held: not committed
+	if err := svc.Send(alice, rid, proto.NewCommand("", &proto.User{Content: "two"})); err != nil {
+		t.Fatal(err)
+	}
+	kept := false
+	for _, c := range recordOf(t, dir, rid).Held {
+		if u, ok := c.Payload.(*proto.User); ok && u.Content == "two" && personItem(c) {
+			kept = true
+		}
+	}
+	if !kept {
+		t.Fatalf("the person's message is not kept: %+v", recordOf(t, dir, rid).Held)
+	}
+	svc.Detach()
+	svc2, err := New(dir, sp.next())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc2.Close)
+	close(gate)
+	sp.mu.Lock()
+	sp.peerGate = nil
+	sp.mu.Unlock()
+	testwait.Until(t, "both read on the adopted engine", 0, func() bool {
+		return reads(t, svc2, rid, "one") == 1 && countRec(sp.fakeSpawner, "user "+rid+": two") == 1
+	})
+	r2, _ := svc2.Get(alice, rid)
+	testwait.Until(t, "the queue empty", 0, func() bool {
+		r2.actMu.Lock()
+		defer r2.actMu.Unlock()
+		return len(r2.queued) == 0
+	})
+	testwait.Never(t, "an item read twice", 100*time.Millisecond, func() bool {
+		return reads(t, svc2, rid, "one") > 1 || countRec(sp.fakeSpawner, "user "+rid+": two") > 1
+	})
+}
+
+// The person's message to a root goes past a pause (Stop all) and ahead
+// of the items waiting, as their word written straight in did.
+func TestPull_ThePersonsItemGoesFirstAndPastAPause(t *testing.T) {
+	svc, sp, _ := pullSvc(t, 1, 0)
+	rid, _ := svc.Create(alice, t.TempDir(), nil, "") // pullSvc's root started before its engines pulled
+	root, _ := svc.Get(alice, rid)
+	testwait.Until(t, "the root in its Next", 0, func() bool {
+		root.actMu.Lock()
+		defer root.actMu.Unlock()
+		return root.pull && root.pullSettled()
+	})
+	root.actMu.Lock()
+	root.spend.Paused = "stopped"
+	root.actMu.Unlock()
+	reportTo(t, svc, root.id, "waits")
+	if err := svc.Send(alice, root.id, proto.NewCommand("", &proto.User{Content: "go on"})); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "user "+root.id+": go on")
+	if reads(t, svc, root.id, "waits") != 0 {
+		t.Error("an item went past the pause with the person's")
+	}
+	root.actMu.Lock()
+	head := len(root.queued) > 0 && personItem(root.queued[0])
+	root.actMu.Unlock()
+	if head {
+		t.Error("the person's item is still queued")
+	}
+}

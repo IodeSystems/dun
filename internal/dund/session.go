@@ -1318,6 +1318,10 @@ func (s *session) sendPerson(c proto.Command) error {
 				return err
 			}
 		}
+		if s.host == nil && s.pulls() {
+			// Kept before it returns: an item (pull.go pullPersonGate).
+			return s.svc.pullPersonGate(s, c)
+		}
 	}
 	return s.sendNow(c)
 }

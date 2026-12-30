@@ -2225,12 +2225,13 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   no running engine (its first commands, an answered ask, a scheduled or a
   peer's message) is kept in the session's queued commands, in the
   registry, and the owner waits; when a slot frees the waiting owners
-  start oldest first, and each one's queued commands go in order. The
-  person's own word to an owner (a client's message) is never queued, nor
-  is a session that is not an owner.
+  start oldest first, and each one's queued commands go in order. On
+  push, the person's own word to an owner (a client's message) is never
+  queued, nor is a session that is not an owner.
 - **On pull, a slot is a turn** (`proto.CapPull` in the engine's hello or
-  Ready; dund turns a spawned session's engine to pull with the control
-  `next on`, never a flag; docs/notes/work-queue-pull.md). The
+  Ready; dund turns any engine it runs, a root's too, to pull with the
+  control `next on`, never a flag; a client's engine stays on push;
+  docs/notes/work-queue-pull.md). The
   engine asks for work (`proto.Next`); dund answers with one queued item,
   the grant for a turn of the engine's own (`own_wake`: a job's end), or
   not yet. The queue's held mark is the slot: decide or the person's
@@ -2250,6 +2251,14 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   back, and the asked session waits for a slot as any owner. Only an ask
   step's owner blocks, and it asks the person. Past the cap (the person's Take), the latest come
   of the holders give their slots back at their next Next.
+- **On pull, the person's message is an item** (a `p` work id), kept in
+  the registry before the send returns, ahead of every item but the
+  person's own earlier ones. It is handed at the next Next past the cap
+  (Take) and past a pause, as their word written straight in was; mid-turn
+  it rides the turn (`next-due`). A failed save or start is the person's
+  error, and nothing is kept. A root with no engine is started by the
+  send, as before; a root paused (Stop all) is started only by the
+  person's message.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn
   ended waiting on another session holds none.

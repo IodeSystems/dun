@@ -794,6 +794,7 @@ func TestSendWhileStoppingIsRefused(t *testing.T) {
 	// open. Ended, the next send would start the next engine, rightly.
 	sp.stuck.Store(true)
 	t.Cleanup(func() { sp.stuck.Store(false) })
+	readyRead(t, ses) // an older engine, on push
 	ses.mu.Lock()
 	ses.stopping = true
 	_ = ses.writer().put(engLine{b: []byte(`{"type":"stop"}` + "\n"), kind: "Stop"})

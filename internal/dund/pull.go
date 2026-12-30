@@ -13,23 +13,22 @@ package dund
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"log"
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/iodesystems/dun/proto"
 )
 
-// wantsPull: this session's engine is to pull: a spawned session whose
-// engine dund runs (not a client's). Called with mu held.
-func (s *session) wantsPull() bool {
-	s.actMu.Lock()
-	spawned := s.spawnedBy != ""
-	s.actMu.Unlock()
-	return spawned && s.clientEng == nil
-}
+// wantsPull: this session's engine is to pull: any session whose engine
+// dund runs, a root's too (docs/notes/work-queue-pull.md "Sent means
+// kept"); not a client's, which dund cannot start again for an item. The
+// engine's caps decide (setPull, pullReady). Called with mu held.
+func (s *session) wantsPull() bool { return s.clientEng == nil }
 
 // pulls: this session's engine pulls, or (none running) would.
 func (s *session) pulls() bool {
@@ -44,25 +43,89 @@ func (s *session) pulls() bool {
 }
 
 // newWorkItem is a fresh work item id.
-func newWorkItem() string {
+func newWorkItem() string { return newItemID("w") }
+
+// newPersonItem is a fresh id for the person's own message: its prefix
+// marks it in the registry too, so it goes first after a restart.
+func newPersonItem() string { return newItemID(personItemPrefix) }
+
+const personItemPrefix = "p"
+
+func newItemID(prefix string) string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
-	return "w" + hex.EncodeToString(b[:])
+	return prefix + hex.EncodeToString(b[:])
+}
+
+// personItem reports whether c is the person's own message, an item.
+func personItem(c proto.Command) bool { return strings.HasPrefix(c.WorkItem, personItemPrefix) }
+
+// personHead reports whether the head item is the person's (actMu held).
+func (s *session) personHead() bool { return len(s.queued) > 0 && personItem(s.queued[0]) }
+
+// pullPersonGate is the person's message to a pull session: an item, kept
+// before it returns, ahead of every item but the person's own earlier
+// ones. It is handed at the next Next past the cap (Take) and past a
+// pause, as the person's word was when written straight in: they are
+// there, and asked. An engine not running is started now.
+func (s *Service) pullPersonGate(ses *session, c proto.Command) error {
+	c.WorkItem = newPersonItem()
+	ses.actMu.Lock()
+	i := 0
+	for i < len(ses.queued) && personItem(ses.queued[i]) {
+		i++
+	}
+	ses.queued = slices.Insert(slices.Clone(ses.queued), i, c)
+	ses.startFailed = false
+	ses.actMu.Unlock()
+	drop := func() {
+		ses.actMu.Lock()
+		ses.queued = slices.DeleteFunc(ses.queued, func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
+		ses.actMu.Unlock()
+	}
+	if err := s.saveRegistry(); err != nil {
+		drop()
+		return fmt.Errorf("the message could not be kept: %w", err)
+	}
+	if err := ses.ensureRunning(); err != nil {
+		drop()
+		if err2 := s.saveRegistry(); err2 != nil {
+			log.Printf("dund: registry: %v", err2)
+		}
+		return err
+	}
+	s.pullOffer(ses)
+	return nil
 }
 
 // pullGate is planGate for a pull session: c waits in the queued commands
-// with a work id, and goes as an answer to a Next.
+// with a work id, and goes as an answer to a Next. A session outside the
+// queue (a root), not paused, with no engine is started now, as a send started it:
+// a failed start is the sender's error, and the item is not kept.
 func (s *Service) pullGate(ses *session, c proto.Command) error {
 	c.WorkItem = newWorkItem()
 	ses.actMu.Lock()
 	ses.queued = append(ses.queued, c)
-	ses.startFailed = false // new work: a start is worth trying again
+	ses.startFailed = false                              // new work: a start is worth trying again
+	startNow := !ses.inQueue() && ses.spend.Paused == "" // paused (Stop all): it waits for the person
 	ses.actMu.Unlock()
-	if err := s.saveRegistry(); err != nil {
+	drop := func() {
 		ses.actMu.Lock()
 		ses.queued = slices.DeleteFunc(ses.queued, func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
 		ses.actMu.Unlock()
+	}
+	if err := s.saveRegistry(); err != nil {
+		drop()
 		return err
+	}
+	if startNow {
+		if err := ses.ensureRunning(); err != nil {
+			drop()
+			if err2 := s.saveRegistry(); err2 != nil {
+				log.Printf("dund: registry: %v", err2)
+			}
+			return err
+		}
 	}
 	s.pullOffer(ses)
 	return nil
@@ -74,11 +137,11 @@ func (s *Service) pullGate(ses *session, c proto.Command) error {
 func (s *Service) pullOffer(ses *session) {
 	if !ses.loaded() {
 		ses.actMu.Lock()
-		inQ, paused, n := ses.inQueue(), ses.spend.Paused != "", len(ses.queued)
+		inQ, paused, n, person := ses.inQueue(), ses.spend.Paused != "", len(ses.queued), ses.personHead()
 		ses.actMu.Unlock()
 		switch {
-		case n == 0 || paused:
-		case inQ:
+		case n == 0 || paused && !person:
+		case inQ && !person:
 			s.plans.Wait(ses.id)
 			s.plans.Poke()
 		default:
@@ -88,7 +151,7 @@ func (s *Service) pullOffer(ses *session) {
 	}
 	ses.mu.Lock()
 	ses.actMu.Lock()
-	pending, due := ses.next != nil, ses.inTurn && len(ses.queued) > 0 && ses.spend.Paused == ""
+	pending, due := ses.next != nil, ses.inTurn && len(ses.queued) > 0 && (ses.spend.Paused == "" || ses.personHead())
 	ses.actMu.Unlock()
 	if !pending && due && ses.eng != nil {
 		_ = ses.write(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextDue}))
@@ -103,9 +166,12 @@ func (s *Service) pullOffer(ses *session) {
 func (ses *session) nextIn(n proto.Next) {
 	s := ses.svc
 	ses.actMu.Lock()
-	popped := n.Last != "" && len(ses.queued) > 0 && ses.queued[0].WorkItem == n.Last
+	// The item named, wherever it is: the person's message goes in ahead
+	// of one already handed.
+	i := slices.IndexFunc(ses.queued, func(q proto.Command) bool { return n.Last != "" && q.WorkItem == n.Last })
+	popped := i >= 0
 	if popped {
-		ses.queued = slices.Clone(ses.queued[1:])
+		ses.queued = slices.Delete(slices.Clone(ses.queued), i, i+1)
 	}
 	stale := n.Prev < ses.nextDone
 	if !stale {
@@ -134,6 +200,12 @@ func (s *Service) answerNext(ses *session) {
 	// The slots are read under mu (the person's Take is made under it),
 	// once: both words below come from that one read.
 	ses.mu.Lock()
+	ses.actMu.Lock()
+	person, inQ := ses.personHead(), ses.inQueue()
+	ses.actMu.Unlock()
+	if person && inQ {
+		s.plans.Take(ses.id) // the person's message runs now, past the cap
+	}
 	slots := s.plans.HeldSince() // the queue's before actMu (planslots.go)
 	_, holds := slots[ses.id]
 	over := givesBack(ses.id, slots, s.plans.Cap())
@@ -145,9 +217,11 @@ func (s *Service) answerNext(ses *session) {
 		return
 	}
 	paused := ses.spend.Paused != ""
-	inQ := ses.inQueue()
-	// paused: it waits on the person, not a slot.
-	want := (len(ses.queued) > 0 || n.OwnWake) && !paused
+	inQ = ses.inQueue()
+	person = ses.personHead()
+	// paused: it waits on the person, not a slot; the person's own message
+	// is their word, and goes.
+	want := (len(ses.queued) > 0 || n.OwnWake) && (!paused || person)
 	held := inQ && holds
 	var c *proto.Command
 	switch {
@@ -157,7 +231,7 @@ func (s *Service) answerNext(ses *session) {
 		if len(ses.queued) > 0 && !paused {
 			c = &ses.queued[0]
 		}
-	case !want || (inQ && !held) || (held && over):
+	case !want || (inQ && !held) || (held && over && !person):
 	case len(ses.queued) > 0:
 		c = &ses.queued[0]
 	default:
