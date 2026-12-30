@@ -766,6 +766,9 @@ describe("an ask full screen", () => {
     answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
     const approve = () => [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve");
     await act(async () => approve()!.click());
+    // The POST goes after the answer path's own reads (the text's hash): on
+    // a busy box past one flush, and then into the next test's posts.
+    await vi.waitFor(() => expect(posts.length).toBe(1), { timeout: 30_000 });
     await flush();
     expect(host.querySelector(".plRecord")!.textContent).toContain("step 8: you approved mail.txt");
     act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_push" }} />));
