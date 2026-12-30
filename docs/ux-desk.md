@@ -527,6 +527,9 @@ do so should focus and animate highlight the previous window."
 - Every opener goes through `store.openOnce(identity, make)`. No opener checks on its own.
 - The identity is what the window shows: a session's key, a tool call's id, an ask and its artifact, a chat's resource, a file, a preview's path or port, a host, a Plans view.
 - A window for that identity in the layout is not made again. A popped-out window's tile stays in the layout, so it counts.
+- A window's identity is what it shows, across window kinds. A session's chat drawn inside another window (the queue's pane, an ask's discussion) registers that window (`store.showsSession`, from `SessionTile` in discussion mode). Opening that session comes to its own window first, else to the window drawing it.
+- Back to the chat (the queue's) opens the chat's own window: the queue drawing it is what it leaves.
+- A pop-out page's embedded chats register in that page, not the desk's.
 - The window found comes up: its tab to the front; on the phone, its screen.
 - A popped-out one: its browser window gets `focus()` when this page opened it; else a toast says where it is.
 - It pulses once: a soft accent background, 600 ms (`store.FLASH_MS`, `.flashWin`). No border. With prefers-reduced-motion, a static tint for the same 600 ms.

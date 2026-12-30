@@ -1834,13 +1834,43 @@ export function placed(st: Pick<State, "layout" | "phone">, id: string, how: wm.
   return r.layout;
 }
 
+// Session chats drawn inside another window (a queue item's owner chat,
+// an ask's discussion: tiles/SessionTile.tsx in discussion mode): by
+// session key, each window drawing it and how many of its panes do.
+const embeds = new Map<string, Map<string, number>>();
+
+/** Window win draws session key's chat inside it, until the returned function says it stopped (SessionTile). */
+export function showsSession(win: string, key: string): () => void {
+  const m = embeds.get(key) ?? new Map<string, number>();
+  embeds.set(key, m);
+  m.set(win, (m.get(win) ?? 0) + 1);
+  return () => {
+    const n = (m.get(win) ?? 1) - 1;
+    if (n > 0) m.set(win, n);
+    else m.delete(win);
+    if (!m.size && embeds.get(key) === m) embeds.delete(key);
+  };
+}
+
+/** A thing a window shows: its window's id, a test on the windows, or a session's chat wherever it is drawn. */
+export type Same = string | ((w: Win) => boolean) | { session: string };
+
+/** Window w is session key's own window. */
+export const isSessionWin = (key: string) => (w: Win) => w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === key;
+
 /**
- * The window already open for a thing, by its id or a test on the
- * windows: one in the layout (a popped-out one's tile stays there).
+ * The window already open for a thing (same): one in the layout (a
+ * popped-out one's tile stays there). A session's chat: its own window,
+ * else a window drawing it inside (showsSession).
  */
-export function openWinOf(same: string | ((w: Win) => boolean), st: Pick<State, "wins" | "layout"> = state): Win | undefined {
-  if (typeof same === "string") return st.wins[same] && wm.leafOf(st.layout, same) ? st.wins[same] : undefined;
-  return Object.values(st.wins).find((w) => same(w) && !!wm.leafOf(st.layout, w.id));
+export function openWinOf(same: Same, st: Pick<State, "wins" | "layout"> = state): Win | undefined {
+  const shown = (id: string) => (st.wins[id] && wm.leafOf(st.layout, id) ? st.wins[id] : undefined);
+  if (typeof same === "string") return shown(same);
+  if (typeof same === "function") return Object.values(st.wins).find((w) => same(w) && !!wm.leafOf(st.layout, w.id));
+  const own = openWinOf(isSessionWin(same.session), st);
+  if (own) return own;
+  for (const id of embeds.get(same.session)?.keys() ?? []) if (shown(id)) return shown(id);
+  return undefined;
 }
 
 /** How long a window found already open pulses (styles.css .flashWin). */
@@ -1855,7 +1885,7 @@ let flashT: ReturnType<typeof setTimeout> | undefined;
  * focused, and it pulses once. Else make opens a new one. Every opener
  * goes through here. True when it was already open.
  */
-export function openOnce(same: string | ((w: Win) => boolean), make: () => void, again?: (w: Win) => void): boolean {
+export function openOnce(same: Same, make: () => void, again?: (w: Win) => void): boolean {
   const had = openWinOf(same);
   if (!had) {
     make();
@@ -2253,7 +2283,8 @@ export function openQueue(key = "", how: wm.How = "new", of?: string) {
 export function backToChat(key: string) {
   if (!state.sessions[key]) return;
   if (wm.zoomed(state.layout, PLANS_WIN)) layout(wm.unzoom);
-  reopenSession(key, state.phone ? "tab" : "new");
+  // Its own window: the queue drawing the chat is what it leaves.
+  openOnce(isSessionWin(key), () => set((st) => reopened(st, key, state.phone ? "tab" : "new", undefined, placed)));
 }
 
 /** Opens Your asks (yourasks/YourAsksView.tsx): the open items, the journal or all; of: one chat's and its sub-agents'. */
@@ -2565,12 +2596,9 @@ export function focusWin(id: string) {
   layout((l) => wm.activate(l, id));
 }
 
-/** Shows session key: its window, else a new one (sessions.ts). */
+/** Shows session key: its window, else a window drawing its chat (openWinOf), else a new one (sessions.ts). */
 export function reopenSession(key: string, how: wm.How = "new") {
-  openOnce(
-    (w) => w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === key,
-    () => set((st) => reopened(st, key, how, undefined, placed)),
-  );
+  openOnce({ session: key }, () => set((st) => reopened(st, key, how, undefined, placed)));
 }
 
 /**

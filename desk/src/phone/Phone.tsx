@@ -396,7 +396,7 @@ export function Phone() {
         {win?.kind === "session" && parts.panel(winSessionKey(win))}
       </header>
       )}
-      <main className={"pBody" + (flash && flash === cur ? " flashWin" : "")} onPointerDownCapture={() => streak && settle()}>
+      <main className={"pBody" + (flash && flash === cur ? " flashWin" : "")} data-win={cur} onPointerDownCapture={() => streak && settle()}>
         {!win ? (
           <EmptyDesk />
         ) : framed ? (

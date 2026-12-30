@@ -279,10 +279,18 @@ export function SessionTile({ skey, discussion, bare, about, pending, head }: { 
   const s = useChatSession(skey, pending);
   const phone = store.useStore((st) => st.phone);
   const [dropping, setDropping] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  // Drawn inside another window: opening the session comes here (store.openWinOf).
+  const drawn = !!s;
+  useEffect(() => {
+    const win = discussion && drawn ? root.current?.closest("[data-win]")?.getAttribute("data-win") : null;
+    return win ? store.showsSession(win, skey) : undefined;
+  }, [discussion, drawn, skey]);
   if (!s) return <div className="pane muted">Reattaching…</div>;
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
   return (
     <div
+      ref={root}
       className={"pane session" + (dropping ? " dropping" : "")}
       onKeyDown={(e) => foldKey(e, skey)}
       onClick={(e) => {
