@@ -419,6 +419,25 @@ describe("the resource tab", () => {
     expect(host.querySelector(".resItem")!.textContent).toContain("Answered by you"); // its record (AskFullView ClosedRecord)
   });
 
+  // docs/asks.md increment f: its update history in the expanded card, how it ended last.
+  it("in full, revised and then closed: each revision folded with what changed, then how it ended", async () => {
+    const edits = [
+      { kind: "revised", version: 2, by: "discussion", at: "2026-12-24T09:40:00Z", before: { title: "Post to #team", use: "post it" }, after: { title: "Post to #team", use: "post it to #team" } },
+      { kind: "revised", version: 3, by: "agent", at: "2026-12-24T09:50:00Z", before: { title: "Post to #team", use: "post it to #team" }, after: { title: "Post the note", use: "post it to #team" } },
+    ];
+    setPlansForTest("hz", { asks: [], closed: [{ ...proposal, version: 3, edits, status: "answered", answer: { by: "", at: "2026-12-24T09:55:00Z", words: "approved" } }] });
+    act(() => store.openAskFull("hz", "pa1"));
+    await act(async () => root.render(<ArtifactWin win={store.get().wins[resWins()[0].id] as any} />));
+    const item = host.querySelector(".resItem")!;
+    const revs = [...item.querySelectorAll(".obEdit.revised")];
+    expect(revs).toHaveLength(2);
+    expect(revs.map((r) => r.querySelector("summary")!.textContent)).toEqual(["Revised in discussion, Dec 24 09:40: v1 → v2: use changed", "Revised by its agent, Dec 24 09:50: v2 → v3: “Post to #team” → “Post the note”"]);
+    expect(revs.every((r) => !r.querySelector("details")!.open)).toBe(true); // folded
+    const text = item.textContent!;
+    expect(text.indexOf("Answered by you")).toBeGreaterThan(text.indexOf("v2 → v3")); // how it ended, last
+    expect(host.querySelector(".resHead .resState")!.textContent).toBe("Answered: approved");
+  });
+
   it("in full, its chat not held here: the one column in the item pane", () => {
     setPlansForTest("hz", { asks: [{ ...proposal, sessionId: "d7", session: "d7" }] });
     act(() => store.openAskFull("hz", "pa1"));

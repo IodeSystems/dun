@@ -910,7 +910,12 @@ line said neither who answered nor that the turn ended.
   index, until e).
 - **Its update history** (increment f): in the expanded card, each
   revision folded, "revised", with what changed (ProposalEdits), and how
-  it ended once closed (ProposalEdits `closedLine`).
+  it ended once closed (ProposalEdits `closedLine`). Built: the Full Ask View draws the proposal
+  through ProposalDoc, whose "Revised" rows are ProposalEdits, each
+  folded under its head ("Revised by its agent, 09:50: v2 → v3: “…” →
+  “…”"); the record of how it ended (AskFullView `ClosedRecord`) comes
+  after them, and the head's state says it (`closedLine`). A question
+  has no revisions.
 - **The title bar's "Waiting on you" goes to the card** (increment c;
   ChatAsks.tsx `AskWaitLine`, `CountLink`): a click scrolls this chat to
   its latest open card and marks it; with several, each click steps to the
