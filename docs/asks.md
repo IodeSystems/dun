@@ -935,14 +935,22 @@ line said neither who answered nor that the turn ended.
   chat, and that is what its Full Ask View shows. The parent's chat has
   the light card at the place the sub-agent was started, with the
   sub-agent's status in the side bar's words for a sub-agent's row
-  (nav/rowstate.ts `stateWords`): working, waiting on you, waiting on
-  <session>, done, dropped, stopped, idle. Expanding it opens the Full Ask
+  (nav/tree.ts `agentWord`): working, waiting on you, waiting on
+  <session> (its parent, when its turn ended with its step open: the
+  parent owes the next move), done, dropped, stopped, finished its turn
+  (never a bare "idle"). Expanding it opens the Full Ask
   View on the sub-agent's chat. The ask is never copied up. Built
-  (plans/subcards.ts `subCards`, ChatAsks.tsx `SubLine`): one card per
-  chat the parent started in the host's model, "Sub-agent 2: Write the
-  tests · waiting on you", Open at the right, its own chat; its state is
-  the side bar's (nav/asktree.ts `chatState`, nav/tree.ts `agentWord`);
-  a card waiting on you is a stop of the title bar's jump. It is drawn
+  (plans/subcards.ts `subCards`, ChatAsks.tsx `SubLine`, `SubsLine`):
+  a card per chat the parent started in the host's model, "Sub-agent 2:
+  <its step's or brief's whole title>  waiting on you  Open", the title
+  cut by the row's width; its state is the side bar's (nav/asktree.ts
+  `chatState`, nav/tree.ts `agentWord`). Only open work (working,
+  waiting on you) is a row of its own. Every sub-agent is counted in one
+  line at the chat's end, "28 sub-agents: 1 waiting on you, 2 working,
+  25 done", Open there unfolding them all in their number's order (Carl's
+  beta, 2026-12-30: 28 rows, one after another, "idle", sorted as text).
+  An open one whose call the drawn log does not have is a row under that
+  line. A card waiting on you is a stop of the title bar's jump. It is drawn
   under the `dunctl agent run` call that started it (askcall.ts
   `spawnOfCall`: dun's "Started child <name> (<id>)"), the context that
   made it; with no such call in the log, where the chat first saw it. A host with no

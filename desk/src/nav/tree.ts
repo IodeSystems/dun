@@ -56,7 +56,9 @@ export interface TreeItem {
  * on you; waiting on another session ("on"); done (it reported and its
  * step closed done, or its light's outcome is done); dropped (its step was
  * dropped, or its parent finished before it did); stopped (it failed or
- * was stopped); idle (no turn runs, nothing queued, none of the above).
+ * was stopped); idle (no turn runs, nothing queued, none of the above;
+ * said "finished its turn"). A child whose turn ended with its step still
+ * open waits on its parent, which owes the next move.
  * No sub-agent is "your turn".
  */
 export type AgentState = "working" | "waiting" | "waiting-on" | "done" | "dropped" | "stopped" | "idle";
@@ -86,6 +88,7 @@ export function agentWord(it: Pick<TreeItem, "state" | "on">): string {
   if (!it.state) return "";
   if (it.state === "waiting") return "waiting on you";
   if (it.state === "waiting-on") return "waiting on " + (it.on || "a session");
+  if (it.state === "idle") return "finished its turn"; // no turn runs, none of the rest: what is true, never a bare "idle"
   return it.state;
 }
 

@@ -224,6 +224,10 @@ div.obTextArt { display: block; }
 .askLineAct { flex: none; }
 /* Waiting on the person: the line reads at the text's own weight, its link the one accent. */
 .msg.askLine.waiting { color: inherit; font-size: inherit; }
+/* A sub-agent's card (ChatAsks.tsx SubLine): its title cut by the row's width, its state and Open never. */
+.subCard .subTitle { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subCard .subState { flex: none; color: var(--muted); }
+.msg.subsLine { display: flex; flex-direction: column; padding: 0; }
 .msg.askLine.askLineMark { background: var(--hover); } /* the title bar's jump landed here (ChatAsks.tsx toCard) */
 .waitLink { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; background: none; color: var(--wait); font: inherit; font-size: var(--fs-sm); padding: 3px 8px; border-radius: 6px; cursor: pointer; }
 .waitLink:hover { background: var(--hover); }

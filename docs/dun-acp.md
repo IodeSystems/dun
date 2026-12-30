@@ -2423,8 +2423,14 @@ across hosts as it does sessions.
     tip says which. A ring with a dash.
   - **stopped**: its run is stopped or its outcome failed. The tip gives
     its last words, else "its last turn ended short". Red ×.
-  - **idle**: none of these: no turn runs, nothing waits. The plain ring,
-    for idle only.
+  - **waiting on its parent**: its turn is over, none of the above, and
+    its step in its parent's plan is open past todo (doing, review,
+    blocked): the parent owes the next move, to check its report and
+    close the step (Carl's beta, 2026-12-30: 28 such rows read "idle").
+    Part-drawn ring.
+  - **finished its turn** (state idle): none of these: no turn runs,
+    nothing waits, no open step of its own. The plain ring, for idle
+    only. Never the bare word "idle".
 
   A sub-agent is never "your turn". Today's tree (from /plans) maps the
   side bar's activity: your turn and scheduled are idle (the tip says

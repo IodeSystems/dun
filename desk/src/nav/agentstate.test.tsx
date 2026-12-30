@@ -41,6 +41,9 @@ describe("chatState", () => {
     expect(st(node("a", { light: { run: "idle" } }), undefined, node("p1", { light: { run: "idle", outcome: "done" } }))).toEqual({ state: "dropped", why: "its parent finished before it did" });
     expect(st(node("a", { light: { run: "stopped", outcome: "failed" } }))).toEqual({ state: "stopped", why: "its last turn ended short" });
     expect(st(node("a", { light: { run: "idle" } }))).toEqual({ state: "idle" });
+    // Carl's beta (2026-12-30): its turn over, no outcome, its step still open: its parent owes the next move.
+    expect(st(node("a", { light: { run: "idle" } }), undefined, parent, step("doing"))).toEqual({ state: "waiting-on", on: "its parent", why: "its turn ended; its step 2 is doing, its parent's to check and close" });
+    expect(st(node("a", { light: { run: "idle" } }), undefined, parent, step("todo"))).toEqual({ state: "idle" }); // not started on it
   });
 
   it("a side bar session's activity: your turn and scheduled are idle", () => {
@@ -54,7 +57,7 @@ describe("chatState", () => {
     const it = (state: TreeItem["state"], on?: string): TreeItem => ({ key: "a", kind: "agent", host: H, title: "a", full: "a", state, ...(on ? { on } : {}), children: [] });
     expect(agentWord(it("waiting"))).toBe("waiting on you");
     expect(agentWord(it("waiting-on", "fix-login"))).toBe("waiting on fix-login");
-    expect(agentWord(it("idle"))).toBe("idle");
+    expect(agentWord(it("idle"))).toBe("finished its turn"); // never a bare "idle"
     expect(stepActivity(it("done"))).toBe("done");
     expect(stepActivity(it("idle"))).toBe("your-turn"); // the plain ring
     expect(stepActivity(it("dropped"))).toBe("dropped");
@@ -88,7 +91,7 @@ describe("a sub-agent's row", () => {
     expect(fold.textContent).toBe("3 more, 1 done");
     act(() => fold.click());
     const rows = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow:not(.navTreeFold)")];
-    expect(rows.map((r) => r.querySelector(".navM")?.textContent)).toEqual(["working", "done", "idle", "dropped"]);
+    expect(rows.map((r) => r.querySelector(".navM")?.textContent)).toEqual(["working", "done", "finished its turn", "dropped"]);
     expect(rows.map((r) => r.querySelector(".navSt")!.getAttribute("class"))).toEqual(["navSt working", "navSt done", "navSt your-turn", "navSt dropped"]);
     expect(rows[3].getAttribute("aria-label")).toBe("Old probe · dropped · its parent finished before it did · opens its chat");
   });

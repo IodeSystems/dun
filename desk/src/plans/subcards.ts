@@ -8,7 +8,7 @@ import { subOf } from "../address";
 import { folderName } from "../hosts";
 import type { Ask, Node } from "../asks/model";
 import { chatState } from "../nav/asktree";
-import { agentWord, threeWords, type AgentState } from "../nav/tree";
+import { agentWord, type AgentState } from "../nav/tree";
 import { stepWorker } from "./plans";
 
 export interface SubCard {
@@ -16,8 +16,10 @@ export interface SubCard {
   key: string;
   /** As waitqueue.ts whoIn says it: "sub 2", or "spawned <folder>". */
   who: string;
-  /** "Sub-agent 2: Write the tests", "site: Mock up the page". */
+  /** "Sub-agent 2: Write the tests", "site: Mock up the page": its step's or brief's whole title (the row cuts it by its width). */
   text: string;
+  /** Its number among its parent's sub-agents, for their order; Infinity for a session it spawned in a folder. */
+  n: number;
   state: AgentState;
   /** Its state in the side bar's words: "working", "waiting on you", "waiting on fix-login". */
   word: string;
@@ -47,7 +49,25 @@ export function subCards(asks: ReadonlyMap<string, Ask>, host: string, id: strin
       const folder = c.cwd && c.cwd !== parent.cwd ? folderName(c.cwd) : "";
       const who = sub && sub.parent === parent.id ? "sub " + sub.sub : "spawned " + (folder || c.id);
       const name = sub ? "Sub-agent " + sub.sub : folder || "A session";
-      const title = threeWords(c.row?.title ?? "");
-      return { key: "sub:" + c.id, who, text: title ? `${name}: ${title}` : name, state: st.state!, word: agentWord(st), node: c };
-    });
+      const title = (stepOf?.title || c.row?.title || "").trim();
+      return { key: "sub:" + c.id, who, text: title ? `${name}: ${title}` : name, n: sub && sub.parent === parent.id ? sub.sub : Infinity, state: st.state!, word: agentWord(st), node: c };
+    })
+    .sort((x, y) => x.n - y.n || x.key.localeCompare(y.key));
+}
+
+/** Open work, a row of its own: working, or waiting on you. The rest fold into the count line (subsCount). */
+export const subOpen = (c: Pick<SubCard, "state">) => c.state === "working" || c.state === "waiting";
+
+const wordOrder = ["waiting on you", "working", "waiting on", "done", "dropped", "stopped", "finished its turn"];
+const rank = (w: string) => {
+  const i = wordOrder.findIndex((o) => w === o || (o === "waiting on" && w.startsWith("waiting on ")));
+  return i < 0 ? wordOrder.length : i;
+};
+
+/** The count line's words: "28 sub-agents: 1 waiting on you, 25 done, 2 working", each state once, open work first. */
+export function subsCount(cs: Pick<SubCard, "word">[]): string {
+  const by = new Map<string, number>();
+  for (const c of cs) by.set(c.word, (by.get(c.word) ?? 0) + 1);
+  const parts = [...by].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([w, n]) => `${n} ${w}`);
+  return `${cs.length} sub-agent${cs.length === 1 ? "" : "s"}: ${parts.join(", ")}`;
 }

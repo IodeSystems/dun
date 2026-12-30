@@ -514,9 +514,11 @@ box wherever it appears. The session's deadline stays the hard stop.
     card; each further click steps to the next.
   - A sub-agent's ask: its conversation is the sub-agent's chat. The
     parent's chat has the light card with the sub-agent's status
-    (working, waiting on you, waiting on <session>, done, dropped,
-    stopped, idle); expanding it opens the sub-agent's chat as the Full
-    Ask View. The ask is never copied up.
+    (working, waiting on you, waiting on <session> or its parent, done,
+    dropped, stopped, finished its turn); expanding it opens the
+    sub-agent's chat as the Full Ask View. The ask is never copied up.
+    Only open work is a card of its own; all of them are one count line
+    at the chat's end.
   - Waiting on you is the index across sessions (Carl: "an index page
     that is sorta slow and often out of date that spans all of the
     sessions"): fast, from the same live data as the cards, no full

@@ -45,7 +45,8 @@ const nameOf = (n: Node, parentCwd: string) => (n.cwd && n.cwd !== parentCwd ? f
  * A sub-agent row's state (tree.ts AgentState), from its own ask, its
  * record's light, its step in its parent's plan (stepOf: the step it works,
  * if one names it) and its parent, in this order: waiting on you, working,
- * waiting on a session, done, dropped, stopped, idle.
+ * waiting on a session, done, dropped, stopped; its turn over with its
+ * step open, waiting on its parent; else idle ("finished its turn").
  */
 export function chatState(c: Node, own: Ask | undefined, parent: Node | undefined, stepOf?: StepView["step"]): Pick<TreeItem, "state" | "on" | "why"> {
   const l = c.light;
@@ -59,6 +60,10 @@ export function chatState(c: Node, own: Ask | undefined, parent: Node | undefine
   if (c.row?.archived) return { state: "dropped", why: "closed" + (c.row.archived.reason ? ": " + c.row.archived.reason : "") };
   if (parent && (parent.light?.outcome === "done" || parent.row?.archived)) return { state: "dropped", why: "its parent finished before it did" };
   if (l?.run === "stopped" || l?.outcome === "failed") return { state: "stopped", why: c.row?.last ? "its last words: " + c.row.last : "its last turn ended short" };
+  // Its turn ended with no report that closed anything (Carl's beta,
+  // 2026-12-30: 28 rows "idle"): its step still open, its parent owes the
+  // next move (check it, close the step); else it finished its turn.
+  if (parent && stepOf && stepOf.status !== "todo") return { state: "waiting-on", on: parent.cwd && parent.cwd !== c.cwd ? folderName(parent.cwd) : threeWords(parent.row?.title ?? "") || "its parent", why: "its turn ended; its step " + stepOf.id + " is " + stepOf.status + ", its parent's to check and close" };
   return { state: "idle" };
 }
 

@@ -37,7 +37,7 @@ import { UpLink } from "./UpLink";
 import { AskCard, PermissionCard } from "../plans/AskCard";
 import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
-import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, SubLine as SubLineOf, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
+import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, SubLine as SubLineOf, SubsLine as SubsLineOf, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
 import { spawnOfCall } from "../plans/askcall";
 import { isPersonAsk } from "../forms/form";
 import { FailedOnFolder } from "../MissingFolder";
@@ -57,6 +57,11 @@ const AskLine = (p: Parameters<typeof AskLineOf>[0]) => (
 const SubLine = (p: Parameters<typeof SubLineOf>[0]) => (
   <AskLayer where="chat: a sub-agent's card">
     <SubLineOf {...p} />
+  </AskLayer>
+);
+const SubsLine = (p: Parameters<typeof SubsLineOf>[0]) => (
+  <AskLayer where="chat: its sub-agents' line">
+    <SubsLineOf {...p} />
   </AskLayer>
 );
 const answerNotice = (text: string) => askSafe("chat: an answer's notice", () => answerNoticeOf(text), false);
@@ -809,7 +814,9 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             // came before (rows: [its first item, the row], in order).
             const withLines = (rows: [number, ReactElement][]) => {
               const out: ReactElement[] = [];
-              const ls = askLines.filter((l) => !l.question || !asked.has(l.question)).sort((x, y) => x.anchor - y.anchor);
+              // A sub-agent's card at its call only while its work is open; every sub-agent is in the count line at the end (SubsLine).
+              const ls = askLines.filter((l) => (l.sub ? l.sub.open && l.sub.anchored : !l.question || !asked.has(l.question))).sort((x, y) => x.anchor - y.anchor || (x.sub?.n ?? 0) - (y.sub?.n ?? 0));
+              const subs = askLines.filter((l) => l.sub);
               let k = 0;
               // A line of the plan's own (an ask its import or a write made): how it ended, as its notice says it, else the queue's word.
               const byQ = resolvedAsks(s.items);
@@ -819,6 +826,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
                 out.push(el);
               }
               for (; k < ls.length && (!cut || ls[k].anchor < end); k++) out.push(line(ls[k])); // one below the let-go end comes back with its rows
+              if (subs.length > 0 && !cut && !discussion && subs.some((l) => !l.sub!.open || !l.sub!.anchored)) out.push(<SubsLine key="subs" subs={subs} />);
               return out;
             };
             // What is queued comes last, in queue order, as the person's
