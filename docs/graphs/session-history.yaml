@@ -274,7 +274,7 @@ nodes:
     phase: "3"
     group: Gateway
     title: "_dun/session_window: the desk's pages"
-    summary: "The newest window, or the entries below a seq, from the gateway's log. Phase 3: for an agent whose initialize says it pages its own history, pages below the log's oldest entry come from the agent (history_page through the bridge)."
+    summary: "The newest window, or the entries below a seq, from the gateway's log. Phase 3: for an agent whose initialize says it pages its own history, pages below the log's oldest entry come from the agent (history_page through the bridge). Open: that gives the desk's window two sources with two seqs, the gateway's (renumbered from 1 by keepEarlier) and the record's; the review rejected a second writer to the window."
     source:
       - {file: internal/acpgw/window.go, symbol: sessionWindow}
       - {file: internal/acpgw/window.go, symbol: windowEntries}
@@ -361,7 +361,10 @@ nodes:
       log's newest record seq) and max in _meta; the agent replays the
       entries after it, at most max. An agent that does not declare it
       gets today's load. Protocol change between the engine and the
-      gateway: reviewed on this graph before it is built.
+      gateway: reviewed on this graph before it is built. Open: a record
+      seq must ride on every update, live ones included, or afterSeq
+      misses what came live; dund's snapshot items and its events carry
+      none today (phase 2's historyAt change, not built).
     artifacts:
       - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
          relevance: "the record seq is the key: it survives a dund restart and a fold", implies: "the bridge needs a record seq for every item it sends, replayed and live; dund's snapshot and events carry none today (phase 2 of that plan)"}
@@ -377,7 +380,10 @@ nodes:
       appended, not rewritten, and keeps its seqs; the side bar, the
       background tasks, the title and the config options start from what
       was saved, since the short replay does not rebuild them. Others keep
-      today's path.
+      today's path. Open: nothing records where the side bar's and the
+      background tasks' state is saved; today both are rebuilt from the
+      replay (bgTrack.apply, sideTrack.apply, sideSeed from the file's
+      tail).
     artifacts:
       - {type: decision, target: "docs/decisions.md#scrollback-loads-and-lets-go-both-ways-carl-2026-12-28", title: "Scrollback loads and lets go both ways",
          relevance: "why the splice exists", implies: "the splice goes only for an agent whose replay is keyed by record seq"}
