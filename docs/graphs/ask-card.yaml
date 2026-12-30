@@ -291,6 +291,20 @@ nodes:
       - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: The title bar's Waiting on you goes to the card",
          relevance: "Carl: 'navigates to the card in the conversation'", implies: "the context is the chat around the card, so the jump lands in the chat, not a view"}
 
+  - id: modelAsk
+    kind: store
+    status: added
+    phase: m
+    group: "The change"
+    title: "Change (step m): a model approval is a kept ask of dund's"
+    summary: "Today (first fix): the engine keeps the question past its call, the bridge keeps its form past the turn, a sidecar keeps it past a restart: three stores, each the truth. Change: dund keeps it as it keeps a budget ask (kind model, its fingerprint the session, the asker, the from and to models), answers each spawn's move_ask from its record (a once spent, a session yes, a deny, or the open ask), and tells the engine the person's answer (control model-answer). The card renders it: Deny left, Allow for this session and Allow once right. Files: internal/plansvc/modelgrants.go, internal/dund/modelask.go, internal/harness/modelgate.go, desk/src/plans/AskAnswerBar.tsx."
+    stuck: "The person cannot answer: the form closed at the turn's end while the engine still waited, and each retry asked again."
+    stuck_at:
+      - {file: desk/src/forms/form.ts, text: "no longer asked (answered elsewhere, or the turn ended)"}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#model-approvals-as-built", title: "docs/dun-acp.md: Model approvals (as built)",
+         relevance: "the lifecycle, dund's", implies: "one store: dund's asks and grants; the engine and the desk read it"}
+
 edges:
   # today
   - {from: sessionTile, to: askLine, kind: uses, status: current, label: "an ask line at its anchor"}
@@ -326,3 +340,4 @@ edges:
   - {from: sessionTile, to: subCard, kind: uses, status: added, phase: d, label: "a sub-agent's card at its start"}
   - {from: queueRow, to: cardJump, kind: calls, status: added, phase: e, label: "a row: its chat at the card, expanded"}
   - {from: queueRow, to: usePlans, kind: reads, status: added, phase: e, label: "the live data, no listing on open"}
+  - {from: askCard, to: modelAsk, kind: reads, status: added, phase: m, label: "a model approval: Deny left, Allow right"}

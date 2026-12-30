@@ -7324,46 +7324,55 @@ decisions.md "Model approvals: what the issues left open".
   primary on the right: Deny (`reject_once`), Allow for this session
   (`allow_always`), Allow once (`allow_once`). A sub-agent's question is
   its own session's.
-- **A spawn's question waits on the person's answer, past its call and its
-  turn** (Carl 2026-12-30: "I'm in a bad loop, asking for a more expensive
-  model, and not being able to approve it"). `dunctl agent run` runs in
-  bash, which hands a command past 30s to a background job: the call
-  returned, the turn ended, the ACP bridge withdrew the turn's form ("no
-  longer asked"), and the engine's question was left open with nothing to
-  answer it. Now:
-  - the spawn's call waits up to `moveWait` (20s, under bash's 30s) for
-    the answer; an answer in that time runs or refuses it as before;
-  - past that, the call returns "waiting on the person to allow <model>;
-    don't retry until told", and the question stays open, keyed by its
-    moves (`moveKey`). Only the person's answer, their Stop, or the
-    session's end closes it. A turn's end, a client gap or the call's end
-    does not;
-  - the engine asks it outside its one open question slot (`engineAsk`),
-    its answers routed by ask id, so ask_user, a mount and `/login` ask
-    beside it;
-  - the ACP bridge keeps a model approval in its own entry by ask id
-    (`moveForms`), apart from the turn's slot: neither the turn's end nor
-    the next turn's question withdraws its form or permission; its
-    answered event does. The engine sends that event whatever ends it;
-  - a retry while it is open asks nothing and gets the same words. The
-    check and the insert are one step: two spawns at once ask once;
-  - the question is keyed by what asks (a brief's sub-agent, a step's), the
-    session, and the moves;
-  - the answer is kept: Allow once lets the next retry of that move pass,
-    Allow for this session every one; Deny refuses every retry of that
-    move this session, with no new question. The model is told the answer
-    in a notice that wakes the session (the person's turn): "run the same
-    dunctl agent run again", or "use this session's own model". After the
-    person's Stop the refusal waits for the next turn: a Stop starts none;
-  - the engine's stop or the session's end loses the question. Its words
-    stay in `<session>.moves.json`; the next engine on the session tells
-    the model, quietly: "The question to allow <move> was lost on restart;
-    ask again if still needed";
-  - a pending or refused move tells the model to use the session's model
-    (leave `--model` and `--tier` out), or wait.
-  In the desk the open question is a card in its chat (not a line whose
-  "answer" opens Waiting on you): `isPersonAsk` is false for it, as for
-  the file-access allow. Closed, its line says how it ended, with no link.
+- **A spawn's question is a kept ask of dund's** (Carl 2026-12-30: "I'm in
+  a bad loop, asking for a more expensive model, and not being able to
+  approve it"). Why: `dunctl agent run` runs in bash, which hands a
+  command past 30s to a background job. The call returned, the turn
+  ended, the ACP bridge withdrew the turn's form at its end (`endPrompts`:
+  "no longer asked"), and the engine's question was left open with
+  nothing to answer it; every retry asked again. A first fix kept the
+  question in the engine past its call; review found it had three stores
+  (the engine's open questions, the bridge's forms, a sidecar) each acting
+  as the truth. Now dund keeps the question, as it keeps a budget ask
+  (`budgetTrip`, `budgetAnswer`), and owns its whole life:
+  - **The ask.** Kind `model` (`proto.AskModel`), on no plan step, its
+    move in `StepAsk.Move`, to the person (`To` ""), with Allow once,
+    Allow for this session, Deny. An engine's `plan_ask` cannot make one.
+    It lives while its session is known (`plansvc.StillOpen`), across a
+    dund restart and an engine restart. An older dund drops the kind at
+    load (`OpenAsks`).
+  - **The move's identity is a fingerprint** (`plansvc.MoveFingerprint`):
+    the session, the asker (a step's id, or a hash of the brief), the
+    from model and the to model. A different brief is a new ask.
+  - **The engine asks first** (peer op `move_ask`, `harness
+    approveMove`). dund answers from its record, in one step under its
+    lock (`plansvc.ModelGrants.Check`): Allow for this session for that
+    move (session, from, to: any asker); a Deny for that fingerprint; an
+    Allow once for that fingerprint, spent by this spawn; else the open
+    ask for that fingerprint, or a new one. A retry with the same
+    fingerprint gets the same ask id: two spawns at once ask once.
+  - **The spawn returns at once**: "waiting on the person to allow
+    <model> (ask <id>); don't retry until told. Use the session's model
+    (leave --model and --tier out), or wait". No question waits in the
+    call, the turn or a client.
+  - **The answer is the person's only.** Like a proposal's: refused from a
+    process inside a session (`PlanAnswerFrom`, insession.go) and over the
+    peer op `ask_answer`. dund records it against the fingerprint (its
+    state file `model-grants.json`, `plansvc.ModelGrants`), then tells the engine with the stdin
+    control `model-answer`; the engine wakes the model with it ("run the
+    same dunctl agent run again", or "use this session's own model"),
+    quietly after the person's Stop (no turn starts). A control that did
+    not reach the engine is sent when the session's engine next starts
+    (its `ready`); the engine tells each ask's answer once. The grant
+    itself never leaves dund: each spawn asks `move_ask`, and dund spends
+    an Allow once there, so an engine restart keeps nothing stale.
+  - **Fallback.** A dund without `move_ask` ("unknown peer op") or no dund:
+    the engine asks in the call, as before this change (the side call's
+    path, `askMove`).
+  - **The desk** renders the ask on the ask card: Deny left, Allow for
+    this session and Allow once on the right.
+  Built in increments: dund's kind (1), the engine on it (2), the desk
+  (3), the first fix's stores deleted (4).
 - **A yes** runs it: once, or for the session for that model (a cost yes
   is for that move, from that model; a ZDR yes for that model). A no-ZDR
   yes builds the child's client without the policy

@@ -164,7 +164,7 @@ func OpenAsks(st State, dir string) *Asks {
 	// An ask of a kind gone (the outbox kind, before proposals) cannot be
 	// answered: it goes, and its step's owner proposes again.
 	f.Asks = slices.DeleteFunc(f.Asks, func(r Rec) bool {
-		return r.Kind != proto.AskChoose && r.Kind != proto.AskApprove && r.Kind != proto.AskClarify
+		return r.Kind != proto.AskChoose && r.Kind != proto.AskApprove && r.Kind != proto.AskClarify && r.Kind != proto.AskModel
 	})
 	a.next, a.asks, a.decided, a.closed = f.Next, f.Asks, f.Decided, f.Closed
 	return a
@@ -186,8 +186,8 @@ func (a *Asks) saveLocked() {
 	}
 }
 
-// Put keeps ask for owner, replacing an open one on the same step; the
-// ask with its id.
+// Put keeps ask for owner, replacing an open one on the same step (a
+// model ask: of the same move); the ask with its id.
 func (a *Asks) Put(owner string, ask proto.StepAsk) proto.StepAsk {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -199,7 +199,7 @@ func (a *Asks) Put(owner string, ask proto.StepAsk) proto.StepAsk {
 	ask.ID = prefix + strconv.Itoa(a.next)
 	ask.Kind = proto.AskKind(ask.Kind)
 	ask.Revises, ask.RevisedBy = "", ""
-	a.asks = slices.DeleteFunc(a.asks, func(r Rec) bool { return r.Session == ask.Session && r.Step == ask.Step })
+	a.asks = slices.DeleteFunc(a.asks, func(r Rec) bool { return sameSlot(r.StepAsk, ask) })
 	a.asks = append(a.asks, Rec{Owner: owner, StepAsk: ask})
 	a.saveLocked()
 	return ask
@@ -252,10 +252,34 @@ func (a *Asks) Restore(r Rec) {
 // restoreLocked is Restore. Called with a.mu held; the caller saves.
 func (a *Asks) restoreLocked(r Rec) {
 	a.closed = slices.DeleteFunc(a.closed, func(x Rec) bool { return x.ID == r.ID && x.Status == proto.AskAnswered })
-	if slices.ContainsFunc(a.asks, func(x Rec) bool { return x.Session == r.Session && x.Step == r.Step }) {
+	if slices.ContainsFunc(a.asks, func(x Rec) bool { return sameSlot(x.StepAsk, r.StepAsk) }) {
 		return
 	}
 	a.asks = append(a.asks, r)
+}
+
+// sameSlot: x and y are asks one replaces the other of: the same session
+// and step, and the same model move (a model ask is on no step).
+func sameSlot(x, y proto.StepAsk) bool {
+	return x.Session == y.Session && x.Step == y.Step && moveKey(x) == moveKey(y)
+}
+
+func moveKey(a proto.StepAsk) string {
+	if a.Move == nil {
+		return ""
+	}
+	return a.Move.Fingerprint
+}
+
+// OpenMove is session's open model ask for move fingerprint fp.
+func (a *Asks) OpenMove(session, fp string) (Rec, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	i := slices.IndexFunc(a.asks, func(r Rec) bool { return r.Session == session && r.Kind == proto.AskModel && moveKey(r.StepAsk) == fp })
+	if i < 0 {
+		return Rec{}, false
+	}
+	return a.asks[i], true
 }
 
 // Reopen takes back the person's decision on ask id and puts the ask back
@@ -479,6 +503,9 @@ func Engine(ask *proto.StepAsk, session string, roots []string, at time.Time) (p
 	a.Session, a.At = session, at.UTC().Format(time.RFC3339)
 	a.Roots = roots
 	a.Kind = proto.AskKind(a.Kind) // an engine from before the four kinds
+	if a.Kind == proto.AskModel || a.Move != nil {
+		return proto.StepAsk{}, errors.New("plan_ask: a model approval is the host's own ask (move_ask)")
+	}
 	if a.Doc != "" && !Under(a.Roots, a.Doc) {
 		return proto.StepAsk{}, fmt.Errorf("plan_ask: the document %s is outside the session's folder and plan dir", a.Doc)
 	}

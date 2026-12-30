@@ -26,6 +26,19 @@ const (
 	AskChoose  = "choose"  // options (the person's own words too), or images side by side: pick one
 	AskApprove = "approve" // a document to read, an action to allow, or a proposal (an artifact for a use): approve it, or reject it
 	AskClarify = "clarify" // the person's words: an ambiguity's readings and whose call it is, or a plain question
+	// AskModel is dund's own ask, not a session's: a spawn's move to a
+	// costlier or unknown-price model, or one without ZDR (docs/dun-acp.md
+	// "Model approvals (as built)"). Its options are ModelAllowOnce,
+	// ModelAllowSession, ModelDeny; only the person answers it. A dund
+	// before it drops it at load.
+	AskModel = "model"
+)
+
+// A model ask's options (AskModel), as the person picks them.
+const (
+	ModelAllowOnce    = "Allow once"
+	ModelAllowSession = "Allow for this session"
+	ModelDeny         = "Deny"
 )
 
 // AskKind is kind in the three: the words of asks kept before 2026-12-17
@@ -391,6 +404,11 @@ type StepAsk struct {
 	// (docs/asks.md "The main chat never blocks itself"): the person's
 	// answer resolves it, closing the step, and the agent is told.
 	Node bool `json:"node,omitempty"`
+
+	// Move is a model ask's move (AskModel): its asker, from and to
+	// models, and its Fingerprint (plansvc.MoveFingerprint). One open ask
+	// per fingerprint. Its Question and Why are the ask's own.
+	Move *ModelMove `json:"move,omitempty"`
 
 	// A proposal's version: 1 as proposed, one more at each revision (0
 	// reads as 1). An approval names the version it was shown

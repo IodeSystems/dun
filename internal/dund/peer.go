@@ -112,6 +112,16 @@ func (s *Service) peerOp(from *session, eng Engine, req proto.PeerRequest) proto
 			rep.Error = err.Error()
 		}
 		rep.ID, rep.Asked = r.ID, r.Asked
+	case "move_ask":
+		if req.Move == nil {
+			rep.Error = "move_ask: no move"
+			break
+		}
+		v, err := s.modelMoveAsk(from, *req.Move)
+		if err != nil {
+			rep.Error = err.Error()
+		}
+		rep.Move, rep.ID, rep.Sent = v.Verdict, v.Ask, v.Note
 	case "ask_answer":
 		if req.Answer == nil {
 			rep.Error = "ask_answer: no answer"

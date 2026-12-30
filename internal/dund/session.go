@@ -948,7 +948,8 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 				continue
 			}
 			if r, ok := ev.Payload.(*proto.Ready); ok {
-				s.pullReady(eng, r.Caps) // and on to the clients
+				s.pullReady(eng, r.Caps)    // and on to the clients
+				go s.svc.modelTellUntold(s) // answers its last engine did not read (modelask.go)
 			}
 			if n, ok := ev.Payload.(*proto.Next); ok { // dund's, not the clients' (pull.go)
 				s.nextIn(*n)

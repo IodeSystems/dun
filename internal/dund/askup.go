@@ -162,6 +162,9 @@ func (s *Service) askAnswer(from *session, p proto.PlanAnswer) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("ask:%s: %w", p.ID, errNoAsk)
 	}
+	if r.Kind == proto.AskModel { // the person's only (modelask.go)
+		return "", fmt.Errorf("ask:%s is a model approval: only the person answers it, from their own client (the desk)", r.ID)
+	}
 	if plansvc.MakesActs(r.StepAsk) { // the person's only: never a session's answer of any kind
 		return "", fmt.Errorf("ask:%s starts work from its text: only the person answers it, from their own client (the desk)", r.ID)
 	}

@@ -104,6 +104,8 @@ type Service struct {
 	notices plansvc.Inbox
 	// asks keeps the open asks on plan steps (plansvc; planasks.go).
 	asks *plansvc.Asks
+	// modelGrants are the person's answers to model asks (modelask.go).
+	modelGrants *plansvc.ModelGrants
 	// heard is the person's words to each session, from their own clients
 	// (sendPerson): what a proposal's chat's reading is checked against
 	// (planasks.go interpret).
@@ -1089,6 +1091,7 @@ func (s *Service) forgetOne(principal, id string, gone map[string]bool) error {
 	s.mu.Unlock()
 	s.sched.dropSession(id)
 	s.asks.DropSession(id)
+	s.modelGrants.DropSession(id)
 	s.passOverNamed(id, name, up, "deleted") // the asks that waited on it go up the chain
 	s.plans.Forget(id)
 	s.live.Drop(id)
@@ -1152,6 +1155,7 @@ func (s *Service) DeleteEmpty(principal, id string) ([]string, error) {
 	s.mu.Unlock()
 	s.sched.dropSession(id)
 	s.asks.DropSession(id)
+	s.modelGrants.DropSession(id)
 	s.plans.Forget(id)
 	s.planXSync(principal)
 	_ = os.RemoveAll(filepath.Join(s.dir, "ui", id))

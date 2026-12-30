@@ -291,9 +291,10 @@ func (s *Service) scheduledIdle(id string) bool {
 // ── the answer ─────────────────────────────────────────────────────────
 
 // PlanAnswerFrom is PlanAnswer for a client whose process is pid: an
-// answer to a proposal from inside a session is refused (insession.go).
+// answer to a proposal or a model approval from inside a session is
+// refused (insession.go).
 func (s *Service) PlanAnswerFrom(principal string, pid int, p proto.PlanAnswer) (proto.PlanAnswered, error) {
-	if r, ok := s.asks.Get(principal, p.ID); ok && (len(r.Artifacts) > 0 || r.Kind == proto.AskApprove) && pid > 0 && s.inSession(pid) {
+	if r, ok := s.asks.Get(principal, p.ID); ok && (len(r.Artifacts) > 0 || r.Kind == proto.AskApprove || r.Kind == proto.AskModel) && pid > 0 && s.inSession(pid) {
 		return proto.PlanAnswered{}, errInSession
 	}
 	return s.PlanAnswer(principal, p)
@@ -314,6 +315,9 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 	}
 	if r.Deadline {
 		return s.deadlineAnswer(principal, r, p) // live.go
+	}
+	if r.Kind == proto.AskModel {
+		return s.modelAnswer(principal, r, p) // modelask.go
 	}
 	if r.To != "" {
 		return proto.PlanAnswered{}, fmt.Errorf("ask:%s waits on %s, not on you: it answers it, or forwards it to you", r.ID, nameOr(s.sessionNames(principal)[r.To], r.To))

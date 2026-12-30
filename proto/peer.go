@@ -60,6 +60,9 @@ type PeerRequest struct {
 	// Answer is the operation for Op "ask_answer": the asking session's
 	// answer to, or forward of, an ask that waits on it (StepAsk.To).
 	Answer *PlanAnswer `json:"answer,omitempty"`
+	// Move is the operation for Op "move_ask": a spawn's model move the
+	// person decides (ModelMove).
+	Move *ModelMove `json:"move,omitempty"`
 	// Refs is the operation for Op "plan_refs": the asking session's plan,
 	// its needs on other plans' steps to resolve (PlanRefsReq).
 	Refs *PlanRefsReq `json:"refs,omitempty"`
@@ -219,6 +222,43 @@ type PeerReply struct {
 	// Spent is, for "tree_spend", the reported spend in USD of every
 	// session under the asking one by SpawnedBy; nil none reported.
 	Spent *float64 `json:"spent,omitempty"`
+	// Move is, for "move_ask", dund's verdict on the move (ModelAllow,
+	// ModelRefused, ModelWait), ID the model ask; Sent, after a deny, the
+	// person's own words.
+	Move string `json:"move,omitempty"`
+}
+
+// ModelMove is a spawn's move to another model, as the engine asks dund
+// (peer op "move_ask"). Asker is what spawns: "step:<id>", or
+// "brief:<hash of the brief>". From and To are the models (provider/model);
+// Question and Why are the ask's words, the engine's. Fingerprint is
+// dund's, on the ask it keeps (StepAsk.Move).
+type ModelMove struct {
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Asker       string `json:"asker"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Question    string `json:"question"`
+	Why         string `json:"why,omitempty"`
+}
+
+// dund's verdicts on a ModelMove (PeerReply.Move).
+const (
+	ModelAllow   = "allow" // the person allowed it: once (spent now) or for the session
+	ModelRefused = "deny"  // the person said no to this move
+	ModelWait    = "wait"  // the ask is open (PeerReply.ID): wait for the model-answer control
+)
+
+// ModelAnswer is dund's control "model-answer" to the engine: the person
+// answered model ask Ask, for the move Asker From→To, with Choice (a
+// Model* option) and Note.
+type ModelAnswer struct {
+	Ask    string `json:"ask"`
+	Asker  string `json:"asker"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Choice string `json:"choice"`
+	Note   string `json:"note,omitempty"`
 }
 
 // McpShareReq asks dund's gateway for a shared server's endpoint: Request
