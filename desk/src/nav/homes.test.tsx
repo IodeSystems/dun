@@ -96,7 +96,7 @@ describe("the side bar, its duplicates gone", () => {
     expect(needs().querySelector(".navSecCount")!.textContent).toBe("1");
   });
 
-  it("puts a queue item no row holds in Needs you, its pin there; a click opens the queue at it", () => {
+  it("puts a queue item no row holds in Needs you, its pin there; a click opens its card in the chat that asked", () => {
     desk([]);
     const ask = (id: string, question: string) => ({ id, session: "x" + id, agent: "dun", sessionId: "x" + id, cwd: "/w/site", step: "1", kind: "text", question, at: "2026-12-26T10:00:00Z" });
     setPlansForTest(H, { plans: [], asks: [ask("a", "First?"), ask("b", "Second?")] });
@@ -106,7 +106,10 @@ describe("the side bar, its duplicates gone", () => {
     expect(rows.map((r) => r.querySelector(".navT")!.textContent)).toEqual(["site asks: Second?", "site asks: First?"]); // the pinned one first
     expect(rows[0].querySelector(".navPin")!.getAttribute("aria-pressed")).toBe("true");
     act(() => rows[1].querySelector<HTMLButtonElement>(".navQ")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: H + "\na" } });
+    const wins = Object.values(store.get().wins) as any[];
+    expect(wins.filter((w) => w.kind === "session").map((w) => w.sessionId)).toEqual(["xa"]); // the chat that asked
+    expect(wins.filter((w) => w.kind === "artifact").map((w) => w.ask)).toEqual(["a"]); // its Full Ask View
+    expect(store.get().wins[store.PLANS_WIN]).toBeUndefined(); // never the queue
   });
 });
 

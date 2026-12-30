@@ -7,6 +7,7 @@
 // Tasks went (docs/notes/desk-asks.md phase h): the cards are drawn here as
 // the queue, a plan and a chat draw them, one AskCard each.
 
+import { fullAsks } from "./testfull";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -263,7 +264,7 @@ describe("the side bar", () => {
     expect(host.textContent).not.toMatch(/waits on you|No proposal|No tasks/);
   });
 
-  it("counts asks and proposals as one, a proposal once, a row each, and opens the queue at the row", () => {
+  it("counts asks and proposals as one, a proposal once, a row each, and opens the row's card", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("approve", { id: "pa_o", use: "reply in #eng", artifacts: [{ label: "reply", text: "hi" }] })] });
     act(() => root.render(<SideNav variant="rail" />));
     expect([...host.querySelectorAll(".navSecBtn")].map((b) => b.textContent)).not.toContain("Proposals");
@@ -271,8 +272,7 @@ describe("the side bar", () => {
     const rows = [...host.querySelectorAll<HTMLButtonElement>('[data-sec="needs"] .navQ')];
     expect(rows.map((b) => b.querySelector(".navT")!.textContent)).toEqual(["site asks: Q text", "site proposes: Q approve"]);
     act(() => rows[1].click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\npa_o" } });
-    expect(winTitle(store.get().wins[store.PLANS_WIN], "hz")).toBe("Waiting on you");
+    expect(fullAsks(store.get())).toEqual(["hz\npa_o"]); // its card, in full beside the chat that asked: never the queue
   });
 });
 
@@ -841,7 +841,7 @@ describe("a proposal's card", () => {
     expect(changedLines("", Array.from({ length: 9 }, (_, i) => "l" + i).join("\n"))).toHaveLength(6);
   });
 
-  it("a session review's: its items ticked, Approve sends the ones still ticked by number; Discuss opens it in Waiting on you, where its discussion is", async () => {
+  it("a session review's: its items ticked, Approve sends the ones still ticked by number; Discuss opens its card in full, where its discussion is", async () => {
     const rv = {
       id: "review:ab12",
       session: "review:ab12",
@@ -869,7 +869,7 @@ describe("a proposal's card", () => {
     expect(primary().textContent).toBe("Approve 2 of 3");
     const discuss = [...host.querySelectorAll<HTMLButtonElement>(".plActs button")].find((b) => b.textContent === "Discuss")!;
     act(() => discuss.click());
-    expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ queue: "hz\nreview:ab12" }); // the queue at the review: its discussion's pane (discuss.test.tsx)
+    expect(fullAsks(store.get())).toEqual(["hz\nreview:ab12"]); // its card in full: the review's discussion (ResourceWin ResChat)
     expect(posts).toEqual([]); // nothing started
     answer = { status: 200, body: '{"sent":"Approved 1, 3: filed in the project\'s tracker."}' };
     await act(async () => primary().click());

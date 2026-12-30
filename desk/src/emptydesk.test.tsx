@@ -45,7 +45,7 @@ describe("the start screen", () => {
     el.remove();
   });
 
-  it("with something waiting: N need you, and Answer them one at a time opens the queue; no Switch to Asks", async () => {
+  it("with something waiting: N need you, and Answer the first opens its card beside the chat that asked; no queue, no Switch to Asks", async () => {
     const { act } = await import("react");
     const { createRoot } = await import("react-dom/client");
     const store = await import("./store");
@@ -64,8 +64,11 @@ describe("the start screen", () => {
     expect(el.querySelector("h1")?.textContent).toBe("2 need you");
     const buttons = [...el.querySelectorAll("button")];
     expect(buttons.some((b) => b.textContent === "Switch to Asks")).toBe(false);
-    await act(async () => buttons.find((b) => b.textContent === "Answer them one at a time")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ kind: "plans", view: { queue: "" } });
+    await act(async () => buttons.find((b) => b.textContent === "Answer the first")!.click());
+    const wins = Object.values(store.get().wins) as any[];
+    expect(wins.filter((w) => w.kind === "session").map((w) => w.sessionId)).toEqual(["d1"]); // the chat that asked
+    expect(wins.filter((w) => w.kind === "artifact").map((w) => w.ask)).toEqual(["pa1"]); // its Full Ask View beside
+    expect(store.get().wins[store.PLANS_WIN]).toBeUndefined();
     act(() => root.unmount());
     el.remove();
     plans.resetPlansForTest();

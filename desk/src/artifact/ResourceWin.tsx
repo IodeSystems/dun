@@ -383,12 +383,12 @@ function AskTop({ a, answered }: { a: PlanAsk; answered: boolean }) {
     <div className="resAsk">
       {!isProposal(a) && <p className="resQ">{a.question}</p>}
       {isProposal(a) ? <ProposalDoc a={a} /> : copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} onRead={read} />}
-      {said ? (
+      {a.status ? (
+        <ClosedRecord a={a} /> // the host's record, once it has one: it replaces what was sent from here
+      ) : said ? (
         <p className="plSaid" role="status">
           Sent: {said}
         </p>
-      ) : a.status ? (
-        <ClosedRecord a={a} />
       ) : (
         !answered && !a.live && <AskAnswerBar a={a} pick={pick} onSent={setSaid} inTab unread={unread} />
       )}

@@ -25,12 +25,12 @@ seams:
       - {op: 'ArtifactWin', file: desk/src/artifact/ArtifactWin.tsx, symbol: ArtifactWin}
       - {op: 'DetailsButton', file: desk/src/artifact/ChatDetails.tsx, symbol: DetailsButton}
       - {op: 'DetailsDrawer', file: desk/src/artifact/DetailsDrawer.tsx, symbol: DetailsDrawer}
+      - {op: 'openCard', file: desk/src/plans/ChatAsks.tsx, symbol: openCard}
   - to: desk-plans
     kind: props
     contract:
       - {op: 'PlansWin', file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
       - {op: 'usePlans', file: desk/src/plans/plans.ts, symbol: usePlans}
-      - {op: 'openQueue', file: desk/src/store.ts, symbol: openQueue}
 
 nodes:
   - id: App
@@ -117,7 +117,8 @@ nodes:
     title: "Waiting on you row (QueueRow)"
     summary: >-
       One ask or proposal in the side bar: "<folder> proposes: <what>" or
-      "<folder> asks: <question>", with a pin. Opens the queue at it.
+      "<folder> asks: <question>", with a pin. Opens its card in the chat
+      that asked (ChatAsks.tsx openCard, docs/asks.md increment e).
     source:
       - {file: desk/src/nav/SideNav.tsx, symbol: QueueRow}
       - {file: desk/src/plans/waitqueue.ts, symbol: itemLabel}
@@ -267,7 +268,7 @@ edges:
   - {from: SideNav, to: desk-items, at: FolderPicker, kind: calls, status: current}
   - {from: SideNav, to: desk-plans, at: plansStore, kind: reads, status: current}
   - {from: SideNav, to: desk-chat, at: logged, kind: reads, status: current}
-  - {from: QueueRow, to: desk-plans, at: plansView, kind: calls, status: current}
+  - {from: QueueRow, to: desk-chat, at: chatCards, kind: calls, status: current, label: "its card in its chat"}
   - {from: QueueRow, to: desk-items, at: pinned, kind: calls, status: current}
   - {from: EmptyDesk, to: PreviousList, kind: uses, status: current}
   - {from: EmptyDesk, to: desk-items, at: FolderPicker, kind: calls, status: current}

@@ -14,6 +14,7 @@
 // anywhere else by POST /plans/answer with the same result. Either way the
 // first answer is the one, and the others are withdrawn.
 
+import { openCard } from "./ChatAsks";
 import { useState } from "react";
 import { DocumentPane } from "../artifact/DocumentPane";
 import { FormCard } from "../forms/FormCard";
@@ -57,8 +58,8 @@ export function AskCard({ a, ask, chat, bare }: { a: PlanAsk; /** The chat's req
   const head = askHead(a);
 
   const how = () => (store.get().phone ? "tab" : "new");
-  // A review's discussion is in Waiting on you, at the review (Discussion.tsx).
-  const discuss = chat ? undefined : a.review ? () => store.openQueue(askKey(a), how()) : () => openAsker(a.host, a, how());
+  // A review's discussion is its card's (ChatAsks.tsx openCard, the Full Ask View: Discussion.tsx).
+  const discuss = chat ? undefined : a.review ? () => openCard(askKey(a), how()) : () => openAsker(a.host, a, how());
   const pickItem = (n: number, on: boolean) => setItems((v) => (on ? [...new Set([...(v ?? []), n])].sort((x, y) => x - y) : (v ?? []).filter((x) => x !== n)));
   return (
     <section className={"plAsk" + (said ? " done" : "")} aria-label={head}>

@@ -22,6 +22,7 @@ import { useModels } from "../model/store";
 import { askWait, itemWhat, type AskWait } from "./askwait";
 import type { Node as AskNode } from "../asks/model";
 import * as store from "../store";
+import type * as wm from "../wm";
 import "./plans.css";
 import { sessionKey } from "../hosts";
 import { plansNow, usePlans, type PlanAsk } from "./plans";
@@ -30,7 +31,7 @@ import type { Item, ToolCall } from "../session";
 import { callToPerson, outcomeOf, resolutionOf } from "./askcall";
 export { answerNotice, askOfCall, autoTrace, callToPerson, changesPlans, proposeOfCall, resolutionOf } from "./askcall";
 import { openCount, useYours } from "../yourasks/yourasks";
-import { waitGo, type WaitGo } from "./stepask";
+import { openStepAsk, waitGo, type WaitGo } from "./stepask";
 import { subCards, subOpen, subsCount } from "./subcards";
 import { stepNeedOf } from "../nav/askrows";
 
@@ -51,7 +52,10 @@ export interface ChatAskLine {
 // a line stays where it was made as the log grows. With what it said, so
 // a line stays once its item is answered. For this page's life.
 const seen = new Map<string, Map<string, { anchor: number; text: string; answered?: boolean; question?: string }>>();
-export const resetChatAsksForTest = () => seen.clear();
+export const resetChatAsksForTest = () => {
+  seen.clear();
+  wanted.clear();
+};
 
 /** The items of session skey and its sub-agents, waiting on the person now (the queue's, unordered by Later or pins). */
 function itemsOf(skey: string, st: ReturnType<typeof plansNow>): { it: QueueItem; who: string }[] {
@@ -247,7 +251,7 @@ function CountLink({ skey }: { skey: string }) {
  * card (the chat not on screen, or the card older than the log draws):
  * the caller opens what waits instead.
  */
-export function toCard(skey: string, key?: string): boolean {
+export function toCard(skey: string, key?: string, open = true): boolean {
   const log = [...document.querySelectorAll<HTMLElement>(".log[data-chat]")].find((el) => el.dataset.chat === skey);
   if (!log) return false;
   const cards = [...log.querySelectorAll<HTMLElement>(".askLine.waiting")]; // column-reverse: the newest first
@@ -260,7 +264,7 @@ export function toCard(skey: string, key?: string): boolean {
     for (const c of log.querySelectorAll(".askLineMark")) c.classList.remove("askLineMark");
     card.classList.add("askLineMark");
     card.scrollIntoView?.({ block: "center", behavior: "smooth" });
-    card.querySelector<HTMLButtonElement>(".askLineAct")?.click();
+    if (open) card.querySelector<HTMLButtonElement>(".askLineAct")?.click();
     return true;
   }
   const at = cards.findIndex((c) => c.classList.contains("askLineMark"));
@@ -321,6 +325,41 @@ export function AskLine({ text, outcome, onOpen, expanded, askKey: key }: { text
   );
 }
 
+// The card the index asked for, by chat (openCard): its key, and whether
+// to open it there (the live question's form, a step's) or only mark it
+// (its Full Ask View is open already). Taken once the chat draws it.
+const wanted = new Map<string, { key: string; open: boolean }>();
+
+/** Marks (and opens) the card chat skey was opened for, once its log draws it (ChatLog's effect, after each draw). */
+export function takeWantedCard(skey: string) {
+  const w = wanted.get(skey);
+  if (w && toCard(skey, w.key, w.open)) wanted.delete(skey);
+}
+
+/**
+ * The index opens the card (docs/asks.md increment e): Waiting on you's
+ * rows, the chat's details' Needs you, a review's Discuss, the empty
+ * desk. Item key's chat (the asking chat: a sub-agent's ask, its own) is
+ * opened, scrolled to the card and the card marked; an ask's Full Ask View
+ * beside it (openAskFull), the live question's form in place. A step
+ * item (no ask) is its chat's line, opened. An item not listed: the
+ * queue at it, the one place that knows it.
+ */
+export function openCard(key: string, how: wm.How = "new", known?: PlanAsk) {
+  const st = plansNow();
+  const a = known ?? [...st.asks, ...st.elsewhere, ...st.closed].find((x) => askKey(x) === key); // known: the ask as the caller read it (the host's model's, before /plans lists it)
+  const step = a ? undefined : st.askSteps.find((x) => x.host + "\n" + x.id === key);
+  const s = a ?? (step && (step.ownerSession ?? step.parent));
+  const host = a?.host ?? step?.host;
+  if (!s || !host) return store.openQueue(key, how);
+  const chat = sessionKey(host, s.agent, s.sessionId);
+  store.resumeSession(host, s.agent, s.sessionId, s.cwd, how);
+  const full = !!a && !a.live;
+  if (full) store.openAskFull(a.host, a.id, a);
+  wanted.set(chat, { key, open: !full });
+  takeWantedCard(chat);
+}
+
 /**
  * A sub-agent's light card (docs/asks.md increment d): its name and title,
  * its state in the side bar's words, and Open at the right, its chat (the
@@ -376,6 +415,8 @@ export function openLineItem(skey: string, key: string) {
   const st = plansNow();
   const a = [...st.asks, ...st.elsewhere, ...st.closed].find((x) => askKey(x) === key);
   if (a && !a.live) return store.openAskFull(a.host, a.id);
+  const step = st.askSteps.find((x) => x.host + "\n" + x.id === key);
+  if (step) return openStepAsk(step.host, step.plan, step.step); // a step waiting on the person: its ask, else its place in its plan
   openWaiting(skey, key);
 }
 

@@ -18,7 +18,7 @@ import * as wm from "../wm";
 import { SessionTile } from "../tiles/SessionTile";
 import { PlansWin } from "./PlansWin";
 import { resetLaterForTest } from "./QueueView";
-import { resetChatAsksForTest, toCard, WaitingLink } from "./ChatAsks";
+import { openCard, resetChatAsksForTest, toCard, WaitingLink } from "./ChatAsks";
 import { markAnswered, resetPlansForTest, setPlansForTest } from "./plans";
 import { isPersonAsk } from "../forms/form";
 
@@ -496,6 +496,37 @@ describe("the title bar's jump in the chat", () => {
     expect(toCard("hz/dun/d0")).toBe(true);
     expect(host.querySelector(".askLine.askLineMark")!.textContent).toContain("Approve PR #41 for merge");
     expect(toCard("hz/dun/d9")).toBe(false);
+  });
+});
+
+// docs/asks.md increment e: the index opens the card in the chat that asked.
+describe("the index opens the card", () => {
+  it("the live question: its chat opened, scrolled to its card, its form in place; never the queue", () => {
+    const s = applyNotes(sess("d0"), [asked("f1", "Which parser?", askSchema)], 0);
+    hold({ ...s, ask: ask({ sessionId: "d0", message: "Which parser?", requestedSchema: askSchema }) });
+    setPlansForTest("hz", { asks: [liveQ("d0")] });
+    act(() => openCard("hz\nlive:dun:g1"));
+    expect(Object.values(store.get().wins).map((w: any) => w.kind + ":" + (w.sessionId ?? ""))).toEqual(["session:d0"]);
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />)); // its window draws the chat
+    const card = host.querySelector(".askLine.askCardOpen")!;
+    expect(card.classList.contains("askLineMark")).toBe(true);
+    expect(card.querySelector(".choices")).toBeTruthy();
+    expect(store.get().wins[store.PLANS_WIN]).toBeUndefined();
+  });
+
+  it("a kept ask: its chat and its Full Ask View beside; its card marked once drawn, not opened twice", () => {
+    hold(sess("d0"));
+    setPlansForTest("hz", { asks: [row("k1", "d0")] });
+    act(() => openCard("hz\nk1"));
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(fullAsks(store.get())).toEqual(["hz\nk1"]);
+    expect(host.querySelector('.askLine[data-ask="hz\nk1"]')!.classList.contains("askLineMark")).toBe(true);
+    expect(Object.values(store.get().wins).filter((w) => w.kind === "artifact")).toHaveLength(1);
+  });
+
+  it("an item no listing has: the queue at it, the one place that knows it", () => {
+    act(() => openCard("hz\nnope"));
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\nnope" } });
   });
 });
 

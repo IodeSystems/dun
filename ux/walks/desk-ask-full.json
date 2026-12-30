@@ -8,7 +8,7 @@
     "390x844",
     "1440x900"
   ],
-  "about": "An ask's full view (AskFullView, docs/asks.md \"Closed asks\"): the stub's question opened from its step in the plan (Needs you's tracked row, then the step), Discuss, the answer, then the closed ask opened again from Your asks' Answered.",
+  "about": "An ask in full, the Full Ask View beside the chat that asked (docs/asks.md \"Where an ask renders\" b, \"Closed asks\"): the stub's question opened from Needs you's tracked row, a question asked in its own chat, the answer, then the closed ask opened again from Your asks' Answered.",
   "steps": [
     {
       "id": "the-desk",
@@ -106,7 +106,7 @@
     },
     {
       "id": "the-ask-in-full",
-      "promise": "Opened in full, the question is one column: what it asks, then the answer, with Discuss in the answer's row.",
+      "promise": "Opened in full, the question is beside the chat: what it asks, its state, my choices with Send on the right, and a chat about it alone.",
       "actions": [
         {
           "click": {
@@ -122,37 +122,25 @@
             "name": "Which greeting should Friday's release print?",
             "in": "Needs you"
           },
-          "say": "opened the question's place in the plan, under Needs you"
+          "say": "opened the question from its row under Needs you"
         },
         {
-          "click": {
-            "role": "link",
-            "name": "Which greeting"
+          "wait_for": {
+            "role": "button",
+            "name": "Fold"
           },
-          "say": "opened the question's step in the plan"
-        },
-        {
-          "wait_for": "Discuss",
           "timeout_ms": 30000
         }
       ]
     },
     {
       "id": "discussing-it",
-      "promise": "Discuss opens a chat about this question alone, under it, not the main chat.",
+      "promise": "I can ask about the question there, in its own chat, not the main chat.",
       "actions": [
         {
           "click": {
-            "role": "button",
-            "name": "Discuss",
-            "exact": true
-          },
-          "say": "pressed Discuss"
-        },
-        {
-          "click": {
             "role": "textbox",
-            "name": "Ask about this ask"
+            "name": "Ask about Which greeting"
           }
         },
         {

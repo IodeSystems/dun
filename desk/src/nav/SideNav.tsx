@@ -68,6 +68,7 @@ import { stepsWord, type StepWait } from "./waitsteps";
 import { askOfRow, type RowAsk } from "./askrows";
 import { stateWords } from "./rowstate";
 import { askName } from "../artifact/res";
+import { openCard } from "../plans/ChatAsks";
 import { sessionKey } from "../hosts";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
@@ -143,18 +144,14 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     return it?.kind === "ask" ? sessionKey(it.a.host, it.a.agent, it.a.sessionId) : "";
   }, "");
   // Its act, primary on the right of its line: the proposal's tab (or its question's), else the queue on it.
-  const actOf = (n: NavSession, a: RowAsk | undefined) =>
+  const actOf = (a: RowAsk | undefined) =>
     a?.act ? (
       <AskLayer where="side bar: a row's act">
         <button
           type="button"
           className="navLink navActBtn"
           title={`${a.act.label}: ${askName(a.act.ask)}`}
-          onClick={done(() =>
-            n.held
-              ? store.openResource(n.key, { key: "ask:" + a.act!.ask.id, kind: a.act!.ask.kind === "approve" ? "proposal" : "question", name: askName(a.act!.ask), ask: a.act!.ask })
-              : store.openQueue(a.act!.key, how, n.key),
-          )}
+          onClick={done(() => openCard(a.act!.key, how, a.act!.ask))}
         >
           {a.act.label}
         </button>
@@ -196,7 +193,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     // What needs the person, opened by its state words too ("needs you": Carl 2026-12-30, the line did nothing): its act's ask, else its step's.
     const st = need && !a?.act && a?.step ? a.step : undefined;
     const stateOpen = need && a?.act ? done(() => store.openAskFull(a.act!.ask.host, a.act!.ask.id)) : st ? done(() => openStepAsk(n.s.host, st.plan, st.step, how)) : undefined;
-    const act = retryOf(a) ?? (need && !a?.pending ? (actOf(n, a) ?? (st && stepAskAct(n.s.host, st))) : undefined);
+    const act = retryOf(a) ?? (need && !a?.pending ? (actOf(a) ?? (st && stepAskAct(n.s.host, st))) : undefined);
     return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), stateOpen, ctx: ctxs.get(n.key), act, on: need && n.key === handKey, dim, pending };
   };
   const listed = [...gr.needs, ...gr.pinned, ...gr.working, ...gr.waiting, ...gr.recent]; // the menu's rows: a Recent window's too
@@ -337,7 +334,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
                         {() => (
                           <ul className="navList">
                             {rest.map((it) => (
-                              <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => store.openQueue(it.key, how))} />
+                              <QueueRow key={it.key} it={it} on={hand.item === it.key} pinned={isPinned(PIN_SECTION, it.key, asksPins)} onOpen={done(() => openCard(it.key, how, it.kind === "ask" ? it.a : undefined))} />
                             ))}
                           </ul>
                         )}

@@ -37,7 +37,7 @@ import { UpLink } from "./UpLink";
 import { AskCard, PermissionCard } from "../plans/AskCard";
 import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
-import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, SubLine as SubLineOf, SubsLine as SubsLineOf, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
+import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, SubLine as SubLineOf, SubsLine as SubsLineOf, takeWantedCard, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
 import { spawnOfCall } from "../plans/askcall";
 import { isPersonAsk } from "../forms/form";
 import { FailedOnFolder } from "../MissingFolder";
@@ -362,6 +362,10 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
     return m;
   }, [s?.items, s?.tools]);
   const askLines = useChatAsks(skey, s?.items.length ?? 0, spawnAt);
+  // The card the index opened this chat for (ChatAsks.tsx openCard): marked once drawn.
+  useEffect(() => {
+    if (!discussion) takeWantedCard(skey);
+  });
   // The person's live question answered in place (docs/asks.md increment c, Carl: nothing in a chat sends him to the index): the request (rid) whose card shows its form.
   const [qOpen, setQOpen] = useState<string | undefined>();
   // A `dunctl ask` that just ran made a step on its host: read the plans

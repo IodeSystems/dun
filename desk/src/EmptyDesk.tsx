@@ -18,6 +18,8 @@ import { closedRows } from "./sessions";
 import * as store from "./store";
 import { needsText } from "./asks/model";
 import { usePlans } from "./plans/plans";
+import { openCard } from "./plans/ChatAsks";
+import { queueOf } from "./plans/waitqueue";
 import { openTerminal } from "./term/open";
 import * as relayApp from "./relay/app";
 import { AddFirstHost } from "./tiles/HostWindow";
@@ -69,7 +71,9 @@ export function EmptyDesk() {
   // A dun with no model: nothing works on its host until it has one, so it is said first.
   const needModel = st.hosts.filter((h) => h.reachable && agentsOf(h)[0] && modelSetupAction(agentsOf(h)[0]));
   const how = st.phone ? "tab" : "new";
-  const waiting = usePlans({ hosts: st.hosts }).asks.length;
+  const pl = usePlans({ hosts: st.hosts });
+  const waiting = pl.asks.length;
+  const first = waiting > 0 ? queueOf(pl.asks, pl.askSteps, [], [], pl.answered)[0] : undefined; // Waiting on you's first
 
   return (
     <div className="ed">
@@ -81,8 +85,9 @@ export function EmptyDesk() {
           {/* What waits is the desk's own queue (principle 12: no Asks view to switch to) */}
           {waiting > 0 && (
             <p>
-              <button type="button" className="edAsks" onClick={() => store.openQueue("", how)}>
-                Answer them one at a time
+              {/* Its card in the chat that asked, expanded (ChatAsks.tsx openCard); the one-at-a-time walk is the switcher's. */}
+              <button type="button" className="edAsks" onClick={() => first && openCard(first.key, how)}>
+                Answer the first
               </button>
             </p>
           )}

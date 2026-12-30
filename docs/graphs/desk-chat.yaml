@@ -84,7 +84,7 @@ nodes:
     status: current
     group: Session window
     title: '"N waiting on you" link'
-    summary: "In a session tile's tab bar when its asks wait; opens Waiting on you scoped to it."
+    summary: "In a session tile's tab bar when its asks wait; goes to the chat's latest open card, each click the next older (ChatAsks.tsx toCard); with no card drawn, what waits (stepask.ts waitGo)."
     source:
       - {file: desk/src/plans/ChatAsks.tsx, symbol: WaitingLink}
       - {file: desk/src/plans/ChatAsks.tsx, symbol: openWaiting}
@@ -92,6 +92,17 @@ nodes:
       - {type: "decision", target: "docs/decisions.md#asks-and-proposals-render-off-the-chat-carl-2026-12-18", title: "Asks and proposals render off the chat (Carl 2026-12-18)", relevance: "Asks and proposals are drawn off the chat, in their own place, with the chat linking to them.", implies: "A change must not move an ask back into the transcript; the chat says that something waits and links to it (\"N waiting on you\")."}
       - {type: "doc", target: "docs/asks.md#waiting-on-you-a-list-and-a-queue", title: "docs/asks.md: Waiting on you: a list and a queue", relevance: "Waiting on you is a list in the side bar and a queue window that walks it one ask at a time.", implies: "A row opens its card in the queue; the queue moves to the next when one is answered."}
       - {type: "code", target: "desk/src/plans/ChatAsks.tsx#openWaiting", title: "ChatAsks.tsx: openWaiting", relevance: "The chat's \"N waiting on you\" opens the queue.", implies: "The chat links to its asks rather than drawing them; a change keeps it a link."}
+  - id: chatCards
+    kind: service
+    status: current
+    group: Session window
+    title: "An ask's card in its chat, opened from the index"
+    summary: "openCard opens an item's chat (the asking chat), its Full Ask View beside it, and marks its card once the log draws it (takeWantedCard); the live question's form in place (docs/asks.md increment e)."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: openCard}
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: takeWantedCard}
+    artifacts:
+      - {type: "doc", target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: Where an ask renders (increment e)", relevance: "Waiting on you's rows, the details' Needs you, a review's Discuss and the empty desk open the item's card in its chat.", implies: "Nothing in the index or a chat opens the queue; the queue is the switcher's."}
   - id: ChatPane
     kind: component
     status: current

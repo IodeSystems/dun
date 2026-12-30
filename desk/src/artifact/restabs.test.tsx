@@ -416,6 +416,7 @@ describe("the resource tab", () => {
     await act(async () => root.render(<ArtifactWin win={store.get().wins[w.id] as any} />));
     expect(host.querySelector(".resHead .resState")!.textContent).toBe("Answered: approved");
     expect(host.querySelector(".resItem .plActs")).toBeNull();
+    expect(host.querySelector(".resItem")!.textContent).toContain("Answered by you"); // its record (AskFullView ClosedRecord)
   });
 
   it("in full, its chat not held here: the one column in the item pane", () => {

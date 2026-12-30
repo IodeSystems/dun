@@ -961,8 +961,16 @@ line said neither who answered nor that the turn ended.
   models and the one `/plans` snapshot, plans.ts `usePlans`), with no full
   listing when it opens. Each row opens its card's chat at the card and
   expands it. The queue's one-at-a-time walk (QueueView: Next, Later) is
-  opened from the switcher only. Before (e): rows open the queue at the
-  item.
+  opened from the switcher only. Built (ChatAsks.tsx `openCard`): the
+  side bar's Needs you rows and a row's act, the chat's details' Needs
+  you, a review's Discuss and the empty desk's "Answer the first" open
+  the item's chat (the asking chat; a sub-agent's ask, its own), its Full
+  Ask View beside it, and mark its card once the log draws it
+  (`takeWantedCard`); the live question's card opens its form in place.
+  A step item opens its line there: its ask, else its place in its plan
+  (stepask.ts `openStepAsk`). An item no listing has: the queue at it.
+  The index passes the ask it read (the host's model's) so one /plans
+  does not list yet opens all the same.
 - **What stays in the chat as it is**: a tool's permission, a form the
   turn needs typed into (a key, /login), dun's file-access question
   (forms/form.ts `isPersonAsk` tells them from the person's question).

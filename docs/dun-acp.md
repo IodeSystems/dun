@@ -2518,9 +2518,10 @@ across hosts as it does sessions.
   chat it was opened from, never zoomed (Carl 2026-12-30: the zoom hid
   the list and the chat he came from, "very annoying on desktop"): the
   Plans window, reused, placed right of the focused pane when it is not
-  in the layout. An item opened from Needs you or Waiting on you
-  (`store.openQueue`) goes there. `store.openAskFull` opens the Full Ask
-  View instead (docs/asks.md increment b): the ask's tab beside the chat
+  in the layout. The switcher's "Waiting on you, one at a time" opens
+  it; an item opened from Needs you or Waiting on you opens its card in
+  its chat instead (ChatAsks.tsx `openCard`, docs/asks.md increment e).
+  `store.openAskFull` opens the Full Ask View (docs/asks.md increment b): the ask's tab beside the chat
   that asked; the item pane only when the desk does not hold that chat,
   or the listing does not have the ask yet. Once the person
   answers, the pane shows the next waiting item, or closes when none is

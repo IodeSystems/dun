@@ -31,12 +31,12 @@ import { openNav } from "../nav/SideNav";
 import { dundIds } from "../nav/tree";
 import { subOf } from "../address";
 import { loadPinned, togglePin, usePinned, isPinned } from "../pinned";
-import { openWaiting, useChatNeeds } from "../plans/ChatAsks";
+import { openCard, useChatNeeds } from "../plans/ChatAsks";
 import { usePlans } from "../plans/plans";
 import { renameSession, useLogged } from "../recent";
 import * as store from "../store";
 import { forgetOpened, loadOpened, resOf, restoreOpened, useOpened, type Opened } from "./opened";
-import { askName, baseName, jobName } from "./res";
+import { baseName, jobName } from "./res";
 import "./details.css";
 
 /** How many rows a group shows before "N more", and how many it holds before it has a search. */
@@ -129,10 +129,9 @@ export function ChatDetails({ skey, onDone, onClose, phone }: { skey: string; on
   };
   if (!s) return null;
 
-  // Its own proposal or question opens as its tab, as the side bar's Needs you does (and is listed under Resources then); a sub-agent's, or a step's, opens Waiting on you at it.
+  // Each opens its card in its chat, expanded, as the side bar's Needs you does: never the queue.
   const needRows: Row[] = d.needs.map((n) => {
-    const a = n.ask;
-    const open = a && !n.who ? () => store.openResource(skey, { key: "ask:" + a.id, kind: a.kind === "approve" ? "proposal" : "question", name: askName(a), ask: a }) : () => openWaiting(skey, n.key);
+    const open = () => openCard(n.key, "new", n.ask); // its card in its chat, expanded (ChatAsks.tsx openCard)
     return { key: n.key, text: n.what || "A question", meta: n.who || undefined, act: n.act, needs: true, open: done(open) };
   });
 

@@ -298,7 +298,6 @@ edges:
   - {from: chatAsks, to: usePlans, kind: reads, status: current, label: "the items"}
   - {from: waitLine, to: openWaiting, kind: calls, status: removed, phase: c, label: "Review / Answer: the queue filtered"}
   - {from: openWaiting, to: openQueue, kind: calls, status: current, label: "filtered to the chat"}
-  - {from: queueRow, to: openQueue, kind: calls, status: removed, phase: e, label: "a row: the queue at the item"}
   - {from: plansWin, to: queueView, kind: uses, status: current, label: "view { queue, of }"}
   - {from: queueView, to: askCard, kind: uses, status: current, label: "the item, bare"}
   - {from: queueView, to: itemDiscussion, kind: uses, status: removed, phase: b, label: "the item's discussion"}
@@ -307,7 +306,6 @@ edges:
   - {from: askFullView, to: itemDiscussion, kind: uses, status: removed, phase: b, label: "Discuss: the node's discussion under it"}
   - {from: askCard, to: proposalDoc, kind: uses, status: current, label: "a proposal's body"}
   - {from: askCard, to: askFullView, kind: calls, status: current, label: "the header: open in full (openAskFull)"}
-  - {from: askCard, to: openQueue, kind: calls, status: removed, phase: e, label: "a review's Discuss: the queue at it"}
   - {from: proposalDoc, to: proposalEdits, kind: uses, status: current, label: "its revisions"}
   - {from: itemDiscussion, to: sessionTile, kind: uses, status: current, label: "the discussion's chat"}
   - {from: resourceWin, to: itemDiscussion, kind: uses, status: current, label: "an ask's own chat"}

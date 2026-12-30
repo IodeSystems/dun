@@ -43,7 +43,7 @@ import { gwFetch } from "./net";
 import * as timings from "./debug/timings";
 import * as hostless from "./relay/app";
 import { reasonLabel, type Archived, type Reason } from "./close/close";
-import { plansNow, refreshPlans, type SubTitle } from "./plans/plans";
+import { plansNow, refreshPlans, type PlanAsk, type SubTitle } from "./plans/plans";
 import { askName, type Res } from "./artifact/res";
 import { noteOpened } from "./artifact/opened";
 
@@ -2151,9 +2151,9 @@ export function openPlans(view: PlansView, how: wm.How = "new", back = false) {
  * listing does not have yet: the one column (plans/AskFullView.tsx) in
  * the item pane (openItemPane), the phone's whole screen, as before.
  */
-export function openAskFull(host: string, ask: string) {
+export function openAskFull(host: string, ask: string, known?: PlanAsk) {
   const st = plansNow();
-  const a = [...st.asks, ...st.elsewhere, ...st.answered, ...st.closed].find((x) => x.host === host && x.id === ask);
+  const a = known ?? [...st.asks, ...st.elsewhere, ...st.answered, ...st.closed].find((x) => x.host === host && x.id === ask); // known: as the caller read it (the host's model's, before /plans lists it)
   const of = a && !a.live ? sessionKey(a.host, a.agent, a.sessionId) : "";
   if (a && state.sessions[of]) return openResource(of, { key: "ask:" + a.id, kind: a.kind === "approve" ? "proposal" : "question", name: askName(a), ask: a });
   openItemPane({ host, ask });
