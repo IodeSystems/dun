@@ -7338,14 +7338,27 @@ decisions.md "Model approvals: what the issues left open".
     moves (`moveKey`). Only the person's answer, their Stop, or the
     session's end closes it. A turn's end, a client gap or the call's end
     does not;
-  - the ACP bridge does not withdraw a model approval at its turn's end
-    (`endPrompts`): the form or permission stays open in every desk;
-  - a retry while it is open asks nothing and gets the same words;
+  - the engine asks it outside its one open question slot (`engineAsk`),
+    its answers routed by ask id, so ask_user, a mount and `/login` ask
+    beside it;
+  - the ACP bridge keeps a model approval in its own entry by ask id
+    (`moveForms`), apart from the turn's slot: neither the turn's end nor
+    the next turn's question withdraws its form or permission; its
+    answered event does. The engine sends that event whatever ends it;
+  - a retry while it is open asks nothing and gets the same words. The
+    check and the insert are one step: two spawns at once ask once;
+  - the question is keyed by what asks (a brief's sub-agent, a step's), the
+    session, and the moves;
   - the answer is kept: Allow once lets the next retry of that move pass,
     Allow for this session every one; Deny refuses every retry of that
     move this session, with no new question. The model is told the answer
     in a notice that wakes the session (the person's turn): "run the same
-    dunctl agent run again", or "use this session's own model";
+    dunctl agent run again", or "use this session's own model". After the
+    person's Stop the refusal waits for the next turn: a Stop starts none;
+  - the engine's stop or the session's end loses the question. Its words
+    stay in `<session>.moves.json`; the next engine on the session tells
+    the model, quietly: "The question to allow <move> was lost on restart;
+    ask again if still needed";
   - a pending or refused move tells the model to use the session's model
     (leave `--model` and `--tier` out), or wait.
   In the desk the open question is a card in its chat (not a line whose

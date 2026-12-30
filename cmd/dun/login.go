@@ -12,6 +12,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/harness"
+	"github.com/iodesystems/dun/internal/modelperm"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -37,18 +38,25 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 	// a mutex held it for as long as the open one stayed open.
 	askMu := make(chan struct{}, 1)
 	return func(actx context.Context, q string, opts []string, multi bool, noCustom bool, rec []string) (string, error) {
-		// Free: it is this one's, whatever its ctx (an ended call's
-		// question is still asked and closed, for every client to see).
-		select {
-		case askMu <- struct{}{}:
-		default:
+		// A model approval (harness modelgate.go) may stay open past its
+		// turn, for hours: it takes no slot, and its answers come by its
+		// ask id (in.route), so ask_user, a mount and /login still ask
+		// beside it.
+		move := modelperm.IsApproval(opts) && askFieldsFrom(actx) == nil
+		if !move {
+			// Free: it is this one's, whatever its ctx (an ended call's
+			// question is still asked and closed, for every client to see).
 			select {
 			case askMu <- struct{}{}:
-			case <-actx.Done():
-				return "", actx.Err()
+			default:
+				select {
+				case askMu <- struct{}{}:
+				case <-actx.Done():
+					return "", actx.Err()
+				}
 			}
+			defer func() { <-askMu }()
 		}
-		defer func() { <-askMu }()
 		// Paused for the whole wait: the person deciding is not the turn
 		// working, and a question left open should never be what kills the
 		// turn that asked it.
@@ -80,10 +88,27 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 				defer in.asking(ask.AskID)()
 			}
 			defer in.opened(ask.AskID, callID)() // before the ask goes out: an answer may follow at once
+			answers := (<-chan proto.Answer)(in.answers)
+			if move {
+				ch, done := in.route(ask.AskID)
+				defer done()
+				answers = ch
+			}
 			em.emit(ask)
 			// A stop while it is open suspends it: the next engine asks it
 			// again (harness replay.go). pull: the turn keeps its slot.
-			a, err := awaitAnswerOrStop(actx, in.answers, in.quit, ask.AskID)
+			a, err := awaitAnswerOrStop(actx, answers, in.quit, ask.AskID)
+			if err != nil && move {
+				// A model approval is never asked again by the next engine:
+				// whatever ended it, every client closes it (the harness
+				// tells the model, modelgate.go).
+				why := err.Error()
+				if reason, ok := harness.EndedReason(actx); ok {
+					why = harness.EndedText(reason)
+				}
+				em.emit(&proto.Answered{Value: "closed without an answer: " + why, AskID: ask.AskID, By: "ended"})
+				return "", err
+			}
 			if err != nil {
 				if reason, ok := harness.EndedReason(actx); ok {
 					// End call (harness toolend.go): the question is

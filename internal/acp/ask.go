@@ -35,6 +35,10 @@ import (
 
 // onAsk asks a question once (the ask event and turn_state both carry it).
 func (s *session) onAsk(a *proto.Ask) {
+	if modelperm.IsApproval(a.Options) && len(a.Fields) == 0 && a.AskID != "" {
+		s.onMoveAsk(a)
+		return
+	}
 	s.mu.Lock()
 	s.stateN++ // a question is open: a settle check from before is off
 	s.open = a
@@ -72,6 +76,30 @@ func (s *session) onAsk(a *proto.Ask) {
 	ctx, stop := context.WithCancel(s.ctx)
 	s.mu.Lock()
 	s.perm, s.permOf, s.permStop = a.AskID, a, stop
+	s.mu.Unlock()
+	if form {
+		go s.elicit(ctx, stop, a, seq)
+		return
+	}
+	go s.permission(ctx, stop, a)
+}
+
+// onMoveAsk raises a model approval once, in its own entry (moveForms):
+// it may stay open past its turn and beside the turn's questions.
+func (s *session) onMoveAsk(a *proto.Ask) {
+	s.mu.Lock()
+	if _, open := s.moveForms[a.AskID]; open {
+		s.mu.Unlock()
+		return
+	}
+	if s.moveForms == nil {
+		s.moveForms = map[string]context.CancelFunc{}
+	}
+	ctx, stop := context.WithCancel(s.ctx)
+	s.moveForms[a.AskID] = stop
+	s.askSeq++
+	seq := s.askSeq
+	form := s.caps.form
 	s.mu.Unlock()
 	if form {
 		go s.elicit(ctx, stop, a, seq)
@@ -245,8 +273,15 @@ func (s *session) onAnswered(a *proto.Answered) {
 	if s.open != nil && (a.AskID == "" || a.AskID == s.open.AskID) {
 		s.open = nil
 	}
+	moveStop, move := s.moveForms[a.AskID]
+	if move {
+		delete(s.moveForms, a.AskID)
+	}
 	s.mu.Unlock()
 	if stop != nil {
 		stop()
+	}
+	if move {
+		moveStop()
 	}
 }

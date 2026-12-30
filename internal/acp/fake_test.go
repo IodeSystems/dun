@@ -371,6 +371,8 @@ type fakeEditor struct {
 	elicit    func(sdk.CreateElicitationRequest) sdk.CreateElicitationResponse
 	elicited  chan sdk.CreateElicitationRequest
 	withdrawn chan struct{} // closed when a blocked request is withdrawn
+	// gone gets each blocked request's message as it is withdrawn.
+	gone chan string
 	// readFile and writeFile answer fs/*; nil: method not found.
 	readFile  func(sdk.ReadTextFileRequest) (sdk.ReadTextFileResponse, error)
 	writeFile func(sdk.WriteTextFileRequest) error
@@ -473,6 +475,9 @@ func (e *fakeEditor) CreateElicitation(ctx context.Context, r sdk.CreateElicitat
 		<-ctx.Done()
 		if e.withdrawn != nil {
 			close(e.withdrawn)
+		}
+		if e.gone != nil && r.Form != nil {
+			e.gone <- r.Form.Message
 		}
 		return sdk.CreateElicitationResponse{}, ctx.Err()
 	}

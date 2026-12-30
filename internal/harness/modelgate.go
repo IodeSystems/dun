@@ -2,7 +2,10 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -56,6 +59,9 @@ type moveQ struct {
 	// gone: the call that asked returned before the answer, so the model
 	// is told it (moveTold).
 	gone bool
+	// words: the move as the model reads it ("a sub-agent on gem"), for
+	// MovesFile.
+	words string
 }
 
 // moveWait is how long a spawn's call waits on the person's answer before
@@ -74,11 +80,16 @@ var (
 
 func moveKey(kind, provider, model string) string { return kind + "\x00" + provider + "\x00" + model }
 
-func (a *moveApprovals) has(m map[string]bool, k string) bool {
+// has reports whether k is in the map of a that pick names (read under
+// a's lock: init replaces the maps).
+func (a *moveApprovals) has(pick func(*moveApprovals) map[string]bool, k string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return m[k]
+	return pick(a)[k]
 }
+
+func allowed(a *moveApprovals) map[string]bool { return a.allow }
+func refused(a *moveApprovals) map[string]bool { return a.denied }
 
 func (a *moveApprovals) set(deny bool, k string) {
 	a.mu.Lock()
@@ -106,6 +117,13 @@ func (a *moveApprovals) takeOnce(qk string) bool {
 	}
 	delete(a.once, qk)
 	return true
+}
+
+// isOpen reports whether question qk is open now.
+func (a *moveApprovals) isOpen(qk string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.open[qk] != nil
 }
 
 // stopAll ends every spawn question open now, with cause.
@@ -206,7 +224,7 @@ func (h *Harness) moveAsker() (AskFunc, string) {
 // still go: approved for the session, or there is a person to ask.
 func (h *Harness) moveAllowedOrAskable(kind, provider, model string) bool {
 	p, m := h.named(provider, model)
-	if h.moves.has(h.moves.allow, moveKey(kind, p, m)) {
+	if h.moves.has(allowed, moveKey(kind, p, m)) {
 		return true
 	}
 	ask, _ := h.moveAsker()
@@ -246,17 +264,19 @@ func (h *Harness) approveMove(ctx context.Context, r moveReq) error {
 	}
 	need := kinds[:0:0]
 	for _, k := range kinds {
-		if root.moves.has(root.moves.denied, k) {
+		if root.moves.has(refused, k) {
 			return &moveError{msg: refusedWords(m, "the person refused it earlier this session", r.instead)}
 		}
-		if !root.moves.has(root.moves.allow, k) {
+		if !root.moves.has(allowed, k) {
 			need = append(need, k)
 		}
 	}
 	if len(need) == 0 {
 		return nil
 	}
-	qk := strings.Join(need, "\x01")
+	// One question per move, for what it is and who asks: an Allow once
+	// for a brief's sub-agent is not another brief's.
+	qk := r.what + "\x02" + h.SessionID() + "\x02" + strings.Join(need, "\x01")
 	if r.detach && root.moves.takeOnce(qk) {
 		return nil // the person's Allow once, given after the call that asked returned
 	}
@@ -264,15 +284,10 @@ func (h *Harness) approveMove(ctx context.Context, r moveReq) error {
 	if ctx.Value(unattendedKey{}) != nil {
 		ask, why = nil, "a loop's plan firing started this, not the person, so no one may be there to answer"
 	}
-	if r.detach {
-		root.moves.mu.Lock()
-		q := root.moves.open[qk]
-		root.moves.mu.Unlock()
-		if q != nil {
-			return &moveError{msg: pendingWords(m)} // asked already: no second question
-		}
-	}
 	if ask == nil {
+		if r.detach && root.moves.isOpen(qk) {
+			return &moveError{msg: pendingWords(m)}
+		}
 		return &moveError{msg: refusedWords(m, why+"; it is never allowed without the person", r.instead)}
 	}
 	if !r.detach {
@@ -318,23 +333,38 @@ func (h *Harness) askMove(ctx context.Context, ask AskFunc, m modelperm.Move, r 
 // is kept (an Allow once for qk's next retry) and told to the model.
 func (h *Harness) askMoveDetached(ctx context.Context, ask AskFunc, m modelperm.Move, r moveReq, need []string, qk string) error {
 	qctx, stop := context.WithCancelCause(context.WithoutCancel(ctx))
-	q := &moveQ{done: make(chan struct{}), stop: stop}
+	q := &moveQ{done: make(chan struct{}), stop: stop, words: m.What + " on " + m.To}
+	// The check and the insert under one lock: two spawns at once ask once.
 	h.moves.mu.Lock()
 	h.moves.init()
+	if h.moves.open[qk] != nil {
+		h.moves.mu.Unlock()
+		stop(nil)
+		return &moveError{msg: pendingWords(m)} // asked already: no second question
+	}
 	h.moves.open[qk] = q
 	h.moves.mu.Unlock()
+	h.movesSave()
 	go func() {
 		defer stop(nil)
 		err := h.askMove(qctx, ask, m, r, need)
-		if c := context.Cause(qctx); err != nil && c != nil {
+		cause := context.Cause(qctx)
+		if err != nil && cause != nil {
+			c := cause
 			var e callEnded
 			if errors.As(c, &e) {
 				c = errors.New(e.reason)
 			}
 			err = &moveError{msg: refusedWords(m, "the question closed without an answer: "+c.Error(), r.instead), cause: c}
 		}
+		// The engine's stop or the session's end: the question is lost,
+		// and the record of it stays for the next engine to tell
+		// (movesLost).
+		lost := errors.Is(err, ErrSuspended) || cause == error(moveClosed)
 		h.moves.mu.Lock()
-		delete(h.moves.open, qk)
+		if h.moves.open[qk] == q {
+			delete(h.moves.open, qk)
+		}
 		q.err = err
 		gone := q.gone
 		if gone && err == nil {
@@ -342,8 +372,12 @@ func (h *Harness) askMoveDetached(ctx context.Context, ask AskFunc, m modelperm.
 		}
 		close(q.done)
 		h.moves.mu.Unlock()
+		if lost {
+			return
+		}
+		h.movesSave()
 		if gone {
-			h.moveTold(m, err, qctx)
+			h.moveTold(m, err, cause)
 		}
 	}()
 	wait := moveWait
@@ -370,21 +404,66 @@ func (h *Harness) askMoveDetached(ctx context.Context, ask AskFunc, m modelperm.
 }
 
 // moveTold tells the model the answer to a spawn's question whose call
-// returned before it: a notice that wakes the session, as the person's
-// (their answer starts the turn). A question the engine's stop cut
-// (ErrSuspended) or the session's end closed tells nothing: no turn reads
-// it.
-func (h *Harness) moveTold(m modelperm.Move, err error, qctx context.Context) {
-	if context.Cause(qctx) == error(moveClosed) || errors.Is(err, ErrSuspended) {
+// returned before it. The person's answer wakes the session, as the
+// person's turn. Their Stop wakes nothing: the note waits for the next
+// turn.
+func (h *Harness) moveTold(m modelperm.Move, err error, cause error) {
+	if err == nil {
+		h.tell("The person allowed "+m.What+" on "+m.To+". Run the same dunctl agent run again: it passes without asking.", true, true, "")
 		return
 	}
-	var text string
-	if err == nil {
-		text = "The person allowed " + m.What + " on " + m.To + ". Run the same dunctl agent run again: it passes without asking."
-	} else {
-		text = err.Error()
+	stopped := cause == error(moveStopped)
+	h.tell(err.Error(), !stopped, !stopped, "")
+}
+
+// MovesFile is the sidecar that lists a session's open model questions
+// (modelgate.go): the next engine tells the model each was lost.
+func MovesFile(sessionFile string) string {
+	return strings.TrimSuffix(sessionFile, ".jsonl") + ".moves.json"
+}
+
+// movesSave writes the open model questions' words to MovesFile; none
+// open removes it.
+func (h *Harness) movesSave() {
+	if h.cfg.SessionFile == "" {
+		return
 	}
-	h.tell(text, true, true, "")
+	h.moves.mu.Lock()
+	defer h.moves.mu.Unlock()
+	var words []string
+	for _, q := range h.moves.open {
+		words = append(words, q.words)
+	}
+	f := MovesFile(h.cfg.SessionFile)
+	if len(words) == 0 {
+		_ = os.Remove(f)
+		return
+	}
+	sort.Strings(words)
+	b, _ := json.Marshal(words)
+	_ = os.WriteFile(f, b, 0o600)
+}
+
+// movesLost tells the model, at the engine's start, each model question
+// the last engine left open (its stop or end cut it): the model was told
+// not to retry until told. A quiet notice: the next turn reads it.
+func (h *Harness) movesLost() {
+	if h.cfg.SessionFile == "" {
+		return
+	}
+	f := MovesFile(h.cfg.SessionFile)
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return
+	}
+	_ = os.Remove(f)
+	var words []string
+	if json.Unmarshal(b, &words) != nil {
+		return
+	}
+	for _, w := range words {
+		h.tell("The question to allow "+w+" was lost on restart; ask again if still needed (run the same dunctl agent run).", false, false, "")
+	}
 }
 
 // pendingWords is a spawn's move waiting on the person, as the model

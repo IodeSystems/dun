@@ -12,7 +12,6 @@ import (
 
 	sdk "github.com/coder/acp-go-sdk"
 
-	"github.com/iodesystems/dun/internal/modelperm"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -628,12 +627,6 @@ func (s *session) endPrompts(o outcome, take func(*prompt) bool) {
 	s.cancel, s.streamed, s.ask, s.untilHeld, s.suspended, s.gap = false, false, nil, false, false, false
 	s.open = nil
 	stopPerm := s.permStop
-	if s.permOf != nil && modelperm.IsApproval(s.permOf.Options) {
-		// A model approval outlives its turn (harness modelgate.go): the
-		// engine still waits on it, so its form or permission stays open
-		// until its answered event (onAnswered) or the session's end.
-		stopPerm = nil
-	}
 	s.mu.Unlock()
 	if stopPerm != nil {
 		stopPerm()

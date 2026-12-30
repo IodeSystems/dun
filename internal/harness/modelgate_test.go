@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -98,10 +99,11 @@ func TestModelGate_TierRetryAsked(t *testing.T) {
 type lateAsker struct {
 	asked   chan string
 	answers chan string
+	stop    chan struct{} // closed: the engine stops (ErrSuspended)
 }
 
 func newLateAsker() *lateAsker {
-	return &lateAsker{asked: make(chan string, 8), answers: make(chan string)}
+	return &lateAsker{asked: make(chan string, 8), answers: make(chan string), stop: make(chan struct{})}
 }
 
 func (a *lateAsker) ask(ctx context.Context, q string, _ []string, _, _ bool, _ []string) (string, error) {
@@ -111,31 +113,39 @@ func (a *lateAsker) ask(ctx context.Context, q string, _ []string, _, _ bool, _ 
 		return ans, nil
 	case <-ctx.Done():
 		return "", context.Cause(ctx)
+	case <-a.stop:
+		return "", ErrSuspended
 	}
 }
 
 // spawnGate is a session on "picked" with dund's spawn and a late person;
 // its spawn calls return at once while the person has not answered.
-func spawnGate(t *testing.T) (*Harness, *ownerLink, *lateAsker) {
+func spawnGate(t *testing.T, opts ...func(*Config)) (*Harness, *ownerLink, *lateAsker) {
 	t.Helper()
 	link, a := &ownerLink{}, newLateAsker()
-	h, _ := harness(t, func(c *Config) {
+	h, _ := harness(t, append([]func(*Config){func(c *Config) {
 		c.Peers, c.Ask, c.PriceOf, c.NonInteractive = link, a.ask, testPriceOf, false
 		c.Endpoint = Endpoint{Model: "picked"}
-	})
+	}}, opts...)...)
 	h.moves.wait = time.Nanosecond // the person is slower than the call's wait
 	return h, link, a
 }
 
 func noticeText(h *Harness) string {
+	t, _ := notice(h)
+	return t
+}
+
+// notice is dun's notice item's text, and whether it wakes the session.
+func notice(h *Harness) (string, bool) {
 	h.noteMu.Lock()
 	defer h.noteMu.Unlock()
 	for _, q := range h.queue {
 		if q.key == noticeKey {
-			return q.text
+			return q.text, q.kind == queuedNotice
 		}
 	}
-	return ""
+	return "", false
 }
 
 // Carl 2026-12-30, on beta: "I'm in a bad loop, asking for a more
@@ -224,7 +234,8 @@ func TestModelGate_SpawnLateDenyIsKept(t *testing.T) {
 	}
 }
 
-// The person's Stop ends the open question: a refusal the model is told.
+// The person's Stop ends the open question: a refusal the model reads at
+// its next turn. The Stop starts no turn.
 func TestModelGate_SpawnQuestionEndsAtStop(t *testing.T) {
 	parallel(t)
 	h, _, a := spawnGate(t)
@@ -234,4 +245,99 @@ func TestModelGate_SpawnQuestionEndsAtStop(t *testing.T) {
 	testwait.Recv(t, "the question", 0, a.asked)
 	h.Interrupt("")
 	testwait.Until(t, "the stop's notice", 0, func() bool { return strings.Contains(noticeText(h), "closed without an answer: the person stopped") })
+	if _, wakes := notice(h); wakes {
+		t.Error("the Stop's notice wakes the session")
+	}
+	select {
+	case <-h.wake:
+		t.Error("the Stop started a turn")
+	default:
+	}
+}
+
+// Two spawns at once on the same move ask one question.
+func TestModelGate_ParallelSpawnsAskOnce(t *testing.T) {
+	parallel(t)
+	h, _, a := spawnGate(t)
+	msgs := make(chan string, 2)
+	for range 2 {
+		go func() {
+			_, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"brief": "do x", "model": "gem"})
+			msgs <- msg
+		}()
+	}
+	for range 2 {
+		if m := testwait.Recv(t, "a spawn's reply", 0, msgs); !strings.Contains(m, "waiting on the person") {
+			t.Fatalf("reply %q", m)
+		}
+	}
+	testwait.Recv(t, "the question", 0, a.asked)
+	select {
+	case q := <-a.asked:
+		t.Fatalf("asked twice: %q", q)
+	default:
+	}
+	a.answers <- modelperm.AllowSession
+	testwait.Until(t, "the answer's notice", 0, func() bool { return strings.Contains(noticeText(h), "The person allowed") })
+	h.moves.mu.Lock()
+	n := len(h.moves.open)
+	h.moves.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d questions still open", n)
+	}
+}
+
+// An Allow once is for the move it answered: what asked for it, and who.
+// A step's sub-agent on the same model asks its own question.
+func TestModelGate_AllowOnceIsForItsMove(t *testing.T) {
+	parallel(t)
+	h, _, a := spawnGate(t)
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"brief": "do x", "model": "gem"}); !strings.Contains(msg, "waiting on the person") {
+		t.Fatalf("first call: %q", msg)
+	}
+	testwait.Recv(t, "the question", 0, a.asked)
+	a.answers <- modelperm.AllowOnce
+	testwait.Until(t, "the answer's notice", 0, func() bool { return strings.Contains(noticeText(h), "The person allowed") })
+	err := h.approveMove(context.Background(), moveReq{who: "The main agent", what: "a sub-agent", model: "gem", detach: true})
+	if err == nil || !strings.Contains(err.Error(), "waiting on the person") {
+		t.Fatalf("a step's sub-agent took the brief's yes: %v", err)
+	}
+	testwait.Recv(t, "the step's own question", 0, a.asked)
+}
+
+// The engine's stop loses the open question: the next engine on the
+// session tells the model, which was told not to retry until told.
+func TestModelGate_SpawnQuestionLostOnRestart(t *testing.T) {
+	parallel(t)
+	h, _, a := spawnGate(t)
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"brief": "do x", "model": "gem"}); !strings.Contains(msg, "waiting on the person") {
+		t.Fatalf("first call: %q", msg)
+	}
+	testwait.Recv(t, "the question", 0, a.asked)
+	close(a.stop)
+	f := MovesFile(h.cfg.SessionFile)
+	testwait.Until(t, "the question closed", 0, func() bool { return firstOpen(h) == "" })
+	if _, err := os.Stat(f); err != nil {
+		t.Fatalf("no record of the lost question: %v", err)
+	}
+	if text := noticeText(h); text != "" {
+		t.Fatalf("told in the stopping engine: %q", text)
+	}
+	next, _, _ := spawnGate(t, func(c *Config) { c.SessionFile = h.cfg.SessionFile })
+	if text := noticeText(next); !strings.Contains(text, "The question to allow a sub-agent on a brief on gem was lost on restart; ask again if still needed") {
+		t.Fatalf("next engine's notice %q", text)
+	}
+	if _, err := os.Stat(f); !os.IsNotExist(err) {
+		t.Fatalf("the record stays: %v", err)
+	}
+}
+
+// firstOpen is an open question's key, or "".
+func firstOpen(h *Harness) string {
+	h.moves.mu.Lock()
+	defer h.moves.mu.Unlock()
+	for k := range h.moves.open {
+		return k
+	}
+	return ""
 }
