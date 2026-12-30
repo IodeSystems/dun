@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/internal/ctl"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -91,4 +92,12 @@ func (h *Harness) decideHandler(srv *ctl.Server) {
 		}
 		return text(fmt.Sprintf("Decision %s recorded: the person sees it in Decided for you, with your why. A reversal from them arrives as a message naming %s.", id, id)), nil
 	})
+}
+
+// DecisionReversed is the person's reversal of a decision this session
+// made (PeerMsg.Reverses, dund decisions.go): a work item, woken as the
+// person's message, that names the decision and carries their words, for
+// the agent to undo or redo what the call led to.
+func (h *Harness) DecisionReversed(fromID, fromName string, r proto.DecisionRef, item string) {
+	h.PeerMessageAs(fromID, fromName, plansvc.ReversalText(r), true, true, item)
 }

@@ -42,6 +42,7 @@ type DunV1MutationNamespace {
   renameSession(body: dun_RenameArgsInput!): dun_Renamed @derived(operationId: "renameSession")
   resolveRefs(body: dun_ResolveArgsInput!): dun_RefAnswers @derived(operationId: "resolveRefs")
   restartEngine(body: dun_SessionRefInput!): dun_Restarted @derived(operationId: "restartEngine")
+  reverseDecision(body: dun_DecisionReverseInput!): dun_PlanSent @derived(operationId: "reverseDecision")
   rollbackSelf(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "rollbackSelf")
   runUpdate(body: dun_UpdateActInput): dun_UpdatesAnswer @derived(operationId: "runUpdate")
   setDefaultAgent(body: dun_AgentActInput): dun_AgentsAnswer @derived(operationId: "setDefaultAgent")
@@ -291,6 +292,11 @@ type dun_ChatSpend {
   parent: String
   since: String
   until: String
+}
+
+input dun_DecisionReverseInput {
+  id: String!
+  words: String!
 }
 
 type dun_Deleted {

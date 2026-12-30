@@ -556,6 +556,15 @@ func (c *conn) handle(cmd proto.Command) {
 			}
 			c.reply(cmd, "", &r)
 		}()
+	case *proto.DecisionReverse:
+		go func() { // the message may start the session's engine
+			r, err := svc.DecisionReverseFrom(c.who, c.pid, *p)
+			if err != nil {
+				c.ack(cmd, "", err)
+				return
+			}
+			c.reply(cmd, "", &r)
+		}()
 	case *proto.MsgWho:
 		c.reply(cmd, "", &proto.MsgWhoList{Sessions: svc.Peers(c.who, ""), Listeners: svc.Listeners(c.who)})
 	case *proto.MsgSend:

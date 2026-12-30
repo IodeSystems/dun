@@ -74,3 +74,66 @@ func TestDeadline_SwitchMadeIsADecision(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 }
+
+// The person's reversal reaches the deciding session as a work item
+// naming the decision, woken as their message, and marks the record
+// reversed, by whom and their words. Refused, and nothing sent or marked:
+// from a process inside a session (the person's, as an approval), for
+// another principal's decision, with no words, and a second time.
+func TestDecisionReverse_ReachesTheDecidingSession(t *testing.T) {
+	sp := &fakeSpawner{pidBase: 4000}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	from, _ := svc.Get(alice, a1)
+	r := svc.peerOp(from, nil, proto.PeerRequest{Op: "decide", Decision: &proto.Decision{Question: "Which date format?", Choice: "ISO 8601", Why: "the importer parses ISO", Step: "2", Source: proto.DecisionAgent}})
+	if r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	from.mu.Lock()
+	pid := from.eng.(pider).PID()
+	from.mu.Unlock()
+	insideProc(t, pid, a1)
+	reversed := func() bool { d, _ := svc.asks.Decision(alice, r.ID); return d.Reversed != nil }
+	for _, c := range []struct {
+		who  string
+		pid  int
+		says string
+		want string
+	}{
+		{alice, 5000, "use US dates", "not from inside a session"},
+		{alice, 7000, "use US dates", "not from inside a session"},
+		{bob, 0, "use US dates", "no such decision"},
+		{alice, 0, "  ", "needs your words"},
+	} {
+		if _, err := svc.DecisionReverseFrom(c.who, c.pid, proto.DecisionReverse{ID: r.ID, Words: c.says}); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%s from %d: %v", c.who, c.pid, err)
+		}
+	}
+	if reversed() || strings.Contains(strings.Join(sp.received(), "\n"), "reverses ") {
+		t.Fatalf("a refused reversal was sent or kept:\n%s", strings.Join(sp.received(), "\n"))
+	}
+	got, err := svc.DecisionReverseFrom(alice, 0, proto.DecisionReverse{ID: r.ID, Words: "use US dates"})
+	if err != nil || !strings.Contains(got.Sent, "reverses decision "+r.ID+" (step 2)") {
+		t.Fatalf("%+v %v", got, err)
+	}
+	testwait.Until(t, "the reversal at the deciding session", 0, func() bool {
+		return strings.Contains(strings.Join(sp.received(), "\n"), "reverses "+a1+": "+r.ID+" use US dates")
+	})
+	if all := strings.Join(sp.received(), "\n"); !strings.Contains(all, "wake=true: [dun] The person reverses decision "+r.ID) {
+		t.Fatalf("not woken with the decision named:\n%s", all)
+	}
+	d, _ := svc.asks.Decision(alice, r.ID)
+	if d.Reversed == nil || d.Reversed.By != alice || d.Reversed.Words != "use US dates" {
+		t.Fatalf("the record: %+v", d)
+	}
+	if l := svc.PlanList(alice); l.Decisions[0].Reversed == nil {
+		t.Fatalf("listed reversed: %+v", l.Decisions)
+	}
+	if _, err := svc.DecisionReverseFrom(alice, 0, proto.DecisionReverse{ID: r.ID, Words: "again"}); err == nil || !strings.Contains(err.Error(), "reversed already") {
+		t.Fatalf("a second reversal: %v", err)
+	}
+}

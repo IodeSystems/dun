@@ -295,6 +295,9 @@ type message struct {
 	wake, human    bool
 	// step is a step's child's settle report (briefchild.go), nil else.
 	step *proto.StepReport
+	// reverses is the person's reversal of the target's decision
+	// (decisions.go), nil else.
+	reverses *proto.DecisionRef
 }
 
 // deliver resolves m's target as a scheduled message's (resolveSession)
@@ -334,7 +337,7 @@ func (s *Service) deliver(principal string, m message) (PeerDelivery, error) {
 		// and is woken for it after the restart.
 		d.Started, d.Queued = false, true
 	}
-	msg := proto.PeerMsg{From: m.from, FromName: m.fromName, Text: m.text, Wake: wake, Human: m.human, Step: m.step}
+	msg := proto.PeerMsg{From: m.from, FromName: m.fromName, Text: m.text, Wake: wake, Human: m.human, Step: m.step, Reverses: m.reverses}
 	if err := ses.send(proto.NewCommand("", &msg)); err != nil {
 		return PeerDelivery{}, fmt.Errorf("%s: %w", name, err)
 	}

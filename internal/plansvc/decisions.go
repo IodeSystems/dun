@@ -122,13 +122,15 @@ func (a *Asks) Reverse(owner, id, by, words string) (proto.Decision, error) {
 	return proto.Decision{}, fmt.Errorf("%w: %s", ErrNoDecision, id)
 }
 
-// ReversalText is the message a reversal sends the deciding session: the
-// decision, by id, and the person's words, for an engine that reads Text.
-func ReversalText(d proto.Decision, words string) string {
+// ReversalText is the work item a reversal is for the deciding session:
+// the decision, by id, and the person's words. dund sends it as the
+// message's Text (an older engine reads that); an engine that reads
+// PeerMsg.Reverses builds the same from it (harness DecisionReversed).
+func ReversalText(r proto.DecisionRef) string {
 	on := ""
-	if d.Step != "" {
-		on = " (step " + d.Step + ")"
+	if r.Step != "" {
+		on = " (step " + r.Step + ")"
 	}
 	return fmt.Sprintf("[dun] The person reverses decision %s%s.\nThe question: %s\nYour call: %s\nTheir words: %s\n"+
-		"Undo or redo what the call led to, as their words say; say what you changed.", d.ID, on, d.Question, d.Choice, strings.TrimSpace(words))
+		"Undo or redo what the call led to, as their words say; say what you changed.", r.ID, on, r.Question, r.Choice, strings.TrimSpace(r.Words))
 }

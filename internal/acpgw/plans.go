@@ -14,7 +14,7 @@ package acpgw
 // gateway's own (agent, sessionId) for a dun session it holds, else
 // dund's id on the host's dun agent (a session/load attaches to it).
 //
-//	GET  /plans                    {host, dund, plans, asks, closed, askSteps}: closed, the proposals withdrawn or dropped (status), shown on their step
+//	GET  /plans                    {host, dund, plans, asks, closed, decisions, askSteps}: closed, the proposals withdrawn or dropped (status), shown on their step; decisions, the calls made for the person (F13)
 //	POST /plans/answer             {id, choice?, pick?, approve?, reject?, ask?, note?, result?} → {sent}; 404 when the ask is gone
 //	POST /plans/withdraw           {id, reason} → {sent}: the person takes back a pending proposal; 404 when it is gone
 //	GET  /plans/image?ask=ID&n=I   a choose ask's image I, from its session's folder or plan dir only
@@ -529,6 +529,47 @@ func (s *Server) withdrawPlan(ctx context.Context, b proto.ProposalWithdraw) (st
 	}
 	if s.tasks.hasAsk(b.ID) { // the gateway's own (tasks.go)
 		got, err := s.tasks.withdraw(b)
+		if err != nil {
+			return "", fail(err)
+		}
+		return got.Sent, nil
+	}
+	sock := s.msg.dund()
+	if sock == "" {
+		return "", &opErr{http.StatusServiceUnavailable, "dund is not running on this host"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	ev, err := dundAsk(ctx, sock, &b)
+	if err != nil {
+		return "", fail(err)
+	}
+	sent := ""
+	if a, ok := ev.Payload.(*proto.PlanAnswered); ok {
+		sent = a.Sent
+	}
+	return sent, nil
+}
+
+// reverseDecision is the person's reversal of a decision made for them
+// (F13): the gateway's own, or dund's, which refuses one from inside a
+// session or of another principal's tree (DecisionReverseFrom).
+func (s *Server) reverseDecision(ctx context.Context, b proto.DecisionReverse) (string, *opErr) {
+	if b.ID == "" || strings.TrimSpace(b.Words) == "" {
+		return "", &opErr{http.StatusBadRequest, "{id, words}"}
+	}
+	fail := func(err error) *opErr {
+		code := http.StatusBadRequest
+		switch {
+		case errors.Is(err, plansvc.ErrNoDecision), strings.HasPrefix(err.Error(), plansvc.ErrNoDecision.Error()):
+			code = http.StatusNotFound
+		case strings.Contains(err.Error(), "did not reach"), errors.Is(err, context.DeadlineExceeded):
+			code = http.StatusBadGateway
+		}
+		return &opErr{code, err.Error()}
+	}
+	if s.tasks.hasDecision(b.ID) { // the gateway's own (tasks.go)
+		got, err := s.tasks.reverse(ctx, b)
 		if err != nil {
 			return "", fail(err)
 		}

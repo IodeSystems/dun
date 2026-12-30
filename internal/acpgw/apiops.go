@@ -157,6 +157,11 @@ func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
 			sent, e := s.withdrawPlan(ctx, in.Body)
 			return answer(planSent{sent}, e)
 		})
+	register(api, g, "reverseDecision", post, "Reverse a decision made for the person (POST /plans/reverse): their words go to the deciding session.", false,
+		func(ctx context.Context, in *struct{ Body proto.DecisionReverse }) (*out[planSent], error) {
+			sent, e := s.reverseDecision(ctx, in.Body)
+			return answer(planSent{sent}, e)
+		})
 	register(api, g, "discussReview", post, "A review's discussion, started unless start is false (POST /reviews/discuss).", false,
 		func(ctx context.Context, in *struct {
 			Body struct {

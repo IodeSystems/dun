@@ -263,6 +263,10 @@ func peerIn(h *harness.Harness, em *emitter) func(typ string, line []byte, item 
 				h.StepReported(m.From, m.FromName, *m.Step, item) // a step's child's report: joined (harness stepchild.go)
 				return
 			}
+			if m.Reverses != nil {
+				h.DecisionReversed(m.From, m.FromName, *m.Reverses, item) // the person's reversal of this session's decision (harness decide.go)
+				return
+			}
 			h.PeerMessageAs(m.From, m.FromName, m.Text, m.Wake, m.Human, item)
 		case "service_notice":
 			// dund about the service itself: an upgrade to wrap up for, or done.

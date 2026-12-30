@@ -643,6 +643,9 @@ func (e *fakeEngine) run(id string) {
 				js, _ := json.Marshal(p.Step)
 				e.sp.record("stepreport " + id + ": " + string(js))
 			}
+			if p.Reverses != nil { // the person's reversal of a decision (decisions.go)
+				e.sp.record("reverses " + id + ": " + p.Reverses.ID + " " + p.Reverses.Words)
+			}
 			if p.Human {
 				e.sp.record("human peer " + id + ": " + p.Text)
 			}

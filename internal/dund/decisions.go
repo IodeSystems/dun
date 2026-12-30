@@ -3,7 +3,9 @@ package dund
 import (
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -57,4 +59,46 @@ func (s *Service) decisionsOf(principal string) []proto.Decision {
 		}
 	}
 	return out
+}
+
+// errReverseInSession refuses a reversal from a process run for a
+// session: a reversal is the person's, as an approval is.
+var errReverseInSession = errors.New("a reversal is the person's (the desk, an ACP client, the TUI), not from inside a session")
+
+// DecisionReverseFrom is the person's reversal of their decision p.ID
+// (proto.DecisionReverse) from a client process pid: refused from inside
+// a session (its process tree, or an ancestor's environment naming one)
+// and for a decision that is not principal's. Their words reach the
+// deciding session as a work item naming the decision (PeerMsg.Reverses,
+// woken, as a person's message); the record is then marked reversed.
+// Nothing is marked when the message does not go.
+func (s *Service) DecisionReverseFrom(principal string, pid int, p proto.DecisionReverse) (proto.PlanAnswered, error) {
+	if pid > 0 && (inSession(pid) || s.callerSession(pid) != nil) {
+		return proto.PlanAnswered{}, errReverseInSession
+	}
+	words := strings.TrimSpace(p.Words)
+	if words == "" {
+		return proto.PlanAnswered{}, errors.New("a reversal needs your words: what to do instead, or why")
+	}
+	d, err := s.asks.Decision(principal, p.ID)
+	if err != nil {
+		return proto.PlanAnswered{}, err
+	}
+	if d.Reversed != nil {
+		return proto.PlanAnswered{}, fmt.Errorf("decision %s was reversed already, at %s", d.ID, d.Reversed.At)
+	}
+	if _, err := s.Get(principal, d.Session); err != nil {
+		return proto.PlanAnswered{}, fmt.Errorf("decision %s: its session is gone", d.ID)
+	}
+	ref := &proto.DecisionRef{ID: d.ID, Step: d.Step, Question: d.Question, Choice: d.Choice, Words: words}
+	text := plansvc.ReversalText(*ref)
+	if _, err := s.deliver(principal, message{from: "dun", fromName: "you", to: d.Session, text: text, wake: true, human: true, reverses: ref}); err != nil {
+		return proto.PlanAnswered{}, fmt.Errorf("decision %s: the reversal did not reach its session: %w", d.ID, err)
+	}
+	if _, err := s.asks.Reverse(principal, d.ID, principal, words); err != nil {
+		return proto.PlanAnswered{}, err
+	}
+	s.modelNow(principal)
+	first, _, _ := strings.Cut(text, "\n")
+	return proto.PlanAnswered{Sent: first}, nil
 }

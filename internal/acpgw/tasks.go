@@ -1348,6 +1348,41 @@ func (h *taskHub) answer(p proto.PlanAnswer) (proto.PlanAnswered, error) {
 	return h.asks.Answer("", r, p, plansvc.AnswerTo{Writer: h, PlanDir: h.planDir})
 }
 
+// hasDecision reports whether decision id is the gateway's (not dund's).
+func (h *taskHub) hasDecision(id string) bool {
+	if !h.enabled() {
+		return false
+	}
+	_, err := h.asks.Decision("", id)
+	return err == nil
+}
+
+// reverse is the person's reversal of the gateway's decision p.ID: their
+// words go to its session (deliver), then the record is marked reversed;
+// nothing is marked when they do not go.
+func (h *taskHub) reverse(ctx context.Context, p proto.DecisionReverse) (proto.PlanAnswered, error) {
+	d, err := h.asks.Decision("", p.ID)
+	if err != nil {
+		return proto.PlanAnswered{}, err
+	}
+	words := strings.TrimSpace(p.Words)
+	if words == "" {
+		return proto.PlanAnswered{}, errors.New("a reversal needs your words: what to do instead, or why")
+	}
+	if d.Reversed != nil {
+		return proto.PlanAnswered{}, fmt.Errorf("decision %s was reversed already, at %s", d.ID, d.Reversed.At)
+	}
+	text := plansvc.ReversalText(proto.DecisionRef{ID: d.ID, Step: d.Step, Question: d.Question, Choice: d.Choice, Words: words})
+	if err := h.deliver(ctx, d.Session, []string{text}); err != nil {
+		return proto.PlanAnswered{}, fmt.Errorf("decision %s: the reversal did not reach its session: %w", d.ID, err)
+	}
+	if _, err := h.asks.Reverse("", d.ID, "", words); err != nil {
+		return proto.PlanAnswered{}, err
+	}
+	first, _, _ := strings.Cut(text, "\n")
+	return proto.PlanAnswered{Sent: first}, nil
+}
+
 // withdraw is the person's withdrawal of pending proposal p.ID
 // (plansvc.Asks.PersonWithdraw).
 func (h *taskHub) withdraw(p proto.ProposalWithdraw) (proto.PlanAnswered, error) {

@@ -9094,7 +9094,8 @@ mutations and the reads"; code internal/acpgw/apiops.go.
   - Routes: `renameSession` (POST `/sessions/rename`),
     `cleanupSessions` (`/sessions/cleanup`), `answerPlan`
     (`/plans/answer`), `withdrawPlan` (`/plans/withdraw`),
-    `discussReview` (`/reviews/discuss`), `startSetup` (POST `/setup`),
+    `reverseDecision` (no route: the mutation only; F13, docs/asks.md
+    "Decided for you"), `discussReview` (`/reviews/discuss`), `startSetup` (POST `/setup`),
     `checkUpdates`, `runUpdate`, `setUpdateChannel`, `setUpdateAuto`,
     `updateSelf` (POST `/updates/{check,run,channel,auto,self}`, each
     answering what GET `/updates` does).
@@ -9164,6 +9165,7 @@ mutations and the reads"; code internal/acpgw/apiops.go.
   (names_test.go), cleanupSessions (sessions_test.go), answerPlan to
   dund, relayed to another host, a gone ask 404 (plans_test.go,
   liveasks_test.go), withdrawPlan (proposalwithdraw_test.go),
+  reverseDecision (decisions_test.go),
   discussReview (reviews_test.go).
 
 ## The other writes (as built)

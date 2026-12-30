@@ -1125,6 +1125,22 @@ docs/graphs/decisions.yaml. Note: docs/notes/decisions.md.
   `decisions`, newest first, whatever plan their session has. GET /plans
   gives the gateway's and dund's as `decisions`, each with its session
   as the desk opens it and `spawnedBy`.
+- **Reverse: one step, the person's.** The mutation `reverseDecision`
+  `{id, words}` (proto.DecisionReverse; dund's DecisionReverseFrom, the
+  gateway's taskHub.reverse). The words are required. The person's words
+  reach the deciding session as a work item, woken as a person's
+  message: PeerMsg `reverses` (the decision's id, step, question, choice
+  and their words) with the same in `text` for an older engine
+  (plansvc.ReversalText). The engine hands the agent that text
+  (harness DecisionReversed): undo or redo what the call led to, and say
+  what changed. Then the record is marked `reversed` (`by`: the
+  principal, `at`, `words`). Nothing is marked when the message does not
+  go.
+- **Refused**, nothing sent or marked: from a process inside a session
+  (its environment, an ancestor's, or its engine's process tree: as an
+  approval, insession.go); for a decision of another principal's tree
+  ("no such decision"); a second time ("reversed already"); with no
+  words.
 
 ## A review is a proposal (Carl 2026-12-19)
 

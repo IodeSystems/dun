@@ -124,6 +124,9 @@ nodes:
     group: "dund"
     title: "Reverse: the person's, one step"
     summary: "The person's words reach the deciding session as a work item naming the decision (PeerMsg.Reverses), and the record is marked reversed. Refused from inside a session and for another principal's tree."
+    source:
+      - {file: internal/dund/decisions.go, symbol: DecisionReverseFrom}
+      - {file: internal/acpgw/plans.go, symbol: reverseDecision}
     artifacts:
       - {type: doc, target: "docs/product.md", title: "docs/product.md: F13",
          relevance: "Reverse is one action", implies: "the person's only, as an approval"}
@@ -134,6 +137,9 @@ nodes:
     group: "The engine"
     title: "A reversal, as a work item"
     summary: "The agent reads the person's words as the reversal of its decision, named by id, and acts on it."
+    source:
+      - {file: internal/harness/decide.go, symbol: DecisionReversed}
+      - {file: cmd/dun/peers.go, text: "h.DecisionReversed("}
     artifacts:
       - {type: doc, target: "docs/product.md", title: "docs/product.md: F13",
          relevance: "the deciding session acts on it", implies: "a work item naming the decision"}
@@ -181,4 +187,4 @@ edges:
   - {from: decidedFold, to: decisionView, kind: uses, status: added}
   - {from: decisionView, to: reverse, kind: calls, status: added}
   - {from: reverse, to: decisionStore, kind: uses, status: added}
-  - {from: reverse, to: reversalItem, kind: calls, status: added}
+  - {from: reverse, to: reversalItem, kind: calls, status: added, wire: [{file: internal/dund/decisions.go, text: "reverses: ref"}, {file: cmd/dun/peers.go, text: "m.Reverses != nil"}]}

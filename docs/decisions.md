@@ -15164,3 +15164,20 @@ you", docs/notes/decisions.md).
   session, id and time. `ask` and `deadline` are dund's.
 - **Listed apart from answers.** PlanList and GET /plans give
   `decisions`, newest first.
+
+## A decision's reversal is one step, the person's (F13, 2026-12-29)
+
+Reverse (`reverseDecision {id, words}`) sends the person's words to the
+deciding session as a work item naming the decision (PeerMsg
+`reverses`), then marks the record reversed (by, at, words).
+
+- **The person's only.** Refused from a process inside a session (the
+  approval rule, insession.go, plus the engine's process tree) and for
+  another principal's decision. An agent that wants a call undone asks.
+- **Send first, then mark.** A reversal the session never got is not
+  recorded: the person sees it unreversed and tries again.
+- **The deciding session, not its parent.** It made the call and holds
+  what it led to. A closed ask's discussion still messages the parent;
+  that path changes nothing.
+- **The mutation only.** No REST route beside it: the desk's calls are
+  GraphQL (docs/notes/api-stack.md).
