@@ -1326,6 +1326,18 @@ func (s *session) send(c proto.Command) error {
 // since 6e. Only a dun-acp or TUI before 6f (v0.26.0-rc.2 and older) sends it.
 var errTellGone = errors.New("tell is gone: a child is a session of its own; use /plan tell")
 
+// dundControl are the controls only dund sends an engine: each carries an
+// answer or a plan change dund made (the person's answer to an ask, a
+// step moved), which the engine acts on as dund's word. A client's is
+// refused (sendPerson): a client could forge the person's answer.
+var dundControl = map[string]bool{
+	modelAnswerCtl: true, "plan-answer": true, "plan-block": true, "plan-xneed": true, "plan-raise": true,
+	"plan-field": true, "plan-deadline": true, "plan-owner": true, "plan-import": true,
+}
+
+// errDundControl refuses a client's control that only dund sends.
+var errDundControl = errors.New("a control only dund sends its engine; a client cannot")
+
 // sendPerson is send for a client's command: the person's word reaches a
 // plan owner at once, past plans.running (they are there, and asked).
 func (s *session) sendPerson(c proto.Command) error {
@@ -1346,6 +1358,9 @@ func (s *session) sendPerson(c proto.Command) error {
 			return errTellGone
 		}
 	case *proto.ControlCmd:
+		if dundControl[p.ID] {
+			return fmt.Errorf("%w: %s", errDundControl, p.ID)
+		}
 		if p.ID == "discuss" { // a discussion's first message, the person's (harness startDiscussion)
 			var a struct {
 				Say string `json:"say"`

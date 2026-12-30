@@ -7358,7 +7358,8 @@ decisions.md "Model approvals: what the issues left open".
     (`StepAsker`) or `brief:<hash of the brief>` (`BriefAsker`).
   - **The answer is the person's only.** Like a proposal's: refused from a
     process inside a session (`PlanAnswerFrom`, insession.go) and over the
-    peer op `ask_answer`. dund records it against the fingerprint (its
+    peer op `ask_answer`. A client's `model-answer` or `plan-answer`
+    control is refused (`dundControl`): only dund sends those. dund records it against the fingerprint (its
     state file `model-grants.json`, `plansvc.ModelGrants`), then tells the engine with the stdin
     control `model-answer`; the engine (`ModelAnswerCmd`) wakes the model
     with it ("run the same dunctl agent run again", or "use the session's

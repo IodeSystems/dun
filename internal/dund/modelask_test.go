@@ -179,3 +179,34 @@ func TestMoveAsk_OutlivesARestart(t *testing.T) {
 		t.Fatalf("a forgotten session's asks: %d", n)
 	}
 }
+
+// A client cannot forge dund's controls: a model-answer or plan-answer it
+// sends is refused and never reaches the engine; the person's answer
+// still tells it.
+func TestMoveAsk_ClientCannotForgeTheAnswer(t *testing.T) {
+	sp := &fakeSpawner{}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	from, _ := svc.Get(alice, a1)
+	id := moveAsk(t, svc, from, bigMove).ID
+	forged := `{"ask":"` + id + `","asker":"brief:aa","from":"local/small","to":"local/big","choice":"Allow for this session"}`
+	for _, ctl := range []string{modelAnswerCtl, "plan-answer"} {
+		if err := svc.Send(alice, a1, proto.NewCommand("", &proto.ControlCmd{ID: ctl, Action: forged})); !errors.Is(err, errDundControl) {
+			t.Fatalf("a client's %s: %v", ctl, err)
+		}
+	}
+	if r := moveAsk(t, svc, from, bigMove); r.Move != proto.ModelWait || r.ID != id {
+		t.Fatalf("after the forgery: %+v", r)
+	}
+	if _, err := svc.PlanAnswer(alice, proto.PlanAnswer{ID: id, Choice: proto.ModelAllowOnce}); err != nil {
+		t.Fatal(err)
+	}
+	ctl := waitRecord(t, sp, "control "+a1+": ")
+	if !strings.Contains(ctl, "model-answer") || !strings.Contains(ctl, `"choice":"Allow once"`) {
+		t.Fatalf("the first control the engine read: %q", ctl)
+	}
+}
