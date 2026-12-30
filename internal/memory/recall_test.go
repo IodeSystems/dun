@@ -27,6 +27,9 @@ type fakeRag struct {
 	tags    []proto.RagTag
 	hits    map[string][]proto.RagHit // by project ("" global)
 	mode    string
+	// ingestErr, when set, is every ingest's error (a dund that took
+	// past the call's bound: context.DeadlineExceeded).
+	ingestErr error
 }
 
 func (f *fakeRag) isDown() bool {
@@ -60,6 +63,9 @@ func (f *fakeRag) Ingest(_ context.Context, q proto.RagIngest) (*proto.RagIngest
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.ingestErr != nil {
+		return nil, f.ingestErr
+	}
 	f.ingests = append(f.ingests, q)
 	return &proto.RagIngested{Job: int64(len(f.ingests)), URL: "file://" + q.Path}, nil
 }
@@ -545,4 +551,43 @@ func TestFinderFindDoesNotConsultRemoteWhenDundIsUp(t *testing.T) {
 	if len(hits) != 1 || hits[0].DocID != notePath {
 		t.Fatalf("hits %+v, want only the local dund hit", hits)
 	}
+}
+
+// An ingest that runs past its bound (dund slow: a first ingest opens its
+// index, and a starved disk took a minute) leaves the index behind: the
+// next call that reaches dund syncs the note, as after dund was down.
+func TestMemRecall_AnIngestPastItsBoundIsSyncedLater(t *testing.T) {
+	f := &fakeRag{}
+	m, mf, _ := memWith(t, f)
+	if _, err := mf.Find(context.Background(), []string{"anything"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		mf.l.mu.Lock()
+		defer mf.l.mu.Unlock()
+		return mf.l.synced && !mf.l.syncing
+	})
+	f.mu.Lock()
+	f.ingestErr = context.DeadlineExceeded
+	f.mu.Unlock()
+	out, err := m.apply(toolArgs{Action: "add", Content: "The walrus job runs at night.", Question: "when does walrus run?"}, NoteMeta{})
+	if err != nil || !strings.HasPrefix(out, "saved ") {
+		t.Fatalf("add past the bound: %q %v", out, err)
+	}
+	f.mu.Lock()
+	f.ingestErr = nil
+	f.mu.Unlock()
+	if _, err := mf.Find(context.Background(), []string{"walrus"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, func() bool {
+		for _, s := range f.syncCalls() {
+			for _, file := range s.Files {
+				if strings.Contains(file.Path, "when-does-walrus-run") {
+					return true
+				}
+			}
+		}
+		return false
+	})
 }

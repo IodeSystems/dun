@@ -24,6 +24,7 @@ import (
 	"github.com/iodesystems/dun/internal/mcpx/gencache"
 	"github.com/iodesystems/dun/internal/mcpx/protocol"
 	"github.com/iodesystems/dun/internal/oauth"
+	"github.com/iodesystems/std/testwait"
 )
 
 // The fake mcpx server (persona "mcpx"): tools with real schemas, an
@@ -679,6 +680,9 @@ func TestMCP_PromptSection(t *testing.T) {
 				Description: "browser automation, headless and isolated, with a very long description that goes on"},
 			{ID: "offline", Command: cmd},
 		}
+		// Start waits for both servers' starts, the event, not the 5s
+		// grace: a loaded box took longer, and the prompt said "(starting)".
+		c.Waits.ServerGrace = time.Until(testwait.Deadline(t))
 	})
 	want := "\n\n" + mCPHead +
 		"\n- playwright (4 tools): browser automation, headless and isolated, with a very…" +

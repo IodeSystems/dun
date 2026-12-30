@@ -127,7 +127,12 @@ func NewLinkWithRaglit(rag Rag, project string, notice func(string), rc raglitLa
 // there get indexed now, or the session learns it is degraded.
 func (l *Link) Contact(m *Store) { l.saw(m, nil) }
 
-// ragCallTimeout bounds a memory write's call to dund: it only queues.
+// ragCallTimeout bounds a memory write's call to dund, so a model's
+// memory call never hangs on dund. An ingest only queues, but the first
+// one opens its index (sqlite, fsync), and a starved disk took over a
+// minute (CI 52731307182). Past the bound nothing is lost: the note is on
+// disk, logged not indexed, and the next call that reaches dund syncs it
+// (saw).
 const ragCallTimeout = 10 * time.Second
 
 func (l *Link) ingest(m *Store, path string) error {
@@ -271,7 +276,9 @@ func (l *Link) raglitForget(path, layerPath string) {
 // saw records how a call to dund went: down marks the index behind, and a
 // call that reached dund syncs the notes if it is.
 func (l *Link) saw(m *Store, err error) {
-	if errors.Is(err, ErrDown) {
+	// A call past its bound (dund slow, not gone) leaves the index behind
+	// too: the next call that reaches dund syncs.
+	if errors.Is(err, ErrDown) || errors.Is(err, context.DeadlineExceeded) {
 		l.down()
 		return
 	}

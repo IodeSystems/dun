@@ -93,8 +93,11 @@ func TestServerLog_StderrAsItComes(t *testing.T) {
 	parallel(t)
 	h, err := Start(context.Background(), Config{
 		Workspace: t.TempDir(),
-		Servers: []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: "sh", Timeout: 3, Autostart: true,
-			Args: []string{"-c", "echo 'warming up' >&2; sleep 2"}}},
+		// The server never answers: its start is in flight until Close
+		// ends it, not for a wall-clock while (a sleep 2 under a 3s
+		// timeout failed on a loaded box, CI 52731307182).
+		Servers: []mcpserver.Server{{ID: mcpserver.ServerDocs, Command: "sh", Timeout: 3600, Autostart: true,
+			Args: []string{"-c", "echo 'warming up' >&2; exec tail -f /dev/null"}}},
 		// Start returns at once, the start still in flight: the log is
 		// read while it is.
 		Waits: Waits{ServerGrace: time.Millisecond},

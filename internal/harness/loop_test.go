@@ -28,9 +28,14 @@ func TestLoop_LsStopNext(t *testing.T) {
 	tok := h.control.token
 
 	out, msg := ctlCall(t, h, tok, "loop.ls", nil)
-	if msg != "" || !strings.Contains(out, "loop 4 · every 10m · run 3 · next ") || !strings.Contains(out, "(in 12m) · check the deploy") ||
+	if msg != "" || !strings.Contains(out, "loop 4 · every 10m · run 3 · next ") || !strings.Contains(out, "m) · check the deploy") ||
 		strings.Contains(out, "and more") || !strings.Contains(out, "loop 5 · self-paced · gate `make check` (runs only when it exits 0) · run 1 · running now") {
 		t.Fatalf("ls: %q %q", out, msg)
+	}
+	// The time to the next run, read at now: not at the call's wall clock
+	// (a loaded box took 30s to start the harness, and 12m read as 11m).
+	if ls, err := loopLs(context.Background(), f, now); err != nil || !strings.Contains(ls, "(in 12m) · check the deploy") {
+		t.Fatalf("ls at now: %q %v", ls, err)
 	}
 	out, msg = ctlCall(t, h, tok, "loop.next", map[string]any{"interval": "15m", "reason": "build"})
 	if msg != "" || !strings.HasPrefix(out, "Loop 4: next run in 15m") || f.calls[0] != "15m0s|go|build" {
