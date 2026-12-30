@@ -302,7 +302,7 @@ func (s *Service) createSpawn(principal string, from *session, p proto.Create, c
 		return "", err
 	}
 	if s.isClosing() {
-		return "", errors.New("service is shutting down")
+		return "", errors.New(proto.ErrServiceClosing)
 	}
 	s.mu.Lock()
 	if err := s.spawnStoppedLocked(from.id); err != nil {

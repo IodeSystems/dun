@@ -450,14 +450,24 @@ func wedgeDund(t *testing.T, home string, reply func(proto.Command) (proto.Event
 }
 
 // The run falls back to standalone before anything is sent: a dund that
-// accepts and never answers the hello (said, after helloWait), one with
-// an upgrade pending (by the hello), one that closes at the create (an
-// upgrade's drain). In process: DUN_HOME is the test's.
+// accepts and never answers the hello (said, after helloWait), or the
+// create (said, after createWait), one with an upgrade pending (by the
+// hello), one that closes at the create (an upgrade's drain), one shutting
+// down. In process: DUN_HOME is the test's.
 func TestHeadlessDundFallsBack(t *testing.T) {
-	old := helloWait
-	helloWait = 100 * time.Millisecond
-	t.Cleanup(func() { helloWait = old })
+	oldH, oldC := helloWait, createWait
+	helloWait, createWait = 100*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { helloWait, createWait = oldH, oldC })
 	caps := []string{proto.CapClientRun, proto.CapQuietJobs}
+	// atCreate answers the hello, then the create as create says.
+	atCreate := func(create func() (proto.Event, bool)) func(proto.Command) (proto.Event, bool) {
+		return func(cmd proto.Command) (proto.Event, bool) {
+			if cmd.Type == proto.TypeOf(&proto.Hello{}) {
+				return proto.NewEvent(&proto.HelloReply{Version: "t", Caps: caps}), true
+			}
+			return create()
+		}
+	}
 	for _, c := range []struct {
 		name  string
 		reply func(proto.Command) (proto.Event, bool)
@@ -468,12 +478,12 @@ func TestHeadlessDundFallsBack(t *testing.T) {
 		{"upgrade pending", func(proto.Command) (proto.Event, bool) {
 			return proto.NewEvent(&proto.HelloReply{Version: "t", Caps: caps, Upgrade: &proto.UpgradeStatus{}}), true
 		}, proto.ErrClientRunUpgrade, false},
-		{"closed at the create", func(cmd proto.Command) (proto.Event, bool) {
-			if cmd.Type == proto.TypeOf(&proto.Hello{}) {
-				return proto.NewEvent(&proto.HelloReply{Version: "t", Caps: caps}), true
-			}
-			return proto.Event{}, true
-		}, "dund closed the connection at the create (restarting)", false},
+		{"closed at the create", atCreate(func() (proto.Event, bool) { return proto.Event{}, true }),
+			"dund closed the connection at the create (restarting)", false},
+		{"create unanswered", atCreate(func() (proto.Event, bool) { return proto.Event{}, false }),
+			"dund's create: no answer in 100ms", true},
+		{"shutting down", atCreate(func() (proto.Event, bool) { return proto.NewEvent(&proto.Ack{Error: proto.ErrServiceClosing}), true }),
+			proto.ErrServiceClosing, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home := shortDir(t)

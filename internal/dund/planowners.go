@@ -132,7 +132,7 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 		return proto.PeerReply{}, err
 	}
 	if s.isClosing() {
-		return proto.PeerReply{}, errors.New("service is shutting down")
+		return proto.PeerReply{}, errors.New(proto.ErrServiceClosing)
 	}
 	_, def := planKnobs()
 	budget := plansvc.SpawnBudget(req, def)

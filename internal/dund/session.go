@@ -1108,7 +1108,7 @@ func (s *session) start(gate func() error) error {
 		return errClientEnded
 	}
 	if s.svc.isClosing() {
-		return errors.New("service is shutting down")
+		return errors.New(proto.ErrServiceClosing)
 	}
 	if gate != nil {
 		if err := gate(); err != nil {

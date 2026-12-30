@@ -442,7 +442,7 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 // session's engine start and lifetime (clientrun.go), nil for any other.
 func (s *Service) spawnSession(principal, workspace string, args []string, resume, want string, claimed bool, co *clientOpts) (string, error) {
 	if s.isClosing() {
-		return "", errors.New("service is shutting down")
+		return "", errors.New(proto.ErrServiceClosing)
 	}
 	spawnArgs := slices.Clone(args)
 	what := "a new session in " + workspace
@@ -1335,7 +1335,7 @@ func (s *Service) engineSlot(what string) (release func(), err error) {
 		log.Printf("dund: engine start for %s: its turn, after %s", what, time.Since(t0).Round(time.Millisecond))
 		return free, nil
 	case <-s.done:
-		return nil, errors.New("service is shutting down")
+		return nil, errors.New(proto.ErrServiceClosing)
 	}
 }
 

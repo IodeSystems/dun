@@ -112,6 +112,13 @@ type dundRun struct {
 // runs standalone. A var for the test of it.
 var helloWait = dundcli.HelloWait
 
+// createWait bounds -p's wait for the Create's ack. dund acks once the
+// engine has named its session: its start slot (unbounded on a busy box)
+// and the handshake (dund's own bound, 3 min). Past a minute a standalone
+// run starts sooner than the queue ahead of it; a session made after the
+// run gave up ends with its connection (conn.own). A var for the test.
+var createWait = time.Minute
+
 // runEnv is the engine's environment: this process's, with key as
 // DUN_LLM_KEY when --key gave one.
 func runEnv(env []string, key string) []string {
@@ -222,14 +229,17 @@ func runHeadlessDund(r dundRun) (int, error) {
 	if err != nil {
 		return 0, errDundFallback{why: err.Error(), say: true}
 	}
-	ev, err = c.roundTrip(proto.NewCommand("p-create", &proto.Create{Workspace: r.opts.Workspace,
+	ev, err = c.roundTripWithin(proto.NewCommand("p-create", &proto.Create{Workspace: r.opts.Workspace,
 		Args: append(append(tui.EngineArgs(r.opts), "--timeout="+r.timeout.String(), "--timeout-grace="+r.grace.String()), r.raw...),
-		Env:  runEnv(os.Environ(), r.key), Exe: exe, ClientOwned: true}))
+		Env:  runEnv(os.Environ(), r.key), Exe: exe, ClientOwned: true}), createWait)
 	if why := cutWhy(); why != "" {
 		fmt.Fprintf(os.Stderr, "dun: %s (creating the session)\n", why)
 		return 1, nil
 	}
-	if err != nil && (err.Error() == proto.ErrClientRunUpgrade || err.Error() == proto.ErrClientRunNested) {
+	if dundcli.IsTimeout(err) {
+		return 0, errDundFallback{why: fmt.Sprintf("dund's create: no answer in %s", createWait), say: true}
+	}
+	if err != nil && (err.Error() == proto.ErrClientRunUpgrade || err.Error() == proto.ErrClientRunNested || err.Error() == proto.ErrServiceClosing) {
 		return 0, errDundFallback{why: err.Error()}
 	}
 	if errors.Is(err, io.EOF) { // dund closed before the ack: an upgrade's drain, a restart. The session, if made, ended with the connection

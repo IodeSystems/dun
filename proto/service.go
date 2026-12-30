@@ -254,6 +254,11 @@ const CapQuietJobs = "quiet_jobs"
 // of them would hold it off without bound. The client runs standalone.
 const ErrClientRunUpgrade = "an upgrade is pending: dund starts no client run until it restarts"
 
+// ErrServiceClosing is the error of a request dund takes while it shuts
+// down (a stop, an upgrade's restart). A client run's Create given it runs
+// standalone.
+const ErrServiceClosing = "service is shutting down"
+
 // ErrClientRunNested is the Ack error of a client-owned Create from a
 // process in one of dund's sessions (its engine's process tree, or an
 // ancestor's environment naming a session), whatever its own environment

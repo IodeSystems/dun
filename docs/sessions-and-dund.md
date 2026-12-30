@@ -126,10 +126,20 @@ client: `dun -p`, by default (increment 4; `cmd/dun/headless_dund.go`).
   (Hello's `upgrade`, or dund refuses the Create with
   `proto.ErrClientRunUpgrade`: the upgrade waits for every client run, so
   a stream of them would hold it off without bound); dund closing the
-  connection at the Create (an upgrade's drain); `DUN_P_DUND=0`, the way
+  connection at the Create (an upgrade's drain), or acking it
+  `proto.ErrServiceClosing` (shutting down); `DUN_P_DUND=0`, the way
   back for one release (remove after v0.28.x). With `DUN_P_DUND=1` each
   says why. A failed hello says why; so does one unanswered in
-  `dundcli.HelloWait` (15s: a wedged dund), then the run is standalone.
+  `dundcli.HelloWait` (15s: a wedged dund), and a Create unanswered in
+  `createWait` (1 min: dund acks after the engine's start slot, unbounded
+  on a busy box, and its handshake; past a minute a standalone run starts
+  sooner than the queue), then the run is standalone. A session dund
+  makes after the run gave up ends with its connection (`conn.own`). Its
+  engine's start beside the standalone run's in a `--worktree` run is two
+  dun starts in one repo, as sub-agents started together are: each adds
+  its own worktree (a unique dir and branch), and housekeeping removes no
+  tree touched in the last hour (`liveGrace`), so the run does not wait
+  for it.
 - **A root `-p` lives in the person's dund.** The desk shows its session;
   a desk Stop all, or a dund stop or restart, ends it as it ends any of
   that dund's sessions (the run exits 1 at the dropped connection).
@@ -184,7 +194,7 @@ client: `dun -p`, by default (increment 4; `cmd/dun/headless_dund.go`).
   | `--worktree` | the TUI's engine flag; the run says the worktree's changes at a good end, as standalone (`harness.WorktreeDiff`) |
   | `--docker`, `--docker-network` | the TUI's engine flags: the engine's tools run in the container. Not tested here (no docker on the test box) |
   | `--media` | the task's images (`User.Images`) |
-  | `--key` | the engine's `DUN_LLM_KEY` in Create's Env: never in argv, and dund logs no Env |
+  | `--key` | the engine's `DUN_LLM_KEY` in Create's Env: never in argv, and dund logs no Env. Its children: as standalone. Only the main role reads the key from a flag or the env (dunconfig `envPick`), so an in-process child resolves its own the same way in both; dund's spawns (a brief's child, a plan owner) exist only through dund and resolve their key from dund's environment, as every dund spawn does |
   | `--timeout`, `--timeout-grace` | the engine's run clock (below) |
   | `--no-exec`, `--data`, `proto.ClientRunFlags` (`--effort`, `--child-*`, `--tier-*`, `--default-tier`, `--skill`, `--workspace-rules`, `--mcp-servers`, `--no-spawn`, `--tool-call-turn-limit`, `--non-interactive`, `--aside-escalate-ms`) | raw, `--name=value`. dund takes ClientRunFlags only for an engine the client runs as its own exe (same uid): its knobs are the client's, at its create and at each restart. `/new` and `/resume` from it start no client run: they drop them, and `--timeout` and `--timeout-grace` |
   | `--lsp`, `--no-lsp` | ignored, as standalone |
