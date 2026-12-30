@@ -26,8 +26,12 @@ import (
 //
 //   - recordActs, under the Your asks store's lock, parses the text the
 //     person was shown with that kind's parser (internal/acttext) and
-//     records one act per line on the subject item, with the ask it makes
-//     (from the item, its done when the person's), then returns. A parse
+//     records one act per line on the subject item, pending, with the ask
+//     it makes (from the item, its done when the person's), then returns.
+//     startActs skips a pending act. Once the answer's control went,
+//     Start (armActs) marks them recorded; when it did not, Undo takes
+//     them back. refusePending, at dund's start before it takes an
+//     answer, refuses each act still pending. A parse
 //     error refuses every act, with the parser's reason, and the item
 //     shows it (Refused): never a silent no-op.
 //   - startActs, off the answer's call and outside every lock, spawns each
@@ -75,8 +79,10 @@ func (r *actRuns) release(item string) bool {
 }
 
 // decidedFor is the answer path's hook for principal's answers
-// (plansvc.AnswerTo.Decided): it records the acts; Start spawns them off
-// the caller, Undo takes them back when the answer's control did not go.
+// (plansvc.AnswerTo.Decided): it records the acts pending; Start, once the
+// answer's control went, marks them recorded and spawns them off the
+// caller; Undo takes them back when the control did not go. A startActs
+// or a replay before Start skips a pending act.
 func (s *Service) decidedFor(principal string) func(plansvc.ProposalDecision, string) (plansvc.DecidedActs, error) {
 	return func(d plansvc.ProposalDecision, shown string) (plansvc.DecidedActs, error) {
 		item, undo, err := s.recordActs(principal, d, shown)
@@ -89,7 +95,12 @@ func (s *Service) decidedFor(principal string) func(plansvc.ProposalDecision, st
 			}
 		}}
 		if item != "" {
-			out.Start = func() { s.bg.Go(func() { s.startActs(principal, item) }) }
+			out.Start = func() {
+				s.bg.Go(func() {
+					s.armActs(principal, item, d.ID)
+					s.startActs(principal, item)
+				})
+			}
 		}
 		return out, nil
 	}
@@ -147,7 +158,9 @@ func (s *Service) recordActs(principal string, d plansvc.ProposalDecision, shown
 		}
 		for i := range acts {
 			acts[i].Approval, acts[i].At = d.ID, t.At
-			starts = starts || acts[i].State == proto.ActRecorded
+			if acts[i].State == proto.ActRecorded {
+				acts[i].State, starts = proto.ActPending, true // recorded at Start (armActs)
+			}
 		}
 		it.Acts = append(it.Acts, acts...)
 		return nil
@@ -498,9 +511,48 @@ func (s *Service) setAct(principal, item string, a proto.Act, state, child, why 
 	}
 }
 
-// replayActs starts, at dund's start, each act still recorded.
+// armActs marks approval's pending acts on item recorded: the answer's
+// control went (DecidedActs.Start).
+func (s *Service) armActs(principal, item, approval string) {
+	err := s.yours.Acts(principal, func(t *yourasks.Tx) error {
+		if it := t.Find(item); it != nil {
+			for i := range it.Acts {
+				if a := &it.Acts[i]; a.Approval == approval && a.State == proto.ActPending {
+					a.State = proto.ActRecorded
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("dund: the acts of ask:%s on ask:%s not marked recorded: %v", approval, item, err)
+	}
+}
+
+// refusePending, at dund's start and before it takes an answer, refuses
+// each act still pending: dund stopped between the decision and Start,
+// and whether the answer's control went is not known.
+func (s *Service) refusePending() {
+	for _, it := range s.yours.WithActs(proto.ActPending) {
+		err := s.yours.Acts(it.Owner, func(t *yourasks.Tx) error {
+			if x := t.Find(it.ID); x != nil {
+				for i := range x.Acts {
+					if a := &x.Acts[i]; a.State == proto.ActPending {
+						a.State, a.Why, a.At = proto.ActRefused, "dund stopped before its answer went: nothing started; answer again for it", t.At
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			log.Printf("dund: the pending acts on ask:%s not refused: %v", it.ID, err)
+		}
+	}
+}
+
+// replayActs, at dund's start, starts each act still recorded.
 func (s *Service) replayActs() {
-	for _, it := range s.yours.Recorded() {
+	for _, it := range s.yours.WithActs(proto.ActRecorded) {
 		s.startActs(it.Owner, it.ID)
 	}
 }

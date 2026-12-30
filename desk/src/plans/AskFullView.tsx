@@ -35,7 +35,7 @@ import { Markdown } from "../markdown/Markdown";
 import * as store from "../store";
 import { useYours, type YourAsk } from "../yourasks/yourasks";
 import { AskAnswerBar } from "./AskAnswerBar";
-import { askCopy, askHead } from "./askcopy";
+import { askHead, useShownCopy } from "./askcopy";
 import { ProposalDoc } from "./ProposalDoc";
 import { ItemDiscussion, useQuote } from "./Discussion";
 import { askMissing, filePath, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
@@ -63,13 +63,13 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
   useEffect(() => void refreshPlans(host, true), [host]);
   useSelectionIn(docEl, setSel);
   useFollow(body, talkEl, talk);
+  const { copy, unread, read } = useShownCopy(a);
 
   if (!a) {
     const why = askMissing(host, !!hosts.find((h) => h.name === host)?.reachable);
     return <div className="pane plansWin muted">{why === "reading" ? `Reading ${host}'s asks…` : why === "unread" ? `${host} has not answered.` : "No record of this ask."}</div>;
   }
   const isClosed = !!said || !live;
-  const copy = askCopy(a);
   const { plan, step } = stepOfAsk([...plans, ...finished], a);
   const discuss = canDiscuss(a) ? () => setTalk(true) : undefined;
   const ctxParts = contextParts(a, plan, step);
@@ -99,7 +99,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
           {isProposal(a) ? (
             <ProposalDoc a={a} />
           ) : (
-            copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) && !isClosed ? setPick : undefined} />
+            copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) && !isClosed ? setPick : undefined} onRead={read} />
           )}
         </div>
         <MeetingItems a={a} yours={yours} />
@@ -133,7 +133,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
               )}
             </div>
           ) : (
-            <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={talk ? undefined : discuss} />
+            <AskAnswerBar a={a} pick={pick} onSent={setSaid} onDiscuss={talk ? undefined : discuss} unread={unread} />
           )}
         </div>
       )}

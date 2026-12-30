@@ -24,7 +24,7 @@ import type { Row } from "../tiles/cbar";
 import { readFile } from "../editor/open";
 import { sessionKey, sessionName, winTitle } from "../hosts";
 import { AskAnswerBar } from "../plans/AskAnswerBar";
-import { askCopy } from "../plans/askcopy";
+import { useShownCopy } from "../plans/askcopy";
 import { ItemDiscussion, toItem, useAway, useItemChat } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
 import { closedLine } from "../plans/ProposalEdits";
@@ -357,17 +357,17 @@ function ResChat({ win, a, name, head }: { win: ResWin; a?: PlanAsk; name: strin
 function AskTop({ a, answered }: { a: PlanAsk; answered: boolean }) {
   const [said, setSaid] = useState("");
   const [pick, setPick] = useState<number | undefined>();
-  const copy = askCopy(a);
+  const { copy, unread, read } = useShownCopy(a);
   return (
     <div className="resAsk">
       {!isProposal(a) && <p className="resQ">{a.question}</p>}
-      {isProposal(a) ? <ProposalDoc a={a} /> : copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} />}
+      {isProposal(a) ? <ProposalDoc a={a} /> : copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} onRead={read} />}
       {said ? (
         <p className="plSaid" role="status">
           Sent: {said}
         </p>
       ) : (
-        !answered && !a.status && !a.live && <AskAnswerBar a={a} pick={pick} onSent={setSaid} inTab />
+        !answered && !a.status && !a.live && <AskAnswerBar a={a} pick={pick} onSent={setSaid} inTab unread={unread} />
       )}
     </div>
   );

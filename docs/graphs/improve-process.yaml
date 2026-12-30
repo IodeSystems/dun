@@ -208,7 +208,7 @@ nodes:
     status: added
     group: "dund"
     title: "askSubject, Decided: what an approval is for"
-    summary: "An ask's subject (an item of the asking session's, its folder, the kind of acts) checked at the ask; copied onto the decision at the person's answer (ProposalStatus.Subject); a decided subject's steps stay and it is never merged."
+    summary: "An ask's subject (an item of the asking session's, its folder, the kind of acts) checked at the ask, on an approve ask with a document or a proposal only; copied onto the decision at the person's answer (ProposalStatus.Subject); a decided subject's steps stay and it is never merged."
     source:
       - {file: internal/dund/planasks.go, symbol: askSubject}
       - {file: internal/plansvc/asks.go, symbol: Decided}
@@ -236,7 +236,7 @@ nodes:
     status: added
     group: "dund"
     title: "dund's acts: the decision records them"
-    summary: "plansvc.AnswerTo.Decided, on the person's decision on an ask whose subject names a kind of acts: the text shown read with that kind's parser; under the Your asks store's lock, per line, the act recorded with its ask (from the item, fixes the finding, its done when from the text, done_when_by the person) and its child's task; then the hook returns. A parse failure refuses every act, the item's refused line naming why (a finding listed twice included). A second live act for a line is refused. A decision not the person's own is refused. A control not sent takes the acts back with the decision (Undo)."
+    summary: "plansvc.AnswerTo.Decided, on the person's decision on an ask whose subject names a kind of acts: the text shown read with that kind's parser; under the Your asks store's lock, per line, the act recorded pending with its ask (from the item, fixes the finding, its done when from the text, done_when_by the person) and its child's task; then the hook returns. Start, once the control went, marks them recorded (armActs); a startActs before skips a pending act. A parse failure refuses every act, the item's refused line naming why (a finding listed twice included). A second live act for a line is refused. A decision not the person's own is refused. A control not sent takes the acts back with the decision (Undo)."
     source:
       - {file: internal/dund/acts.go, symbol: recordActs}
       - {file: internal/plansvc/asks.go, text: "Decided func(d ProposalDecision, shown string) (DecidedActs, error)"}
@@ -261,7 +261,7 @@ nodes:
     status: added
     group: "dund"
     title: "The act record"
-    summary: "proto.Act on the subject item, keyed by (approval, line): its kind, the line approved, the ask, the child's task and folder, the child, its state (recorded, started, sent, unknown, refused); set by dund only (yourasks.Store.Acts), kept in your-asks-findings.json."
+    summary: "proto.Act on the subject item, keyed by (approval, line): its kind, the line approved, the ask, the child's task and folder, the child, its state (pending, recorded, started, sent, unknown, refused); set by dund only (yourasks.Store.Acts), kept in your-asks-findings.json."
     source:
       - {file: proto/yourasks.go, symbol: Act}
       - {file: internal/yourasks/acts.go, symbol: Acts}
@@ -273,9 +273,10 @@ nodes:
     status: added
     group: "dund"
     title: "Replay: the child by the act's key"
-    summary: "At dund's start, each act still recorded: a child with its key on its registry record is the act's (started, no second child); none, it is started now; unknown only when the key cannot be checked (the spawner gone from the registry, a child whose registry save failed); its decision pruned (30 days), refused: the approval expired before it started."
+    summary: "At dund's start, before it takes an answer, each act still pending refused (refusePending: whether the control went is not known); then each act still recorded: a child with its key on its registry record is the act's (started, no second child); none, it is started now; unknown only when the key cannot be checked (the spawner gone from the registry, a child whose registry save failed); its decision pruned (30 days), refused: the approval expired before it started."
     source:
       - {file: internal/dund/acts.go, symbol: replayActs}
+      - {file: internal/dund/acts.go, symbol: refusePending}
       - {file: internal/dund/acts.go, symbol: actChildLocked}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#what-is-trusted", title: "What is trusted",
@@ -322,14 +323,14 @@ edges:
   - {from: pick, to: lessonPropose, kind: calls, status: added}
   - {from: lessonPropose, to: propose, kind: calls, status: added}
   - {from: lessonPropose, to: store, kind: uses, status: added}
-  - {from: pick, to: subject, kind: calls, status: added, wire: [{file: internal/harness/intake.go, text: "ask.Goal, ask.Subject = cur.Goal, &sub"}, {file: internal/dund/planasks.go, text: "s.askSubject(from, a.Subject)"}]}
+  - {from: pick, to: subject, kind: calls, status: added, wire: [{file: internal/harness/intake.go, text: "ask.Goal, ask.Subject = cur.Goal, &sub"}, {file: internal/dund/planasks.go, text: "s.askSubject(from, a)"}]}
   - {from: subject, to: store, kind: calls, status: added}
   - {from: subject, to: personOnly, kind: calls, status: added}
   - {from: personOnly, to: decided, kind: calls, status: added}
   - {from: decided, to: approvedText, kind: calls, status: added}
   - {from: decided, to: act, kind: calls, status: added}
   - {from: decided, to: store, kind: calls, status: added}
-  - {from: decided, to: startActs, kind: calls, status: added, wire: [{file: internal/plansvc/asks.go, text: "acts.Start()"}, {file: internal/dund/acts.go, text: "s.bg.Go(func() { s.startActs(principal, item) })"}]}
+  - {from: decided, to: startActs, kind: calls, status: added, wire: [{file: internal/plansvc/asks.go, text: "acts.Start()"}, {file: internal/dund/acts.go, text: "s.armActs(principal, item, d.ID)"}]}
   - {from: startActs, to: spawnOwner, kind: calls, status: added, wire: [{file: internal/dund/acts.go, text: "s.spawnOwner(principal, from.id, g, args, req, a.Key())"}]}
   - {from: startActs, to: act, kind: calls, status: added}
   - {from: replay, to: startActs, kind: calls, status: added}

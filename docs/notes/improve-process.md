@@ -31,14 +31,20 @@ The design:
   every input of every act, in the text the person sees: per line its fix, its measure (the
   done when) and its child's brief, indented under the line (the desk folds it), the brief's
   F22 check run before the ask. The ask names its
-  subject and the kind of acts (`proto.AskSubject`: item, folder, `acts`). The hash the person
+  subject and the kind of acts (`proto.AskSubject`: item, folder, `acts`); dund refuses a subject
+  at ask time on anything but an approve ask with a document or a proposal. The hash the person
   approves covers all of it. Nothing is completed or read from the engine after the approval.
 - **The decision makes the acts.** When the person approves, dund's answer path
   (`plansvc.AnswerTo.Decided`) reads the text shown with that kind's parser (internal/acttext)
   and, under the Your asks store's lock, for each picked line records the act (`proto.Act`, keyed
-  by the approval and the line, `recorded`) on the subject item, with its ask: `from` the item,
+  by the approval and the line, `pending`) on the subject item, with its ask: `from` the item,
   `fixes` the finding, its done when from the approved text, `done_when_by` the person. The act
   carries its child's task and folder, from the approved text. Then the hook returns.
+- **Pending until the control went.** A `pending` act is never started: a startActs of the item
+  (another approval's) before the control went skips it. Once the control went, dund marks the
+  approval's pending acts `recorded`; when it did not, Undo takes them back. At dund's start,
+  before it takes an answer, an act still `pending` is `refused`, "dund stopped before its
+  answer went: nothing started; answer again for it": whether the control went is not known.
 - **No spawn under a lock.** Once the control went, dund spawns each recorded act's child off the
   answer's call, outside every lock, under the item's session, in the subject's folder; the
   spawn writes the act's key on the child's registry record in the same step. Then the act is
@@ -63,7 +69,10 @@ The design:
   notice); a revision
   since (the same ask, the next text) is refused, "the text changed since you read it", and
   nothing starts. The decision keeps that hash; dund parses those bytes. No hash (an older desk)
-  is refused on an ask that makes acts only.
+  is refused on an ask that makes acts only. The desk pins the text first shown: a revision
+  while it is open shows "revised", the new text and what changed, and Approve waits until the
+  person opens what changed or scrolls the new text; the click sends the hash of the text on
+  screen.
 - **A control not sent takes the acts back.** When the answer's control does not reach the
   engine, the acts it recorded go with the decision, in the same step (`yourasks.Store.Undo`):
   an answer again parses its own text; a rejection then makes none.

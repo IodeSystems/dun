@@ -34,7 +34,7 @@ export function requesterOf(a: PlanAsk): string {
   return d && !["you", "requester", "findable"].includes(d.toLowerCase()) ? d : "the requester";
 }
 
-export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, inTab }: { a: PlanAsk; pick?: number; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void; /** A resource tab's (artifact/ResourceWin.tsx): no Send back or Reject (words in its chat's composer are that: docs/product.md "A proposal's answer is read by its own chat"); Withdraw a quiet text action; Approve the one filled action, on the right. */ inTab?: boolean }) {
+export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, inTab, unread }: { a: PlanAsk; pick?: number; /** Its document was revised on screen and the person has not read the new text yet (askcopy.ts useShownCopy): Approve waits. */ unread?: boolean; /** A review's: the items ticked (none given: all). */ items?: number[]; onSent?: (said: string) => void; onDiscuss?: () => void; /** A resource tab's (artifact/ResourceWin.tsx): no Send back or Reject (words in its chat's composer are that: docs/product.md "A proposal's answer is read by its own chat"); Withdraw a quiet text action; Approve the one filled action, on the right. */ inTab?: boolean }) {
   const [choice, setChoice] = useState<string | undefined>();
   const [note, setNote] = useState("");
   const [who, setWho] = useState("");
@@ -187,6 +187,11 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, inTab }: { a: 
           {stale.said && <p className="plStaleWhat">{stale.said}</p>}
         </div>
       )}
+      {unread && (
+        <p className="plStale" role="status">
+          Revised while you read it. Open what changed, or read the new text, to approve it.
+        </p>
+      )}
       {a.kind === "clarify" && a.decides && (
         <p className="plDecides">
           Whose call: {a.decides}
@@ -221,7 +226,7 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, inTab }: { a: 
         ) : a.review ? (
           <ReviewApprove a={a} items={items ?? a.review.items.map((i) => i.n)} busy={busy} send={send} />
         ) : a.kind === "approve" ? (
-          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy || (!!stale && !changed)} title={(a.artifacts?.length ?? 0) > 0 ? "Approve these artifacts, as shown, for this use" : "Approve it as shown"}>
+          <button type="button" className="primary" onClick={() => void send({ approve: true })} disabled={busy || (!!stale && !changed) || !!unread} title={(a.artifacts?.length ?? 0) > 0 ? "Approve these artifacts, as shown, for this use" : "Approve it as shown"}>
             Approve
           </button>
         ) : picksImages(a) ? (

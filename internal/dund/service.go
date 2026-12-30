@@ -257,6 +257,7 @@ func New(dir string, spawner Spawner) (*Service, error) {
 	s.bg.Go(func() { s.plans.Loop(s.done) })
 	s.planXSyncAll()       // a need whose other step moved while dund was down
 	s.bg.Go(s.liveLoadAll) // their watches and artifacts (live.go)
+	s.refusePending()      // the acts whose answer's control is not known to have gone, before any answer (acts.go)
 	s.bg.Go(s.replayActs)  // the acts recorded and not yet started (acts.go)
 	s.bg.Go(func() {
 		defer close(s.resumed)

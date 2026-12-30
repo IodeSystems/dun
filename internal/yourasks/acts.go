@@ -190,14 +190,14 @@ func actAsk(items []proto.YourAsk, id string) bool {
 	})
 }
 
-// Recorded are the items with an act still recorded (its child not yet
-// spawned), every owner's: what dund starts at its start.
-func (s *Store) Recorded() []proto.YourAsk {
+// WithActs are the items with an act in state, every owner's: at dund's
+// start, the pending acts it refuses and the recorded ones it starts.
+func (s *Store) WithActs(state string) []proto.YourAsk {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []proto.YourAsk
 	for _, it := range s.items {
-		if slices.ContainsFunc(it.Acts, func(a proto.Act) bool { return a.State == proto.ActRecorded }) {
+		if slices.ContainsFunc(it.Acts, func(a proto.Act) bool { return a.State == state }) {
 			out = append(out, clone(it))
 		}
 	}

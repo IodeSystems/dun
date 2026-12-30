@@ -23,7 +23,7 @@ import { toolPart, type Ask, type ToolPart } from "../session";
 import * as drafts from "../drafts";
 import * as store from "../store";
 import { commandOf, ToolParts } from "../tools/ToolCard";
-import { askCopy, askHead } from "./askcopy";
+import { askHead, useShownCopy } from "./askcopy";
 import { AskAnswerBar } from "./AskAnswerBar";
 import { OpenInWindow, ProposalDoc } from "./ProposalDoc";
 import { answerAsk, isProposal, picksImages, type PlanAsk, type PlanSession } from "./plans";
@@ -48,13 +48,14 @@ export function AskCard({ a, ask, chat, bare }: { a: PlanAsk; /** The chat's req
   const [items, setItems] = useState<number[] | undefined>(() => a.review?.items.map((i) => i.n));
   const skey = sessionKey(a.host, a.agent, a.sessionId);
   const phone = store.useStore((s) => s.phone);
+  const { copy, unread, read } = useShownCopy(a.live ? undefined : a);
   if (a.live) {
     const r = requestOf(a, ask);
     if (r.method === "elicitation/create") return <FormCard key={r.rid} ask={r} agent={a.agent} where={askHead(a)} />;
     return <PermissionCard ask={r} cwd={a.cwd} host={a.host} skey={skey} asker={a} />;
   }
   const head = askHead(a);
-  const copy = askCopy(a);
+
   const how = () => (store.get().phone ? "tab" : "new");
   // A review's discussion is in Waiting on you, at the review (Discussion.tsx).
   const discuss = chat ? undefined : a.review ? () => store.openQueue(askKey(a), how()) : () => openAsker(a.host, a, how());
@@ -75,13 +76,13 @@ export function AskCard({ a, ask, chat, bare }: { a: PlanAsk; /** The chat's req
               {a.question}
               {copy && copy.kind !== "images" && !phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, -1, copy.name || "Document")} />}
             </p>}
-            {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} />}
+            {copy && <DocumentPane doc={copy} host={a.host} cwd={a.cwd} selected={pick} onSelect={picksImages(a) ? setPick : undefined} onRead={read} />}
           </>
         ))}
       {a.to ? (
         <p className="plWaitOn">Waiting on {a.toName || a.to}{a.toWhy ? ": " + a.toWhy : ""}</p>
       ) : (
-        <AskAnswerBar a={a} pick={pick} items={items} onSent={setSaid} onDiscuss={discuss} />
+        <AskAnswerBar a={a} pick={pick} items={items} onSent={setSaid} onDiscuss={discuss} unread={unread} />
       )}
     </section>
   );

@@ -34,14 +34,16 @@ export interface DocumentPaneProps {
   /** An image set's pick: which one is chosen, and choosing one. */
   selected?: number;
   onSelect?: (n: number) => void;
+  /** The person read a revision: opened what changed, or scrolled it (plans/askcopy.ts useShownCopy). */
+  onRead?: () => void;
 }
 
 
 
-export function DocumentPane({ doc, host, cwd, selected, onSelect }: DocumentPaneProps) {
+export function DocumentPane({ doc, host, cwd, selected, onSelect, onRead }: DocumentPaneProps) {
   const [changes, setChanges] = useState(false);
   return (
-    <div className="docPane" aria-label={doc.name ? "Document " + doc.name : "Document"}>
+    <div className="docPane" aria-label={doc.name ? "Document " + doc.name : "Document"} onScrollCapture={onRead}>
       <div className="docHead">
         {doc.name && <span className="docName">{doc.name}</span>}
         {doc.rev > 0 && (
@@ -49,7 +51,15 @@ export function DocumentPane({ doc, host, cwd, selected, onSelect }: DocumentPan
             <span className="docRev" role="status">
               revised · revision {doc.rev}
             </span>
-            <button type="button" className="docLink" aria-expanded={changes} onClick={() => setChanges(!changes)}>
+            <button
+              type="button"
+              className="docLink"
+              aria-expanded={changes}
+              onClick={() => {
+                setChanges(!changes);
+                onRead?.();
+              }}
+            >
               {changes ? "Hide changes" : "What changed"}
             </button>
           </>

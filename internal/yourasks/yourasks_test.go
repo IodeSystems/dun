@@ -696,7 +696,7 @@ func TestActs_AreDundsAndKept(t *testing.T) {
 	if len(it.Acts) != 1 || it.Acts[0].Ask != ask || fix.DoneWhenBy != proto.YoursByYou || fix.Fixes != "f1" {
 		t.Fatalf("after a restart: %+v %+v", it.Acts, fix)
 	}
-	if r := s2.Recorded(); len(r) != 1 || r[0].ID != inv.ID {
+	if r := s2.WithActs(proto.ActRecorded); len(r) != 1 || r[0].ID != inv.ID {
 		t.Fatalf("recorded: %+v", r)
 	}
 }

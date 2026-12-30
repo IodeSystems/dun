@@ -50,7 +50,7 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 	if err != nil {
 		return proto.PeerReply{}, err
 	}
-	if err := s.askSubject(from, a.Subject); err != nil {
+	if err := s.askSubject(from, a); err != nil {
 		return proto.PeerReply{}, err
 	}
 	a.To, a.ToName, a.ToWhy = "", "", ""
@@ -71,17 +71,20 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 	return proto.PeerReply{ID: got.ID, Asked: &got}, nil
 }
 
-// askSubject checks an ask's subject (nil none) against dund's record: an
-// item of the asking session's, its folder the item's (Folder, else its
-// session's folder). dund copies it onto its decision at the person's
-// answer: what the approval is for (docs/notes/improve-process.md "What
-// is trusted").
-func (s *Service) askSubject(from *session, sub *proto.AskSubject) error {
+// askSubject checks ask a's subject (nil none) against dund's record: on
+// an approve ask with a document, or a proposal, only; an item of the
+// asking session's, its folder the item's (Folder, else its session's
+// folder). dund copies it onto its decision at the person's answer: what
+// the approval is for (docs/notes/improve-process.md "What is trusted").
+func (s *Service) askSubject(from *session, a proto.StepAsk) error {
+	sub := a.Subject
 	if sub == nil {
 		return nil
 	}
 	it, ok := s.yours.Get(from.owner, sub.Item)
 	switch {
+	case !(a.Kind == proto.AskApprove && a.Doc != "") && len(a.Artifacts) == 0:
+		return fmt.Errorf("plan_ask: a subject is an approval's: an approve ask with a document, or a proposal; this is a %s ask with neither", a.Kind)
 	case !ok:
 		return fmt.Errorf("plan_ask: its subject ask:%s is no item of yours", sub.Item)
 	case it.Session != from.id:

@@ -302,6 +302,17 @@ func TestYourAsks_AnAskNamesItsSubject(t *testing.T) {
 	if r := ask(other, proto.AskSubject{Item: inv.ID, Folder: ws}); !strings.Contains(r.Error, "another session's") {
 		t.Fatalf("another session's item: %+v", r)
 	}
+	// A subject is an approval's: a choose ask, or an approve ask with no
+	// document and no artifacts, naming one is refused at ask time.
+	for _, a := range []proto.StepAsk{
+		{Step: "2", Kind: proto.AskChoose, Question: "which fix?", Options: []proto.StepAskOption{{Label: "f1"}, {Label: "f2"}}},
+		{Step: "2", Kind: proto.AskApprove, Question: "start the fixes?", Use: "fixes"},
+	} {
+		a.Subject = &proto.AskSubject{Item: inv.ID, Folder: ws}
+		if r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_ask", Ask: &a}); !strings.Contains(r.Error, "a subject is an approval's") {
+			t.Fatalf("a %s ask with a subject: %+v", a.Kind, r)
+		}
+	}
 	r := ask(from, proto.AskSubject{Item: inv.ID, Folder: ws})
 	if r.Error != "" {
 		t.Fatal(r.Error)

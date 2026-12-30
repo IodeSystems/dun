@@ -541,6 +541,7 @@ export function actWords(a: YAct): string {
   switch (a.state) {
     case "started":
       return "";
+    case "pending":
     case "recorded":
       return "starting";
     case "sent":

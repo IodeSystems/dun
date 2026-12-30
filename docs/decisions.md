@@ -15501,4 +15501,15 @@ read the text (the version check was for proposals only). Decided:
   proposed. **An expired approval** (its decision pruned) refuses its
   recorded acts with the reason. **The engine reads dund's control line
   whole**, never a substring.
+- **The acts are pending until the control went.** The hook records them
+  `pending`; Start marks them `recorded`, then spawns. A startActs in the
+  window skips them, so an Undo never races a spawn. A pending act at
+  dund's start is refused before dund takes an answer: whether the
+  control went is not known, and a spawn without it is worse than an
+  answer again.
+- **A subject is an approval's.** dund refuses `AskSubject` at ask time
+  unless the ask is an approve ask with a document, or a proposal.
+- **The desk approves the text on screen.** A revision while the ask is
+  open is marked "revised" and Approve waits until the person opens what
+  changed or scrolls it.
 

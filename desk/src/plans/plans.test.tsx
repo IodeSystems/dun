@@ -691,6 +691,39 @@ describe("an ask full screen", () => {
     expect(host.querySelector(".plFullBar")).toBeNull(); // a closed ask has no bar
   });
 
+  it("a revision while open shows as revised and waits to be read; Approve then sends the hash of the new text", async () => {
+    open(mail(), { held: true });
+    await flush();
+    const approve = () => [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve")!;
+    expect(approve().disabled).toBe(false);
+    listed = { plans: [plan8], asks: [mail({ docText: "Hi,\nthe beta is open now.", version: 2 })] };
+    act(() => setPlansForTest("hz", listed!));
+    await flush();
+    expect(host.querySelector(".docText")!.textContent).toBe("Hi,\nthe beta is open now."); // the new text, marked
+    expect(host.querySelector(".docRev")!.textContent).toContain("revised");
+    expect(approve().disabled).toBe(true); // not read yet
+    expect(host.querySelector(".plFullBar [role=status]")!.textContent).toContain("Revised while you read it");
+    const changes = [...host.querySelectorAll<HTMLButtonElement>(".docLink")].find((b) => b.textContent === "What changed")!;
+    act(() => changes.click());
+    expect(approve().disabled).toBe(false);
+    answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
+    await act(async () => approve().click());
+    await flush();
+    expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true, version: 2, doc_hash: "sha256:b2a5b64fbe89902364d586c60c662121165a19aa0c55cf6ef7e3aac8fd9d7d7b" });
+  });
+
+  it("a revision read by scrolling it can be approved", async () => {
+    open(mail(), { held: true });
+    await flush();
+    listed = { plans: [plan8], asks: [mail({ docText: "Hi,\nthe beta is open now.", version: 2 })] };
+    act(() => setPlansForTest("hz", listed!));
+    await flush();
+    const approve = () => [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve")!;
+    expect(approve().disabled).toBe(true);
+    act(() => void host.querySelector(".docText")!.dispatchEvent(new Event("scroll")));
+    expect(approve().disabled).toBe(false);
+  });
+
   it("a step with nothing to add to the head shows no Context fold", async () => {
     const bare = { ...plan8, steps: [{ ...plan8.steps[1], doneWhen: "", body: "", needs: [], files: [], result: "" }] }; // its goal and step are in the head
     listed = { plans: [bare], asks: [mail({ why: "" })] } as any;

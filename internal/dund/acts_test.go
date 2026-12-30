@@ -103,14 +103,14 @@ func actOn(svc *Service, id, line string) (proto.Act, bool) {
 	return proto.Act{}, false
 }
 
-// waitAct waits for item id's act on line to leave recorded.
+// waitAct waits for item id's act on line to leave pending and recorded.
 func waitAct(t *testing.T, svc *Service, id, line string) proto.Act {
 	t.Helper()
 	var a proto.Act
 	testwait.Until(t, "act "+line+" made", 0, func() bool {
 		x, ok := actOn(svc, id, line)
 		a = x
-		return ok && x.State != proto.ActRecorded
+		return ok && x.State != proto.ActPending && x.State != proto.ActRecorded
 	})
 	return a
 }
@@ -182,7 +182,7 @@ func TestActs_ASlowSpawnDoesNotDelayTheAnswer(t *testing.T) {
 	if err := answerActs(svc, rec, true); err != nil { // returns while the spawn waits on gate
 		t.Fatal(err)
 	}
-	if a, ok := actOn(svc, inv.ID, "f1"); !ok || a.State != proto.ActRecorded || a.Ask == "" {
+	if a, ok := actOn(svc, inv.ID, "f1"); !ok || (a.State != proto.ActPending && a.State != proto.ActRecorded) || a.Ask == "" {
 		t.Fatalf("at the answer's reply: %+v", a)
 	}
 	close(gate)
@@ -588,11 +588,105 @@ func TestActs_AnExpiredApprovalIsRefused(t *testing.T) {
 	if _, err := svc.decidedFor(alice)(d, rec.DocText); err != nil {
 		t.Fatal(err)
 	}
+	svc.armActs(alice, inv.ID, rec.ID) // its control went (acts.Start, here on this goroutine)
 	svc.startActs(alice, inv.ID)
 	a, _ := actOn(svc, inv.ID, "f1")
 	if a.State != proto.ActRefused || a.Why != "the approval expired before it started" || len(svc.all()) != 1 {
 		t.Fatalf("f1: %+v, %d sessions", a, len(svc.all()))
 	}
+}
+
+// A startActs between the decision and its control (another approval's
+// Start on the item, a replay) spawns nothing: the act is pending until
+// the control went. Not sent: Undo takes it back, nothing spawned. Sent:
+// it starts.
+func TestActs_AStartBeforeTheControlSpawnsNothing(t *testing.T) {
+	for _, sent := range []bool{false, true} {
+		t.Run(map[bool]string{false: "not sent", true: "sent"}[sent], func(t *testing.T) {
+			svc, from, inv := actsSetup(t, t.TempDir())
+			t.Cleanup(svc.Close)
+			rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+			var seen proto.Act
+			w := windowWriter{sent: sent, host: planHost{svc}, in: func() {
+				seen, _ = actOn(svc, inv.ID, "f1")
+				svc.startActs(alice, inv.ID) // in the window: Approved already, the control not yet gone
+				svc.replayActs()
+			}}
+			err := answerWith(svc, rec, true, w)
+			if seen.State != proto.ActPending {
+				t.Fatalf("in the window: %+v", seen)
+			}
+			if n := len(svc.all()); n != 1 {
+				t.Fatalf("%d sessions: spawned before the control went", n)
+			}
+			if !sent {
+				if err == nil {
+					t.Fatal("answered through a gone engine")
+				}
+				if it, _ := svc.yours.Get(alice, inv.ID); len(it.Acts) != 0 {
+					t.Fatalf("kept after the send failed: %+v", it.Acts)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a := waitAct(t, svc, inv.ID, "f1"); a.State != proto.ActStarted {
+				t.Fatalf("after the control went: %+v", a)
+			}
+		})
+	}
+}
+
+// A restart with an act still pending (dund stopped between the decision
+// and Start): whether the control went is not known, so it is refused
+// with why, and nothing spawns.
+func TestActs_APendingActAtStartIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	svc, from, inv := actsSetup(t, dir)
+	rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+	if err := answerActs(svc, rec, true); err != nil {
+		t.Fatal(err)
+	}
+	a := waitAct(t, svc, inv.ID, "f1")
+	if err := svc.yours.Acts(alice, func(tx *yourasks.Tx) error {
+		x := yourasks.Act(tx.Find(inv.ID), a.Approval, a.Line)
+		x.State, x.Child = proto.ActPending, ""
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	n := len(svc.all())
+	svc.Close()
+	svc, err := New(dir, &fakeSpawner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	b, _ := actOn(svc, inv.ID, "f1") // refused before New returns
+	if b.State != proto.ActRefused || !strings.Contains(b.Why, "dund stopped before its answer went") {
+		t.Fatalf("at the restart: %+v", b)
+	}
+	if m := len(svc.all()); m != n {
+		t.Errorf("%d sessions, was %d: a pending act spawned", m, n)
+	}
+}
+
+// windowWriter runs in inside the answer's window (the decision and its
+// acts kept, the control not yet sent), then sends (planHost's engine) or
+// fails.
+type windowWriter struct {
+	sent bool
+	in   func()
+	host plansvc.Writer
+}
+
+func (w windowWriter) WriteCommands(session string, cs ...proto.Command) error {
+	w.in()
+	if !w.sent {
+		return errors.New("the engine is gone")
+	}
+	return w.host.WriteCommands(session, cs...)
 }
 
 // goneWriter is an engine the answer's control does not reach.
