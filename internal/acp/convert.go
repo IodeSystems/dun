@@ -505,3 +505,15 @@ func argEdits(tool string, args map[string]any, cwd string) []proto.FileEdit {
 	}
 	return nil
 }
+
+// recordSeqKey is the _meta key of an entry's seq in the session's record
+// (docs/acp.md "Updates", "committed").
+const recordSeqKey = "dun/recordSeq"
+
+// recordSeqUpdate is the session_info_update that says an entry is in the
+// session's record at seq.
+func recordSeqUpdate(seq uint64) sdk.SessionUpdate {
+	return sdk.SessionUpdate{SessionInfoUpdate: &sdk.SessionSessionInfoUpdate{
+		Meta: sdk.PatchSet(sdk.Meta{recordSeqKey: json.RawMessage(strconv.FormatUint(seq, 10))}),
+	}}
+}

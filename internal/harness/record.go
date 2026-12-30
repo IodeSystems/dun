@@ -217,8 +217,9 @@ func markOf(line []byte) (recordMark, bool) {
 }
 
 // write appends one line (no newline: write adds it) to the live segment,
-// starting a segment when there is none or the live one is full.
-func (r *sessionRecord) write(line []byte) {
+// starting a segment when there is none or the live one is full. It
+// returns the line's seq, 0 when the write failed.
+func (r *sessionRecord) write(line []byte) uint64 {
 	live := recordPath(r.session)
 	if r.size > 0 && r.size+int64(len(line))+1 > r.seg {
 		r.rotate()
@@ -242,10 +243,11 @@ func (r *sessionRecord) write(line []byte) {
 			log.Printf("dun: session record %s: %v", live, err)
 			r.failed = true
 		}
-		return
+		return 0
 	}
 	r.size += int64(len(b))
 	r.next++
+	return r.next - 1
 }
 
 // rotate renames the live segment to the next older one, then removes the
@@ -274,27 +276,26 @@ func (r *sessionRecord) rotate() {
 }
 
 // enterLocked is the one way an entry enters the record: its line
-// (encodeLocked) is appended to the record, and returned for the
-// transcript's rewrite. recap, Compact (its marker) and reRoot (its
-// marker) call it; Append, publish and appendSilent call
-// enterAppendLocked. nil for a store with no file. Caller holds mu.
-func (s *sessionStore) enterLocked(e agent.Entry, items ...string) []byte {
-	line := s.lineLocked(e)
-	s.recordLocked(line, items)
-	return line
+// (encodeLocked) is appended to the record. It returns the entry's record
+// seq, 0 for a store with no record or a failed write. recap, Compact (its
+// marker) and reRoot (its marker) call it; Append, publish and
+// appendSilent call enterAppendLocked. Caller holds mu.
+func (s *sessionStore) enterLocked(e agent.Entry, items ...string) uint64 {
+	return s.recordLocked(s.lineLocked(e), items)
 }
 
 // enterAppendLocked is enterLocked for an entry appended to the end
 // (Append, publish, appendSilent): the transcript's line first, then the
 // record's with its work items, so a crash between the two writes runs an
-// item again rather than losing it (items.go). Caller holds mu.
-func (s *sessionStore) enterAppendLocked(e agent.Entry, items ...string) {
+// item again rather than losing it (items.go). It returns the entry's
+// record seq, as enterLocked. Caller holds mu.
+func (s *sessionStore) enterAppendLocked(e agent.Entry, items ...string) uint64 {
 	line := s.lineLocked(e)
 	s.appendLocked(line)
 	if betweenWrites != nil {
 		betweenWrites()
 	}
-	s.recordLocked(line, items)
+	return s.recordLocked(line, items)
 }
 
 // betweenWrites, set by a test, runs between an entry's transcript line
@@ -313,12 +314,15 @@ func (s *sessionStore) lineLocked(e agent.Entry) []byte {
 }
 
 // recordLocked appends line to the record with items, and notes them in
-// the ledger. Caller holds mu.
-func (s *sessionStore) recordLocked(line []byte, items []string) {
+// the ledger. It returns the line's seq, 0 when none was written. Caller
+// holds mu.
+func (s *sessionStore) recordLocked(line []byte, items []string) uint64 {
+	var seq uint64
 	if line != nil && s.rec != nil {
-		s.rec.write(withItems(bytes.TrimSuffix(line, []byte("\n")), items))
+		seq = s.rec.write(withItems(bytes.TrimSuffix(line, []byte("\n")), items))
 	}
 	s.noteItemsLocked(items)
+	return seq
 }
 
 // markLocked appends a mark to the record. Caller holds mu.
@@ -688,4 +692,13 @@ func (s *sessionStore) catchUp(have recordHave) {
 		}
 	}
 	emitUnplaced(-1)
+}
+
+// Commit is an entry the record took: its kind, its id or its tool call's
+// id, and its record seq (Config.OnCommit).
+type Commit struct {
+	Kind      string
+	ID        string
+	CallID    string
+	RecordSeq uint64
 }

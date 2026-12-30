@@ -209,3 +209,32 @@ func TestLogRedactsEditorFsContent(t *testing.T) {
 		t.Errorf("kept: %+v", kept)
 	}
 }
+
+// A committed event's record seq is the engine's: it survives the JSON
+// line, a Log's numbering and a replay as it came; a decoder that knows
+// no committed event keeps it among the payload's fields, so it goes on
+// when the event is written again.
+func TestLogKeepsTheRecordSeq(t *testing.T) {
+	ev := NewEvent(&Committed{Kind: "user", ID: "m1"})
+	ev.RecordSeq = 42
+	b, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Event
+	if err := json.Unmarshal(b, &back); err != nil || back.RecordSeq != 42 {
+		t.Fatalf("decoded %+v (%v) from %s", back, err, b)
+	}
+	l := NewLog("s1", 10)
+	got := l.Append(back)
+	replay, _, err := l.Subscribe(0, 1)
+	if err != nil || got.RecordSeq != 42 || got.Seq != 1 || len(replay) != 1 || replay[0].RecordSeq != 42 {
+		t.Fatalf("appended %+v, replay %+v (%v)", got, replay, err)
+	}
+	// An older decoder: the type unknown, the field not in its envelope.
+	var old map[string]any
+	_ = json.Unmarshal(b, &old)
+	if old["record_seq"] != float64(42) {
+		t.Fatalf("the line's fields: %v", old)
+	}
+}

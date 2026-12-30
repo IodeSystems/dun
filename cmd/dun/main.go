@@ -1317,6 +1317,7 @@ func main() {
 			Edits: editsProto(r.Edits), Ran: ran})
 	}
 	cfg.OnNotify = func(text string) { em.emit(&proto.Notification{Text: text, Agent: harness.NoticeAgent(text)}) }
+	cfg.OnCommit = em.emitCommit // the entry's record seq (docs/event-protocol.md "committed")
 	// A model-only note (the turn-end check, a repair): the chip the TUI
 	// draws for it live, as the replay's history item draws it. The ACP
 	// bridge drops notification kinds it does not know, so the note stays

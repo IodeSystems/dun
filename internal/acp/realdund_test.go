@@ -90,6 +90,12 @@ func (e *stubEngine) run(id string, busy bool) {
 		switch p := c.Payload.(type) {
 		case *proto.User:
 			n++
+			if p.Content == "commit" { // recordseq_test.go: the message's entry is committed at record seq 41+n
+				emit(&proto.UserEcho{ID: fmt.Sprintf("m%d", n), Content: p.Content})
+				ev := proto.NewEvent(&proto.Committed{Kind: "user", ID: fmt.Sprintf("m%d", n)})
+				ev.RecordSeq = uint64(41 + n)
+				_ = enc.Encode(ev)
+			}
 			emit(&proto.UserEcho{ID: fmt.Sprintf("m%d", n), Content: p.Content}, &proto.Turn{Kind: "user"},
 				&proto.TurnState{Phase: proto.PhaseWorking, Queued: []proto.QueuedMsg{}},
 				&proto.Message{Role: "assistant", Content: "re: " + p.Content}, &proto.Done{}, idle)

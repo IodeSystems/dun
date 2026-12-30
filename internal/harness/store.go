@@ -85,6 +85,14 @@ type sessionStore struct {
 	// onToolResult sees each tool result once it is stored, outside mu:
 	// what records the messages it carried after it (delivery.go).
 	onToolResult func(agent.Entry)
+	// onCommit sees each entry appended to the record with its record seq
+	// (record.go), in the record's order, outside mu: the engine's commit
+	// event (docs/dun-acp.md "The incremental load"). commits are the ones
+	// not yet delivered; commitMu makes one caller deliver them at a time,
+	// so a later entry's commit never goes before an earlier one's.
+	onCommit func(e agent.Entry, recordSeq uint64)
+	commits  []committed
+	commitMu sync.Mutex
 	// rec writes the session's record (record.go); nil in a store no
 	// engine opened it for (openRecord): a reader of the transcript.
 	rec *sessionRecord
@@ -369,7 +377,7 @@ func (s *sessionStore) Append(_ context.Context, _ string, e agent.Entry) error 
 	if e.Kind == agent.KindToolCall {
 		s.toolCalls++
 	}
-	s.enterAppendLocked(e, s.itemsForCallLocked(e)...)
+	s.queueCommitLocked(e, s.enterAppendLocked(e, s.itemsForCallLocked(e)...))
 	cb := s.onNotify
 	mn := s.onMetaNote
 	s.seq++
@@ -398,6 +406,7 @@ func (s *sessionStore) Append(_ context.Context, _ string, e agent.Entry) error 
 			cb(e.Content)
 		}
 	}
+	s.deliverCommits()
 	return nil
 }
 
@@ -732,7 +741,7 @@ func (s *sessionStore) publish(e agent.Entry, items ...string) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
 	s.unclaimed++
-	s.enterAppendLocked(e, append(items, s.itemsForCallLocked(e)...)...)
+	s.queueCommitLocked(e, s.enterAppendLocked(e, append(items, s.itemsForCallLocked(e)...)...))
 	s.seq++
 	seq, onEntry, onResult := s.seq, s.onEntry, s.onToolResult
 	s.mu.Unlock()
@@ -743,6 +752,7 @@ func (s *sessionStore) publish(e agent.Entry, items ...string) {
 	if e.Kind == agent.KindToolResult && onResult != nil {
 		onResult(e)
 	}
+	s.deliverCommits()
 }
 
 // appendSilent adds an entry WITHOUT marking it an inbox arrival and without
@@ -753,7 +763,7 @@ func (s *sessionStore) publish(e agent.Entry, items ...string) {
 func (s *sessionStore) appendSilent(e agent.Entry, items ...string) {
 	s.mu.Lock()
 	s.entries = append(s.entries, e)
-	s.enterAppendLocked(e, append(items, s.itemsForCallLocked(e)...)...)
+	s.queueCommitLocked(e, s.enterAppendLocked(e, append(items, s.itemsForCallLocked(e)...)...))
 	s.seq++
 	seq, onEntry := s.seq, s.onEntry
 	s.mu.Unlock()
@@ -761,6 +771,7 @@ func (s *sessionStore) appendSilent(e agent.Entry, items ...string) {
 	if onEntry != nil {
 		onEntry(e, seq)
 	}
+	s.deliverCommits()
 }
 
 // pending reports how many inbox arrivals have not been claimed by a turn.
@@ -838,4 +849,45 @@ func (s *sessionStore) isSuspended(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.suspended[id]
+}
+
+// committed is an entry the record took, and its seq, for onCommit.
+type committed struct {
+	e   agent.Entry
+	seq uint64
+}
+
+// setOnCommit installs the commit hook (see onCommit).
+func (s *sessionStore) setOnCommit(fn func(agent.Entry, uint64)) {
+	s.mu.Lock()
+	s.onCommit = fn
+	s.mu.Unlock()
+}
+
+// queueCommitLocked queues e's commit when the record took it (seq > 0)
+// and a hook wants it. Caller holds mu.
+func (s *sessionStore) queueCommitLocked(e agent.Entry, seq uint64) {
+	if seq > 0 && s.onCommit != nil {
+		s.commits = append(s.commits, committed{e, seq})
+	}
+}
+
+// deliverCommits calls onCommit for each queued commit, in queue order.
+// Called outside mu.
+func (s *sessionStore) deliverCommits() {
+	s.commitMu.Lock()
+	defer s.commitMu.Unlock()
+	for {
+		s.mu.Lock()
+		if len(s.commits) == 0 {
+			s.mu.Unlock()
+			return
+		}
+		c, fn := s.commits[0], s.onCommit
+		s.commits = s.commits[1:]
+		s.mu.Unlock()
+		if fn != nil {
+			fn(c.e, c.seq)
+		}
+	}
 }

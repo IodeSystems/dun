@@ -51,6 +51,7 @@ func init() {
 	event[TreeSettled]("tree_settled")
 	event[UserEcho]("user")
 	event[Delivered]("delivered")
+	event[Committed]("committed")
 	event[Withdrawn]("withdrawn")
 	event[TurnState]("turn_state")
 	event[ImageRefused]("image_refused")
@@ -1190,6 +1191,18 @@ type UserEcho struct {
 	ID      string `json:"id,omitempty"`
 	Content string `json:"content"`
 	Queued  bool   `json:"queued,omitempty"`
+}
+
+// Committed: an entry is in the session's record; the envelope's RecordSeq
+// is its seq there. Sent when the record takes the entry, in the record's
+// order; the entry's own event (user, message, tool_call, tool_result,
+// notification) is sent apart and may come before or after it. Kind is
+// the entry's kind; ID its id, CallID its tool call's (docs/dun-acp.md
+// "The incremental load").
+type Committed struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id,omitempty"`
+	CallID string `json:"call_id,omitempty"`
 }
 
 // Delivered: queued messages reached the model. CallID is the tool call

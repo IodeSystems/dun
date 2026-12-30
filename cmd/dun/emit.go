@@ -237,7 +237,16 @@ type emitter struct {
 	halts bool
 }
 
-func (e *emitter) emit(payload any) {
+func (e *emitter) emit(payload any) { e.emitSeq(payload, 0) }
+
+// emitCommit sends the committed event for an entry the record took, its
+// record seq on the envelope (docs/event-protocol.md "committed").
+func (e *emitter) emitCommit(c harness.Commit) {
+	e.emitSeq(&proto.Committed{Kind: c.Kind, ID: c.ID, CallID: c.CallID}, c.RecordSeq)
+}
+
+// emitSeq is emit with recordSeq on the payload's envelope (0: none).
+func (e *emitter) emitSeq(payload any, recordSeq uint64) {
 	e.mu.Lock()
 	if d, ok := payload.(*proto.Done); ok && e.stepRun != nil && d.Step == nil {
 		run := e.stepRun
@@ -275,7 +284,7 @@ func (e *emitter) emit(payload any) {
 		out = append(out, ee)
 	}
 	ev := proto.NewEvent(payload)
-	ev.Session, ev.TS = e.session, now
+	ev.Session, ev.TS, ev.RecordSeq = e.session, now, recordSeq
 	out = append(out, ev)
 	// In the lock, in order, as the JSON lines are: the printer never
 	// emits, and never blocks (it reads an answer off this path).

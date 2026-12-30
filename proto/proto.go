@@ -84,6 +84,9 @@ type Event struct {
 	// Replayed: a state event a snapshot carries again. It is state, not
 	// news: a client applies it and shows no note for it.
 	Replayed bool `json:"replayed,omitempty"`
+	// RecordSeq is the engine's: a committed event's entry's seq in the
+	// session's record. dund keeps it as it came; a Log does not number it.
+	RecordSeq uint64 `json:"record_seq,omitempty"`
 	// Payload is the type's struct from events.go (a pointer), or a
 	// map[string]any for a type this version does not know.
 	Payload any `json:"-"`
@@ -105,7 +108,7 @@ type Command struct {
 
 // The envelopes' JSON names; no payload may use them.
 var (
-	eventKeys   = map[string]bool{"v": true, "session": true, "seq": true, "epoch": true, "ts": true, "type": true, "re": true, "replayed": true}
+	eventKeys   = map[string]bool{"v": true, "session": true, "seq": true, "epoch": true, "ts": true, "type": true, "re": true, "replayed": true, "record_seq": true}
 	commandKeys = map[string]bool{"v": true, "cid": true, "session": true, "type": true, "work_item": true}
 )
 

@@ -583,6 +583,10 @@ func (s *session) handle(ev proto.Event) {
 			s.callEnded(p.CallID)
 			s.update(endCall(p))
 		}
+	case *proto.Committed:
+		if ev.RecordSeq > 0 {
+			s.update(recordSeqUpdate(ev.RecordSeq)) // the gateway's watermark (docs/acp.md "Updates")
+		}
 	case *proto.Plan:
 		s.sendPlan(p)
 		// A plan with no message answers only the bare /plan, the view.

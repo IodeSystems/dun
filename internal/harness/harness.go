@@ -351,6 +351,10 @@ type Config struct {
 	// OnNotify fires when a plain notification (KindNotification) is injected
 	// into the conversation (e.g. a background job's completion).
 	OnNotify func(text string)
+	// OnCommit fires when an appended entry is in the session's record,
+	// with its record seq, in the record's order (record.go): the engine's
+	// commit event (docs/dun-acp.md "The incremental load").
+	OnCommit func(c Commit)
 	// OnMetaNote fires when a model-only note is injected (modelsNote: the
 	// turn-end check, an empty-reply or malformed-call repair) — the note
 	// the person never sees as a message, and the UI draws as a chip: the
@@ -1058,6 +1062,11 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	store.onNotify = cfg.OnNotify
 	store.onMetaNote = cfg.OnMetaNote
+	if on := cfg.OnCommit; on != nil {
+		store.onCommit = func(e agent.Entry, seq uint64) {
+			on(Commit{Kind: string(e.Kind), ID: e.ID, CallID: e.ToolCallID, RecordSeq: seq})
+		}
+	}
 	// The engine writes the session's record (record.go): seeded or caught
 	// up with the transcript here, before anything is appended.
 	store.openRecord()
