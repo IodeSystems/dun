@@ -397,7 +397,7 @@ func (w *msgWaiter) next(ctx context.Context) (msg, bool) {
 		select {
 		case <-w.wake:
 		case <-ctx.Done():
-			return nil, false
+			return msg{}, false
 		}
 	}
 }
@@ -461,11 +461,11 @@ func (a *Agent) deliver(ctx context.Context, sid string, from msgFrom, text stri
 				return
 			}
 			switch {
-			case m.isResponse() && string(m["id"]) == "1":
-				_, failed := m["error"]
+			case m.isResponse() && string(m.f["id"]) == "1":
+				_, failed := m.f["error"]
 				switch {
 				case mode == waitPrompt && failed:
-					fail <- fmt.Errorf("%s refused it: %s", name, m["error"])
+					fail <- fmt.Errorf("%s refused it: %s", name, m.f["error"])
 					return
 				case mode == waitPrompt:
 					r := res
@@ -484,13 +484,13 @@ func (a *Agent) deliver(ctx context.Context, sid string, from msgFrom, text stri
 					}
 					a.mu.Unlock()
 				case failed:
-					fail <- fmt.Errorf("%s refused it: %s", name, m["error"])
+					fail <- fmt.Errorf("%s refused it: %s", name, m.f["error"])
 					return
 				case !notes:
 					started = true // logged on the answer (steer.go)
 				}
 			case m.method() == "session/update":
-				msid, kind, text, id := msgOf(m["params"])
+				msid, kind, text, id := msgOf(m.f["params"])
 				if msid != sid {
 					continue
 				}
@@ -543,7 +543,7 @@ func errorCode(m msg) int {
 	var e struct {
 		Code int `json:"code"`
 	}
-	_ = json.Unmarshal(m["error"], &e)
+	_ = json.Unmarshal(m.f["error"], &e)
 	return e.Code
 }
 
@@ -573,15 +573,15 @@ func withHeld(s *session, m msg) msg {
 		return m
 	}
 	var p map[string]json.RawMessage
-	if json.Unmarshal(m["params"], &p) != nil || p == nil {
+	if json.Unmarshal(m.f["params"], &p) != nil || p == nil {
 		return m
 	}
 	var blocks []json.RawMessage
 	_ = json.Unmarshal(p["prompt"], &blocks)
 	p["prompt"], _ = json.Marshal(append(append([]json.RawMessage(nil), s.nextPrompt...), blocks...))
 	s.nextPrompt = nil
-	out := m.withID(m["id"])
-	out["params"], _ = json.Marshal(p)
+	out := m.withID(m.f["id"])
+	out.f["params"], _ = json.Marshal(p)
 	return out
 }
 
@@ -596,14 +596,14 @@ func (a *Agent) withNotices(s *session, m msg) msg {
 		return m
 	}
 	var p map[string]json.RawMessage
-	if json.Unmarshal(m["params"], &p) != nil || p == nil {
+	if json.Unmarshal(m.f["params"], &p) != nil || p == nil {
 		return m
 	}
 	var blocks []json.RawMessage
 	_ = json.Unmarshal(p["prompt"], &blocks)
 	p["prompt"], _ = json.Marshal(append([]json.RawMessage{textBlock(text)}, blocks...))
-	out := m.withID(m["id"])
-	out["params"], _ = json.Marshal(p)
+	out := m.withID(m.f["id"])
+	out.f["params"], _ = json.Marshal(p)
 	return out
 }
 

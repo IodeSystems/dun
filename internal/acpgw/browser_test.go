@@ -668,8 +668,8 @@ func TestBrowserFakeAgent(t *testing.T) {
 func TestOfferBrowser(t *testing.T) {
 	h := &browserHub{mcp: map[string]*mcpBinding{}, selfURL: "http://127.0.0.1:7477", shimExe: "/bin/dun-acp"}
 	a := &Agent{Name: "x", browser: h}
-	m := msg{"jsonrpc": rawString("2.0"), "id": rawString("1"), "method": rawString("session/new"),
-		"params": json.RawMessage(`{"cwd":"/tmp","mcpServers":[{"name":"mine","command":"m","args":[],"env":[]}]}`)}
+	m := msg{f: fields{"jsonrpc": rawString("2.0"), "id": rawString("1"), "method": rawString("session/new"),
+		"params": json.RawMessage(`{"cwd":"/tmp","mcpServers":[{"name":"mine","command":"m","args":[],"env":[]}]}`)}}
 
 	// No mcpCapabilities.http: the stdio shim, which every agent takes.
 	a.initRes = json.RawMessage(`{"agentCapabilities":{}}`)
@@ -677,12 +677,12 @@ func TestOfferBrowser(t *testing.T) {
 	var p struct {
 		MCPServers []map[string]any `json:"mcpServers"`
 	}
-	_ = json.Unmarshal(out["params"], &p)
+	_ = json.Unmarshal(out.f["params"], &p)
 	// Three: the desk's, the browser's and the messages' (msg.go), which
 	// has the same secret at /msg/mcp.
 	if secret == "" || len(p.MCPServers) != 3 || p.MCPServers[0]["name"] != "mine" || p.MCPServers[2]["name"] != msgServerName ||
 		!strings.Contains(string(mustJSON(p.MCPServers[2]["env"])), "http://127.0.0.1:7477/msg/mcp") || !strings.Contains(string(mustJSON(p.MCPServers[2]["env"])), secret) {
-		t.Fatalf("offer: %s", out["params"])
+		t.Fatalf("offer: %s", out.f["params"])
 	}
 	shim := p.MCPServers[1]
 	if shim["command"] != "/bin/dun-acp" || fmt.Sprint(shim["args"]) != "[mcp-shim]" || shim["type"] != nil ||
@@ -696,14 +696,14 @@ func TestOfferBrowser(t *testing.T) {
 	if b, _ := h.binding(secret); b.sid != "s9" || b.agent != "x" {
 		t.Errorf("bound to %+v", b)
 	}
-	if again, s2 := a.offerBrowser(out, ""); s2 != "" || string(again["params"]) != string(out["params"]) {
+	if again, s2 := a.offerBrowser(out, ""); s2 != "" || string(again.f["params"]) != string(out.f["params"]) {
 		t.Error("offered twice")
 	}
 
 	// HTTP when the agent says it takes it.
 	a.initRes = json.RawMessage(`{"agentCapabilities":{"mcpCapabilities":{"http":true}}}`)
 	out, secret = a.offerBrowser(m, "s1")
-	_ = json.Unmarshal(out["params"], &p)
+	_ = json.Unmarshal(out.f["params"], &p)
 	srv := p.MCPServers[1]
 	if srv["type"] != "http" || srv["url"] != "http://127.0.0.1:7477/browser/mcp" || !strings.Contains(string(mustJSON(srv["headers"])), "Bearer "+secret) {
 		t.Errorf("http offer: %v", srv)
@@ -715,7 +715,7 @@ func TestOfferBrowser(t *testing.T) {
 
 	// A gateway that does not know its URL offers nothing.
 	h.selfURL = ""
-	if out, s := a.offerBrowser(m, ""); s != "" || string(out["params"]) != string(m["params"]) {
+	if out, s := a.offerBrowser(m, ""); s != "" || string(out.f["params"]) != string(m.f["params"]) {
 		t.Error("offered with no URL")
 	}
 }

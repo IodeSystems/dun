@@ -43,7 +43,7 @@ func (a *Agent) leaveSession(c peer, m msg, sid string) {
 	if s := a.sessions[sid]; s != nil {
 		s.detach(c)
 	}
-	c.send(response(m["id"], map[string]any{}))
+	c.send(response(m.f["id"], map[string]any{}))
 }
 
 // detach drops c from s's desks.
@@ -58,7 +58,7 @@ func (s *session) detach(c peer) {
 
 // closeEmpty answers _dunacp/session/close_empty. a.mu is held.
 func (a *Agent) closeEmpty(c peer, m msg, sid string) {
-	id := m["id"]
+	id := m.f["id"]
 	s := a.sessions[sid]
 	if s == nil {
 		c.send(response(id, map[string]any{"closed": false, "kept": "the gateway does not hold it"}))
@@ -93,14 +93,14 @@ func (a *Agent) closeEmpty(c peer, m msg, sid string) {
 	}
 	gid := a.gid()
 	a.out[idKey(gid)] = &outReq{from: c, id: id, method: method, sid: sid, proc: s.proc, done: func(r msg) {
-		if e, failed := r["error"]; failed {
+		if e, failed := r.f["error"]; failed {
 			c.send(response(id, map[string]any{"closed": false, "kept": errorText(e)}))
 			return
 		}
 		var res struct {
 			Removed []string `json:"removed"`
 		}
-		_ = json.Unmarshal(r["result"], &res)
+		_ = json.Unmarshal(r.f["result"], &res)
 		if res.Removed == nil {
 			res.Removed = []string{}
 		}
@@ -160,7 +160,7 @@ func logHasMessage(log []msg) bool {
 				Kind string `json:"sessionUpdate"`
 			} `json:"update"`
 		}
-		if json.Unmarshal(m["params"], &p) == nil && p.Update.Kind == "user_message_chunk" {
+		if json.Unmarshal(m.f["params"], &p) == nil && p.Update.Kind == "user_message_chunk" {
 			return true
 		}
 	}

@@ -165,7 +165,7 @@ func (a *Agent) termRequest(proc *process, m msg) bool {
 	if !strings.HasPrefix(method, "terminal/") {
 		return false
 	}
-	p, id, sid := proc, m["id"], m.sessionID()
+	p, id, sid := proc, m.f["id"], m.sessionID()
 	cwd := ""
 	if s := a.sessions[sid]; s != nil {
 		cwd = s.cwd
@@ -183,7 +183,7 @@ func (a *Agent) termRequest(proc *process, m msg) bool {
 	var tp struct {
 		TerminalID string `json:"terminalId"`
 	}
-	_ = json.Unmarshal(m["params"], &tp)
+	_ = json.Unmarshal(m.f["params"], &tp)
 	go func() {
 		switch method {
 		case "terminal/create":
@@ -191,7 +191,7 @@ func (a *Agent) termRequest(proc *process, m msg) bool {
 				answer(errorResponse(id, codeInvalidParams, method+": the gateway does not know session "+sid+"'s working directory"))
 				return
 			}
-			answer(h.create(id, a.Name, sid, cwd, m["params"], proc.termEnv))
+			answer(h.create(id, a.Name, sid, cwd, m.f["params"], proc.termEnv))
 		case "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 			t := h.agentTerm(a.Name, sid, tp.TerminalID)
 			if t == nil {

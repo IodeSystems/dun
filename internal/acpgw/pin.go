@@ -47,7 +47,7 @@ func (e *pinError) Error() string { return e.msg }
 // response is e as a JSON-RPC error to id.
 func (e *pinError) response(id json.RawMessage) msg {
 	b, _ := json.Marshal(map[string]any{"code": codeAgentChanged, "message": e.msg, "data": e})
-	return msg{"jsonrpc": rawString("2.0"), "id": id, "error": b}
+	return msg{f: fields{"jsonrpc": rawString("2.0"), "id": id, "error": b}}
 }
 
 // errResponse is err as a JSON-RPC error to id: a pinError with its data.
@@ -177,7 +177,7 @@ func loadOverride(m msg) (accept bool, from string) {
 			} `json:"dunacp/agent"`
 		} `json:"_meta"`
 	}
-	_ = json.Unmarshal(m["params"], &p)
+	_ = json.Unmarshal(m.f["params"], &p)
 	return p.Meta.Agent.Accept || p.Meta.Agent.From != "", p.Meta.Agent.From
 }
 

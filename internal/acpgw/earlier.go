@@ -26,7 +26,7 @@ func (s *session) keepEarlier(saved []msg) {
 	joined := append(append([]msg{}, saved[:k]...), s.log[j:]...)
 	s.log, s.logSizes, s.logSeqs, s.logBytes, s.nextSeq = nil, nil, nil, 0, 0
 	for _, m := range joined {
-		s.remember(m, len(m.bytes()))
+		s.remember(m)
 	}
 }
 
@@ -72,7 +72,7 @@ func toolCallStart(m msg) string {
 			ID   string `json:"toolCallId"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m["params"], &p) != nil || p.Update.Kind != "tool_call" {
+	if json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "tool_call" {
 		return ""
 	}
 	return p.Update.ID

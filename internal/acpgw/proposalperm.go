@@ -86,7 +86,7 @@ func (s *Server) syncProposals() {
 				continue
 			}
 			delete(a.in, k) // its ask is gone, or revised since (or a second for one ask)
-			a.settle(r, nil, nil)
+			a.settle(r, nil, msg{})
 		}
 		for id, p := range mine {
 			if !have[id] && !a.answering[id] { // one being answered: its answer decides
@@ -175,7 +175,7 @@ func (s *Server) proposalAnswered(a *Agent, id string, ver int, m msg) {
 			OptionID string `json:"optionId"`
 		} `json:"outcome"`
 	}
-	_ = json.Unmarshal(m["result"], &res)
+	_ = json.Unmarshal(m.f["result"], &res)
 	if res.Outcome.Outcome == "selected" {
 		p := proto.PlanAnswer{ID: id, Version: ver}
 		if res.Outcome.OptionID == "approve" {
@@ -194,7 +194,7 @@ func (s *Server) proposalAnswered(a *Agent, id string, ver int, m msg) {
 // request: only the gateway's request is a proposal's.
 func stripProposalMeta(m msg) msg {
 	var p map[string]json.RawMessage
-	if json.Unmarshal(m["params"], &p) != nil {
+	if json.Unmarshal(m.f["params"], &p) != nil {
 		return m
 	}
 	var meta map[string]json.RawMessage
@@ -206,10 +206,10 @@ func stripProposalMeta(m msg) msg {
 	}
 	delete(meta, metaProposal)
 	p["_meta"], _ = json.Marshal(meta)
-	out := msg{}
-	for k, v := range m {
-		out[k] = v
+	out := msg{f: fields{}}
+	for k, v := range m.f {
+		out.f[k] = v
 	}
-	out["params"], _ = json.Marshal(p)
+	out.f["params"], _ = json.Marshal(p)
 	return out
 }

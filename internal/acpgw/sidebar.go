@@ -125,7 +125,7 @@ func (t *sideTrack) apply(m msg) bool {
 			StopReason string          `json:"stopReason"`
 			Error      json.RawMessage `json:"error"`
 		}
-		_ = json.Unmarshal(m["params"], &p)
+		_ = json.Unmarshal(m.f["params"], &p)
 		failed := len(p.Error) > 0 && string(p.Error) != "null"
 		ch := t.stop != p.StopReason || t.failed != failed || len(t.subs) > 0
 		t.stop, t.failed, t.subs = p.StopReason, failed, nil
@@ -157,7 +157,7 @@ func (t *sideTrack) apply(m msg) bool {
 			Meta map[string]json.RawMessage `json:"_meta"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m["params"], &p) != nil {
+	if json.Unmarshal(m.f["params"], &p) != nil {
 		return false
 	}
 	u := p.Update

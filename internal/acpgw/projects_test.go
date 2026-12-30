@@ -206,7 +206,7 @@ func chunkOf(m msg) (logChunk, bool) {
 			} `json:"content"`
 		} `json:"update"`
 	}
-	if m.method() != "session/update" || json.Unmarshal(m["params"], &p) != nil {
+	if m.method() != "session/update" || json.Unmarshal(m.f["params"], &p) != nil {
 		return logChunk{}, false
 	}
 	return logChunk{p.Update.Kind, p.Update.Content.Text, p.Update.Content.Meta[metaInstructions]}, true

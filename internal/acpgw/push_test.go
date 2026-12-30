@@ -283,8 +283,8 @@ func TestWaitingItems_APermissionIsOneItem(t *testing.T) {
 	s, _ := newTestServer(t)
 	a := s.agent("fake")
 	a.mu.Lock()
-	a.in[`"g1"`] = &inReq{sid: "s1", m: msg{"params": json.RawMessage(`{"sessionId":"s1","toolCall":{"title":"Run make test"}}`)}}
-	a.in[`"g2"`] = &inReq{sid: "", m: msg{}} // no session: nothing to open
+	a.in[`"g1"`] = &inReq{sid: "s1", m: msg{f: fields{"params": json.RawMessage(`{"sessionId":"s1","toolCall":{"title":"Run make test"}}`)}}}
+	a.in[`"g2"`] = &inReq{sid: "", m: msg{f: fields{}}} // no session: nothing to open
 	a.mu.Unlock()
 	items, complete := s.waitingItems(context.Background())
 	if !complete || len(items) != 1 {

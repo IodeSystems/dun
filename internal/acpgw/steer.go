@@ -151,7 +151,7 @@ func (a *Agent) onSteering(s *session, m msg) {
 		CallID     string `json:"callId"`
 		StopReason string `json:"stopReason"`
 	}
-	_ = json.Unmarshal(m["params"], &p)
+	_ = json.Unmarshal(m.f["params"], &p)
 	switch p.State {
 	case "delivered":
 		blocks, ok := s.steers[p.ID]

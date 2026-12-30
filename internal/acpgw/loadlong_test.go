@@ -24,6 +24,9 @@ func cpuNow() time.Duration {
 //
 //	go test ./internal/acpgw/ -run XXX -bench SessionLoadLong
 func BenchmarkSessionLoadLong(b *testing.B) {
+	check := rawCheck
+	rawCheck = nil // rawdiff_test.go's encode is not the gateway's
+	b.Cleanup(func() { rawCheck = check })
 	for _, turns := range []int{500, 2000, 8000} {
 		b.Run(fmt.Sprint(turns), func(b *testing.B) {
 			home, cwd := b.TempDir(), b.TempDir()

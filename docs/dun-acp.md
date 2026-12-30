@@ -4007,6 +4007,12 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
   prompts, answers, tool calls with their output and diffs, the files the
   agent read. Anyone who can read the home can read them, as they can the
   token.
+- **Bytes**: an entry the gateway did not change is the bytes it read
+  (the agent's line, or the file's), compacted: never decoded and encoded
+  again. One a hook changed (a session id, a title) is a copy, encoded
+  once for the log and every desk (`msg.encoded`, `rpc.go`). The JSON is
+  the same; the key order and escaping are the sender's, not
+  `encoding/json`'s.
 - **The window**: the file holds the same window as memory, 50,000 entries
   or 64 MiB, newest kept. It may run a quarter over (62,500 entries or
   80 MiB) before it is rewritten without the oldest entries, as a

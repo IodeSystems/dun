@@ -89,7 +89,12 @@ func TestMain(m *testing.M) {
 	}
 	updatetest.UseFakeBuilds() // fakedun_test.go's stand-ins have the build information of real builds
 	renameNudgeAfter = -1      // no rename nudge but in names_test.go, which turns it on
-	os.Exit(m.Run())
+	rawCheck = rawDiff.check   // rawdiff_test.go: every test's messages
+	code := m.Run()
+	if rawDiff.failed() && code == 0 {
+		code = 1
+	}
+	os.Exit(code)
 }
 
 // fakeAgent is an ACP agent on stdio. Prompts: "hello" answers "hi";

@@ -9,8 +9,8 @@ import (
 // load; any other update of the replay does not.
 func TestOrphanEndPassesLoad(t *testing.T) {
 	note := func(update string) msg {
-		return msg{"jsonrpc": json.RawMessage(`"2.0"`), "method": json.RawMessage(`"session/update"`),
-			"params": json.RawMessage(`{"sessionId":"s1","update":` + update + `}`)}
+		return msg{f: fields{"jsonrpc": json.RawMessage(`"2.0"`), "method": json.RawMessage(`"session/update"`),
+			"params": json.RawMessage(`{"sessionId":"s1","update":` + update + `}`)}}
 	}
 	if !orphanEnd(note(`{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"failed","_meta":{"dun":{"ended":"turn"}}}`)) {
 		t.Error("the orphan end was not taken")

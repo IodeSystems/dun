@@ -340,7 +340,7 @@ func (h *loopHub) info(agent, sid string) *loopInfo {
 func (h *loopHub) note(agent, sid string) msg {
 	in := h.info(agent, sid)
 	if in == nil {
-		return nil
+		return msg{}
 	}
 	return loopNoteOf(sid, in)
 }
@@ -463,10 +463,10 @@ func (a *Agent) bringBack(ctx context.Context, sid string) error {
 		if !ok {
 			return fmt.Errorf("%s did not bring back %s in time", a.Name, sid)
 		}
-		if !m.isResponse() || string(m["id"]) != "1" {
+		if !m.isResponse() || string(m.f["id"]) != "1" {
 			continue
 		}
-		if e, failed := m["error"]; failed {
+		if e, failed := m.f["error"]; failed {
 			return fmt.Errorf("%s could not bring back %s: %s", a.Name, sid, e)
 		}
 		return nil

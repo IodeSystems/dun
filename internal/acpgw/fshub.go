@@ -155,8 +155,8 @@ func (h *fileHub) serve(w http.ResponseWriter, r *http.Request, proto string) {
 func (h *fileHub) fromDesk(c *conn, m msg) {
 	if m.isResponse() {
 		h.mu.Lock()
-		ch := h.asks[idKey(m["id"])]
-		delete(h.asks, idKey(m["id"]))
+		ch := h.asks[idKey(m.f["id"])]
+		delete(h.asks, idKey(m.f["id"]))
 		h.mu.Unlock()
 		if ch != nil {
 			ch <- m
@@ -168,7 +168,7 @@ func (h *fileHub) fromDesk(c *conn, m msg) {
 		Version string `json:"version"`
 		Dirty   bool   `json:"dirty"`
 	}
-	_ = json.Unmarshal(m["params"], &p)
+	_ = json.Unmarshal(m.f["params"], &p)
 	switch m.method() {
 	case "open":
 		real, err := confine(p.Path, h.roots())
@@ -454,7 +454,7 @@ func (h *fileHub) buffer(real string) (string, bool) {
 	h.asks[idKey(id)] = ch
 	path := f.paths[to]
 	h.mu.Unlock()
-	to.send(msg{"jsonrpc": rawString("2.0"), "id": id, "method": rawString("buffer"), "params": mustJSON(map[string]string{"path": path})})
+	to.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": id, "method": rawString("buffer"), "params": mustJSON(map[string]string{"path": path})}})
 	defer func() {
 		h.mu.Lock()
 		delete(h.asks, idKey(id))
@@ -466,7 +466,7 @@ func (h *fileHub) buffer(real string) (string, bool) {
 			Content *string `json:"content"`
 			Dirty   bool    `json:"dirty"`
 		}
-		if _, failed := m["error"]; failed || json.Unmarshal(m["result"], &r) != nil || r.Content == nil || !r.Dirty {
+		if _, failed := m.f["error"]; failed || json.Unmarshal(m.f["result"], &r) != nil || r.Content == nil || !r.Dirty {
 			return "", false
 		}
 		return *r.Content, true

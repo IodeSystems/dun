@@ -19,5 +19,5 @@ func orphanEnd(m msg) bool {
 			} `json:"_meta"`
 		} `json:"update"`
 	}
-	return json.Unmarshal(m["params"], &p) == nil && p.Update.Kind == "tool_call_update" && p.Update.Meta.Dun.Ended == "turn"
+	return json.Unmarshal(m.f["params"], &p) == nil && p.Update.Kind == "tool_call_update" && p.Update.Meta.Dun.Ended == "turn"
 }

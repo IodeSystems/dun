@@ -416,10 +416,10 @@ func (a *Agent) startPromptedBy(ctx context.Context, cwd, startedBy string, bloc
 			a.detach(w)
 			return "", fmt.Errorf("%s did not start a session in time", a.Name)
 		}
-		if !m.isResponse() || string(m["id"]) != "1" {
+		if !m.isResponse() || string(m.f["id"]) != "1" {
 			continue
 		}
-		if e, failed := m["error"]; failed {
+		if e, failed := m.f["error"]; failed {
 			a.detach(w)
 			var x struct {
 				Message string `json:"message"`
@@ -430,7 +430,7 @@ func (a *Agent) startPromptedBy(ctx context.Context, cwd, startedBy string, bloc
 		var r struct {
 			SessionID string `json:"sessionId"`
 		}
-		_ = json.Unmarshal(m["result"], &r)
+		_ = json.Unmarshal(m.f["result"], &r)
 		if sid = r.SessionID; sid == "" {
 			a.detach(w)
 			return "", fmt.Errorf("%s answered session/new with no session", a.Name)
@@ -461,7 +461,7 @@ func (a *Agent) promptAs(w *msgWaiter, sid string, blocks []json.RawMessage) {
 			if !ok {
 				return
 			}
-			if m.isRequest() || (m.isResponse() && string(m["id"]) == "2") {
+			if m.isRequest() || (m.isResponse() && string(m.f["id"]) == "2") {
 				return
 			}
 		}

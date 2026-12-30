@@ -88,15 +88,15 @@ func (a *Agent) live(r *inReq, except peer) bool {
 // the turn waited on a question no desk held (Carl 2026-12-17: ask_user
 // shown running, Waiting on you 0).
 func (a *Agent) fromDesk(c peer, m msg) {
-	r := a.in[idKey(m["id"])]
+	r := a.in[idKey(m.f["id"])]
 	if r == nil {
 		return // answered already, by another desk, or withdrawn
 	}
-	if _, failed := m["error"]; failed && (a.live(r, c) || r.isLiveAsk()) {
+	if _, failed := m.f["error"]; failed && (a.live(r, c) || r.isLiveAsk()) {
 		delete(r.sentTo, c)
 		return
 	}
-	delete(a.in, idKey(m["id"]))
+	delete(a.in, idKey(m.f["id"]))
 	a.settle(r, c, m)
 	if r.proposal != "" { // proposalperm.go: not asked again while its answer goes in
 		if a.answering == nil {
@@ -118,7 +118,7 @@ func (a *Agent) settle(r *inReq, by peer, answer msg) {
 	if a.sideKick != nil && r.sid != "" {
 		a.sideKick(r.sid) // no longer waiting on it (sidebar.go)
 	}
-	cancel := notification(methodCancelRequest, map[string]json.RawMessage{"requestId": r.m["id"]})
+	cancel := notification(methodCancelRequest, map[string]json.RawMessage{"requestId": r.m.f["id"]})
 	for p := range r.sentTo {
 		if p != by && a.peers[p] {
 			p.send(cancel)
@@ -145,13 +145,13 @@ func (a *Agent) agentCancels(p *process, m msg) bool {
 	var rp struct {
 		RequestID json.RawMessage `json:"requestId"`
 	}
-	if json.Unmarshal(m["params"], &rp) != nil || len(rp.RequestID) == 0 {
+	if json.Unmarshal(m.f["params"], &rp) != nil || len(rp.RequestID) == 0 {
 		return false
 	}
 	for k, r := range a.in {
 		if r.proc == p && sameID(r.agentID, rp.RequestID) {
 			delete(a.in, k)
-			a.settle(r, nil, nil)
+			a.settle(r, nil, msg{})
 			return true
 		}
 	}
@@ -182,7 +182,7 @@ func (a *Agent) noteAsked(r *inReq) {
 		Schema     json.RawMessage `json:"requestedSchema"`
 		ToolCallID string          `json:"toolCallId"`
 	}
-	_ = json.Unmarshal(r.m["params"], &p)
+	_ = json.Unmarshal(r.m.f["params"], &p)
 	r.schema = p.Schema
 	r.formID = newFormID()
 	note := map[string]any{"sessionId": r.sid, "formId": r.formID, "message": p.Message}
@@ -212,11 +212,11 @@ func newFormID() string {
 // named in secret (when given) and never its value.
 func formOutcome(r *inReq, answer msg) map[string]any {
 	out := map[string]any{"formId": r.formID}
-	if answer == nil {
+	if answer.f == nil {
 		out["action"] = "withdrawn"
 		return out
 	}
-	if e, failed := answer["error"]; failed {
+	if e, failed := answer.f["error"]; failed {
 		var er struct {
 			Message string `json:"message"`
 		}
@@ -228,7 +228,7 @@ func formOutcome(r *inReq, answer msg) map[string]any {
 		Action  string                     `json:"action"`
 		Content map[string]json.RawMessage `json:"content"`
 	}
-	_ = json.Unmarshal(answer["result"], &res)
+	_ = json.Unmarshal(answer.f["result"], &res)
 	out["action"] = res.Action
 	if res.Action != "accept" {
 		return out
@@ -335,7 +335,7 @@ func (s *session) configUpdated(m msg) {
 			ModeID        json.RawMessage `json:"currentModeId"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m["params"], &p) != nil {
+	if json.Unmarshal(m.f["params"], &p) != nil {
 		return
 	}
 	switch p.Update.Kind {
@@ -350,14 +350,23 @@ func (s *session) configUpdated(m msg) {
 	}
 }
 
+var kindConfigOptionUpdate = []byte(`"config_option_update"`)
+
 // heldConfig keeps a config_option_update's options in cfgEarly, and
 // reports it, while a session/new or session/load opens s and is
 // unanswered: the answer's options are older (a bridge's session/load
 // answers with the options as they were when it made the answer, and an
-// update can reach the gateway first). opened applies them.
+// update can reach the gateway first). opened applies them. It runs
+// before a wake's drop of the replay (agentNote): the update before the
+// answer is held there too (TestReopenConfigOptions). An update whose
+// bytes do not have the kind's name is not decoded: a replay is
+// thousands of them.
 func (s *session) heldConfig(m msg) bool {
 	if m.method() != "session/update" || !(s.waking || s.restoring != nil || s.info == nil) {
 		return false
+	}
+	if m.raw != nil && !bytes.Contains(m.raw, kindConfigOptionUpdate) {
+		return false // an encoder writes the kind as is: none escapes its letters
 	}
 	var p struct {
 		Update struct {
@@ -365,7 +374,7 @@ func (s *session) heldConfig(m msg) bool {
 			ConfigOptions json.RawMessage `json:"configOptions"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m["params"], &p) != nil || p.Update.Kind != "config_option_update" || len(p.Update.ConfigOptions) == 0 {
+	if json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "config_option_update" || len(p.Update.ConfigOptions) == 0 {
 		return false
 	}
 	s.cfgEarly = p.Update.ConfigOptions
@@ -454,7 +463,7 @@ func (s *session) setMode(id json.RawMessage) {
 // answers the desk that asked and sends no update for it (ACP; dun's
 // docs/acp.md "Config options"), so the others would not know.
 func (a *Agent) settingAnswered(o *outReq, m msg) {
-	if _, failed := m["error"]; failed {
+	if _, failed := m.f["error"]; failed {
 		return
 	}
 	s := a.sessions[o.sid]
@@ -466,7 +475,7 @@ func (a *Agent) settingAnswered(o *outReq, m msg) {
 		var res struct {
 			ConfigOptions json.RawMessage `json:"configOptions"`
 		}
-		_ = json.Unmarshal(m["result"], &res)
+		_ = json.Unmarshal(m.f["result"], &res)
 		if len(res.ConfigOptions) > 0 && string(res.ConfigOptions) != "null" {
 			a.configChanged(s, res.ConfigOptions)
 		}
@@ -490,6 +499,6 @@ func modeOf(m msg) string {
 	var p struct {
 		ModeID string `json:"modeId"`
 	}
-	_ = json.Unmarshal(m["params"], &p)
+	_ = json.Unmarshal(m.f["params"], &p)
 	return p.ModeID
 }

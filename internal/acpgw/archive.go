@@ -202,7 +202,7 @@ func (s *Server) markRows(rows []loggedSession) {
 // op calls (apiops.go); c is used only to answer, and by delete to leave
 // the caller out of its mark.
 func (s *Server) sessionAct(a *Agent, c peer, m msg) {
-	id, sid := m["id"], m.sessionID()
+	id, sid := m.f["id"], m.sessionID()
 	if sid == "" {
 		c.send(errorResponse(id, codeInvalidParams, "sessionId is required"))
 		return
@@ -229,7 +229,7 @@ func (s *Server) sessionAct(a *Agent, c peer, m msg) {
 		c.send(response(id, s.stopAllSession(a, sid))) // stopall.go
 	case methodArchive:
 		var p archiveArgs
-		_ = json.Unmarshal(m["params"], &p)
+		_ = json.Unmarshal(m.f["params"], &p)
 		answer(s.archiveDo(a, sid, p))
 	}
 }
@@ -460,7 +460,7 @@ func (s *Server) deleteSession(a *Agent, c peer, id json.RawMessage, sid string)
 func (s *Server) markNoteOf(agent, sid string) msg {
 	ar, of := s.marks.archived(agent, sid), s.marks.reviewOf(agent, sid)
 	if ar == nil && of == "" {
-		return nil
+		return msg{}
 	}
 	return markNote(sid, ar, of)
 }

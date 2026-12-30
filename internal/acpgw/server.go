@@ -659,21 +659,21 @@ func (c *conn) serve(a *Agent, hub *hostHub) {
 			continue
 		}
 		if m.method() == "initialize" && m.isRequest() {
-			hub.register(c, sideTopics(m["params"]))
+			hub.register(c, sideTopics(m.f["params"]))
 			ctx, cancel := context.WithTimeout(context.Background(), initTimeout+5*time.Second)
-			res, err := a.initialize(ctx, c, m["params"])
+			res, err := a.initialize(ctx, c, m.f["params"])
 			cancel()
 			if err != nil {
-				c.send(errorResponse(m["id"], codeInternal, err.Error()))
+				c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 				continue
 			}
 			initialized = true
-			c.send(msg{"jsonrpc": rawString("2.0"), "id": m["id"], "result": res})
+			c.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": m.f["id"], "result": res}})
 			continue
 		}
 		if !initialized {
 			if m.isRequest() {
-				c.send(errorResponse(m["id"], codeInvalidRequest, "send initialize first"))
+				c.send(errorResponse(m.f["id"], codeInvalidRequest, "send initialize first"))
 			}
 			continue
 		}

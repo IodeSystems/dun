@@ -522,7 +522,7 @@ nodes:
     source:
       - {file: internal/acpgw/hub.go, symbol: hostHub}
       - {file: internal/acpgw/hub.go, symbol: publish}
-      - {file: internal/acpgw/server.go, text: "hub.register(c, sideTopics(m[\"params\"]))"}
+      - {file: internal/acpgw/server.go, text: "hub.register(c, sideTopics(m.f[\"params\"]))"}
     artifacts:
       - {type: decision, target: "docs/decisions.md#the-host-event-hub-carl-2026-12-27", title: "The host-event hub",
          relevance: "three functions each walked every agent's peers to send a host-wide push", implies: "a second kind of subscriber is one registration, and h removes one kind, not three loops"}
@@ -1033,7 +1033,7 @@ edges:
     status: current
     label: "an ACP desk registers at initialize; pushSide and pushModel publish"
     wire:
-      - {file: internal/acpgw/server.go, text: "hub.register(c, sideTopics(m[\"params\"]))"}
+      - {file: internal/acpgw/server.go, text: "hub.register(c, sideTopics(m.f[\"params\"]))"}
       - {file: internal/acpgw/sidebar.go, text: "s.pushes.publish(topicSessions"}
   - from: gwRoutes
     to: hostHub

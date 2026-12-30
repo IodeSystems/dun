@@ -70,7 +70,7 @@ func (t *bgTrack) apply(m msg, now time.Time) {
 			} `json:"_meta"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m["params"], &p) != nil {
+	if json.Unmarshal(m.f["params"], &p) != nil {
 		return
 	}
 	u := p.Update

@@ -23,7 +23,7 @@ func msgFromOf(m msg) (msgFrom, string, bool) {
 			} `json:"content"`
 		} `json:"update"`
 	}
-	if m.method() != "session/update" || json.Unmarshal(m["params"], &p) != nil || p.Update.Kind != "user_message_chunk" {
+	if m.method() != "session/update" || json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "user_message_chunk" {
 		return msgFrom{}, "", false
 	}
 	f, ok := p.Update.Content.Meta[metaFrom]
@@ -57,7 +57,7 @@ func TestMsgBetweenSessions(t *testing.T) {
 	}
 	// The desk on s2 saw it, marked.
 	g, _ := d.until("the marked message", func(g got) bool {
-		m := msg{"method": json.RawMessage(`"` + g.Method + `"`), "params": g.Params}
+		m := msg{f: fields{"method": json.RawMessage(`"` + g.Method + `"`), "params": g.Params}}
 		f, _, ok := msgFromOf(m)
 		return ok && f.Name == es[0].Name && f.ID == s1
 	})
@@ -144,7 +144,7 @@ func TestMsgNoWake(t *testing.T) {
 		if _, text, ok := msgFromOf(m); ok && strings.HasSuffix(text, "for later") {
 			at = i + 1
 		}
-		if strings.Contains(string(m["params"]), `"text":"hello"`) {
+		if strings.Contains(string(m.f["params"]), `"text":"hello"`) {
 			hello = i + 1
 		}
 	}

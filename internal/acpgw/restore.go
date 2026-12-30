@@ -31,7 +31,7 @@ func (a *Agent) restore(c peer, m msg) bool {
 	accept, from := loadOverride(m) // pin.go
 	if from != "" && from != a.Name && a.reg != nil {
 		if err := a.reg.moveSession(from, a.Name, sid); err != nil {
-			c.send(errorResponse(m["id"], codeInvalidRequest, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInvalidRequest, err.Error()))
 			return true
 		}
 	}
@@ -42,7 +42,7 @@ func (a *Agent) restore(c peer, m msg) bool {
 			return false, false
 		}
 		if s.restoring != nil {
-			s.restoring.waiters = append(s.restoring.waiters, waiter{c, m["id"], windowMeta(m)})
+			s.restoring.waiters = append(s.restoring.waiters, waiter{c, m.f["id"], windowMeta(m)})
 			return true, true
 		}
 		return s.info != nil, false
@@ -71,17 +71,17 @@ func (a *Agent) restore(c peer, m msg) bool {
 	}
 	exe, perr := a.pinExe(pin)
 	if perr != nil {
-		c.send(errResponse(m["id"], perr))
+		c.send(errResponse(m.f["id"], perr))
 		return true
 	}
 	if a.initRes == nil {
-		c.send(errorResponse(m["id"], codeInternal, "the agent is not running"))
+		c.send(errorResponse(m.f["id"], codeInternal, "the agent is not running"))
 		return true
 	}
 	var p struct {
 		MCPServers json.RawMessage `json:"mcpServers"`
 	}
-	_ = json.Unmarshal(m["params"], &p)
+	_ = json.Unmarshal(m.f["params"], &p)
 	s := a.sessionLocked(sid)
 	s.cwd = saved.hdr.Cwd
 	if s.cwd == "" {
@@ -104,12 +104,12 @@ func (a *Agent) restore(c peer, m msg) bool {
 	// attaches it and answers with its window when the session is back
 	proc, err := a.procForExe(sid, s.cwd, exe)
 	if err != nil {
-		a.restoreFailed(s, c, m["id"], errResponse(nil, err))
+		a.restoreFailed(s, c, m.f["id"], errResponse(nil, err))
 		return true
 	}
 	a.onReadyLocked(proc, func(err error) {
 		if err != nil {
-			a.restoreFailed(s, c, m["id"], errorResponse(nil, codeInternal, err.Error()))
+			a.restoreFailed(s, c, m.f["id"], errorResponse(nil, codeInternal, err.Error()))
 			return
 		}
 		if a.sessions[sid] != s {
@@ -122,14 +122,14 @@ func (a *Agent) restore(c peer, m msg) bool {
 			if proc != a.proc {
 				a.stopProc(proc)
 			}
-			a.restoreFailed(s, c, m["id"], errResponse(nil, err))
+			a.restoreFailed(s, c, m.f["id"], errResponse(nil, err))
 			return
 		}
 		if proc != a.proc {
 			proc.sess = s
 		}
 		if !agentLoads(a.initRes) {
-			a.rebuild(proc, c, m["id"], s)
+			a.rebuild(proc, c, m.f["id"], s)
 			return
 		}
 		// The agent's replay is the log from here, the saved entries older
@@ -150,10 +150,10 @@ func (a *Agent) restore(c peer, m msg) bool {
 		lm = a.offerSetup(lm, st)
 		lm, mcp := a.offerBrowser(lm, sid)
 		id := a.gid()
-		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/load", sid: sid, cwd: s.cwd, mcp: mcp, restore: s, proc: proc, setup: st}
+		a.out[idKey(id)] = &outReq{from: c, id: m.f["id"], method: "session/load", sid: sid, cwd: s.cwd, mcp: mcp, restore: s, proc: proc, setup: st}
 		if err := a.send(proc, lm.withID(id)); err != nil {
 			delete(a.out, idKey(id))
-			a.restoreFailed(s, c, m["id"], errorResponse(nil, codeInternal, err.Error()))
+			a.restoreFailed(s, c, m.f["id"], errorResponse(nil, codeInternal, err.Error()))
 		}
 	})
 	return true
@@ -183,8 +183,8 @@ func (a *Agent) rebuild(p *process, c peer, deskID json.RawMessage, s *session) 
 	if len(mcpServers) == 0 || string(mcpServers) == "null" {
 		mcpServers = json.RawMessage("[]")
 	}
-	nm := msg{"jsonrpc": rawString("2.0"), "method": rawString("session/new")}
-	nm["params"], _ = json.Marshal(map[string]any{"cwd": s.cwd, "mcpServers": mcpServers})
+	nm := msg{f: fields{"jsonrpc": rawString("2.0"), "method": rawString("session/new")}}
+	nm.f["params"], _ = json.Marshal(map[string]any{"cwd": s.cwd, "mcpServers": mcpServers})
 	st := a.setupFor(s.id, s.cwd)
 	nm = a.offerSetup(nm, st)
 	nm, mcp := a.offerBrowser(nm, s.id)
@@ -200,7 +200,7 @@ func (a *Agent) rebuild(p *process, c peer, deskID json.RawMessage, s *session) 
 // session/new.
 func (a *Agent) restored(o *outReq, m msg) {
 	s := o.restore
-	_, failed := m["error"]
+	_, failed := m.f["error"]
 	if o.mcp != "" {
 		a.browser.bindMCP(o.mcp, a.Name, s.id, s.id, failed)
 	}
@@ -213,7 +213,7 @@ func (a *Agent) restored(o *outReq, m msg) {
 	how, text := "reloaded", msgReloaded
 	if o.method == "session/load" {
 		if failed {
-			a.logf("dun-acp: %s: session/load %s failed (%s); rebuilding it from the log", a.Name, s.id, m["error"])
+			a.logf("dun-acp: %s: session/load %s failed (%s); rebuilding it from the log", a.Name, s.id, m.f["error"])
 			a.rebuild(o.proc, o.from, o.id, s)
 			return
 		}
@@ -235,7 +235,7 @@ func (a *Agent) restored(o *outReq, m msg) {
 		s.context = transcript(s.log)
 		how, text = "rebuilt", msgRebuilt
 	}
-	s.opened(m["result"]) // forms.go: s.info was nil, so the answer's info and any options before it
+	s.opened(m.f["result"]) // forms.go: s.info was nil, so the answer's info and any options before it
 	s.proc = o.proc
 	if s.pin == nil {
 		s.pin = a.pinOf(o.proc) // pin.go
@@ -261,17 +261,17 @@ func (a *Agent) restored(o *outReq, m msg) {
 		}
 	}
 	if a.peers[o.from] {
-		o.from.send(msg{"jsonrpc": rawString("2.0"), "id": o.id, "result": s.info})
+		o.from.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": o.id, "result": s.info}})
 	}
 	for _, w := range waiters {
 		if a.peers[w.c] {
 			if w.win > 0 {
 				s.attach(w.c)
 				a.sendWindow(w.c, s, w.win)
-				w.c.send(msg{"jsonrpc": rawString("2.0"), "id": w.id, "result": s.info})
+				w.c.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": w.id, "result": s.info}})
 				continue
 			}
-			a.reattach(w.c, s, msg{"id": w.id})
+			a.reattach(w.c, s, msg{f: fields{"id": w.id}})
 		}
 	}
 }
@@ -320,7 +320,7 @@ func (a *Agent) aliasSid(p *process, as, d string) string {
 	if isStub {
 		// updates the agent sent before its answer
 		for _, m := range stub.log {
-			s.remember(m.withSessionID(d), len(m.bytes()))
+			s.remember(m.withSessionID(d))
 		}
 		delete(a.sessions, as)
 	}
@@ -335,7 +335,7 @@ func (a *Agent) aliasSid(p *process, as, d string) string {
 // removed, and the agent is asked to close it if it can (ACP's
 // session/close); else the gateway answers. A process of its own stops.
 func (a *Agent) closeSession(c peer, m msg, sid string) {
-	a.closeWith(c, m["id"], sid, nil, true)
+	a.closeWith(c, m.f["id"], sid, nil, true)
 }
 
 // closeWith is closeSession answering the desk's deskID with answer (nil:
@@ -402,7 +402,7 @@ func (a *Agent) withContext(s *session, m msg) msg {
 		return m
 	}
 	var p map[string]json.RawMessage
-	if json.Unmarshal(m["params"], &p) != nil || p == nil {
+	if json.Unmarshal(m.f["params"], &p) != nil || p == nil {
 		return m
 	}
 	var blocks []json.RawMessage
@@ -412,8 +412,8 @@ func (a *Agent) withContext(s *session, m msg) msg {
 	}
 	p["prompt"], _ = json.Marshal(append([]json.RawMessage{transcriptBlock(s.context, s.id, a.initRes)}, blocks...))
 	s.context = ""
-	c := m.withID(m["id"])
-	c["params"], _ = json.Marshal(p)
+	c := m.withID(m.f["id"])
+	c.f["params"], _ = json.Marshal(p)
 	return c
 }
 

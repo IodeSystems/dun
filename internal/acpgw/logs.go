@@ -154,7 +154,7 @@ func (l *logStore) read(sid string) (*savedLog, error) {
 		var line []byte
 		line, err = br.ReadBytes('\n')
 		if m, perr := parseMsg(line); perr == nil {
-			s.remember(m, len(line)-1)
+			s.remember(m)
 		}
 	}
 	out.log, out.sizes, out.seqs, out.bytes = s.log, s.logSizes, s.logSeqs, s.logBytes
@@ -371,7 +371,7 @@ func transcriptBody(log []msg) string {
 				Status     string          `json:"status"`
 			} `json:"update"`
 		}
-		if json.Unmarshal(m["params"], &p) != nil {
+		if json.Unmarshal(m.f["params"], &p) != nil {
 			continue
 		}
 		u := p.Update

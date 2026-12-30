@@ -108,9 +108,9 @@ func liveAskRow(a *Agent, k string, r *inReq) (askRow, bool) {
 			Kind string `json:"kind"`
 		} `json:"options"`
 	}
-	_ = json.Unmarshal(r.m["params"], &p)
+	_ = json.Unmarshal(r.m.f["params"], &p)
 	row := askRow{ID: livePrefix + a.Name + ":" + strings.Trim(k, `"`), Session: r.sid,
-		Live: &liveRow{Method: method, Params: r.m["params"]}}
+		Live: &liveRow{Method: method, Params: r.m.f["params"]}}
 	switch method {
 	case methodPermission:
 		row.Kind, row.Question = proto.AskApprove, p.ToolCall.Title
@@ -125,7 +125,7 @@ func liveAskRow(a *Agent, k string, r *inReq) (askRow, bool) {
 		if row.Question == "" {
 			row.Question = "The agent asks"
 		}
-		row.Brief, row.Owner = elicitBrief(r.m["params"])
+		row.Brief, row.Owner = elicitBrief(r.m.f["params"])
 	default:
 		return askRow{}, false
 	}
@@ -160,7 +160,7 @@ func (s *Server) answerLive(b liveAnswer) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	a.fromDesk(nil, msg{"jsonrpc": json.RawMessage(`"2.0"`), "id": id, "result": res})
+	a.fromDesk(nil, msg{f: fields{"jsonrpc": json.RawMessage(`"2.0"`), "id": id, "result": res}})
 	return said, nil
 }
 
@@ -179,7 +179,7 @@ func liveResult(r *inReq, b liveAnswer) (json.RawMessage, string, error) {
 				Kind     string `json:"kind"`
 			} `json:"options"`
 		}
-		_ = json.Unmarshal(r.m["params"], &p)
+		_ = json.Unmarshal(r.m.f["params"], &p)
 		want := "allow_once"
 		if reject {
 			want = "reject_once"

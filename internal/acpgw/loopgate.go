@@ -94,7 +94,7 @@ func (a *Agent) askPerson(sid string, toolCall map[string]any, meta map[string]a
 				OptionID string `json:"optionId"`
 			} `json:"outcome"`
 		}
-		_ = json.Unmarshal(m["result"], &res)
+		_ = json.Unmarshal(m.f["result"], &res)
 		answer(res.Outcome.Outcome == "selected" && res.Outcome.OptionID == "allow")
 	}}
 	a.in[idKey(id)] = r

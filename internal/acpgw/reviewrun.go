@@ -30,6 +30,7 @@ package acpgw
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,10 +106,10 @@ func (e *reviewEngine) call(ctx context.Context, method string, params any) (jso
 	}
 	select {
 	case m := <-ch:
-		if er, ok := m["error"]; ok && string(er) != "null" {
+		if er, ok := m.f["error"]; ok && string(er) != "null" {
 			return nil, fmt.Errorf("%s: %s", method, er)
 		}
-		return m["result"], nil
+		return m.f["result"], nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -167,7 +168,7 @@ func (e *reviewEngine) run(ctx context.Context, prompts [][]json.RawMessage, sta
 		sc := bufio.NewScanner(out)
 		sc.Buffer(make([]byte, 1<<20), 64<<20)
 		for sc.Scan() {
-			m, err := parseMsg(sc.Bytes())
+			m, err := parseMsg(bytes.Clone(sc.Bytes())) // the message keeps its bytes; the scanner reuses its buffer
 			if err != nil {
 				continue
 			}
@@ -306,8 +307,8 @@ func (e *reviewEngine) onMessage(m msg) {
 	switch {
 	case m.isResponse():
 		e.mu.Lock()
-		ch := e.waiting[string(m["id"])]
-		delete(e.waiting, string(m["id"]))
+		ch := e.waiting[string(m.f["id"])]
+		delete(e.waiting, string(m.f["id"]))
 		e.mu.Unlock()
 		if ch != nil {
 			ch <- m
@@ -324,7 +325,7 @@ func (e *reviewEngine) onMessage(m msg) {
 				} `json:"content"`
 			} `json:"update"`
 		}
-		if json.Unmarshal(m["params"], &p) == nil && p.Update.Kind == "agent_message_chunk" && p.Update.Content.Type == "text" {
+		if json.Unmarshal(m.f["params"], &p) == nil && p.Update.Kind == "agent_message_chunk" && p.Update.Content.Type == "text" {
 			e.mu.Lock()
 			e.text.WriteString(p.Update.Content.Text)
 			e.mu.Unlock()
@@ -339,7 +340,7 @@ func (e *reviewEngine) onMessage(m msg) {
 // answer is the gateway's answer to the agent's request m: a read in
 // bounds, else a refusal.
 func (e *reviewEngine) answer(m msg) msg {
-	id, method := m["id"], m.method()
+	id, method := m.f["id"], m.method()
 	deny := func(what string) msg {
 		e.mu.Lock()
 		e.denied = append(e.denied, what)
@@ -354,7 +355,7 @@ func (e *reviewEngine) answer(m msg) msg {
 			Line  int    `json:"line"`
 			Limit int    `json:"limit"`
 		}
-		_ = json.Unmarshal(m["params"], &p)
+		_ = json.Unmarshal(m.f["params"], &p)
 		if !e.mayRead(p.Path) {
 			return deny("read " + p.Path)
 		}
@@ -373,7 +374,7 @@ func (e *reviewEngine) answer(m msg) msg {
 				Kind     string `json:"kind"`
 			} `json:"options"`
 		}
-		_ = json.Unmarshal(m["params"], &p)
+		_ = json.Unmarshal(m.f["params"], &p)
 		e.mu.Lock()
 		e.denied = append(e.denied, "permission "+oneLine(p.ToolCall.Title, 120))
 		e.mu.Unlock()

@@ -690,8 +690,8 @@ func TestTaskHub_OwnerWithLiveAskIsNotIdle(t *testing.T) {
 	o := hub.owner("owner-1")
 	a := s.agent(o.Agent)
 	a.mu.Lock()
-	m := msg{"jsonrpc": rawString("2.0"), "id": json.RawMessage(`"q1"`), "method": rawString(methodElicit), "params": json.RawMessage(`{"sessionId":"` + o.SID + `","message":"which?"}`)}
-	a.in[idKey(m["id"])] = &inReq{sid: o.SID, m: m, at: time.Now()}
+	m := msg{f: fields{"jsonrpc": rawString("2.0"), "id": json.RawMessage(`"q1"`), "method": rawString(methodElicit), "params": json.RawMessage(`{"sessionId":"` + o.SID + `","message":"which?"}`)}}
+	a.in[idKey(m.f["id"])] = &inReq{sid: o.SID, m: m, at: time.Now()}
 	a.mu.Unlock()
 	if _, idle := idle(); idle {
 		t.Fatal("an owner with a question open is idle: its process would be stopped under it")

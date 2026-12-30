@@ -25,7 +25,7 @@ func marked(m msg, key string) bool {
 			} `json:"content"`
 		} `json:"update"`
 	}
-	if m.method() != "session/update" || json.Unmarshal(m["params"], &p) != nil || p.Update.Kind != "user_message_chunk" {
+	if m.method() != "session/update" || json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "user_message_chunk" {
 		return false
 	}
 	_, ok := p.Update.Content.Meta[key]
@@ -43,7 +43,7 @@ func countMarked(ms []msg, key string) int {
 }
 
 func gotMsg(g got) msg {
-	return msg{"method": json.RawMessage(`"` + g.Method + `"`), "params": g.Params}
+	return msg{f: fields{"method": json.RawMessage(`"` + g.Method + `"`), "params": g.Params}}
 }
 
 func isTitle(want string) func(got) bool {

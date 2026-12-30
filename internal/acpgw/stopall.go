@@ -264,7 +264,7 @@ func (s *Server) stopAllOf(ctx context.Context, a *Agent, sid string, seen map[s
 	switch {
 	case err != nil:
 		r.Failed = append(r.Failed, err.Error())
-	case m["error"] != nil && errorCode(m) == codeMethodNotFound:
+	case m.f["error"] != nil && errorCode(m) == codeMethodNotFound:
 		// No Stop all: the turn, as Stop stops it.
 		a.mu.Lock()
 		if ss := a.sessions[sid]; ss != nil {
@@ -274,8 +274,8 @@ func (s *Server) stopAllOf(ctx context.Context, a *Agent, sid string, seen map[s
 		if _, err := a.callSession(ctx, sid, "session/cancel", map[string]any{"sessionId": sid, "_meta": map[string]any{"dun/stopTurn": true}}); err != nil {
 			r.Failed = append(r.Failed, err.Error())
 		}
-	case m["error"] != nil:
-		r.Failed = append(r.Failed, errorText(m["error"]))
+	case m.f["error"] != nil:
+		r.Failed = append(r.Failed, errorText(m.f["error"]))
 	default:
 		var got struct {
 			Turn   bool     `json:"turn"`
@@ -284,7 +284,7 @@ func (s *Server) stopAllOf(ctx context.Context, a *Agent, sid string, seen map[s
 			Calls  []string `json:"calls"`
 			Failed []string `json:"failed"`
 		}
-		_ = json.Unmarshal(m["result"], &got)
+		_ = json.Unmarshal(m.f["result"], &got)
 		r.Turn = got.Turn
 		r.Agents = append(r.Agents, got.Agents...)
 		r.Commands = append(r.Commands, got.Jobs...)
@@ -373,14 +373,14 @@ func (a *Agent) callSession(ctx context.Context, sid, method string, params any)
 	a.mu.Lock()
 	if a.sessions[sid] == nil {
 		a.mu.Unlock()
-		return nil, fmt.Errorf("the gateway does not hold session %s", sid)
+		return msg{}, fmt.Errorf("the gateway does not hold session %s", sid)
 	}
 	a.peers[w] = true
 	if method == "session/cancel" {
 		a.fromClientLocked(w, notification(method, params))
 		a.mu.Unlock()
 		a.detach(w)
-		return nil, nil
+		return msg{}, nil
 	}
 	a.fromClientLocked(w, request(1, method, params))
 	a.mu.Unlock()
@@ -390,9 +390,9 @@ func (a *Agent) callSession(ctx context.Context, sid, method string, params any)
 	for {
 		m, ok := w.next(ctx)
 		if !ok {
-			return nil, fmt.Errorf("%s did not answer stop all", a.Name)
+			return msg{}, fmt.Errorf("%s did not answer stop all", a.Name)
 		}
-		if m.isResponse() && string(m["id"]) == "1" {
+		if m.isResponse() && string(m.f["id"]) == "1" {
 			return m, nil
 		}
 	}

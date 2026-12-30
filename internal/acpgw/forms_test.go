@@ -731,7 +731,7 @@ func TestFormOutcomeRedacts(t *testing.T) {
 	}})
 	r := &inReq{formID: "f1", schema: schema}
 	res, _ := json.Marshal(accept(map[string]any{"a": "x", "k": "s1", "k2": "s2", "k3": "", "k4": "s4", "stray": "s5"}))
-	out := formOutcome(r, msg{"result": res})
+	out := formOutcome(r, msg{f: fields{"result": res}})
 	b, _ := json.Marshal(out)
 	for _, s := range []string{"s1", "s2", "s4", "s5"} {
 		if strings.Contains(string(b), `"`+s+`"`) {

@@ -36,7 +36,7 @@ func isLoopNote(g got) bool { return g.Method == noteLoop }
 func loopReplies(s *Server, sid string) int {
 	n := 0
 	for _, m := range sessionLog(s, "fake", sid) {
-		if m.method() == "session/update" && strings.Contains(string(m["params"]), `"text":"looped"`) {
+		if m.method() == "session/update" && strings.Contains(string(m.f["params"]), `"text":"looped"`) {
 			n++
 		}
 	}
@@ -86,7 +86,7 @@ func TestLoopFiresAndCounts(t *testing.T) {
 	}
 	ends := 0
 	for _, m := range sessionLog(s, "fake", sid) {
-		if m.method() == noteLoop && strings.Contains(string(m["params"]), `"loop":null`) {
+		if m.method() == noteLoop && strings.Contains(string(m.f["params"]), `"loop":null`) {
 			ends++
 		}
 	}
@@ -138,7 +138,7 @@ func TestLoopReplaceAndStop(t *testing.T) {
 	s.loops.tick()
 	d.until("the firing's end", isMethod(notePromptDone))
 	for _, m := range sessionLog(s, "fake", sid) {
-		if strings.Contains(string(m["params"]), `"text":"first"`) {
+		if strings.Contains(string(m.f["params"]), `"text":"first"`) {
 			t.Fatal("the replaced loop fired")
 		}
 	}

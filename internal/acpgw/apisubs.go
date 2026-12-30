@@ -50,7 +50,7 @@ func newHubStream() *hubStream {
 }
 
 func (h *hubStream) send(m msg) {
-	p := m["params"]
+	p := m.f["params"]
 	h.mu.Lock()
 	if h.cut {
 		h.mu.Unlock()

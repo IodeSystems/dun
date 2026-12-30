@@ -570,14 +570,14 @@ func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error
 	got := make(chan msg, 1)
 	id := a.gid()
 	a.out[idKey(id)] = &outReq{method: "initialize", init: got, proc: p}
-	p.q.put(msg{"jsonrpc": rawString("2.0"), "id": id, "method": rawString("initialize"), "params": gatewayInitParams(a.initParams)}.bytes())
+	p.q.put(msg{f: fields{"jsonrpc": rawString("2.0"), "id": id, "method": rawString("initialize"), "params": gatewayInitParams(a.initParams)}}.bytes())
 	go a.read(p, stdout)
 	go func() {
 		var res msg
 		var err error
 		select {
 		case res = <-got:
-			if e, ok := res["error"]; ok {
+			if e, ok := res.f["error"]; ok {
 				err = fmt.Errorf("agent %s refused initialize: %s", a.Name, e)
 			}
 		case <-p.done:
@@ -590,14 +590,14 @@ func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error
 		} else if a.reg != nil {
 			// Before p is ready: no look compares p with a detection
 			// that has not taken p's version (bridges.go ranVersion).
-			a.reg.ranVersion(a.Name, p.file, agentVersion(res["result"]))
+			a.reg.ranVersion(a.Name, p.file, agentVersion(res.f["result"]))
 		}
 		a.mu.Lock()
 		if err == nil && a.initRes == nil {
-			a.initRes = res["result"]
+			a.initRes = res.f["result"]
 		}
 		if err == nil {
-			p.version = agentVersion(res["result"])
+			p.version = agentVersion(res.f["result"])
 		}
 		a.procReady(p, err)
 		a.mu.Unlock()
@@ -731,7 +731,7 @@ func (a *Agent) exited(p *process) {
 	for k, r := range a.in {
 		if r.proc == p {
 			delete(a.in, k)
-			a.settle(r, nil, nil)
+			a.settle(r, nil, msg{})
 		}
 	}
 	for _, s := range a.sessions {
@@ -789,11 +789,12 @@ func (s *session) attach(c peer) bool {
 	return true
 }
 
-// record keeps m in the session's log, in memory and on disk.
+// record keeps m in the session's log, in memory and on disk, encoded
+// once.
 func (s *session) record(m msg) {
-	b := m.bytes()
-	s.remember(m, len(b))
-	s.persist(b)
+	m = m.encoded()
+	s.remember(m)
+	s.persist(m.bytes())
 	s.bg.apply(m, time.Now())
 	if s.side.apply(m) {
 		s.sideChanged()
@@ -807,8 +808,10 @@ func (s *session) sideChanged() {
 	}
 }
 
-// remember keeps m, n bytes, in the window in memory, tagged with its seq.
-func (s *session) remember(m msg, n int) {
+// remember keeps m, encoded, in the window in memory, tagged with its seq.
+func (s *session) remember(m msg) {
+	m = m.encoded()
+	n := len(m.raw)
 	s.log = append(s.log, m)
 	s.logSizes = append(s.logSizes, n)
 	if s.nextSeq == 0 {
@@ -931,7 +934,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		return
 	}
 	if method == methodLoopStop && a.loopStop != nil { // loops.go
-		id := m["id"]
+		id := m.f["id"]
 		go func() { c.send(response(id, map[string]bool{"stopped": a.loopStop(sid)})) }() // it takes a.mu
 		return
 	}
@@ -948,7 +951,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 			return
 		}
 		if s == nil {
-			c.send(errorResponse(m["id"], codeInvalidParams, "no session "+sid+" on "+a.Name+" (session/load brings back one with a log)"))
+			c.send(errorResponse(m.f["id"], codeInvalidParams, "no session "+sid+" on "+a.Name+" (session/load brings back one with a log)"))
 			return
 		}
 		s.attach(c)
@@ -994,7 +997,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		if a.proc == nil {
 			var err error
 			if a.proc, err = a.spawn("", "", false); err != nil {
-				c.send(errResponse(m["id"], err))
+				c.send(errResponse(m.f["id"], err))
 				return
 			}
 		}
@@ -1018,27 +1021,27 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 		m, mcp = a.offerBrowser(m, sid)
 	}
 	id := a.gid()
-	o := &outReq{from: c, id: m["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp, proc: p, setup: st, loosened: loosened}
+	o := &outReq{from: c, id: m.f["id"], method: method, sid: sid, cwd: paramCwd(m), mcp: mcp, proc: p, setup: st, loosened: loosened}
 	if method == "session/new" {
 		o.profile = a.profileFor("", m)
 		o.outbox = a.outboxFor("", m)
 		o.dev = deviceSidOf(m)
 	}
 	if method == methodSteering && sid != "" {
-		o.steer, o.steerID = steeringBlocks(m["params"]), steeringID(m["params"])
+		o.steer, o.steerID = steeringBlocks(m.f["params"]), steeringID(m.f["params"])
 	}
 	if method == "session/set_mode" {
 		o.modeID = modeOf(m)
 	}
 	if p == nil {
-		c.send(errorResponse(m["id"], codeInternal, "the agent is not running"))
+		c.send(errorResponse(m.f["id"], codeInternal, "the agent is not running"))
 		return
 	}
 	send := func() {
 		a.out[idKey(id)] = o
 		if err := a.send(p, m.withID(id)); err != nil {
 			delete(a.out, idKey(id))
-			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 		}
 	}
 	if p.isReady {
@@ -1047,7 +1050,7 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 	}
 	a.onReadyLocked(p, func(err error) {
 		if err != nil {
-			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 			return
 		}
 		send()
@@ -1060,12 +1063,12 @@ func (a *Agent) newSession(c peer, m msg, loosened *sandbox.Confirmed) {
 	cwd := paramCwd(m)
 	p, err := a.spawn(cwd, "", true)
 	if err != nil {
-		c.send(errResponse(m["id"], err))
+		c.send(errResponse(m.f["id"], err))
 		return
 	}
 	a.onReadyLocked(p, func(err error) {
 		if err != nil {
-			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 			return
 		}
 		prof := a.profileFor("", m) // workstyle.go
@@ -1074,10 +1077,10 @@ func (a *Agent) newSession(c peer, m msg, loosened *sandbox.Confirmed) {
 		nm := a.offerSetup(a.withOutboxMeta(m, ob), st)
 		nm, mcp := a.offerBrowser(nm, "")
 		id := a.gid()
-		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/new", cwd: cwd, mcp: mcp, proc: p, setup: st, loosened: loosened, profile: prof, outbox: ob, dev: deviceSidOf(m)}
+		a.out[idKey(id)] = &outReq{from: c, id: m.f["id"], method: "session/new", cwd: cwd, mcp: mcp, proc: p, setup: st, loosened: loosened, profile: prof, outbox: ob, dev: deviceSidOf(m)}
 		if err := a.send(p, nm.withID(id)); err != nil {
 			delete(a.out, idKey(id))
-			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 		}
 	})
 }
@@ -1089,23 +1092,23 @@ func (a *Agent) loadSession(c peer, m msg) {
 	sid, cwd := m.sessionID(), paramCwd(m)
 	p, err := a.spawn(cwd, sid, true)
 	if err != nil {
-		c.send(errResponse(m["id"], err))
+		c.send(errResponse(m.f["id"], err))
 		return
 	}
 	p.sids[sid] = sid
 	a.onReadyLocked(p, func(err error) {
 		if err != nil {
-			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 			return
 		}
 		st := a.setupFor(sid, cwd)
 		lm := a.offerSetup(m, st)
 		lm, mcp := a.offerBrowser(lm, sid)
 		id := a.gid()
-		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/load", sid: sid, cwd: cwd, mcp: mcp, proc: p, setup: st}
+		a.out[idKey(id)] = &outReq{from: c, id: m.f["id"], method: "session/load", sid: sid, cwd: cwd, mcp: mcp, proc: p, setup: st}
 		if err := a.send(p, lm.withID(id)); err != nil {
 			delete(a.out, idKey(id))
-			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 		}
 	})
 }
@@ -1119,22 +1122,22 @@ func (a *Agent) forkSession(c peer, m msg) {
 	cwd := paramCwd(m)
 	p, err := a.spawn(cwd, "", true)
 	if err != nil {
-		c.send(errResponse(m["id"], err))
+		c.send(errResponse(m.f["id"], err))
 		return
 	}
 	a.onReadyLocked(p, func(err error) {
 		if err != nil {
-			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 			return
 		}
 		st := a.setupFor("", cwd)
 		fm := a.offerSetup(m, st)
 		fm, mcp := a.offerBrowser(fm, "")
 		id := a.gid()
-		a.out[idKey(id)] = &outReq{from: c, id: m["id"], method: "session/fork", cwd: cwd, mcp: mcp, proc: p, setup: st}
+		a.out[idKey(id)] = &outReq{from: c, id: m.f["id"], method: "session/fork", cwd: cwd, mcp: mcp, proc: p, setup: st}
 		if err := a.send(p, fm.withID(id)); err != nil {
 			delete(a.out, idKey(id))
-			c.send(errorResponse(m["id"], codeInternal, err.Error()))
+			c.send(errorResponse(m.f["id"], codeInternal, err.Error()))
 		}
 	})
 }
@@ -1143,7 +1146,7 @@ func (a *Agent) forkSession(c peer, m msg) {
 // loaded on the same process (forkSession), or the desk told it failed.
 func (a *Agent) forked(o *outReq, m msg) {
 	sid := ""
-	if _, failed := m["error"]; !failed {
+	if _, failed := m.f["error"]; !failed {
 		sid = m.sessionID()
 	}
 	if sid == "" {
@@ -1156,8 +1159,8 @@ func (a *Agent) forked(o *outReq, m msg) {
 		return
 	}
 	o.proc.sids[sid] = sid
-	lm := msg{"jsonrpc": rawString("2.0"), "method": rawString("session/load")}
-	lm["params"], _ = json.Marshal(map[string]any{"sessionId": sid, "cwd": o.cwd, "mcpServers": []any{}})
+	lm := msg{f: fields{"jsonrpc": rawString("2.0"), "method": rawString("session/load")}}
+	lm.f["params"], _ = json.Marshal(map[string]any{"sessionId": sid, "cwd": o.cwd, "mcpServers": []any{}})
 	id := a.gid()
 	a.out[idKey(id)] = &outReq{from: o.from, id: o.id, method: "session/load", sid: sid, cwd: o.cwd, proc: o.proc, setup: o.setup, forked: true}
 	if err := a.send(o.proc, lm.withID(id)); err != nil {
@@ -1171,12 +1174,12 @@ func (a *Agent) forked(o *outReq, m msg) {
 // withResultSessionID is m with result.sessionId set to sid.
 func withResultSessionID(m msg, sid string) msg {
 	var r map[string]json.RawMessage
-	if json.Unmarshal(m["result"], &r) != nil || r == nil {
+	if json.Unmarshal(m.f["result"], &r) != nil || r == nil {
 		r = map[string]json.RawMessage{}
 	}
 	r["sessionId"], _ = json.Marshal(sid)
-	out := m.withID(m["id"])
-	out["result"], _ = json.Marshal(r)
+	out := m.withID(m.f["id"])
+	out.f["result"], _ = json.Marshal(r)
 	return out
 }
 
@@ -1186,7 +1189,7 @@ func (a *Agent) notePrompt(c peer, s *session, m msg) {
 	var p struct {
 		Prompt []json.RawMessage `json:"prompt"`
 	}
-	_ = json.Unmarshal(m["params"], &p)
+	_ = json.Unmarshal(m.f["params"], &p)
 	for _, block := range p.Prompt {
 		u := notification("session/update", map[string]any{
 			"sessionId": s.id,
@@ -1217,7 +1220,7 @@ func (a *Agent) withInstructions(s *session, m msg) msg {
 		return m
 	}
 	var p map[string]json.RawMessage
-	if json.Unmarshal(m["params"], &p) != nil || p == nil {
+	if json.Unmarshal(m.f["params"], &p) != nil || p == nil {
 		return m
 	}
 	var blocks []json.RawMessage
@@ -1227,8 +1230,8 @@ func (a *Agent) withInstructions(s *session, m msg) msg {
 		return m
 	}
 	p["prompt"], _ = json.Marshal(append([]json.RawMessage{instrBlock(text)}, blocks...))
-	out := m.withID(m["id"])
-	out["params"], _ = json.Marshal(p)
+	out := m.withID(m.f["id"])
+	out.f["params"], _ = json.Marshal(p)
 	return out
 }
 
@@ -1238,11 +1241,11 @@ func (a *Agent) withInstructions(s *session, m msg) msg {
 // the newest window's snapshot and entries instead of the whole replay, so a
 // long session loads in one window and pages the rest.
 func (a *Agent) reattach(c peer, s *session, m msg) {
-	id := m["id"]
+	id := m.f["id"]
 	s.attach(c)
 	if w := windowMeta(m); w > 0 {
 		a.sendWindow(c, s, w)
-		c.send(msg{"jsonrpc": rawString("2.0"), "id": id, "result": s.info})
+		c.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": id, "result": s.info}})
 	} else {
 		for _, e := range s.log {
 			c.send(e)
@@ -1250,7 +1253,7 @@ func (a *Agent) reattach(c peer, s *session, m msg) {
 		if s.prompting {
 			c.send(notification(notePromptStarted, map[string]string{"sessionId": s.id}))
 		}
-		c.send(msg{"jsonrpc": rawString("2.0"), "id": id, "result": s.info})
+		c.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": id, "result": s.info}})
 	}
 	// Every question still open, even one this desk had: a desk that loads
 	// a session again has started it over (the desk keeps one it shows).
@@ -1284,11 +1287,11 @@ func (a *Agent) fromAgent(p *process, m msg) {
 	}
 	switch {
 	case m.isResponse():
-		o := a.out[idKey(m["id"])]
+		o := a.out[idKey(m.f["id"])]
 		if o == nil {
 			return
 		}
-		delete(a.out, idKey(m["id"]))
+		delete(a.out, idKey(m.f["id"]))
 		if o.init != nil {
 			o.init <- m
 			return
@@ -1308,7 +1311,7 @@ func (a *Agent) fromAgent(p *process, m msg) {
 		if m.method() == methodPermission {
 			m = stripProposalMeta(m) // only the gateway's request is a proposal's (proposalperm.go)
 		}
-		r := &inReq{agentID: m["id"], sid: m.sessionID(), proc: p, m: m.withID(id), at: time.Now()}
+		r := &inReq{agentID: m.f["id"], sid: m.sessionID(), proc: p, m: m.withID(id), at: time.Now()}
 		a.in[idKey(id)] = r
 		a.noteAsked(r) // forms.go: a form, in the session's log
 		a.ask(r)
@@ -1360,6 +1363,7 @@ func (a *Agent) agentNote(p *process, m msg) {
 		s.configUpdated(m)    // forms.go
 		m = a.noteTitle(s, m) // names.go
 	}
+	m = m.encoded() // a hook's copy: once, for the log and every desk
 	s.record(m)
 	s.broadcast(m, nil)
 }
@@ -1369,12 +1373,12 @@ func (a *Agent) agentNote(p *process, m msg) {
 func (a *Agent) replayExtras(s *session) {
 	ms := a.gatewayTitle(s.id) // names.go
 	if a.loopNote != nil {
-		if n := a.loopNote(s.id); n != nil {
+		if n := a.loopNote(s.id); n.f != nil {
 			ms = append(ms, n)
 		}
 	}
 	if a.markOf != nil {
-		if n := a.markOf(s.id); n != nil {
+		if n := a.markOf(s.id); n.f != nil {
 			ms = append(ms, n) // archive.go: a review's mark
 		}
 	}
@@ -1390,7 +1394,7 @@ func (a *Agent) replayExtras(s *session) {
 // answered sends the agent's response to the desk that asked, and keeps
 // what the session's later desks need.
 func (a *Agent) answered(o *outReq, m msg) {
-	_, failed := m["error"]
+	_, failed := m.f["error"]
 	if o.restore != nil {
 		a.restored(o, m) // restore.go
 		return
@@ -1441,7 +1445,7 @@ func (a *Agent) answered(o *outReq, m msg) {
 			break
 		}
 		s := a.sessionLocked(sid)
-		s.opened(m["result"]) // forms.go
+		s.opened(m.f["result"]) // forms.go
 		if o.cwd != "" {
 			s.cwd = o.cwd
 		}
@@ -1484,10 +1488,10 @@ func (a *Agent) answered(o *outReq, m msg) {
 			var res struct {
 				StopReason string `json:"stopReason"`
 			}
-			_ = json.Unmarshal(m["result"], &res)
+			_ = json.Unmarshal(m.f["result"], &res)
 			done := map[string]any{"sessionId": o.sid, "stopReason": res.StopReason}
 			if failed {
-				done["error"] = m["error"]
+				done["error"] = m.f["error"]
 			}
 			except := o.from
 			if !a.peers[o.from] {
@@ -1765,8 +1769,8 @@ func (a *Agent) wakeLoad(p *process, s *session, why string) {
 		p.sess = s
 	}
 	s.loading = true
-	lm := msg{"jsonrpc": rawString("2.0"), "method": rawString("session/load")}
-	lm["params"], _ = json.Marshal(map[string]any{"sessionId": as, "cwd": s.cwd, "mcpServers": []any{}})
+	lm := msg{f: fields{"jsonrpc": rawString("2.0"), "method": rawString("session/load")}}
+	lm.f["params"], _ = json.Marshal(map[string]any{"sessionId": as, "cwd": s.cwd, "mcpServers": []any{}})
 	st := a.setupFor(s.id, s.cwd)
 	lm = a.offerSetup(lm, st)
 	lm, mcp := a.offerBrowser(lm, s.id)
@@ -1783,8 +1787,8 @@ func (a *Agent) wakeRebuild(p *process, s *session, why string) {
 	if p != a.proc {
 		p.sess = s
 	}
-	nm := msg{"jsonrpc": rawString("2.0"), "method": rawString("session/new")}
-	nm["params"], _ = json.Marshal(map[string]any{"cwd": s.cwd, "mcpServers": []any{}})
+	nm := msg{f: fields{"jsonrpc": rawString("2.0"), "method": rawString("session/new")}}
+	nm.f["params"], _ = json.Marshal(map[string]any{"cwd": s.cwd, "mcpServers": []any{}})
 	st := a.setupFor(s.id, s.cwd)
 	nm = a.offerSetup(nm, st)
 	nm, mcp := a.offerBrowser(nm, s.id)
@@ -1809,7 +1813,7 @@ const (
 // woke takes the agent's answer to a wake's session/load or session/new.
 func (a *Agent) woke(o *outReq, m msg) {
 	s, p := o.wake, o.proc
-	_, failed := m["error"]
+	_, failed := m.f["error"]
 	if o.mcp != "" {
 		a.browser.bindMCP(o.mcp, a.Name, s.id, s.id, failed)
 	}
@@ -1821,14 +1825,14 @@ func (a *Agent) woke(o *outReq, m msg) {
 	}
 	if failed {
 		if o.method == "session/load" {
-			a.logf("dun-acp: %s: session/load %s failed (%s); rebuilding it from the log", a.Name, s.id, m["error"])
+			a.logf("dun-acp: %s: session/load %s failed (%s); rebuilding it from the log", a.Name, s.id, m.f["error"])
 			a.wakeRebuild(p, s, o.why)
 			return
 		}
 		if p != a.proc {
 			a.stopProc(p)
 		}
-		a.wakeFailed(s, fmt.Errorf("the agent did not start the session again: %s", m["error"]))
+		a.wakeFailed(s, fmt.Errorf("the agent did not start the session again: %s", m.f["error"]))
 		return
 	}
 	note := ""
@@ -1858,7 +1862,7 @@ func (a *Agent) woke(o *outReq, m msg) {
 	}
 	// The new bridge's config options replace the session's, and its desks
 	// get them: the menu a desk shows is the list the session takes.
-	cfg := s.opened(m["result"]) // forms.go
+	cfg := s.opened(m.f["result"]) // forms.go
 	s.proc, s.waking, s.loading = p, false, false
 	s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
 	s.instrPending = true
@@ -1917,7 +1921,7 @@ func (a *Agent) failPendingErr(s *session, err error) {
 	s.pending = nil
 	for _, q := range pending {
 		if q.m.isRequest() && a.peers[q.c] {
-			q.c.send(errResponse(q.m["id"], err))
+			q.c.send(errResponse(q.m.f["id"], err))
 		}
 	}
 }
@@ -2041,5 +2045,5 @@ func stopTurnAsked(m msg) bool {
 			StopTurn bool `json:"dun/stopTurn"`
 		} `json:"_meta"`
 	}
-	return json.Unmarshal(m["params"], &p) == nil && p.Meta.StopTurn
+	return json.Unmarshal(m.f["params"], &p) == nil && p.Meta.StopTurn
 }
