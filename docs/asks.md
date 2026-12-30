@@ -923,8 +923,12 @@ line said neither who answered nor that the turn ended.
   opens what waits (plans/stepask.ts `waitGo`): one item, that ask in
   full; several, the queue filtered to the chat; none listed, "Waiting
   on you: <host> is reading" and the step in its plan. Never
-  unclickable. The line's Review/Answer still opens the queue at its
-  item.
+  unclickable. The line's Review/Answer goes to that item's card
+  (`toCard` by its key, the card's `data-ask`), marks it and opens it:
+  the live question's form in place, any other's Full Ask View; with
+  the card not drawn, the Full Ask View (`openLineItem`). Nothing in a
+  chat opens the queue (Carl 2026-12-30): the queue opens from the
+  switcher and the index.
 - **A sub-agent's ask** (increment d). Its conversation is the sub-agent's
   chat, and that is what its Full Ask View shows. The parent's chat has
   the light card at the place the sub-agent was started, with the
@@ -947,7 +951,9 @@ line said neither who answered nor that the turn ended.
   The person's live question (the gateway's `_dunacp/form`) is a card at
   its own log line; a question that holds the turn is answered by its
   request, from the card or the Full Ask View, and the gateway answers the
-  turn.
+  turn. Built: its Answer opens its form (FormCard) under the card's
+  line, in the log, marked and scrolled to; the form answers the request
+  (SessionTile `liveForm`).
 - **In the Full Ask View** the card is the conversation's first entry, so
   the chat lines under it do not repeat it.
 

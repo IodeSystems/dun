@@ -121,7 +121,7 @@ describe("the title bar's ask line", () => {
     expect(el.querySelector(".waitWhat")!.getAttribute("title")).toBe("Waiting on fix-login › add-tests");
   });
 
-  it("waiting on the person: the first item's words, +N for more, Review opening the queue at it, filtered to the chat", () => {
+  it("waiting on the person: the first item's words, +N for more; Review with its chat not drawn opens it in full, never the queue", () => {
     model({ state: "needs", tree: ["s1", "s2"], waits: ["s2"] });
     setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge"), proposal("p2", "Approve PR #42 for merge")] as any });
     draw();
@@ -129,7 +129,7 @@ describe("the title bar's ask line", () => {
     expect(el.querySelector(".waitDot")).not.toBeNull();
     expect(act$()!.textContent).toBe("Review");
     act(() => act$()!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: H + "\np1", of: ask.key } });
+    expect(fullAsks(store.get())).toEqual([H + "\np1"]);
   });
 
   it("needing the person with nothing in the queue: Waiting on you, no act (the chat is where it waits)", () => {
@@ -290,5 +290,20 @@ describe("the title bar goes to the card", () => {
     act(() => words().click());
     expect(fullAsks(store.get())).toEqual([H + "\np1"]);
   });
-});
 
+  it("the line's act: that item's card in the chat, marked and opened; the live question's form in place, no window", () => {
+    model({ state: "needs", tree: ["s1"] });
+    setPlansForTest(H, { asks: [{ ...proposal("live:dun:g1", "Which parser?"), kind: "clarify", live: { method: "elicitation/create", params: {} } }] as any });
+    chatLog(["open"]);
+    const card = log.children[0] as HTMLElement;
+    card.dataset.ask = "live";
+    let opened = 0;
+    card.innerHTML = '<button class="askLineAct">Answer</button>';
+    card.querySelector("button")!.addEventListener("click", () => opened++);
+    draw();
+    act(() => act$()!.click());
+    expect(marked()).toEqual(["0"]);
+    expect(opened).toBe(1);
+    expect(store.get().wins).toEqual({});
+  });
+});

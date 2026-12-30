@@ -105,7 +105,7 @@ describe("which forms are the person's question", () => {
 });
 
 describe("the chat", () => {
-  it("shows no card for its open question: one line where it was asked, open leading to the queue at it, filtered to this chat", () => {
+  it("shows its open question as one line where it was asked; Answer opens its form there, marked: never the queue", () => {
     const s = applyNotes(sess("d0"), [{ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Two ways to go." } } } }, asked("f1", "Which parser?", askSchema)], 0);
     hold({ ...s, ask: ask({ sessionId: "d0", message: "Which parser?", requestedSchema: askSchema }) });
     setPlansForTest("hz", { asks: [liveQ("d0")] });
@@ -116,8 +116,24 @@ describe("the chat", () => {
     const log = [...host.querySelector(".log")!.children].map((c) => c.className);
     expect(log.indexOf("msg askLine")).toBeLessThan(log.indexOf("msg agent"));
     act(() => btn(".askLine button", "Answer").click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\nlive:dun:g1", of: "hz/dun/d0" } });
-    expect(store.get().layout.zoom).toBeNull(); // the item pane, beside the chat
+    expect(store.get().wins).toEqual({}); // nothing in a chat sends the person to the index
+    const card = host.querySelector(".askLine.askCardOpen")!;
+    expect(card.classList.contains("askLineMark")).toBe(true);
+    expect(card.querySelector(".askLineText")!.textContent).toBe("Asked you: Which parser?");
+    expect(card.querySelector(".choices")).toBeTruthy(); // its form, at the line where it was asked
+    expect(host.querySelectorAll(".choices")).toHaveLength(1);
+  });
+
+  it("its form in place answers the turn's own request", async () => {
+    const said: any[] = [];
+    const s = applyNotes(sess("d0"), [asked("f1", "Which parser?", askSchema)], 0);
+    hold({ ...s, ask: { ...ask({ sessionId: "d0", message: "Which parser?", requestedSchema: askSchema }), answer: (r: any) => void said.push(r) } as any });
+    setPlansForTest("hz", { asks: [liveQ("d0")] });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    act(() => btn(".askLine button", "Answer").click());
+    await act(async () => choice("Generated")!.click());
+    expect(said).toEqual([{ action: "accept", content: { answer: "Generated" } }]);
+    expect(posts).toEqual([]); // the request, not the queue's route
   });
 
   it("keeps the line of an answered question, with what was picked or said", () => {
@@ -454,7 +470,7 @@ describe("the condensed card (Carl's gemini case)", () => {
     const before = tabs();
     act(() => btn(".askLine button", "Answer").click());
     expect(tabs()).toBe(before); // no second tab of the chat
-    expect(store.get().wins[store.PLANS_WIN]).toBeDefined();
+    expect(host.querySelector(".askCardOpen .choices")).toBeTruthy(); // answered in place
   });
 
   it("a kept proposal: Review on the right, and its text expands it in full", () => {

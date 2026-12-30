@@ -15,7 +15,7 @@
 // sub-agents'. A tool's permission and a form the turn needs typed into
 // stay cards in the chat (SessionTile.tsx).
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AskLayer, askSafe } from "../asklayer";
 import { asksByChat } from "../nav/askrows";
 import { useModels } from "../model/store";
@@ -111,12 +111,6 @@ export function openWaiting(skey: string, key = "") {
   store.openQueue(key, store.get().phone ? "tab" : "new", skey);
 }
 
-/** Opens Waiting on you filtered to session skey at its live question (the one its chat holds open), or at its first item. */
-export function openLiveQuestion(skey: string) {
-  const a = plansNow().asks.find((x) => x.live?.method === "elicitation/create" && sessionKey(x.host, x.agent, x.sessionId) === skey);
-  openWaiting(skey, a ? askKey(a) : "");
-}
-
 /**
  * The session window's slot for what waits: a chat that is an ask has its
  * ask line (AskWaitLine); a chat that is no ask, or a throw there, today's
@@ -174,7 +168,7 @@ export function AskWaitLine({ skey }: { skey: string }) {
           {w.more > 0 && <span className="waitQuiet">{" +" + w.more}</span>}
         </button>
         {act && (
-          <button type="button" className="waitAct" onClick={() => openWaiting(skey, act.key)} aria-label={`${act.label} ${w.what}`.trim()} title={go.tip}>
+          <button type="button" className="waitAct" onClick={() => toCard(skey, act.key) || openLineItem(skey, act.key)} aria-label={`${act.label} ${w.what}`.trim()} title={go.tip}>
             {act.label}
           </button>
         )}
@@ -230,11 +224,22 @@ function CountLink({ skey }: { skey: string }) {
  * card (the chat not on screen, or the card older than the log draws):
  * the caller opens what waits instead.
  */
-export function toCard(skey: string): boolean {
+export function toCard(skey: string, key?: string): boolean {
   const log = [...document.querySelectorAll<HTMLElement>(".log[data-chat]")].find((el) => el.dataset.chat === skey);
   if (!log) return false;
   const cards = [...log.querySelectorAll<HTMLElement>(".askLine.waiting")]; // column-reverse: the newest first
   if (cards.length === 0) return false;
+  if (key !== undefined) {
+    // The line's act: that item's card, opened (the live question's form in place, any other's Full Ask View).
+    const live = key.slice(key.indexOf("\n") + 1).startsWith("live:");
+    const card = cards.find((c) => c.dataset.ask === (live ? "live" : key));
+    if (!card) return false;
+    for (const c of log.querySelectorAll(".askLineMark")) c.classList.remove("askLineMark");
+    card.classList.add("askLineMark");
+    card.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    card.querySelector<HTMLButtonElement>(".askLineAct")?.click();
+    return true;
+  }
   const at = cards.findIndex((c) => c.classList.contains("askLineMark"));
   const next = cards[(at + 1) % cards.length];
   for (const c of log.querySelectorAll(".askLineMark")) c.classList.remove("askLineMark");
@@ -253,11 +258,27 @@ export function toCard(skey: string): boolean {
  * an approval sends the hash of the text it was shown (askcopy.ts), so it
  * is given where the text is, expanded.
  */
-export function AskLine({ text, outcome, onOpen }: { text: string; outcome?: string; onOpen?: () => void }) {
+export function AskLine({ text, outcome, onOpen, expanded, askKey: key }: { text: string; outcome?: string; onOpen?: () => void; /** Its item, for the title bar's act (toCard): its queue key, "live" for the chat's live question. */ askKey?: string; /** The live question's form, answered here: drawn under the line, which scrolls to it and marks it. */ expanded?: React.ReactNode }) {
   const review = /^(Proposed:|.+ proposed:)/.test(text);
   const open = !outcome && !!onOpen;
+  const card = useRef<HTMLDivElement>(null);
+  const shown = !!expanded;
+  useEffect(() => {
+    const el = card.current;
+    if (!shown || !el) return;
+    for (const c of el.closest(".log")?.querySelectorAll(".askLineMark") ?? []) c.classList.remove("askLineMark");
+    el.classList.add("askLineMark");
+    el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [shown]);
+  if (expanded)
+    return (
+      <div className="msg askLine askCardOpen waiting" ref={card} data-ask={key}>
+        <span className="askLineText">{text}</span>
+        {expanded}
+      </div>
+    );
   return (
-    <div className={"msg askLine" + (open ? " waiting" : "")}>
+    <div className={"msg askLine" + (open ? " waiting" : "")} data-ask={key}>
       <span className="askLineText">
         {onOpen ? (
           <button type="button" className="askLineGo" onClick={onOpen} title={open ? (review ? "Open it to approve or reject" : "Open it to answer") : "Open its record"}>
