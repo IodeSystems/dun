@@ -95,8 +95,9 @@ more. Graph: docs/graphs/work-queue.yaml.
   every engine dund runs, and the engine's caps decide. A client's engine
   (Create's Exe) stays on push: dund cannot start it again for an item.
   A root outside the queue is answered at once at its Next, as a
-  discussion is; one with no engine is started by the send (a failed
-  start is the sender's error, the item not kept), unless paused.
+  discussion is; one with no engine is started for the send, unless
+  paused. A failed start is no failed send (One start owner, increment
+  1): the item stays queued, and the log says why.
 - **Every must-deliver kind is an item.** A user message, an answer, a
   loop firing, a notice, a peer report: queued in ses.queued
   with a work id and saved before the send returns. A tell is no kind of
@@ -111,7 +112,7 @@ more. Graph: docs/graphs/work-queue.yaml.
 - **A notice is an item when it is posted** (built: increment 2). Tell
   sends a pull session's notice at once, through send, so it becomes an
   item in the registry. A quiet one (ServiceNotice.Quiet, a PeerMsg with
-  Wake false) starts no engine and makes no owner owed a slot: pullGate,
+  Wake false) starts no engine and makes no owner owed a slot: startOwed,
   pullOffer and ownerNow count only waking items (pull.go `wakes`). It
   rides the next work; an engine in its Next is handed it at once and
   commits it with no turn. plansvc.Inbox stays for a push session.
@@ -189,7 +190,7 @@ more. Graph: docs/graphs/work-queue.yaml.
 - **heldAnswers goes, and so do the stop refusal and the writer's
   undo for a must-deliver kind** (built: increment 4). A message, an
   answer, a loop firing, a peer's message or a notice sent while the
-  stop line is out is saved (keepForNext: an item in the registry before
+  stop line is out is saved (enqueue: an item in the registry before
   the send returns, the person's ahead). The engine's exit starts the
   next engine for it (exited, startOwed; push or pull), which pulls it or
   is pushed it at its Ready. The writer's undo is the idle rule's marks
@@ -260,11 +261,17 @@ gone refuses, and its sender is told.
 The owners after it, one each:
 
 - **enqueue(ses, c, front)** is the one way into ses.queued (increment
-  1). It refuses a gone session once (deleting: refuseGone, called only
+  1, built). It refuses a gone session once (deleting: refuseGone, called only
   here), gives the item its work id (`p` for the person's, ahead of all
   but the person's own when front), saves the registry, kicks, and
-  returns once saved. pullGate, pullPersonGate, keepForNext, planGate's
-  push path and sendNow use it; none of them starts an engine.
+  returns once saved. It replaces pullGate, pullPersonGate and
+  keepForNext; planGate (pull and push) and sendNow (a gone session, a
+  stop line out, an engine just gone) call it, and offer is its kick (a
+  start by startOwed, which logs a failed start, a pull offer, or a
+  flush off the sender). The kick still starts by startOwed until
+  increment 2. A control to a session with no engine still starts it in
+  planGate, its failure the sender's error: a control is no send to
+  save.
 - **The plans loop is the one start owner, roots too** (increment 2).
   One mayStart reads deleting, ended, paused, gaveUp, startFailed and
   the person's item at the head, and nothing else decides. A root has no

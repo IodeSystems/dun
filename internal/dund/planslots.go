@@ -194,10 +194,16 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 		return false, nil
 	}
 	if ses.pulls() {
-		return true, s.pullGate(ses, c)
+		if _, ctl := c.Payload.(*proto.ControlCmd); ctl && !ses.loaded() && !ses.inQueue() {
+			// A control is no send to save: one that no engine can answer
+			// is its sender's error (a deadline's switch escalates).
+			if err := ses.ensureRunning(); err != nil {
+				return true, err
+			}
+		}
+		return true, s.enqueue(ses, c, false) // handed at a Next (answerNext)
 	}
 	// Remove after v0.27.x, to the end: the push path (an engine with no CapPull).
-	c.WorkItem = newWorkItem() // its own on the push path: the failed save below drops this one
 	ses.actMu.Lock()
 	if !ses.inQueue() {
 		ses.actMu.Unlock()
@@ -206,29 +212,11 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 	paused := ses.spend.Paused != ""
 	ahead := ses.flushing || len(ses.queued) > 0
 	ses.actMu.Unlock()
-	loaded := ses.loaded()
-	if loaded && !paused && !ahead {
+	if ses.loaded() && !paused && !ahead {
 		return false, nil
 	}
-	ses.actMu.Lock()
-	if ses.deleting {
-		ses.actMu.Unlock()
-		return true, s.refuseGone(ses, c)
-	}
-	ses.queued = append(ses.queued, c)
-	ses.startFailed = false // new work: a start is worth trying again
-	ses.actMu.Unlock()
-	if !loaded {
-		s.plans.Wait(ses.id)
-	}
-	if err := s.saveRegistry(); err != nil {
-		ses.actMu.Lock()
-		ses.queued = slices.DeleteFunc(ses.queued, func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
-		ses.actMu.Unlock()
-		return true, fmt.Errorf("the plan owner waits for a running slot, and the message could not be kept for it: %w", err)
-	}
-	if loaded && !paused {
-		s.bg.Go(ses.flushQueued)
+	if err := s.enqueue(ses, c, false); err != nil {
+		return true, err
 	}
 	s.planPoke()
 	return true, nil

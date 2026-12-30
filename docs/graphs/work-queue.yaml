@@ -91,9 +91,9 @@ nodes:
     status: changed
     group: "dund"
     title: "enqueue: the one way into ses.queued"
-    summary: "Change (increment 1): enqueue(ses, c, front) refuses a gone session once (refuseGone), gives the work id, saves the registry, kicks, and returns once saved; pullGate, pullPersonGate, keepForNext, planGate's push path and sendNow use it, and none starts an engine. A failed start fails no send: the item stays, the log says why. Today: each gate appends, saves and starts on its own, and a failed start drops the item."
+    summary: "Built (increment 1): enqueue(ses, c, front) refuses a gone session once (refuseGone), gives the work id, saves the registry, kicks (offer), and returns once saved; planGate (pull and push) and sendNow call it, and pullGate, pullPersonGate and keepForNext are gone. A failed start fails no send: the item stays, the log says why. Change (increment 2): the kick starts nothing itself; the plans loop does."
     artifacts:
-      - {type: code, target: "internal/dund/pull.go#pullGate", title: "pullGate: queued with a work id, then offered",
+      - {type: code, target: "internal/dund/pull.go#enqueue", title: "enqueue: refused when gone, else saved, then offered",
          relevance: "the write no longer pops the item", implies: "dund drops it only when a Next names it"}
     source:
       - {file: internal/dund/planslots.go, symbol: planGate}

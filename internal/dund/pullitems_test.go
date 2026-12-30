@@ -333,19 +333,29 @@ func TestForget_AMessageBeingReadIsSaidSo(t *testing.T) {
 	}
 }
 
-// A notice whose send fails (its engine does not start) goes back to the
-// inbox, and goes with the next one.
-func TestTell_ANoticeNotSentIsPutBack(t *testing.T) {
+// A notice whose engine does not start is saved (a send is saved): it
+// stays queued, the log says why, and it goes, before the next one, once
+// an engine starts.
+func TestTell_ANoticeWhoseEngineFailsToStartIsSaved(t *testing.T) {
 	svc, sp, _ := pullSvc(t, 1, 0)
 	root := stoppedRoot(t, svc)
 	sp.mu.Lock()
 	sp.fail = errors.New("no such binary")
 	sp.mu.Unlock()
-	if err := (planHost{svc}).Tell(alice, root.id, "", plansvc.Notice{Event: "answered", By: "you", Body: []string{"first"}, Wake: true}); err == nil {
-		t.Fatal("told sent with no engine to start")
+	if err := (planHost{svc}).Tell(alice, root.id, "", plansvc.Notice{Event: "answered", By: "you", Body: []string{"first"}, Wake: true}); err != nil {
+		t.Fatalf("a notice whose engine did not start: %v", err)
 	}
-	if !svc.notices.Has(root.id) {
-		t.Fatal("the notice not sent is gone")
+	testwait.Until(t, "the start's failure in the log", 0, func() bool {
+		return hasEvent(logEvents(t, root), func(ev proto.Event) bool {
+			st, ok := ev.Payload.(*proto.EngineState)
+			return ok && strings.Contains(st.Reason, "no such binary")
+		}) > 0
+	})
+	root.actMu.Lock()
+	n := len(root.queued)
+	root.actMu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d items queued, want the notice", n)
 	}
 	sp.mu.Lock()
 	sp.fail = nil
@@ -353,9 +363,23 @@ func TestTell_ANoticeNotSentIsPutBack(t *testing.T) {
 	if err := (planHost{svc}).Tell(alice, root.id, "", plansvc.Notice{Event: "answered", By: "you", Body: []string{"second"}, Wake: true}); err != nil {
 		t.Fatal(err)
 	}
-	got := waitRecord(t, sp, "waking notice "+root.id+": ")
-	if !strings.Contains(got, "first") || !strings.Contains(got, "second") || strings.Index(got, "first") > strings.Index(got, "second") {
-		t.Errorf("the notice: %q", got)
+	testwait.Until(t, "both read", 0, func() bool {
+		var all string
+		for _, r := range sp.received() {
+			if strings.HasPrefix(r, "waking notice "+root.id+": ") {
+				all += r
+			}
+		}
+		return strings.Contains(all, "second")
+	})
+	var all string
+	for _, r := range sp.received() {
+		if strings.HasPrefix(r, "waking notice "+root.id+": ") {
+			all += r
+		}
+	}
+	if !strings.Contains(all, "first") || strings.Index(all, "first") > strings.Index(all, "second") || strings.Count(all, "first") != 1 {
+		t.Errorf("the notices: %q", all)
 	}
 }
 
@@ -384,4 +408,41 @@ func TestForget_ASendDuringItsStopIsRefusedAndTold(t *testing.T) {
 		t.Errorf("the sender's notice: %q", got)
 	}
 	testwait.Never(t, "an engine started for the forgotten session", 200*time.Millisecond, func() bool { return spawnCount(sp) > starts })
+}
+
+// A send to a session whose engine does not start is saved, not failed
+// (docs/product.md "A send is saved"): the item stays queued, the log
+// says why, and the next start reads it, once, before what came after.
+func TestSend_AFailedStartSavesTheItem(t *testing.T) {
+	svc, sp, _ := pullSvc(t, 1, 0)
+	root := stoppedRoot(t, svc)
+	id := root.id
+	sp.mu.Lock()
+	sp.fail = errors.New("no such binary")
+	sp.mu.Unlock()
+	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "one"})); err != nil {
+		t.Fatalf("a send whose engine did not start: %v", err)
+	}
+	testwait.Until(t, "the start's failure in the log", 0, func() bool {
+		return hasEvent(logEvents(t, root), func(ev proto.Event) bool {
+			st, ok := ev.Payload.(*proto.EngineState)
+			return ok && strings.Contains(st.Reason, "no such binary")
+		}) > 0
+	})
+	sp.mu.Lock()
+	sp.fail = nil
+	sp.mu.Unlock()
+	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "two"})); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "user "+id+": two")
+	var order []string
+	for _, r := range sp.received() {
+		if r == "user "+id+": one" || r == "user "+id+": two" {
+			order = append(order, r)
+		}
+	}
+	if len(order) != 2 || order[0] != "user "+id+": one" {
+		t.Fatalf("read %q, want one then two, once each", order)
+	}
 }

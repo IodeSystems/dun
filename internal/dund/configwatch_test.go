@@ -371,7 +371,7 @@ func TestConfigEditCarriesTheQuestion(t *testing.T) {
 
 // An answer sent while the engine stops (the gap a restart leaves between
 // the old engine's stop and the new one's question) is saved for the next
-// engine (keepForNext), which asks the question again and takes it: it
+// engine (enqueue), which asks the question again and takes it: it
 // lands once, and not on the engine that is going.
 func TestAnswerInTheStopIsSavedForTheNextEngine(t *testing.T) {
 	old := questionPending

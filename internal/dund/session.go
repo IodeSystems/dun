@@ -1325,17 +1325,18 @@ func (s *session) sendPerson(c proto.Command) error {
 		}
 	}
 	if _, ok := c.Payload.(*proto.Answer); ok && s.host == nil && s.answerItems() {
-		// Kept before it returns: an item (pull.go pullPersonGate), for an
+		// Kept before it returns: the person's item (enqueue), for an
 		// engine that commits it (CapAnswerItems). Else pushed, as before.
-		return s.svc.pullPersonGate(s, c)
+		return s.svc.enqueue(s, c, true)
 	}
 	if _, ok := c.Payload.(*proto.User); ok { // notices that waited ride the person's turn
 		if err := s.svc.sendNotices(s); err != nil {
 			return err
 		}
 		if s.host == nil && s.pulls() {
-			// Kept before it returns: an item (pull.go pullPersonGate).
-			return s.svc.pullPersonGate(s, c)
+			// Kept before it returns: the person's item (enqueue), handed at
+			// the next Next past the cap and a pause.
+			return s.svc.enqueue(s, c, personFront(c))
 		}
 	}
 	return s.sendNow(c)
@@ -1348,26 +1349,28 @@ func (s *session) sendNow(c proto.Command) error {
 	}
 	if err := s.ensureRunning(); err != nil {
 		if errors.Is(err, errDeleted) {
-			return s.svc.refuseGone(s, c)
+			// Gone: enqueue refuses it and tells the sender. A start that
+			// fails here is a client's engine's (dund starts no other on
+			// this path: a session with no engine pulls, planGate): no
+			// engine dund can start would read it.
+			return s.svc.enqueue(s, c, personFront(c))
 		}
 		return err
 	}
 	s.mu.Lock()
-	if s.deleting {
+	gone := s.deleting
+	if gone || s.eng == nil && mustDeliver(c) || s.stopping && mustDeliver(c) {
+		// Gone: refused there. The stop line is put (or the engine just
+		// ended): a line now goes after it, and the engine that reads the
+		// stop never reads it. Saved for the next engine instead, which
+		// the exit starts (exited, startOwed): an answer goes to the
+		// question it asks again.
 		s.mu.Unlock()
-		return s.svc.refuseGone(s, c)
+		return s.svc.enqueue(s, c, personFront(c))
 	}
 	if s.eng == nil {
 		s.mu.Unlock()
 		return errors.New("engine not running")
-	}
-	if s.stopping && mustDeliver(c) {
-		// The stop line is put: a line now goes after it, and the engine
-		// that reads the stop never reads it. Saved for the next engine
-		// instead (keepForNext), which the exit starts (exited, startOwed):
-		// an answer goes to the question it asks again.
-		s.mu.Unlock()
-		return s.svc.keepForNext(s, c)
 	}
 	err := s.write(c)
 	s.mu.Unlock()
@@ -1375,7 +1378,7 @@ func (s *session) sendNow(c proto.Command) error {
 }
 
 // mustDeliver reports whether c is work a stopping engine would lose and
-// the next one is sent (keepForNext): a message, an answer, a loop's
+// the next one is sent (enqueue): a message, an answer, a loop's
 // firing, a peer's message, dund's notice. A control is the running
 // engine's alone.
 func mustDeliver(c proto.Command) bool {

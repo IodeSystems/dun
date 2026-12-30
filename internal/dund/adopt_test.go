@@ -384,20 +384,29 @@ func TestAdoptUnprovableEngineBlocksTheSession(t *testing.T) {
 	if len(sp2.spawnArgs()) != 0 {
 		t.Fatalf("a second engine started: %v", sp2.spawnArgs())
 	}
-	err = svc2.Send(alice, id, proto.NewCommand("", &proto.User{Content: "hi"}))
-	if err == nil || !strings.Contains(err.Error(), "may still be running") {
+	// A send is saved: the start's refusal is in the log, not the send's.
+	if err := svc2.Send(alice, id, proto.NewCommand("", &proto.User{Content: "hi"})); err != nil {
 		t.Fatalf("send: %v", err)
 	}
+	ses2, _ := svc2.Get(alice, id)
+	testwait.Until(t, "the start's refusal in the log", 0, func() bool {
+		return hasEvent(logEvents(t, ses2), func(ev proto.Event) bool {
+			st, ok := ev.Payload.(*proto.EngineState)
+			return ok && strings.Contains(st.Reason, "may still be running")
+		}) > 0
+	})
 	ps := svc2.Procs(alice)
 	if len(ps.Sessions) != 1 || ps.Sessions[0].EnginePID != l.pid || ps.Sessions[0].Blocked == "" {
 		t.Fatalf("dun ps: %+v", ps.Sessions)
 	}
 	l.kill() // a person ends it
 	<-l.gone
-	if err := svc2.Send(alice, id, proto.NewCommand("", &proto.User{Content: "hi"})); err != nil {
+	if err := svc2.Send(alice, id, proto.NewCommand("", &proto.User{Content: "hi again"})); err != nil {
 		t.Fatalf("after it is gone: %v", err)
 	}
-	if len(sp2.spawnArgs()) != 1 {
+	testwait.Until(t, "one engine started", 0, func() bool { return len(sp2.spawnArgs()) == 1 })
+	waitRecord(t, sp2.fakeSpawner, "user "+id+": hi again")
+	if n := len(sp2.spawnArgs()); n != 1 {
 		t.Fatalf("spawns %v", sp2.spawnArgs())
 	}
 }

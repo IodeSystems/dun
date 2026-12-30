@@ -770,7 +770,7 @@ func TestSchedToAnotherSession(t *testing.T) {
 		t.Fatalf("a session with a message on its way was forgotten: %v", err)
 	}
 	// The scheduler's own look may have fired it during the stop: saved for
-	// the next engine (keepForNext). Else brought forward here, once that
+	// the next engine (enqueue). Else brought forward here, once that
 	// look is over; delivered either way.
 	id := rep.Sched.Entry.ID
 	testwait.Until(t, "the firing under way", 0, func() bool { return !svc.sched.eng.InFlight(id) })
@@ -787,7 +787,7 @@ func TestSchedToAnotherSession(t *testing.T) {
 
 // A user message put after a stop's stop line would be lost: the engine
 // that reads the stop never reads it. It is saved for the next engine
-// (keepForNext), in the registry before the send returns, and the exit
+// (enqueue), in the registry before the send returns, and the exit
 // starts that engine, which reads it.
 func TestSendWhileStoppingIsKept(t *testing.T) {
 	svc, sp, dir := newSvc(t)

@@ -13,6 +13,7 @@ package dund
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -141,7 +142,7 @@ func (s *Service) refuseGone(ses *session, c proto.Command) error {
 	return errDeleted
 }
 
-// offer looks at what waits for ses after a put-back: a session with no
+// offer looks at what waits for ses (enqueue, a put-back): a session with no
 // engine is started for it (startOwed), a pull engine is offered it
 // (pullOffer), an older one is pushed it (flushQueued).
 func (s *Service) offer(ses *session) {
@@ -151,7 +152,7 @@ func (s *Service) offer(ses *session) {
 	case ses.pulls():
 		s.pullOffer(ses)
 	default:
-		ses.flushQueued()
+		s.bg.Go(ses.flushQueued) // off the sender: a flush waits for the one under way
 	}
 }
 
@@ -208,7 +209,13 @@ func (s *Service) startOwed(ses *session) {
 		s.plans.Wait(ses.id)
 		s.plans.Poke()
 	default:
-		s.bg.Go(func() { _ = ses.ensureRunning() })
+		s.bg.Go(func() {
+			if err := ses.ensureRunning(); err != nil && !errors.Is(err, errDeleted) {
+				// The send that queued it went: the person sees why it waits.
+				ses.setStartFailed(true)
+				ses.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
+			}
+		})
 	}
 }
 
@@ -257,65 +264,20 @@ func (s *session) owedNow() bool {
 	return s.personHead() || len(s.queued) > 0 && s.spend.Paused == ""
 }
 
-// pullPersonGate is the person's message to a pull session: an item, kept
-// before it returns, ahead of every item but the person's own earlier
-// ones. It is handed at the next Next past the cap (Take) and past a
-// pause, as the person's word was when written straight in: they are
-// there, and asked. An engine not running is started now.
-func (s *Service) pullPersonGate(ses *session, c proto.Command) error {
-	c.WorkItem = newPersonItem()
+// enqueue is the one way into ses.queued: a session a forget or
+// DeleteEmpty took refuses it (refuseGone, its sender told); else c gets
+// its work id (a `p` one when front: the person's, ahead of all but the
+// person's own), the registry is saved, and the session is offered it
+// (offer). It returns once c is saved: a failed start fails no send (the
+// item stays; the log says why, startOwed). A failed save is the
+// sender's error, nothing kept.
+func (s *Service) enqueue(ses *session, c proto.Command, front bool) error {
 	ses.actMu.Lock()
 	if ses.deleting {
 		ses.actMu.Unlock()
 		return s.refuseGone(ses, c)
 	}
-	i := 0
-	for i < len(ses.queued) && personItem(ses.queued[i]) {
-		i++
-	}
-	ses.queued = slices.Insert(slices.Clone(ses.queued), i, c)
-	ses.startFailed = false
-	ses.actMu.Unlock()
-	drop := func() {
-		ses.actMu.Lock()
-		ses.queued = slices.DeleteFunc(ses.queued, func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
-		ses.actMu.Unlock()
-	}
-	if err := s.saveRegistry(); err != nil {
-		drop()
-		return fmt.Errorf("the message could not be saved: %w", err)
-	}
-	if err := ses.ensureRunning(); err != nil {
-		drop()
-		if err2 := s.saveRegistry(); err2 != nil {
-			log.Printf("dund: registry: %v", err2)
-		}
-		return err
-	}
-	s.pullOffer(ses)
-	return nil
-}
-
-// keepForNext saves c, sent to an engine whose stop line is out, for the
-// next engine (sendNow): an item in ses.queued, in the registry before
-// the send returns. The person's message or answer goes ahead of all but
-// the person's own (a `p` id), the rest after. The engine's exit starts
-// the next one for it (exited, startOwed); one gone already is started
-// now (pullOffer). A failed save is the sender's error, nothing saved.
-func (s *Service) keepForNext(ses *session, c proto.Command) error {
-	person := false
-	switch p := c.Payload.(type) {
-	case *proto.User:
-		person = !p.Auto
-	case *proto.Answer:
-		person = true
-	}
-	ses.actMu.Lock()
-	if ses.deleting {
-		ses.actMu.Unlock()
-		return s.refuseGone(ses, c)
-	}
-	if person {
+	if front {
 		c.WorkItem = newPersonItem()
 		i := 0
 		for i < len(ses.queued) && personItem(ses.queued[i]) {
@@ -328,55 +290,28 @@ func (s *Service) keepForNext(ses *session, c proto.Command) error {
 		}
 		ses.queued = append(slices.Clone(ses.queued), c)
 	}
-	ses.startFailed = false
+	ses.startFailed = false // new work: a start is worth trying again
 	ses.actMu.Unlock()
 	if err := s.saveRegistry(); err != nil {
 		ses.actMu.Lock()
-		ses.queued = slices.DeleteFunc(ses.queued, func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
+		ses.queued = slices.DeleteFunc(slices.Clone(ses.queued), func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
 		ses.actMu.Unlock()
 		return fmt.Errorf("the message could not be saved: %w", err)
 	}
-	s.pullOffer(ses)
+	s.offer(ses)
 	return nil
 }
 
-// pullGate is planGate for a pull session: c waits in the queued commands
-// with a work id, and goes as an answer to a Next. A session outside the
-// queue (a root), not paused, with no engine is started now, as a send started it:
-// a failed start is the sender's error, and the item is not kept.
-func (s *Service) pullGate(ses *session, c proto.Command) error {
-	c.WorkItem = newWorkItem()
-	ses.actMu.Lock()
-	if ses.deleting {
-		ses.actMu.Unlock()
-		return s.refuseGone(ses, c)
+// personFront reports whether c is the person's own word (a message
+// they typed, an answer): enqueue puts it at the front.
+func personFront(c proto.Command) bool {
+	switch p := c.Payload.(type) {
+	case *proto.User:
+		return !p.Auto
+	case *proto.Answer:
+		return true
 	}
-	ses.queued = append(ses.queued, c)
-	ses.startFailed = false // new work: a start is worth trying again
-	// Paused (Stop all): it waits for the person. Quiet: it rides the next
-	// work, and starts nothing.
-	startNow := !ses.inQueue() && ses.spend.Paused == "" && wakes(c)
-	ses.actMu.Unlock()
-	drop := func() {
-		ses.actMu.Lock()
-		ses.queued = slices.DeleteFunc(ses.queued, func(q proto.Command) bool { return q.WorkItem == c.WorkItem })
-		ses.actMu.Unlock()
-	}
-	if err := s.saveRegistry(); err != nil {
-		drop()
-		return err
-	}
-	if startNow {
-		if err := ses.ensureRunning(); err != nil {
-			drop()
-			if err2 := s.saveRegistry(); err2 != nil {
-				log.Printf("dund: registry: %v", err2)
-			}
-			return err
-		}
-	}
-	s.pullOffer(ses)
-	return nil
+	return false
 }
 
 // pullOffer looks at ses's work: a pending Next is answered, a running

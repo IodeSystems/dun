@@ -428,7 +428,7 @@ config.json edits").
   the stop suspends it, the new engine asks it again with the same ask id
   and no model request, and the turn goes on with its answer. The desk
   shows the form it has; an answer given while the engine stops is saved
-  by dund in the session's queue for the next engine (`keepForNext`), and one given before the
+  by dund in the session's queue for the next engine (`enqueue`), and one given before the
   re-ask is not asked again by the bridge (`answeredAsk`): it lands once.
   A proposal is dund's and the gateway's, not the engine's: it holds
   nothing. What cannot be carried waits for its answer, as a turn does: a

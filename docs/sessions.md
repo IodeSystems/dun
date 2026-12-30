@@ -876,7 +876,7 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   late, goes back to the head of the queue, once, for the next engine.
   Once a stop has put its `stop` line, a message, an answer, a loop
   firing, a peer's message or dund's notice would go after it and be
-  lost. It is saved instead (`keepForNext`): an item in the queue, in the
+  lost. It is saved instead (`enqueue`): an item in the queue, in the
   registry before the send returns, the person's ahead. The engine's
   exit starts the next one for it (exited, startOwed), which pulls it,
   or is pushed it at its Ready; an answer goes to the question it asks
@@ -2261,9 +2261,10 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   the registry before the send returns, ahead of every item but the
   person's own earlier ones. It is handed at the next Next past the cap
   (Take) and past a pause, as their word written straight in was; mid-turn
-  it rides the turn (`next-due`). A failed save or start is the person's
-  error, and the item is dropped. A root with no engine is started by the
-  send, as before; a root paused (Stop all) is started only by the
+  it rides the turn (`next-due`). A failed save is the person's error,
+  nothing kept; a failed start is not: the item stays queued, and the log
+  shows the start's error (enqueue, then startOwed). A root with no engine
+  is started for the send, as before; a root paused (Stop all) is started only by the
   person's message. One rule decides whether the head item may go now
   (`owedNow`): the person's own, or any with no pause. The engine's end,
   its start, its Next and the push to an engine without CapPull
@@ -2272,9 +2273,13 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
 - **A send is saved; a failed start does not fail it** (decided
   2026-12-30, docs/product.md "A send is saved"; built in
   docs/notes/work-queue-pull.md "One start owner, write first",
-  increment 1). The item stays queued, and the session's log shows the
-  start error. Only a session that is gone (forgotten, deleted) refuses
-  a send, and its sender is told.
+  increment 1, built). The item stays queued, and the session's log
+  shows the start error (an EngineState with its reason). Only a session
+  that is gone (forgotten, deleted) refuses a send, and its sender is
+  told. A control is no send to save: one to a session with no engine
+  whose start fails is its sender's error (a deadline's switch then
+  escalates). A client's engine that ended is no engine dund can start:
+  a send to it is refused, as before.
 - **One sender per queue after a restart.** resumeFlagged sends no copy
   of a session's queue: on pull its Next takes it; an engine without
   CapPull is pushed by flushQueued, which its Ready runs too. Two senders
