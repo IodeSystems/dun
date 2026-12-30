@@ -18,7 +18,13 @@ summary: >-
   history_page pages older entries by record seq. 3: the bridge puts the
   record seq on each update and says so in its capabilities; the gateway,
   for an agent that says so, pages from dun. 4: the splice goes; for dun
-  sessions the gateway log is a cache.
+  sessions the gateway log is a cache. The load of a session the gateway
+  does not hold (Carl 2026-12-30, "opening is quite slow"; the review: an
+  incremental load keyed by record seq): today the agent's whole replay
+  through every hook, keepEarlier, the whole file written again, then the
+  desk's window. I0: a message keeps its bytes (built). I2: the load
+  replays only after the saved log's record seq. I3: no splice, no
+  rewrite, tracks from saved state.
 
 nodes:
   # ---- the engine (internal/harness)
@@ -255,7 +261,7 @@ nodes:
     phase: "4"
     group: Gateway
     title: "keepEarlier: the splice"
-    summary: "Cuts the saved log and the replay at the newest tool call (by id), else person's message (by text), both have. A guess: no shared entry, or a repeated message, cuts in the wrong place. Phase 4: gone for an agent that pages its own history."
+    summary: "Cuts the saved log and the replay at the newest tool call (by id), else person's message (by text), both have, and remembers the joined log again, seqs from 1. A guess: no shared entry, or a repeated message, cuts in the wrong place. O(saved + replay): 157 ms of a 1068 ms load before I0, 124 ms of 878 after (14%). Phase 4 (I3 for the load): gone for an agent that pages its own history."
     source:
       - {file: internal/acpgw/earlier.go, symbol: keepEarlier}
       - {file: internal/acpgw/earlier.go, symbol: spliceAt}
@@ -275,6 +281,105 @@ nodes:
     artifacts:
       - {type: doc, target: "docs/dun-acp.md#long-sessions", title: "docs/dun-acp.md: Long sessions",
          relevance: "the desk's paging", implies: "the desk's request does not change; the gateway answers it from a different source"}
+
+  # ---- the gateway's load of a session it does not hold (Carl 2026-12-30:
+  # "opening is quite slow"). Costs: BenchmarkSessionLoadLong, 8000 turns
+  # (32,000 updates), the gateway's CPU per load by pprof: 1068 ms before
+  # I0, 878 ms after (box load 50-130, so shares, not absolutes).
+  - id: gwSavedRead
+    kind: service
+    status: current
+    group: Gateway
+    title: "logStore.read: the saved log, the whole file"
+    summary: "restore reads the session's whole file (up to 64 MiB) and parses every line before it asks the agent: keepEarlier needs the saved entries, a rebuild the log. O(file): 53 ms before I0, 80 ms after (noise), about 5-9%."
+    source:
+      - {file: internal/acpgw/logs.go, symbol: read}
+      - {file: internal/acpgw/restore.go, symbol: restore}
+    artifacts:
+      - {type: code, target: "internal/acpgw/loadlong_test.go#BenchmarkSessionLoadLong", title: "BenchmarkSessionLoadLong",
+         relevance: "the load this path is", implies: "each step's cost is read from its profile, at 500, 2000 and 8000 turns"}
+  - id: gwReplay
+    kind: service
+    status: current
+    group: Gateway
+    title: "agentNote: the agent's whole replay, every update through every hook"
+    summary: >-
+      The agent replays its whole store; each update is parsed and goes
+      through the session id map, heldConfig, configUpdated, noteTitle,
+      record (remember; no file yet), bgTrack and sideTrack, each decoding
+      it again. O(history): 567 ms of 1068 before I0, 462 ms of 878 after
+      (53%). The desk waits for all of it: the window is sent after the
+      answer.
+    source:
+      - {file: internal/acpgw/agent.go, symbol: agentNote}
+      - {file: internal/acpgw/agent.go, symbol: record}
+      - {file: internal/acpgw/forms.go, symbol: heldConfig}
+      - {file: internal/acpgw/forms.go, symbol: configUpdated}
+      - {file: internal/acpgw/names.go, symbol: noteTitle}
+      - {file: internal/acpgw/bgtrack.go, symbol: apply}
+      - {file: internal/acpgw/sidebar.go, symbol: apply}
+    artifacts:
+      - {type: code, target: "internal/acpgw/rpc.go#parseMsg", title: "parseMsg: a message keeps its bytes (I0)",
+         relevance: "I0 took the encodes out of this path: record, writeLog and keepEarlier reuse the bytes read", implies: "what is left is the decodes, once per hook per update: a constant on O(history), which only a shorter replay (I2) removes"}
+  - id: gwStartLog
+    kind: service
+    status: changed
+    phase: "I3"
+    group: Gateway
+    title: "startLog: the whole file written again"
+    summary: "After the splice, restored starts the file over: the header and every entry of the window, seqs from 1, a temporary file renamed over the old. O(window): 63 ms before I0, 8 ms after (the entries' bytes are reused). I3: for an agent that declares record seqs, the file is appended to, its seqs kept; only the header is rewritten."
+    source:
+      - {file: internal/acpgw/logs.go, symbol: startLog}
+      - {file: internal/acpgw/logs.go, symbol: writeLog}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#session-logs-as-built", title: "docs/dun-acp.md: Session logs as built",
+         relevance: "the file's rewrite after a load", implies: "seqs renumbered from 1 make the desk ask its window afresh; I3 keeps them"}
+  - id: gwSendWindow
+    kind: service
+    status: current
+    group: Gateway
+    title: "sendWindow: the desk's window after the answer"
+    summary: "The windowed desk (the desk's 400 entries) is attached when the load is answered and sent the newest window from the log (windowSnapshot, coalesced chunks), then the result. 57 ms before I0, 60 ms after (7%); the desk's own part, the window applied and drawn, is about 50 ms."
+    source:
+      - {file: internal/acpgw/window.go, symbol: sendWindow}
+      - {file: internal/acpgw/window.go, symbol: windowSnapshot}
+      - {file: internal/acpgw/restore.go, symbol: restored}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#long-sessions", title: "docs/dun-acp.md: Long sessions",
+         relevance: "the window the desk asks", implies: "the window is the gateway's log only: one writer, its seqs"}
+  - id: loadI2
+    kind: service
+    status: added
+    phase: "I2"
+    group: Gateway
+    title: "Change (I2): a load replays only what the saved log lacks"
+    summary: >-
+      The bridge puts each update's record seq in its _meta and declares
+      it in initialize. The gateway's log keeps the seq with the entry (it
+      is in the update's bytes). session/load takes afterSeq (the saved
+      log's newest record seq) and max in _meta; the agent replays the
+      entries after it, at most max. An agent that does not declare it
+      gets today's load. Protocol change between the engine and the
+      gateway: reviewed on this graph before it is built.
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dun-owns-a-sessions-full-history-one-append-only-record-carl-2026-12-28", title: "dun owns a session's full history",
+         relevance: "the record seq is the key: it survives a dund restart and a fold", implies: "the bridge needs a record seq for every item it sends, replayed and live; dund's snapshot and events carry none today (phase 2 of that plan)"}
+  - id: loadI3
+    kind: service
+    status: added
+    phase: "I3"
+    group: Gateway
+    title: "Change (I3): no splice, no rewrite, tracks from saved state"
+    summary: >-
+      For an agent that declares record seqs: the replay is appended
+      after the saved log, so keepEarlier does not run; the file is
+      appended, not rewritten, and keeps its seqs; the side bar, the
+      background tasks, the title and the config options start from what
+      was saved, since the short replay does not rebuild them. Others keep
+      today's path.
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#scrollback-loads-and-lets-go-both-ways-carl-2026-12-28", title: "Scrollback loads and lets go both ways",
+         relevance: "why the splice exists", implies: "the splice goes only for an agent whose replay is keyed by record seq"}
 
   # ---- the desk
   - id: deskPages
@@ -393,3 +498,30 @@ edges:
   - {from: inc2, to: historyPage, kind: uses, status: added, phase: "2"}
   - {from: inc3, to: gwWindow, kind: uses, status: added, phase: "3"}
   - {from: inc4, to: keepEarlier, kind: uses, status: added, phase: "4"}
+  - {from: gwRestore, to: gwSavedRead, kind: calls, status: current}
+  - from: bridgeReplay
+    to: gwReplay
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acp/session.go, text: "s.peer.SessionUpdate(s.ctx, sdk.SessionNotification{SessionId: sdk.SessionId(s.id), Update: u})"}
+      - {file: internal/acpgw/agent.go, text: "a.agentNote(p, m)"}
+  - {from: gwReplay, to: gwLog, kind: calls, status: current}
+  - from: gwRestore
+    to: gwStartLog
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/restore.go, text: "a.startLog(s) // logs.go: the header has the agent's id and the new info"}
+  - from: gwRestore
+    to: gwSendWindow
+    kind: calls
+    status: current
+    wire:
+      - {file: internal/acpgw/restore.go, text: "a.sendWindow(o.from, s, win)"}
+  - {from: gwSendWindow, to: gwLog, kind: reads, status: current}
+  - {from: loadI2, to: bridgeReplay, kind: uses, status: added, phase: "I2"}
+  - {from: loadI2, to: gwReplay, kind: uses, status: added, phase: "I2"}
+  - {from: loadI3, to: keepEarlier, kind: uses, status: added, phase: "I3"}
+  - {from: loadI3, to: gwStartLog, kind: uses, status: added, phase: "I3"}
+  - {from: loadI3, to: gwReplay, kind: uses, status: added, phase: "I3"}

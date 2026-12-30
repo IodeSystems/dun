@@ -4043,6 +4043,26 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
     append-only record (decisions.md "dun owns a session's full history:
     one append-only record (Carl 2026-12-28)"), page it itself, and the
     splice goes for an agent that does (increments 3 and 4 there).
+  - **The load's cost** (Carl 2026-12-30: "opening is quite slow";
+    `BenchmarkSessionLoadLong`, 8000 turns, the gateway's CPU 878 ms, 1068
+    before I0): the whole saved file read and parsed (`logStore.read`,
+    ~9%); the agent's whole replay, each update through every hook
+    (`agentNote`: the id map, `heldConfig`, `configUpdated`, `noteTitle`,
+    `record`, the background and side bar tracks; ~53%); the splice
+    (`keepEarlier`, ~14%); the file written again (`startLog`, ~1%, 7%
+    before I0); the desk's window (`sendWindow`, ~7%). The desk waits for
+    all of it. A session the gateway holds answers from memory: 66 ms at
+    2000 turns. I0 (built): a message keeps the bytes it was read from, so
+    none of these encodes it again.
+  - **Proposed, for review before it is built** (graph
+    `docs/graphs/session-history.yaml`, nodes "Change (I2)" and "Change
+    (I3)"): I2, the bridge puts each update's record seq in its `_meta`
+    and says so in `initialize`; `session/load` takes `afterSeq` (the
+    saved log's newest record seq) and `max` in `_meta`, and the agent
+    replays only what comes after. I3, for an agent that says so: no
+    splice, the file appended and its seqs kept, the side bar, background
+    tasks, title and config options from what was saved. An agent that
+    does not say so keeps today's load.
   - **An agent without** (or that failed) gets a **rebuild** (Carl: "We
     rebuild the session with our message log"): the desk is sent the
     logged entries, the agent gets a `session/new` in the session's
