@@ -30,6 +30,11 @@ type Engine interface {
 	Kill()
 }
 
+// outputCloser is an engine whose output dund can close from its own
+// side: a stop ends the session's reader (readEvents) even when a process
+// outside the engine's group still holds the write end open.
+type outputCloser interface{ closeOutput() }
+
 // Spawner starts engines. The real one execs the dun binary; tests start
 // fakes.
 type Spawner interface {
@@ -54,7 +59,7 @@ type ExecSpawner struct {
 type execEngine struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
-	stdout io.Reader
+	stdout io.ReadCloser
 }
 
 func (s ExecSpawner) Spawn(workspace string, args []string) (Engine, error) {
@@ -111,6 +116,10 @@ func (s ExecSpawner) spawnStdio(bin string, env []string, workspace string, args
 	// is attributable.
 	cmd.Stderr = &prefixWriter{w: os.Stderr, prefix: "[engine " + flagOf(args, "--resume") + "] "}
 	ownGroup(cmd)
+	// Wait ends stopGrace after the process does, even when a process
+	// outside its group still holds its stderr: a stop waits on the reader,
+	// which waits on Wait.
+	cmd.WaitDelay = stopGrace
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("spawn: %w", err)
@@ -128,6 +137,7 @@ func (s ExecSpawner) spawnStdio(bin string, env []string, workspace string, args
 func (e *execEngine) Stdin() io.Writer  { return e.stdin }
 func (e *execEngine) Stdout() io.Reader { return e.stdout }
 func (e *execEngine) Wait() error       { return e.cmd.Wait() }
+func (e *execEngine) closeOutput()      { _ = e.stdout.Close() }
 func (e *execEngine) Kill() {
 	_ = e.stdin.Close()
 	killGroup(e.cmd)

@@ -282,6 +282,14 @@ func (s *Service) Detach() {
 		}()
 	}
 	wg.Wait()
+	// The scheduler stopped at done: Detach waits for it, as Close does,
+	// so no save of it races the next dund's read. Bounded, unlike Close:
+	// a docker gate ends by `docker stop`, which a hung daemon never
+	// answers, and the re-exec must not wait on it. A gate that ends later
+	// saves nothing.
+	if s.sched != nil {
+		s.sched.close(stopGrace)
+	}
 	if gw := s.gwh.get(false); gw != nil {
 		gw.Close()
 	}

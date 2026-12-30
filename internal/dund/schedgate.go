@@ -133,14 +133,15 @@ func gateNetwork(args []string) bool {
 // gateRunner runs a model-set gate command inside the session's isolation
 // and reports its output and run, clipped as a person's gate's are. The
 // default starts the session's docker backend, or bash in its worktree;
-// tests swap it to watch what a gate was given.
-var gateRunner = func(iso gateIsolation, sessionFile, cmd string, timeout time.Duration) (string, proto.GateRun) {
+// tests swap it to watch what a gate was given. ctx ends with dund's
+// Close or Detach (runGate): the run is then cut, not filed.
+var gateRunner = func(ctx context.Context, iso gateIsolation, sessionFile, cmd string, timeout time.Duration) (string, proto.GateRun) {
 	if iso.kind == "docker" {
-		return dockerGate(iso, sessionFile, cmd, timeout)
+		return dockerGate(ctx, iso, sessionFile, cmd, timeout)
 	}
 	// A worktree IS that session's isolation, and a session without one is
 	// bounded and run exactly as a person's gate is.
-	return execGate(cmd, iso.dir, timeout)
+	return execGate(ctx, cmd, iso.dir, timeout)
 }
 
 // dockerGate runs cmd in a bare `docker run` of the session's isolation —
@@ -149,8 +150,8 @@ var gateRunner = func(iso gateIsolation, sessionFile, cmd string, timeout time.D
 // none of the session's own setup: no dunctl (Bin), no plan dir, none of
 // the session's env — a model gate command in a docker session must be
 // self-contained (docs/scheduling.md "Gates").
-func dockerGate(iso gateIsolation, sessionFile, cmd string, timeout time.Duration) (string, proto.GateRun) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func dockerGate(parent context.Context, iso gateIsolation, sessionFile, cmd string, timeout time.Duration) (string, proto.GateRun) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	d := harness.DockerExec{
 		Dir:         iso.dir,
@@ -181,6 +182,7 @@ func dockerGate(iso gateIsolation, sessionFile, cmd string, timeout time.Duratio
 type gateResult struct {
 	run   proto.GateRun
 	block string
+	cut   bool // dund's Close or Detach ended it (trigger.Result.Cut)
 }
 
 // gateTimeout is e's gate's time limit: under half the pace to the next
@@ -219,27 +221,39 @@ func (s *Service) runGate(e schedEntry, timeout time.Duration) gateResult {
 		return gateResult{run: proto.GateRun{At: time.Now(), Exit: -1, First: err.Error()}}
 	}
 	sessionFile := harness.SessionFile(ses.workspace, ses.id)
+	// A gate under way when Close or Detach begins ends with it, cut
+	// (trigger.Result.Cut): the entry stays as it was. Both wait for the
+	// scheduler, and so for this.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-s.done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	jobs, jobsErr := gateJobsDir(ses.privateTmp(), sessionFile)
 	var out string
 	var run proto.GateRun
 	if e.GateBy == gateByModel {
 		iso := ses.isolation()
 		iso.jobsDir = jobs
-		out, run = gateRunner(iso, sessionFile, e.Gate, timeout)
+		out, run = gateRunner(ctx, iso, sessionFile, e.Gate, timeout)
 	} else {
-		out, run = execGate(e.Gate, ses.workspace, timeout)
+		out, run = execGate(ctx, e.Gate, ses.workspace, timeout)
 	}
 	run.At = time.Now()
-	r := gateResult{run: run}
+	r := gateResult{run: run, cut: ctx.Err() != nil}
 	if run.Passed() {
 		r.block = gateBlock(e, out, jobs, jobsErr)
 	}
 	return r
 }
 
-// execGate runs cmd in dir for at most timeout.
-func execGate(cmd, dir string, timeout time.Duration) (string, proto.GateRun) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+// execGate runs cmd in dir for at most timeout, or until parent ends.
+func execGate(parent context.Context, cmd, dir string, timeout time.Duration) (string, proto.GateRun) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	res := trigger.Shell(ctx, dir, cmd, trigger.ShellOpts{Max: gateOutMax})
 	out := res.Output

@@ -1431,8 +1431,9 @@ func (s *Service) Close() {
 		ses.log.Close()
 	}
 	// The scheduler stops at done; its last save may follow the sessions'.
+	// Close waits for it, and nothing saves the schedule after.
 	if s.sched != nil {
-		s.sched.wait(5 * time.Second)
+		s.sched.close(0)
 	}
 	if gw := s.gwh.get(false); gw != nil {
 		gw.Close()

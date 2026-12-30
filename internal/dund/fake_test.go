@@ -77,6 +77,14 @@ type fakeSpawner struct {
 	peerGate  chan struct{}
 	// clients are the client engines asked (SpawnClient), in order.
 	clients []ClientEngine
+	// holdOutput: a kill ends its engines' process (Wait returns) and
+	// leaves their output open, as a process outside the engine's group
+	// that still holds the write end.
+	holdOutput atomic.Bool
+	// stuck: its engines ignore the stop and a kill ends nothing, so Wait
+	// never returns, as a process stuck in the kernel (a hung NFS or FUSE
+	// mount); with holdOutput.
+	stuck atomic.Bool
 }
 
 // SpawnClient is Spawn, recording how the client asked its engine to start.
@@ -239,6 +247,7 @@ type fakeEngine struct {
 	stdoutW *io.PipeWriter
 	done    chan struct{}
 	once    sync.Once
+	exited  sync.Once // closes done
 	sp      *fakeSpawner
 	resumed bool   // started with --resume: it replays a history, as dun does
 	echoID  string // set by the toolpair/deliveredmsg cases
@@ -744,7 +753,7 @@ func (e *fakeEngine) run(id string) {
 			}
 		case *proto.Stop:
 			e.sp.record("stop " + id)
-			if hang {
+			if hang || e.sp.stuck.Load() {
 				goto handled
 			}
 			e.emit(enc, &proto.Exit{Reason: "stopped"})
@@ -767,17 +776,30 @@ func (e *fakeEngine) end() {
 		}
 		_ = e.stdoutW.Close()
 		_ = e.in.Close()
-		close(e.done)
+		e.exit()
 	})
 }
+
+// exit is the process's end: Wait returns.
+func (e *fakeEngine) exit() { e.exited.Do(func() { close(e.done) }) }
 
 func (e *fakeEngine) Stdin() io.Writer  { return e.stdin }
 func (e *fakeEngine) Stdout() io.Reader { return e.stdoutR }
 func (e *fakeEngine) Wait() error       { <-e.done; return nil }
 func (e *fakeEngine) Kill() {
 	e.sp.record("kill")
+	if e.sp.stuck.Load() {
+		return
+	}
+	if e.sp.holdOutput.Load() {
+		e.exit()
+		return
+	}
 	e.end()
 }
+
+// closeOutput is dund closing its read side (outputCloser).
+func (e *fakeEngine) closeOutput() { _ = e.stdoutR.Close() }
 
 // linePipe is a fake engine's input: a write never waits for the engine
 // to read, as cmd/dun's never does (its input reader takes each line off

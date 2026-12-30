@@ -1,12 +1,16 @@
 package dund
 
 import (
+	"fmt"
+	"io/fs"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 // spawnsOf counts the spawns of session id (its --resume starts).
@@ -247,5 +251,140 @@ func TestPruneEngines(t *testing.T) {
 		if !running(t, svc, id) {
 			t.Fatalf("%s was stopped", id)
 		}
+	}
+}
+
+// A hung engine, killed, whose output stays open (a process outside its
+// group holds the write end): Close closes the output's read side and
+// returns only once the session's reader has ended, so nothing of the
+// session writes after Close (the CI failure: TempDir's cleanup found the
+// directory written to after the test).
+func TestCloseEndsTheReaderOfAKilledEngineWhoseOutputStaysOpen(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	sp.holdOutput.Store(true)
+	id, _ := svc.Create(alice, t.TempDir(), nil, "")
+	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "hang"})); err != nil {
+		t.Fatal(err)
+	}
+	ses, _ := svc.Get(alice, id)
+	waitFor(t, func() bool {
+		ses.actMu.Lock()
+		defer ses.actMu.Unlock()
+		return ses.inTurn
+	})
+	ses.mu.Lock()
+	eng, done := ses.eng.(*fakeEngine), ses.engDone
+	ses.mu.Unlock()
+	defer eng.end() // the holder lets go of the write end
+	svc.Close()
+	if !slices.Contains(sp.received(), "kill") {
+		t.Fatalf("not killed: %q", sp.received())
+	}
+	select {
+	case <-done:
+	default:
+		t.Fatal("Close returned with the session's reader running")
+	}
+}
+
+// A killed engine that never exits (Wait never returns: stuck in the
+// kernel): Close goes on after its bounds, and the reader, once Wait
+// returns, drops its exit writes: the session is as Close left it.
+func TestCloseGoesOnFromAKilledEngineThatNeverExits(t *testing.T) {
+	svc, sp, dir := newSvc(t)
+	sp.holdOutput.Store(true)
+	sp.stuck.Store(true)
+	id, _ := svc.Create(alice, t.TempDir(), nil, "")
+	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "hang"})); err != nil {
+		t.Fatal(err)
+	}
+	ses, _ := svc.Get(alice, id)
+	waitFor(t, func() bool {
+		ses.actMu.Lock()
+		defer ses.actMu.Unlock()
+		return ses.inTurn
+	})
+	ses.mu.Lock()
+	eng, done := ses.eng.(*fakeEngine), ses.engDone
+	ses.mu.Unlock()
+	svc.Close()
+	before := treeOf(t, dir)
+	eng.end() // the process exits at last: Wait returns
+	testwait.Until(t, "the reader ends", 0, func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	})
+	ses.mu.Lock()
+	still := ses.eng == Engine(eng)
+	ses.mu.Unlock()
+	if !still {
+		t.Error("the reader's exit path ran after Close")
+	}
+	if after := treeOf(t, dir); after != before {
+		t.Errorf("written after Close:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+// treeOf lists every file under dir with its size and modification time.
+func treeOf(t *testing.T, dir string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&b, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// A stop outside Close that gives up on a killed engine that does not
+// exit leaves its end to come late: once the process exits, the session
+// ends (no engine, not running), the owner's plan slot is given back, and
+// a new start works.
+func TestAStopThatGivesUpEndsTheSessionWhenTheEngineExits(t *testing.T) {
+	svc, sp, root := planSvc(t)
+	id := spawnOwner(t, svc, root, proto.PlanSpawnReq{Folder: t.TempDir()}).ID
+	testwait.Until(t, "the owner's kickoff", 0, func() bool { return kickedOff(sp, id) && svc.plans.Holds(id) })
+	ses, _ := svc.Get(alice, id)
+	ses.mu.Lock()
+	eng, done := ses.eng.(*fakeEngine), ses.engDone
+	ses.mu.Unlock()
+	sp.holdOutput.Store(true)
+	sp.stuck.Store(true)
+	ses.stop()
+	if !slices.Contains(sp.received(), "kill") {
+		t.Fatalf("not killed: %q", sp.received())
+	}
+	sp.holdOutput.Store(false)
+	sp.stuck.Store(false)
+	eng.end() // the process exits at last
+	testwait.Until(t, "the session's end", 0, func() bool {
+		select {
+		case <-done:
+		default:
+			return false
+		}
+		ses.mu.Lock()
+		defer ses.mu.Unlock()
+		return ses.eng != Engine(eng) && !svc.plans.Holds(id)
+	})
+	if err := ses.ensureRunning(); err != nil {
+		t.Fatal(err)
+	}
+	if !running(t, svc, id) {
+		t.Fatal("no new engine")
 	}
 }

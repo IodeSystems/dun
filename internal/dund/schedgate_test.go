@@ -1,12 +1,17 @@
 package dund
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -324,7 +329,7 @@ func TestGateTimeout(t *testing.T) {
 	gateTimeoutMax = 300 * time.Millisecond
 	t.Cleanup(func() { gateTimeoutMax = old })
 	start := time.Now()
-	out, run := execGate("echo started; sleep 30", t.TempDir(), gateTimeoutMax)
+	out, run := execGate(context.Background(), "echo started; sleep 30", t.TempDir(), gateTimeoutMax)
 	if !run.TimedOut || run.Passed() || !strings.Contains(out, "started") || !strings.Contains(run.First, "timed out") {
 		t.Errorf("run %+v out %q", run, out)
 	}
@@ -382,7 +387,7 @@ func TestModelGateRunsInsideSessionIsolation(t *testing.T) {
 		return slices.Clone(calls)
 	}
 	old := gateRunner
-	gateRunner = func(iso gateIsolation, sessionFile, cmd string, _ time.Duration) (string, proto.GateRun) {
+	gateRunner = func(_ context.Context, iso gateIsolation, sessionFile, cmd string, _ time.Duration) (string, proto.GateRun) {
 		mu.Lock()
 		calls = append(calls, run{iso.kind, iso.dir, iso.image, cmd, iso.network})
 		mu.Unlock()
@@ -613,5 +618,97 @@ func TestPrivateTmp_ByLinkHello(t *testing.T) {
 	oldEng := &session{eng: &linkEngine{hello: proto.LinkHello{Version: "v0.26.0-dev.829"}}, running: true}
 	if !newEng.privateTmp() || oldEng.privateTmp() || !(&session{}).privateTmp() {
 		t.Errorf("new %v old %v none %v", newEng.privateTmp(), oldEng.privateTmp(), (&session{}).privateTmp())
+	}
+}
+
+// A gate under way when Close or Detach begins ends with it, cut: the
+// entry is left as it was (no gated run, no last run, not moved), Close
+// and Detach return after the gate ended, and nothing writes the
+// schedule after them.
+func TestCloseCutsARunningGate(t *testing.T)  { cutGate(t, (*Service).Close) }
+func TestDetachCutsARunningGate(t *testing.T) { cutGate(t, (*Service).Detach) }
+
+func cutGate(t *testing.T, end func(*Service)) {
+	ws, marks := t.TempDir(), t.TempDir() // before the service: it closes first
+	svc, sp, _ := newSvc(t)
+	a, _ := svc.Create(alice, ws, nil, "")
+	started := filepath.Join(marks, "started")
+	// The gate's shell writes its pid; the kill reaps it (trigger.Shell).
+	id := addGated(t, svc, sp, a, "echo $$ > "+started+".tmp; mv "+started+".tmp "+started+"; exec tail -f /dev/null")
+	var pid int
+	testwait.Until(t, "the gate runs", 0, func() bool {
+		b, err := os.ReadFile(started)
+		if err != nil {
+			return false
+		}
+		pid, err = strconv.Atoi(strings.TrimSpace(string(b)))
+		return err == nil
+	})
+	was, err := svc.sched.get(alice, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end(svc)
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("returned with the gate's process %d there: %v", pid, err)
+	}
+	saved, err := os.ReadFile(svc.sched.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := loadScheduler(svc.sched.path, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range []*scheduler{svc.sched, loaded} {
+		e, err := sc.get(alice, id)
+		if err != nil || e.Gated != 0 || e.GateLast != nil || !e.At.Equal(was.At) {
+			t.Errorf("the cut gate was filed: %v %+v (was at %v)", err, e, was.At)
+		}
+	}
+	svc.sched.add(msg(alice, a, time.Now().Add(time.Hour), "after the end"))
+	if now, _ := os.ReadFile(svc.sched.path); !bytes.Equal(now, saved) {
+		t.Fatalf("the schedule was written after the end:\n%s", now)
+	}
+}
+
+// A gate that never ends (a docker gate whose daemon hangs: its stop takes
+// no context) does not hold Detach past stopGrace, and when it ends at
+// last it saves nothing.
+func TestDetachDoesNotWaitOnAGateThatNeverEnds(t *testing.T) {
+	ws := t.TempDir()
+	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	old := gateRunner
+	gateRunner = func(context.Context, gateIsolation, string, string, time.Duration) (string, proto.GateRun) {
+		once.Do(func() { close(started) })
+		<-release // ctx ignored, as docker stop's
+		return "", proto.GateRun{Exit: 1, First: "late"}
+	}
+	t.Cleanup(func() { gateRunner = old })
+	svc, _, _ := newSvc(t)
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}) // before svc.Close (cleanups run last-first): Close waits on the gate
+	a, _ := svc.Create(alice, ws, nil, "")
+	addModelGated(t, svc, a, "true")
+	select {
+	case <-started:
+	case <-testwait.After(t):
+		t.Fatal("the gate never started")
+	}
+	svc.Detach() // returns past stopGrace with the gate still running
+	saved, err := os.ReadFile(svc.sched.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	svc.sched.eng.Close(0) // the gate's late end, filed
+	if now, _ := os.ReadFile(svc.sched.path); !bytes.Equal(now, saved) {
+		t.Fatalf("the late gate wrote the schedule:\n%s", now)
 	}
 }

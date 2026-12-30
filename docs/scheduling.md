@@ -207,7 +207,13 @@ otherwise, it supplies the output as a part of the llm trigger". Code:
   half its interval (a 1m loop's gate gets 30s; `trigger.HalfPace`, the
   gateway's rule too): a gate that ran into the next run's time would
   stack runs. A timed-out gate's process group is killed
-  (`trigger.Shell`) and counts as closed.
+  (`trigger.Shell`) and counts as closed. A gate under way when dund
+  closes or detaches (an upgrade) is killed the same way and is cut
+  (`trigger.Result.Cut`): the entry stays as it was, no run counted, not
+  moved, so the next dund runs the gate again when it is due. Close waits
+  for it; Detach at most `stopGrace` (a docker gate ends by `docker stop`,
+  which a hung daemon never answers). Nothing saves the schedule after
+  either; a gate that ends past Detach's bound saves nothing.
 - **Exit 0 fires; anything else skips the run.** No message: the entry
   moves on by its interval, a self-paced one by the last `dunctl loop next`
   interval (`schedEntry.Pace`), else `selfPaceDefault` (20m) — the model's

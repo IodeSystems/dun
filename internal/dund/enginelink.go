@@ -248,6 +248,7 @@ func (w linkWriter) Write(p []byte) (int, error) {
 
 func (e *linkEngine) Stdin() io.Writer  { return linkWriter{e} }
 func (e *linkEngine) Stdout() io.Reader { return e.out }
+func (e *linkEngine) closeOutput()      { _ = e.out.Close() }
 
 // Wait is the socket's end, then the process's.
 func (e *linkEngine) Wait() error {

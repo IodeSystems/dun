@@ -845,6 +845,16 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   its answer is the call's result. Clients stay attached: the log is the
   session's, and the new engine's history comes as `HistoryRestart`. A
   sub-agent's session runs in its parent's engine and is refused.
+  A killed engine whose output stays open (a process it started outside
+  its group holds it) has its output closed by dund after another
+  `stopGrace`; the stop waits for the session's reader to end. A killed
+  process that does not exit (stuck in the kernel: a hung NFS or FUSE
+  mount) gets one more `stopGrace`; then the stop goes on. dund closing,
+  the reader drops its exit writes when the process does exit, so nothing
+  of the engine writes after Close. Otherwise they run then: the session
+  ends and an owner's plan slot is given back, late.
+  Gap: a reader stuck inside an event's handler (not in Wait) past that
+  bound can still write after Close.
 - `dun session <sel> stop` (`proto.StopEngine`): the same stop; the
   conversation is kept and the question is asked when it next starts. It
   does not cascade: the sessions it spawned go on.

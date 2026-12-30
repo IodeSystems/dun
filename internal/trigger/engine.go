@@ -35,6 +35,11 @@ type Result struct {
 	// Fail: a failure (a watch whose command failed: it backs off), not a
 	// closed gate (a loop's: the run is held back and counted).
 	Fail bool
+	// Cut: the gate did not finish: its host ended it (dund closing or
+	// detaching). The entry stays as it was, not saved: no Gated, no
+	// GateLast, no move; its events' Dones are told closed (no run of it
+	// goes in this host). The next host runs the gate again when it is due.
+	Cut bool
 	// Out is what the action is given of the gate's output (dund's block).
 	Out string
 	// Data is the host's own.
@@ -1097,6 +1102,14 @@ func (g *Engine[K, E, P]) runGate(f Firing[K, E]) {
 		return
 	}
 	t := g.t(s)
+	if r.Cut { // its host ended it, closing: the entry stays as it was, and no run of it goes here
+		ds := s.takeAll()
+		s.ev = nil
+		g.mu.Unlock()
+		tellAll(ds, ToldClosed)
+		g.Poke()
+		return
+	}
 	if !t.At.Equal(ft.At) || t.Gate != ft.Gate { // moved meanwhile: the result is for the old one
 		ds := g.deferLocked(s)
 		told := ToldDeferred

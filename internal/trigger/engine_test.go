@@ -734,3 +734,57 @@ func TestEngineRetryForgottenWithItsEvent(t *testing.T) {
 	h.g.Look()
 	r.want(t, "poke", ToldRan)
 }
+
+// A gate its host cut (Result.Cut: closing) files nothing: no count, no
+// last run, no move, no save of its result; the entry is due as before.
+func TestEngineGateCut(t *testing.T) {
+	h := newHost(t)
+	saves := 0
+	h.g.Changed = func() { saves++ }
+	at := h.clk.now()
+	h.g.Put("l", item{Entry: Entry{At: at, Every: 10 * time.Minute, Gate: "check"}})
+	h.g.Gate = func(Firing[string, item], time.Duration) Result {
+		return Result{Run: proto.GateRun{Exit: -1, First: "ended"}, Cut: true}
+	}
+	var hold func()
+	h.g.Spawn = func(f func()) { hold = f }
+	h.g.Look() // the look's own save; the gate is held
+	saves = 0
+	hold()
+	e, _ := h.g.Get("l")
+	if e.Gated != 0 || e.GateLast != nil || !e.At.Equal(at) || h.g.InFlight("l") || saves != 0 || h.names() != "" {
+		t.Fatalf("cut: %+v in flight %v saves %d acted %q", e, h.g.InFlight("l"), saves, h.names())
+	}
+}
+
+// A cut gate's events are told closed, once each: a poke in flight when
+// the host stops the engine (Close) and one that came during the gate;
+// and a cut that comes before the stop (the host's ctx ended first), the
+// stop after it telling nothing again.
+func TestEngineGateCutTellsOnce(t *testing.T) {
+	cut := func(Firing[string, item], time.Duration) Result {
+		return Result{Run: proto.GateRun{Exit: -1}, Cut: true}
+	}
+	for _, stopFirst := range []bool{true, false} {
+		r := newTells()
+		h := newHost(t)
+		h.g.Gate = cut
+		var hold func()
+		h.g.Spawn = func(f func()) { hold = f }
+		h.g.Put("l", item{Entry: Entry{Events: true, Gate: "cmd"}})
+		h.g.Fire("l", r.ev("poke", "poke", true))
+		h.g.Look() // the gate is held
+		h.g.Fire("l", r.ev("after", "x", false))
+		if stopFirst {
+			h.g.Stop()
+			r.want(t, "after", ToldClosed)
+		}
+		hold()
+		h.g.Stop()
+		r.want(t, "poke", ToldClosed)
+		r.want(t, "after", ToldClosed)
+		if e, _ := h.g.Get("l"); e.Gated != 0 || e.GateLast != nil || h.names() != "" {
+			t.Fatalf("stop first %v: filed %+v, acted %q", stopFirst, e, h.names())
+		}
+	}
+}

@@ -72,10 +72,15 @@ type session struct {
 	// while the session's locks are held too long to take a new one.
 	sum sessionSum
 
-	mu       sync.Mutex
-	persist  bool // keeps running when its last client leaves, and past the idle stop
-	eng      Engine
-	engDone  chan struct{} // closed when eng has exited
+	mu      sync.Mutex
+	persist bool // keeps running when its last client leaves, and past the idle stop
+	eng     Engine
+	engDone chan struct{} // closed when eng has exited
+	// exitMu orders a reader's exit writes (readEvents, after Wait) against
+	// a stop that gave up on it: dropFor is the engDone of the run whose
+	// exit writes are dropped (stop set it), so none lands after Close.
+	exitMu   sync.Mutex
+	dropFor  chan struct{}
 	running  bool
 	stopping bool // a stop was asked for; do not restart
 	// personStopped: the person's Stop (`dun session <id> stop`,
@@ -968,6 +973,12 @@ func (s *session) readEvents(eng Engine, done chan struct{}, sc *bufio.Scanner, 
 		}
 	}
 	err := eng.Wait()
+	s.exitMu.Lock()
+	defer s.exitMu.Unlock()
+	if s.dropFor == done { // the stop went on without this run (stop)
+		close(done)
+		return
+	}
 	if errors.Is(err, errDetached) {
 		// dund let go of it (Service.Detach): it runs on, for the next dund.
 		close(done)
@@ -1392,6 +1403,10 @@ func (s *session) write(c proto.Command) error {
 
 // stop asks the engine to end and waits for it, killing it after a grace
 // period. The session stays registered; the next command starts it again.
+// It returns once the session's reader (readEvents) has ended, or, the
+// killed process not exiting, after one more stopGrace: then, dund
+// closing, the reader is told to drop its exit writes, so nothing of the
+// engine writes past Service.Close.
 func (s *session) stop() {
 	s.mu.Lock()
 	eng, done := s.eng, s.engDone
@@ -1405,13 +1420,41 @@ func (s *session) stop() {
 	case <-done:
 	case <-time.After(stopGrace):
 		eng.Kill()
-		// Bounded too: a process outside the group (one that made its own)
-		// can still hold stdout open, and a stop that never returns keeps
-		// the pidfile and blocks the next dund from starting.
+		// A process outside the group (one that made its own) can still
+		// hold stdout open. dund then closes its read side: the reader
+		// ends, and the stop with it. A stop that never returns keeps the
+		// pidfile and blocks the next dund from starting; one that returns
+		// with the reader running lets it write after Close (the session's
+		// log, the registry, the plan's records).
 		select {
 		case <-done:
 		case <-time.After(stopGrace):
-			log.Printf("dund: session %s: engine killed but its output never closed; going on without it", s.id)
+			log.Printf("dund: session %s: engine killed but its output never closed; closing it", s.id)
+			if oc, ok := eng.(outputCloser); ok {
+				oc.closeOutput()
+			}
+			// Bounded too: a killed process stuck in the kernel (a hung
+			// NFS or FUSE mount) never exits, and Wait with it. The stop
+			// goes on. dund closing, the reader drops its exit writes
+			// (dropFor): it takes exitMu for them, so none is under way
+			// past this. Else they run late, when the process exits: the
+			// session's end, its plan slot given back.
+			select {
+			case <-done:
+			case <-time.After(stopGrace):
+				pid := 0
+				if p, ok := eng.(pider); ok {
+					pid = p.PID()
+				}
+				if !s.svc.isClosing() {
+					log.Printf("dund: session %s: engine %d did not exit after kill; going on, its end comes when it exits", s.id, pid)
+					return
+				}
+				log.Printf("dund: session %s: engine %d did not exit after kill; going on, its reader is told to drop writes", s.id, pid)
+				s.exitMu.Lock()
+				s.dropFor = done
+				s.exitMu.Unlock()
+			}
 		}
 	}
 }

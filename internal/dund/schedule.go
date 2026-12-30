@@ -152,6 +152,7 @@ type scheduler struct {
 	spawn func(func())
 
 	saveMu sync.Mutex // orders writes, as Service.saveMu does
+	closed bool       // under saveMu: close ran; save writes nothing
 	idMu   sync.Mutex
 	next   int
 
@@ -190,7 +191,7 @@ func loadScheduler(path string, now func() time.Time) (*scheduler, error) {
 		},
 		Gate: func(f trigger.Firing[int, schedEntry], timeout time.Duration) trigger.Result {
 			r := sc.gate(f.E, timeout)
-			return trigger.Result{Run: r.run, Out: r.block}
+			return trigger.Result{Run: r.run, Out: r.block, Cut: r.cut}
 		},
 		GateTimeout: func(e *trigger.Entry) time.Duration { return trigger.HalfPace(e, gateTimeoutMax) },
 		Retry:       gateRetry,
@@ -257,6 +258,9 @@ func (sc *scheduler) act(f trigger.Firing[int, schedEntry]) trigger.Outcome {
 func (sc *scheduler) save() {
 	sc.saveMu.Lock()
 	defer sc.saveMu.Unlock()
+	if sc.closed {
+		return
+	}
 	sc.idMu.Lock()
 	f := schedFile{Next: sc.next}
 	sc.idMu.Unlock()
@@ -286,9 +290,18 @@ func (sc *scheduler) start(done <-chan struct{}) {
 	}()
 }
 
-// wait waits for run and the gates it spawned, at most d: Service.Close
-// waits, so nothing writes the schedule after it returns.
-func (sc *scheduler) wait(d time.Duration) { sc.eng.Close(d) }
+// close waits for run and the gates it spawned, and their saves, at most d
+// (0: no bound), then ends saving: Service.Close and Detach call it, so
+// nothing writes the schedule after they return. A gate ends with them,
+// cut (runGate); a firing's delivery fails, the engine start refused. One
+// that ends past d saves nothing, as a cut. A change after it (a late
+// request) is not saved: the schedule on disk is the one at Close.
+func (sc *scheduler) close(d time.Duration) {
+	sc.eng.Close(d)
+	sc.saveMu.Lock()
+	sc.closed = true
+	sc.saveMu.Unlock()
+}
 
 // earliest is the soonest time any entry fires (engine.Earliest).
 func (sc *scheduler) earliest() (time.Time, bool) { return sc.eng.Earliest() }
