@@ -861,6 +861,10 @@ let marks = 0; // answered's count: n orders them, and a read knows the marks ma
 // the one under way is done.
 let reading: Record<string, Promise<void>> = {};
 const settled = new Set<string>(); // the hosts a read of has ended, however it ended
+// Per host: how many reads have started, and the number of the last that ended.
+// A window that opened at started[h] = n trusts only a read numbered past n.
+let started: Record<string, number> = {};
+let ended: Record<string, number> = {};
 let again: Record<string, boolean> = {};
 /**
  * What the hosts list. asks are the person's: what Needs you counts and
@@ -924,15 +928,15 @@ export function refreshPlans(host: string, force = false): Promise<void> {
   }
   if (!force && Date.now() - (fetched[host] ?? 0) < FRESH_MS) return Promise.resolve();
   let p: Promise<void> | undefined = undefined;
+  const n = (started[host] = (started[host] ?? 0) + 1);
   p = (async () => {
     try {
       await readPlans(host);
     } finally {
       if (reading[host] === p) delete reading[host];
-      if (!settled.has(host)) {
-        settled.add(host);
-        emit(); // a window waiting on the first read says what it found
-      }
+      settled.add(host);
+      ended = { ...ended, [host]: n };
+      emit(); // a window waiting on a read says what it found
     }
     if (again[host]) {
       delete again[host];
@@ -1008,13 +1012,20 @@ export const onPlans = (f: () => void) => subscribe(f);
 /** Whether host's plans and asks have been read (so an ask not among them is not open). */
 export const plansLoaded = (host: string) => host in asks;
 
+/** The number of host's last read started: pass it to askMissing as since, then start a read. */
+export const readMark = (host: string) => started[host] ?? 0;
+
 /**
  * Why an ask (or a plan) is not among host's: "gone" (answered or
  * withdrawn, or the plan removed: its plans were read), "unread" (its host is unreachable, or its read ended with no
  * list: an older gateway, an error) or "reading". A window never waits on
  * "Reading…" for good (principle 12, "Two layers").
+ * With since (readMark when the window opened), only a read started after
+ * it says "gone": an older list may predate the ask. Until that read ends,
+ * and while any read of host runs, it is "reading".
  */
-export function askMissing(host: string, reachable: boolean): "gone" | "unread" | "reading" {
+export function askMissing(host: string, reachable: boolean, since?: number): "gone" | "unread" | "reading" {
+  if (reachable && since !== undefined && (host in reading || (ended[host] ?? 0) <= since)) return "reading";
   if (plansLoaded(host)) return "gone";
   return !reachable || settled.has(host) ? "unread" : "reading";
 }
@@ -1277,6 +1288,8 @@ export function resetPlansForTest() {
   closed = {};
   decisions = {};
   settled.clear();
+  started = {};
+  ended = {};
   asks = {};
   askSteps = {};
   fetched = {};

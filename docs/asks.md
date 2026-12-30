@@ -1076,7 +1076,10 @@ mitigation/change"; "each node gets its own agent".
   words, when). A row opens the ask's full view, which shows its record
   directly under the question, the page's first section: who answered,
   when, the words, and the outcome; Discuss, its one action, on the
-  right. A closed ask has no bar. An ask with no record says "No record of this ask". An intake
+  right. A closed ask has no bar. An ask with no record says "No record of this ask", only once a read of
+  its host's list started after the view opened has ended without it:
+  until then, "Reading <host>'s asks…" (a list read earlier may predate
+  the ask). An intake
   list's ask (F19) shows its meeting's items under the document, each
   with its kind and state, an investigation's report beside it. A plan
   step whose ask closed opens that record.

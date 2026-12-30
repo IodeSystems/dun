@@ -746,6 +746,8 @@ describe("an ask full screen", () => {
     ]);
     expect(host.querySelector(".plFullBar .primary")).toBeNull(); // nothing to answer
     act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa_none" }} />));
+    expect(host.textContent).toBe("Reading hz's asks…"); // the list read before it opened may predate it
+    await flush(); // the view's own read ends without it
     expect(host.textContent).toBe("No record of this ask.");
   });
 

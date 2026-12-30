@@ -25,7 +25,7 @@
 // again when the host's model changes (plans.ts): an answer elsewhere
 // closes it here.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChatPane } from "../artifact/ChatPane";
 import { DocumentPane } from "../artifact/DocumentPane";
 import { baseName } from "../artifact/diff";
@@ -38,7 +38,7 @@ import { AskAnswerBar } from "./AskAnswerBar";
 import { askHead, useShownCopy } from "./askcopy";
 import { ProposalDoc } from "./ProposalDoc";
 import { ItemDiscussion, useQuote } from "./Discussion";
-import { askMissing, filePath, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
+import { askMissing, filePath, readMark, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
 
 export function AskFullView({ host, id }: { host: string; id: string }) {
   const hosts = store.useStore((s) => s.hosts);
@@ -60,13 +60,15 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
   const body = useRef<HTMLDivElement>(null);
   const docEl = useRef<HTMLDivElement>(null);
   const talkEl = useRef<HTMLElement>(null);
+  // The read this view starts: a list read before it may predate the ask (Carl 2026-12-30: "No record" on a link, then the ask).
+  const since = useMemo(() => readMark(host), [host]);
   useEffect(() => void refreshPlans(host, true), [host]);
   useSelectionIn(docEl, setSel);
   useFollow(body, talkEl, talk);
   const { copy, unread, read } = useShownCopy(a);
 
   if (!a) {
-    const why = askMissing(host, !!hosts.find((h) => h.name === host)?.reachable);
+    const why = askMissing(host, !!hosts.find((h) => h.name === host)?.reachable, since);
     return <div className="pane plansWin muted">{why === "reading" ? `Reading ${host}'s asks…` : why === "unread" ? `${host} has not answered.` : "No record of this ask."}</div>;
   }
   const isClosed = !!said || !live;
