@@ -127,7 +127,7 @@ nodes:
     status: changed
     group: "dund"
     title: "The person's message: straight in, Take; a session asked: past the caps"
-    summary: "The person's message answers a pending Next and takes a slot past the cap. A session an open ask waits on is Asked (OwnerNow.Asked): decide starts it past plans.running and agents.max, not past a pause, the Hold or the folder lock. The asker's turn keeps its slot, blocked on the answer. One over the cap per session with a question waiting on it, while Asked."
+    summary: "The person's message answers a pending Next and takes a slot past the cap. A session an open ask waits on, its asker in a turn waiting on ask_user, is Asked (OwnerNow.Asked): decide starts it past plans.running and agents.max, not past a pause, the Hold or the folder lock. The asker's turn keeps its slot, blocked on the answer. One over the cap per session with a question waiting on it, while Asked; over the cap and not Asked, its Next gives the slot back."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
          relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}

@@ -139,6 +139,7 @@ func (s *Service) planHeld(ses *session, on bool) {
 	}
 	if !on && owner {
 		ses.spend.Released()
+		ses.pausedOwed = ses.pausedOwed || (paused && len(ses.queued) > 0)
 	}
 	ses.actMu.Unlock()
 	if !owner {
@@ -268,7 +269,7 @@ func (h planHost) OwnersNow() []plansvc.OwnerNow {
 
 func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded(),
-		Asked: len(ses.svc.asks.WaitingOn(ses.id)) > 0}
+		Asked: ses.svc.asked(ses.id)}
 	ses.actMu.Lock()
 	defer ses.actMu.Unlock()
 	if !ses.inQueue() {
@@ -281,6 +282,27 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 		Queued: len(ses.queued), Paused: o.Paused})
 	o.IdleFor = time.Since(ses.lastActive)
 	return o, true
+}
+
+// asked: a turn is blocked on session id's answer (OwnerNow.Asked): an
+// open ask waits on id, and its asker's engine runs, in a turn waiting
+// on ask_user. A stale ask (its step closed and not pruned yet, its asker
+// given up, stopped or not adopted) lifts no cap. Takes each asker's
+// locks alone: called before the owner's.
+func (s *Service) asked(id string) bool {
+	for _, r := range s.asks.WaitingOn(id) {
+		a := s.byID(r.Session)
+		if a == nil || !a.loaded() {
+			continue
+		}
+		a.actMu.Lock()
+		asking := a.asking
+		a.actMu.Unlock()
+		if asking {
+			return true
+		}
+	}
+	return false
 }
 
 // StartOwner starts an owner given a slot, and sends what waited for it
@@ -309,6 +331,7 @@ func (h planHost) StartOwner(id string) error {
 		return nil
 	}
 	if err := ses.start(paused); errors.Is(err, errOwnerPaused) {
+		ses.pauseOwed(true)
 		return err
 	} else if err != nil {
 		ses.svc.startFailed(ses.id, err) // as ensureRunning: the asks that wait on it go up the chain
@@ -316,12 +339,22 @@ func (h planHost) StartOwner(id string) error {
 		ses.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
 		return err
 	}
+	ses.pauseOwed(false)
 	if ses.pulls() {
 		h.s.answerNext(ses) // its first Next may have come already
 		return nil
 	}
 	ses.flushQueued() // Remove after v0.27.x: a push owner
 	return nil
+}
+
+// pauseOwed notes (on) that a pause turned ses's work away: the queue
+// let go of it, and pullAnswerAll queues it again once the pause lifts.
+// Off: it started, or waits again.
+func (ses *session) pauseOwed(on bool) {
+	ses.actMu.Lock()
+	ses.pausedOwed = on
+	ses.actMu.Unlock()
 }
 
 // errOwnerPaused refuses the queue's start of an owner paused since it

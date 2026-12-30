@@ -172,6 +172,10 @@ type session struct {
 
 	inTurn bool
 	asking bool
+	// pausedOwed: a pause turned its queued work away (the queue's start,
+	// or a Next not answered): pullAnswerAll queues it once the pause
+	// lifts. Never set by a start that failed: that one is not retried.
+	pausedOwed bool
 	// waitingOther: the last turn ended on the model's signal that it waits
 	// on something else (proto.PhaseWaitingOther). No turn runs, so it is
 	// not inTurn (not busy: a message to it wakes it, and lists say it is

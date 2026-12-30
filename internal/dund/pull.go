@@ -71,6 +71,9 @@ func (s *Service) pullOffer(ses *session) {
 	if !ses.loaded() {
 		ses.actMu.Lock()
 		inQ, paused, n := ses.inQueue(), ses.spend.Paused != "", len(ses.queued)
+		if inQ && paused && n > 0 {
+			ses.pausedOwed = true
+		}
 		ses.actMu.Unlock()
 		switch {
 		case n == 0 || paused:
@@ -127,6 +130,9 @@ func (ses *session) nextIn(n proto.Next) {
 // rode, if it holds one.
 func (s *Service) answerNext(ses *session) {
 	s.pullIDs(ses)
+	// Past the cap only while Asked (OwnerNow.Asked): over it and not
+	// asked, its slot goes back at this Next instead of the next item.
+	over := s.plans.Over() && !s.asked(ses.id)
 	ses.mu.Lock()
 	holds := s.plans.Holds(ses.id) // the queue's before actMu (planslots.go)
 	ses.actMu.Lock()
@@ -141,6 +147,9 @@ func (s *Service) answerNext(ses *session) {
 	// paused: it waits on the person, not a slot.
 	want := (len(ses.queued) > 0 || n.OwnWake) && !paused
 	held := inQ && holds
+	if inQ && paused && len(ses.queued) > 0 {
+		ses.pausedOwed = true
+	}
 	var c *proto.Command
 	switch {
 	case n.Mid:
@@ -149,7 +158,7 @@ func (s *Service) answerNext(ses *session) {
 		if len(ses.queued) > 0 && !paused {
 			c = &ses.queued[0]
 		}
-	case !want || (inQ && !held):
+	case !want || (inQ && !held) || (held && over):
 	case len(ses.queued) > 0:
 		c = &ses.queued[0]
 	default:
@@ -256,13 +265,16 @@ func (s *Service) pullAnswerSoon() {
 
 // pullAnswerAll answers every pull session's pending Next that now can
 // be (a pause lifted, a slot freed outside the queue), and queues each
-// owner with no engine whose work waited out a pause.
+// owner with no engine whose work a pause turned away (pausedOwed).
 func (s *Service) pullAnswerAll() {
 	for _, ses := range s.all() {
 		loaded := ses.loaded()
 		ses.actMu.Lock()
 		pending := ses.pull && ses.next != nil
-		owed := !loaded && ses.inQueue() && ses.spend.Paused == "" && len(ses.queued) > 0
+		owed := ses.pausedOwed && !loaded && ses.inQueue() && ses.spend.Paused == "" && len(ses.queued) > 0
+		if owed {
+			ses.pausedOwed = false
+		}
 		ses.actMu.Unlock()
 		switch {
 		case pending:

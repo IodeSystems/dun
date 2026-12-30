@@ -3,6 +3,7 @@ package dund
 import (
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -438,8 +439,9 @@ func TestPull_ThePersonsMessageTakesASlotPastTheCap(t *testing.T) {
 
 // (c) The queue chooses owner A (held) while A's Next waits; the person's
 // message reaches A before the answer. The person's turn runs in that
-// slot, and the item is handed only while A holds it: after the turn,
-// as the answer to A's next Next, never with no slot.
+// slot, and the item is handed only while A holds it, never with no
+// slot: past the cap, A's Next after the turn gives the slot back, and the
+// item waits for one (busy's).
 func TestPull_APersonsTurnBetweenTheChoiceAndTheAnswer(t *testing.T) {
 	svc, sp, root := pullSvc(t, 1, 0)
 	o := idle(t, svc, sp, root, "a", "busy")
@@ -465,11 +467,11 @@ func TestPull_APersonsTurnBetweenTheChoiceAndTheAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	finish(t, svc, a.id)
+	finish(t, svc, busy.id) // a's Take was past the cap: its Next gives it back, and it waits for busy's
 	testwait.Until(t, "the item read", 0, func() bool { return reads(t, svc, a.id, "the item") == 1 })
 	if n := noSlot.Load(); n != 0 {
 		t.Fatalf("an item was handed with no slot %d times", n)
 	}
-	finish(t, svc, busy.id)
 	testwait.Until(t, "the slots free", 0, func() bool { return !svc.plans.Holds(a.id) && !svc.plans.Holds(busy.id) })
 }
 
@@ -711,14 +713,19 @@ func TestPull_AQuestionToASessionAdmitsItPastTheCap(t *testing.T) {
 	answered(t, svc, sp, p, cs, b, id)
 }
 
-// askedRig is P idle, its child C in the one slot (plans.running 1), B
-// waiting for it; ask has C ask P a question (P is Asked).
-func askedRig(t *testing.T) (svc *Service, sp *fakeSpawner, p, cs *session, b string, ask func() string) {
+// askedRig is P idle, its child C in the one slot (plans.running 1), in
+// a turn waiting on ask_user, B (its brief bBrief) waiting for a slot; ask
+// has C's question go to P (P is Asked).
+func askedRig(t *testing.T, bBrief ...string) (svc *Service, sp *fakeSpawner, p, cs *session, b string, ask func() string) {
 	svc, sp, root := pullSvc(t, 1, 0)
 	p = idle(t, svc, sp, root, "parent")[0]
-	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "slow"}).ID
-	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "slow") })
-	b = spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"}).ID
+	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "ask"}).ID
+	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "ask") })
+	bb := "two"
+	if len(bBrief) > 0 {
+		bb = bBrief[0]
+	}
+	b = spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: bb}).ID
 	if !svc.plans.Queued(b) {
 		t.Fatalf("B does not wait: %s", svc.plans)
 	}
@@ -827,4 +834,92 @@ func TestPull_APausedAskedSessionStartsWhenResumed(t *testing.T) {
 	svc.planPoke() // as budgetRearm, the pause lifted
 	waitRecord(t, sp, "waking notice "+p.id+": [dun] ")
 	answered(t, svc, sp, p, cs, b, id)
+}
+
+// A start that keeps failing is not retried on each poke: the owner's
+// work waits for a new reason (its next item), not for every turn event
+// of another owner (pausedOwed is a pause's alone).
+func TestPull_AFailedStartIsNotRetriedOnEveryPoke(t *testing.T) {
+	svc, sp, root := pullSvc(t, 2, 0)
+	o := idle(t, svc, sp, root, "p", "a")
+	p, a := o[0], o[1]
+	stopped(t, p)
+	sp.mu.Lock()
+	sp.fail = errors.New("no engine")
+	sp.mu.Unlock()
+	starts := func() int {
+		n := 0
+		for _, args := range sp.spawnArgs() {
+			if i := slices.Index(args, "--resume"); i >= 0 && args[i+1] == p.id {
+				n++
+			}
+		}
+		return n
+	}
+	tell := func(to, text string) {
+		if rep := svc.peerOp(root, nil, proto.PeerRequest{Op: "msg", To: to, Text: text, Wake: true}); rep.Error != "" {
+			t.Fatalf("msg %s: %+v", to, rep)
+		}
+	}
+	was := starts()
+	tell(p.id, "for p")
+	testwait.Until(t, "P's start tried", 0, func() bool { return starts() == was+1 })
+	for _, r := range []string{"one", "two", "three"} {
+		tell(a.id, r)
+		testwait.Until(t, "A read "+r, 0, func() bool { return reads(t, svc, a.id, r) == 1 })
+	}
+	if n := starts() - was; n != 1 {
+		t.Fatalf("P's failed start tried %d times", n)
+	}
+}
+
+// P, admitted past the cap while Asked, answers; its queue still has a
+// report. Over the cap and no longer Asked, its next Next gives the slot
+// back: B, which waited first, starts before P reads the report.
+func TestPull_AnAnsweredSessionPastTheCapGivesItsSlotBack(t *testing.T) {
+	svc, sp, p, cs, b, ask := askedRig(t)
+	gate := make(chan struct{})
+	sp.mu.Lock()
+	sp.peerGate = gate
+	sp.mu.Unlock()
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+	id := ask()
+	waitRecord(t, sp, "waking notice "+p.id+": [dun] ")
+	reportTo(t, svc, p.id, "r1") // read in a turn held at the gate, P still Asked
+	waitRecord(t, sp, "peer "+p.id+": from ")
+	reportTo(t, svc, p.id, "r2")
+	if r := svc.peerOp(p, nil, proto.PeerRequest{Op: "ask_answer", Answer: &proto.PlanAnswer{ID: id, Note: "dun"}}); r.Error != "" {
+		t.Fatalf("P's answer: %+v", r)
+	}
+	waitRecord(t, sp, "control "+cs.id+": plan-answer")
+	close(gate)
+	testwait.Until(t, "P read r1", 0, func() bool { return reads(t, svc, p.id, "r1") == 1 })
+	testwait.Until(t, "P's slot back", 0, func() bool { return svc.plans.Queued(p.id) })
+	if reads(t, svc, p.id, "r2") != 0 || briefStarted(sp, b, "two") {
+		t.Fatalf("past the cap, not asked: r2 read %d, B started %v; %s", reads(t, svc, p.id, "r2"), briefStarted(sp, b, "two"), svc.plans)
+	}
+	finish(t, svc, cs.id)
+	testwait.Until(t, "P read r2", 0, func() bool { return reads(t, svc, p.id, "r2") == 1 })
+	if i, j := recIndex(sp, "user "+b+": two"), recIndex(sp, "peerturn "+p.id+": r2"); i < 0 || i > j && j >= 0 {
+		t.Fatalf("B (%d) did not start before P read r2 (%d)", i, j)
+	}
+}
+
+// An ask whose asker is not in a turn waiting on it (stopped here) lifts
+// no cap: P, its question waiting, waits for a slot as any owner.
+func TestPull_AStaleAskLiftsNoCap(t *testing.T) {
+	svc, sp, p, cs, b, ask := askedRig(t, "slow")
+	stopped(t, cs) // C's slot goes to B
+	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp, b, "slow") })
+	ask()
+	testwait.Until(t, "P waits", 0, func() bool { return svc.plans.Queued(p.id) })
+	testwait.Never(t, "P past the cap", 100*time.Millisecond, func() bool { return countRec(sp, "waking notice "+p.id) > 0 })
+	finish(t, svc, b)
+	waitRecord(t, sp, "waking notice "+p.id+": [dun] ")
 }

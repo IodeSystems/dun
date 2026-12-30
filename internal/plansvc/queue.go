@@ -182,6 +182,14 @@ func (q *Queue) Holds(id string) bool {
 	return q.held[id]
 }
 
+// Over: more slots are held than plans.running (the person's Take, an
+// Asked owner).
+func (q *Queue) Over() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.held) > q.running()
+}
+
 // Take gives owner id a slot past plans.running: the person's own word
 // to it runs now (a pull owner; its next Next gives it back).
 func (q *Queue) Take(id string) {

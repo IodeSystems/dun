@@ -15071,3 +15071,6 @@ numbers: test-times.md "The smoke's time".
   Round 7 replaced a one-shot Take at the ask (admitAsked): an exit, a
   failed start or a pause undid or leaked it. A one-time event standing
   in for durable state; the state is the asks, so decide reads them.
+  Round 8: an ask counts only while its asker's turn is blocked on it
+  (loaded, asking); an owner over the cap and not Asked gives its slot
+  back at its Next; only a pause's turned-away work is queued again.

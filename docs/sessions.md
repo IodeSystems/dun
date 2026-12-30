@@ -2191,12 +2191,14 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   without the cap is pushed, as before. A session paused (its budget,
   Stop all), a discussion too, gets no answer until the person starts it
   again. A turn waiting on a question keeps its slot. A session an open
-  ask waits on (Asked) starts past plans.running and agents.max: the
+  ask waits on, its asker in a turn waiting on ask_user (Asked), starts
+  past plans.running and agents.max: the
   asker's turn is blocked on the answer, and an answer a blocked turn
   needs never waits for a slot. Asked lifts the caps only: a pause, the
   Hold (an upgrade pending) and the folder lock still apply. At most one
   over the cap per session with a question waiting on it, while it is
-  Asked; the asker uses no model while it waits.
+  Asked: over the cap and not Asked, its next Next gives the slot back;
+  the asker uses no model while it waits.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn
   ended waiting on another session holds none.
