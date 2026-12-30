@@ -15385,3 +15385,11 @@ next. Decided (an architecture review's design):
 - **A lesson is a fix**: on approval, a fix ask with the approved line as
   its brief and `grep -qxF '<line>' <file>` as its done when. dun writes no
   rule file; the symlink check goes with the write.
+
+## A fix's done when is the person's once its subject is decided (2026-12-30)
+
+The same class again: an agent shapes what is checked. A fix's child
+could rewrite its own ask's done when, and the measure the person
+approved would never run. Decided: dund refuses any agent's change to
+the done when of a decided item, or of an ask from one (`From`). Only
+the person changes it (Your asks' done-when op).

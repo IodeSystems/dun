@@ -63,7 +63,9 @@ type Store struct {
 	Now func() time.Time
 	// Decided: the person answered an ask whose subject is item id
 	// (plansvc.Asks.Decided; nil none). Its steps then stay as they are,
-	// and the person's merge of it is refused.
+	// the person's merge of it is refused, and no agent changes the done
+	// when of it or of an item from it (a fix: its check is what they
+	// approved).
 	Decided func(id string) bool
 
 	mu    sync.Mutex
@@ -356,6 +358,9 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 		if dw := strings.TrimSpace(c.DoneWhen); dw != "" && dw != it.DoneWhen {
 			if it.DoneWhenBy == proto.YoursByYou {
 				return nil, fmt.Errorf("item %s: its done when is the person's (%q): they change it", it.ID, it.DoneWhen)
+			}
+			if s.Decided != nil && (s.Decided(it.ID) || (it.From != "" && s.Decided(it.From))) {
+				return nil, fmt.Errorf("item %s: its done when is what the person approved (%q): only they change it", it.ID, it.DoneWhen)
 			}
 			it.DoneWhen, it.DoneWhenBy = dw, proto.YoursByAgent
 			what = append(what, "done when: "+dw)

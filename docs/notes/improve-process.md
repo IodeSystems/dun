@@ -30,9 +30,10 @@ The design now:
 - **The engine reads the subject from dund's decision**, never from the item's steps, its
   folder as set later, or its own files (`dundApproved`, internal/harness/trusted.go). The
   version run is dund's copy, its hash dund's.
-- **The subject is frozen once decided.** dund refuses a change to a decided item's steps, and
-  the person's merge of it. A report is set once, by the item's own session or the agent on it;
-  its findings and folder come with it, so they never change after the pick.
+- **The subject is frozen once decided.** dund refuses a change to a decided item's steps, an
+  agent's change to its done when or that of an ask from it, and the person's merge of it. A
+  report is set once, by the item's own session or the agent on it; its findings and folder
+  come with it, so they never change after the pick.
 - **The engine runs no command of its own.** A pick or a lesson becomes a fix ask whose done when
   is the check: the existing done check runs it in the child's folder, and the ask is not done
   until it passes.
@@ -112,7 +113,8 @@ dund"); nothing starts until it is updated.
 - **The fix's done when is the measure**: `<fix>; \`<measure>\` passes` (backticks in the fix
   become `'`, so the measure is the first span in backticks, `planfile.CheckCommand`). The
   existing done check runs it in the child's folder when the child sets the ask done: done is
-  refused until it passes, and the passing check is the ask's evidence.
+  refused until it passes, and the passing check is the ask's evidence. No agent changes the done
+  when of an ask from a decided item (its child included); only the person does.
 - dun runs no measure itself: no before, no after, no second runner.
 - The desk's item shows each finding: its claim, its fix and measure, and its fix's ask, `the
   fix: done` with the check's result (`\`grep -c refund crontab.txt\` passed`), or `the fix: not
@@ -152,6 +154,5 @@ dund"); nothing starts until it is updated.
   existing proposal card.
 
 Gaps: no before/after number (needs dund to run the measure); a lesson's rule is checked by grep,
-not written by dun; the child may edit its ask's done when (an agent's done when stands until the
-person's); the rule's draft is fixed words; a prompt file is not a rule file here; a lesson is
+not written by dun; the rule's draft is fixed words; a prompt file is not a rule file here; a lesson is
 matched by its exact key, never by meaning.

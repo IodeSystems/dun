@@ -46,11 +46,12 @@ nodes:
     status: changed
     group: "dund"
     title: "Your asks: an investigation's findings"
-    summary: "A report set on an investigation is read, once, by its own session or the agent on it: no findings, more than 20, or one that lacks a part, refused with the format; the findings and the setter's folder go on the item, kept in your-asks-findings.json (an older dund rewrites your-asks.json without them). A decided subject's steps stay, and it is never merged (Decided)."
+    summary: "A report set on an investigation is read, once, by its own session or the agent on it: no findings, more than 20, or one that lacks a part, refused with the format; the findings and the setter's folder go on the item, kept in your-asks-findings.json (an older dund rewrites your-asks.json without them). A decided subject's steps stay, no agent changes its done when or that of an ask from it, and it is never merged (Decided)."
     source:
       - {file: internal/yourasks/yourasks.go, text: "findings.ParseFile(rep)"}
       - {file: internal/yourasks/yourasks.go, text: "a report is set once"}
       - {file: internal/yourasks/yourasks.go, text: "its steps stay as they are"}
+      - {file: internal/yourasks/yourasks.go, text: "only they change it"}
       - {file: proto/yourasks.go, symbol: Finding}
       - {file: internal/yourasks/side.go, symbol: SideFile}
     artifacts:

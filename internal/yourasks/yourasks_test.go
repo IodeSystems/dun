@@ -508,8 +508,9 @@ func TestRecord_AReportIsSetOnceByItsOwn(t *testing.T) {
 }
 
 // Once the person answered an ask whose subject is an item (Decided), its
-// steps stay as they are and the person's merge of it, either way, is
-// refused; another item's steps still change.
+// steps stay as they are, no agent changes its done when or that of a fix
+// from it, and the person's merge of it, either way, is refused; another
+// item's steps still change.
 func TestRecord_ADecidedItemIsFrozen(t *testing.T) {
 	s := Open(memState{})
 	clock(s)
@@ -523,6 +524,21 @@ func TestRecord_ADecidedItemIsFrozen(t *testing.T) {
 	}
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: a, Steps: []string{"3"}, Items: []string{"ask:ya9"}}}) // the same steps, and its items, change
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: b, Steps: []string{"3"}}})
+	// A fix from the decided item: its child does not change its done
+	// when (the check the person approved); the person does.
+	fix := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix it", Message: msg, From: a, DoneWhen: "drop it; `grep -c x f` passes"}}, nil)[0]
+	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
+	for _, id := range []string{fix.ID, a} {
+		if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: id, DoneWhen: "`true`"}}); err == nil || !strings.Contains(err.Error(), "only they change it") {
+			t.Errorf("an agent changed %s's done when: %v", id, err)
+		}
+	}
+	if _, err := s.Person("carl", proto.YourAsks{Op: proto.YoursDoneWhen, Item: fix.ID, Words: []string{"drop it; `grep -c x g` passes"}}); err != nil {
+		t.Fatal(err)
+	}
+	if it, _ := s.Get("carl", fix.ID); it.DoneWhen != "drop it; `grep -c x g` passes" {
+		t.Fatalf("the person's done when: %+v", it)
+	}
 	for _, q := range []proto.YourAsks{{Op: proto.YoursMerge, Item: a, Into: b}, {Op: proto.YoursMerge, Item: b, Into: a}} {
 		if _, err := s.Person("carl", q); err == nil || !strings.Contains(err.Error(), "you answered an ask") {
 			t.Errorf("merge %s into %s: %v", q.Item, q.Into, err)
