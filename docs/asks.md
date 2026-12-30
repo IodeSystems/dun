@@ -916,10 +916,15 @@ line said neither who answered nor that the turn ended.
   its latest open card and marks it; with several, each click steps to the
   next older one, and after the oldest back to the latest. The card's own
   click expands it. On the phone the same, from the chat icon's menu.
-  Before (c): it opens what waits (plans/stepask.ts `waitGo`): one item,
-  that ask in full; several, the queue filtered to the chat; the chat's
-  own open request, counted; none listed, "Waiting on you: <host> is
-  reading" and the step in its plan. Never unclickable.
+  Built (ChatAsks.tsx `toCard`): the cursor is the marked card itself
+  (askLineMark on the log's `.askLine.waiting`), so a card answered or
+  added between clicks needs no index. When the log draws no open card
+  (the chat not on screen, or the card older than the log's window), it
+  opens what waits (plans/stepask.ts `waitGo`): one item, that ask in
+  full; several, the queue filtered to the chat; none listed, "Waiting
+  on you: <host> is reading" and the step in its plan. Never
+  unclickable. The line's Review/Answer still opens the queue at its
+  item.
 - **A sub-agent's ask** (increment d). Its conversation is the sub-agent's
   chat, and that is what its Full Ask View shows. The parent's chat has
   the light card at the place the sub-agent was started, with the

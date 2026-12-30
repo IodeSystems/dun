@@ -646,6 +646,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
         <div
           className="log"
           ref={log}
+          data-chat={discussion ? undefined : skey}
           onScroll={(e) => {
             const el = e.currentTarget;
             // column-reverse: scrollTop 0 is the bottom (newest); scrolled up

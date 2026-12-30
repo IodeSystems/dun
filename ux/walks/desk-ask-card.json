@@ -1,0 +1,264 @@
+{
+  "name": "desk-ask-card",
+  "kind": "desk",
+  "scenario": "desk-asks",
+  "role": "the owner of a small project, at the desk in your browser; you have used it before",
+  "goal": "When the assistant asks me something in a chat, I want to see it where it was asked, open it whole beside the chat, talk it over, and answer it.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "about": "The ask as a card in the chat that asked (docs/asks.md \"Where an ask renders\", docs/graphs/ask-card.yaml): the condensed card (a), the title bar's jump to it (c), the Full Ask View beside the chat (b), folded and shown, one question asked there, the answer sent. Steps for d-f come with them.",
+  "steps": [
+    {
+      "id": "the-desk",
+      "promise": "The desk opens and shows me where to start work on my project.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk in the browser, as I do every day"
+        },
+        {
+          "wait_for": "Nothing open"
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true,
+          "say": "closed the tips that opened over the side bar (Skip)"
+        }
+      ]
+    },
+    {
+      "id": "choosing-the-folder",
+      "promise": "I can start a session in my project's folder.",
+      "actions": [
+        {
+          "click": {
+            "name": "New session",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Start session here"
+          }
+        },
+        {
+          "click": "greet",
+          "say": "picked my project's folder, greet"
+        }
+      ]
+    },
+    {
+      "id": "a-session-in-greet",
+      "promise": "The session starts in my project and waits for what I want.",
+      "actions": [
+        {
+          "click": {
+            "name": "Start session here",
+            "role": "button"
+          }
+        },
+        {
+          "wait_for": {
+            "role": "textbox",
+            "name": "Message"
+          },
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "id": "the-assistant-asks-me",
+      "promise": "When I ask for work and the assistant needs a decision, it tells me so and goes on with what it can.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Message"
+          }
+        },
+        {
+          "type": "Get greet ready for Friday's release"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send"
+          },
+          "if": "phone",
+          "say": "tapped Send"
+        },
+        {
+          "wait_for": "it is waiting for you",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "the-card",
+      "promise": "Where the assistant asked, the chat shows what it wants from me and how to answer it.",
+      "actions": [
+        {
+          "wait_for": "Asked you: Which greeting should Friday's release print?",
+          "timeout_ms": 60000,
+          "say": "the question shows in the chat where it was asked"
+        }
+      ]
+    },
+    {
+      "id": "the-title-bar-goes-to-it",
+      "if": "desktop",
+      "promise": "The title bar's waiting on you takes me to the question in the chat.",
+      "actions": [
+        {
+          "scroll": "Get greet ready for Friday's release",
+          "say": "scrolled the chat up to my first message"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "waiting on you",
+            "nth": 0
+          },
+          "say": "clicked waiting on you in the chat's title bar"
+        },
+        {
+          "wait_for": "Asked you: Which greeting should Friday's release print?"
+        }
+      ]
+    },
+    {
+      "id": "the-question-in-full",
+      "promise": "Opening it shows the question whole, beside the chat, with my choices and its state.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Asked you: Which greeting should Friday's release print?",
+            "exact": true
+          },
+          "say": "clicked the question's words in the chat"
+        },
+        {
+          "wait_for": "waiting on you",
+          "timeout_ms": 30000
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Fold"
+          }
+        }
+      ]
+    },
+    {
+      "id": "folded",
+      "promise": "I can fold the question to one line and open it again.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Fold"
+          },
+          "say": "folded the question"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Show"
+          }
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Show"
+          },
+          "say": "showed it again"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Keep it as it is"
+          }
+        }
+      ]
+    },
+    {
+      "id": "asking-about-it",
+      "promise": "I can ask about the question before I answer, and get a reply about this question alone.",
+      "actions": [
+        {
+          "click": {
+            "role": "textbox",
+            "name": "Ask about Which greeting"
+          }
+        },
+        {
+          "type": "What will the team see each way?"
+        },
+        {
+          "key": "Enter",
+          "if": "desktop",
+          "say": "pressed Enter to send it"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Send (hold to attach files)"
+          },
+          "if": "phone",
+          "say": "tapped the chat's send arrow"
+        },
+        {
+          "wait_for": "What will the team see each way?",
+          "timeout_ms": 1000,
+          "say": "my question showed in the chat at once"
+        },
+        {
+          "wait_for": "Nothing in greet changes until you answer",
+          "timeout_ms": 60000
+        }
+      ]
+    },
+    {
+      "id": "choosing",
+      "promise": "I can pick my answer and see what I picked before it is sent.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Keep it as it is"
+          }
+        }
+      ]
+    },
+    {
+      "id": "answered",
+      "promise": "Sending my answer closes the question, and it says what I picked.",
+      "actions": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Send",
+            "exact": true
+          }
+        },
+        {
+          "wait_for": "step 1: you chose \"Keep it as it is\"",
+          "timeout_ms": 30000,
+          "say": "the question says what I sent"
+        }
+      ]
+    }
+  ]
+}

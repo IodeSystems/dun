@@ -239,3 +239,56 @@ describe("every waiting on you opens what waits", () => {
     expect(pane()).toMatchObject({ view: { queue: "", of: ask.key } });
   });
 });
+
+// docs/asks.md "Where an ask renders", increment c: the title bar goes to the card.
+describe("the title bar goes to the card", () => {
+  const words = () => el.querySelector<HTMLButtonElement>("button.waitWhat, button.waitLink")!;
+  let log: HTMLDivElement;
+  /** The chat's log as SessionTile draws it: column-reverse, the newest first; open cards marked waiting. */
+  const chatLog = (cards: ("open" | "closed")[]) => {
+    log = document.createElement("div");
+    log.className = "log";
+    log.dataset.chat = ask.key;
+    log.innerHTML = cards.map((c, i) => `<div class="msg askLine${c === "open" ? " waiting" : ""}" data-n="${i}"></div>`).join("");
+    document.body.append(log);
+  };
+  afterEach(() => log?.remove());
+  const marked = () => [...log.querySelectorAll<HTMLElement>(".askLineMark")].map((c) => c.dataset.n);
+
+  it("scrolls to the latest open card and marks it; each click the next older; after the oldest the latest; no window opens", () => {
+    model({ state: "needs", tree: ["s1"] });
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge"), proposal("p2", "Approve PR #42 for merge")] as any });
+    chatLog(["open", "closed", "open"]);
+    const seen: string[] = [];
+    for (const c of log.children) (c as HTMLElement).scrollIntoView = () => void seen.push((c as HTMLElement).dataset.n!);
+    draw();
+    act(() => words().click());
+    expect(marked()).toEqual(["0"]);
+    act(() => words().click());
+    expect(marked()).toEqual(["2"]); // the closed one skipped
+    act(() => words().click());
+    expect(marked()).toEqual(["0"]);
+    expect(seen).toEqual(["0", "2", "0"]);
+    expect(store.get().wins).toEqual({});
+  });
+
+  it("today's count too", () => {
+    store.set({ sessions: { ...store.get().sessions, [ask.key]: { ...ask, connected: true, ask: { method: "session/request_permission", params: { toolCall: { title: "Run rm -rf build" } }, answer: () => {} } } } });
+    chatLog(["open"]);
+    draw();
+    expect(words().textContent).toBe("1 waiting on you");
+    act(() => words().click());
+    expect(marked()).toEqual(["0"]);
+    expect(store.get().wins).toEqual({});
+  });
+
+  it("no open card drawn (the chat not on screen, or the card older than its log draws): opens what waits", () => {
+    model({ state: "needs", tree: ["s1"] });
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge")] as any });
+    chatLog(["closed"]);
+    draw();
+    act(() => words().click());
+    expect(fullAsks(store.get())).toEqual([H + "\np1"]);
+  });
+});
+

@@ -169,7 +169,7 @@ export function AskWaitLine({ skey }: { skey: string }) {
       <span className="waitLine you">
         <span className="waitDot" aria-hidden="true" />
         {/* Every "waiting on you" opens what waits (stepask.ts waitGo; Carl 2026-12-30: it was unclickable). */}
-        <button type="button" className="waitWhat" title={go.tip} onClick={go.open}>
+        <button type="button" className="waitWhat" title={go.tip} onClick={() => toCard(skey) || go.open()}>
           <span className="waitName">{(go.words && !w.what ? go.words.replace(/^w/, "W") : "Waiting on you") + (w.what ? " · " + w.what : "")}</span>
           {w.more > 0 && <span className="waitQuiet">{" +" + w.more}</span>}
         </button>
@@ -214,11 +214,33 @@ function CountLink({ skey }: { skey: string }) {
   const go = askSafe("title bar: what waits", () => waitGo(skey, itemsOf(skey, st).map((x) => x.it), sess), undefined);
   if (!go) return null;
   return (
-    <button type="button" className="waitLink" onClick={go.open} title={go.tip}>
+    <button type="button" className="waitLink" onClick={() => toCard(skey) || go.open()} title={go.tip}>
       <span className="waitDot" aria-hidden="true" />
       {go.words ?? `${go.n} waiting on you`}
     </button>
   );
+}
+
+/**
+ * The title bar's jump (docs/asks.md increment c): scrolls chat skey's log
+ * to its latest open card and marks it; each click after steps to the
+ * next older open card, and after the oldest back to the latest. The
+ * cursor is the marked card itself (askLineMark), so a card answered or
+ * added in between needs no index kept. False when the log draws no open
+ * card (the chat not on screen, or the card older than the log draws):
+ * the caller opens what waits instead.
+ */
+export function toCard(skey: string): boolean {
+  const log = [...document.querySelectorAll<HTMLElement>(".log[data-chat]")].find((el) => el.dataset.chat === skey);
+  if (!log) return false;
+  const cards = [...log.querySelectorAll<HTMLElement>(".askLine.waiting")]; // column-reverse: the newest first
+  if (cards.length === 0) return false;
+  const at = cards.findIndex((c) => c.classList.contains("askLineMark"));
+  const next = cards[(at + 1) % cards.length];
+  for (const c of log.querySelectorAll(".askLineMark")) c.classList.remove("askLineMark");
+  next.classList.add("askLineMark");
+  next.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  return true;
 }
 
 /**

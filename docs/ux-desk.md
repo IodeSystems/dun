@@ -152,11 +152,15 @@ asking session's chat on the right and the person's question went to
 that chat; the closed ask read "This ask is closed: … Its session's chat
 stays open."
 
-### desk-ask-card (planned, Carl 2026-12-30)
+### desk-ask-card (Carl 2026-12-30)
 
 The ask as a card in the chat that asked (docs/asks.md "Where an ask
-renders"; docs/graphs/ask-card.yaml). Same scenario as desk-asks. Built
-with increment a, a step added with each later one. The walk: a session
+renders"; docs/graphs/ask-card.yaml). Same scenario as desk-asks.
+`ux/walks/desk-ask-card.json`, a step added with each increment. Walked
+at c (both sizes pass): the card, the title bar's jump (desktop), the
+Full Ask View beside the chat, folded and shown, one question asked
+there, the answer sent. Not yet walked: the card one quiet line after
+the answer, the row for a second ask (e). The walk: a session
 in `greet`; the request; the condensed card at the place it was asked
 (what it wants, its state, Answer right, Reject left); the title bar's
 Waiting on you, which scrolls to it (c); the card expanded, the Full Ask

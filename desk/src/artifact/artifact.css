@@ -53,7 +53,7 @@
 .resQ { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
 .resVer { flex: 0 0 auto; margin: 0; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); color: var(--faint); }
 .resChat { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; }
-.resState { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.resState { flex: 0 0 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .resState.wait { color: var(--wait); }
 .resFold { margin-left: auto; flex: none; }
 .resItem { display: flex; flex-direction: column; gap: var(--sp-2); } /* a proposal or a question: its chat's first entry (the log's head) */

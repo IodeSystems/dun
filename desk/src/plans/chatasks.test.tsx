@@ -18,7 +18,7 @@ import * as wm from "../wm";
 import { SessionTile } from "../tiles/SessionTile";
 import { PlansWin } from "./PlansWin";
 import { resetLaterForTest } from "./QueueView";
-import { resetChatAsksForTest, WaitingLink } from "./ChatAsks";
+import { resetChatAsksForTest, toCard, WaitingLink } from "./ChatAsks";
 import { markAnswered, resetPlansForTest, setPlansForTest } from "./plans";
 import { isPersonAsk } from "../forms/form";
 
@@ -466,3 +466,16 @@ describe("the condensed card (Carl's gemini case)", () => {
     expect(Object.values(store.get().wins).find((w) => w.kind === "artifact")).toMatchObject({ host: "hz", ask: "p1", of: "hz/dun/d0" }); // the Full Ask View, beside the chat that asked
   });
 });
+
+// docs/asks.md increment c: the title bar's jump finds the chat's own log and its open card.
+describe("the title bar's jump in the chat", () => {
+  it("finds this chat's log and its open card, not a discussion's", () => {
+    hold(sess("d0"));
+    setPlansForTest("hz", { asks: [proposal("p1", "d0")] });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(toCard("hz/dun/d0")).toBe(true);
+    expect(host.querySelector(".askLine.askLineMark")!.textContent).toContain("Approve PR #41 for merge");
+    expect(toCard("hz/dun/d9")).toBe(false);
+  });
+});
+
