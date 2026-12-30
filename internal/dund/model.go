@@ -256,7 +256,7 @@ func (s *Service) modelInput(principal string) proto.ModelInput {
 	in := proto.ModelInput{Listing: s.planList(principal, h.reads.plan)}
 	for _, r := range rows {
 		ms := proto.ModelSession{ID: r.ID, Workspace: r.Workspace, Runs: true, State: r.State, AgentState: r.AgentState,
-			SpawnedBy: r.SpawnedBy, Starting: r.Running && r.LastEvent == "" && r.Engine == ""}
+			SpawnedBy: r.SpawnedBy, Starting: r.Running && r.LastEvent == "" && r.Engine == "", Done: r.Done}
 		if r.Agent > 0 {
 			ms.Title = r.Title // a sub-agent's brief's first line
 		} else {

@@ -2385,7 +2385,9 @@ across hosts as it does sessions.
   is live. Live items keep the tree's order. The rest (done, dropped,
   todo, blocked on another, an idle or stopped chat) go in one line at
   the level's end, **N more** ("2 more"), N the items at that level, a
-  chevron before it. It starts shut. A click opens it: its items show
+  chevron before it; with done ones among them it counts them ("102
+  more, 98 done": a step closed done, a sub-agent in state done). It
+  starts shut. A click opens it: its items show
   under it, at the same depth, last update first (`TreeItem.at`: the
   chat's record's last update, a step's runner's, else the step's
   start; with none, later in the plan first, after those with a time).
@@ -2398,6 +2400,36 @@ across hosts as it does sessions.
   unopened level draws nothing. The row's count still counts every
   item. Not the section's **Recent (N)** (below), which opens a
   searchable window of rows; this one opens in place.
+- **A sub-agent row says its state** (Carl 2026-12-30; desk/src/nav/tree.ts
+  `AgentState`, asktree.ts `chatState`). A chat row in a tree shows one
+  state, its word at the row's right in the span a step's move word uses,
+  its icon by it. First that holds:
+  - **waiting on you**: its own ask needs the person, its light's run is
+    asking, or its outcome is blocked-you. Amber !.
+  - **working**: its light's run is working (no light: its row is busy),
+    or its own ask works or plans. Amber arc.
+  - **waiting on <session>**: its own ask's turn is over and its waits
+    name a session; the deepest one, by its folder when it has its own,
+    else its title. Part-drawn ring.
+  - **dropped**: its step in its parent's plan was dropped. The tip says
+    why: the step's reason.
+  - **done**: its light's outcome is done, or its step closed done, or its
+    own ask is done. Green check. dund sets the outcome done on a child
+    whose work is over: its step or discussion ended it, or it sent its
+    report to its spawner and its engine stopped (`SessionSummary.Done`,
+    `ModelSession.Done`, hostmodel `lightOf`; dund's run "done" in
+    `dunctl q`). A child whose engine runs again is not done.
+  - **dropped**: it was closed, or its parent finished before it did. The
+    tip says which. A ring with a dash.
+  - **stopped**: its run is stopped or its outcome failed. The tip gives
+    its last words, else "its last turn ended short". Red ×.
+  - **idle**: none of these: no turn runs, nothing waits. The plain ring,
+    for idle only.
+
+  A sub-agent is never "your turn". Today's tree (from /plans) maps the
+  side bar's activity: your turn and scheduled are idle (the tip says
+  scheduled). Only waiting on you, working and waiting on a session are
+  live (above).
 - **The title bar's ask line** (docs/notes/desk-asks.md phase d;
   desk/src/plans/askwait.ts, ChatAsks.tsx `AskWaitLine`). With the side
   bar grouped by what was asked, a chat that is an ask has, in the title

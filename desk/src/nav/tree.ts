@@ -30,6 +30,10 @@ export interface TreeItem {
   step?: string;
   /** A sub-agent's: where its session stands. */
   activity?: Activity;
+  /** A sub-agent's state (agentWord says it at the row's right), on: the session it waits on, why: the tip's reason (a drop's, a stop's). */
+  state?: AgentState;
+  on?: string;
+  why?: string;
   /** A step's: the title its plan still has when its owner renamed it. */
   was?: string;
   /** A step's: its watch's command before the latest retarget, short (shortTarget). */
@@ -46,6 +50,47 @@ export interface TreeItem {
   at?: number;
   children: TreeItem[];
 }
+
+/**
+ * A sub-agent row's state, exactly one (Carl 2026-12-30): working; waiting
+ * on you; waiting on another session ("on"); done (it reported and its
+ * step closed done, or its light's outcome is done); dropped (its step was
+ * dropped, or its parent finished before it did); stopped (it failed or
+ * was stopped); idle (no turn runs, nothing queued, none of the above).
+ * No sub-agent is "your turn".
+ */
+export type AgentState = "working" | "waiting" | "waiting-on" | "done" | "dropped" | "stopped" | "idle";
+
+/** Each state's icon in the session icons' legend: a check for done, the plain ring for idle only. */
+const stateIcons: Record<AgentState, Activity | "dropped"> = {
+  working: "working",
+  waiting: "waiting",
+  "waiting-on": "plan-working",
+  done: "done",
+  dropped: "dropped",
+  stopped: "stopped",
+  idle: "your-turn",
+};
+
+/** A side bar session's activity as a sub-agent row's state: scheduled and your turn are idle. */
+export function stateOfActivity(a: Activity | undefined): AgentState {
+  if (a === "waiting") return "waiting";
+  if (a === "working" || a === "plan-working") return "working";
+  if (a === "done") return "done";
+  if (a === "stopped") return "stopped";
+  return "idle";
+}
+
+/** The quiet word at a sub-agent row's right, its state's. */
+export function agentWord(it: Pick<TreeItem, "state" | "on">): string {
+  if (!it.state) return "";
+  if (it.state === "waiting") return "waiting on you";
+  if (it.state === "waiting-on") return "waiting on " + (it.on || "a session");
+  return it.state;
+}
+
+/** An item done: a step closed done, a sub-agent in state done. The fold line counts them. */
+export const isDone = (it: Pick<TreeItem, "kind" | "status" | "state">) => (it.kind === "step" ? it.status === "done" : it.state === "done");
 
 /** A title cut to its first three words. */
 export function threeWords(t: string): string {
@@ -120,7 +165,8 @@ export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs:
   for (const s of subs) {
     if (workers.has(s.s.id)) continue; // the step it works stands for it
     const name = s.short || s.title;
-    const it: TreeItem = { key: "agent:" + s.s.id, kind: "agent", host, title: threeWords(name), full: name, worker: s.s.id, activity: s.activity, children: [] };
+    const it: TreeItem = { key: "agent:" + s.s.id, kind: "agent", host, title: threeWords(name), full: name, worker: s.s.id, activity: s.activity, state: stateOfActivity(s.activity), children: [] };
+    if (s.activity === "scheduled") it.why = "scheduled";
     if (s.at) it.at = s.at;
     const own = here.find((p) => p.session === s.s.id);
     if (own) it.children = distinctTitles(own.tracked.filter((t) => !t.parent).map((t) => stepItem(own, t)).filter((x): x is TreeItem => !!x));
@@ -155,9 +201,9 @@ export function treeOpens(it: TreeItem, find: (host: string, plan: string, step:
   return undefined;
 }
 
-/** A step's icon in the session icons' legend (SessRows.tsx StatusIcon). */
-export function stepActivity(it: Pick<TreeItem, "status" | "move" | "activity" | "kind">): Activity {
-  if (it.kind !== "step") return it.activity ?? "your-turn";
+/** An item's icon in the session icons' legend (SessRows.tsx StatusIcon): a sub-agent's by its state. */
+export function stepActivity(it: Pick<TreeItem, "status" | "move" | "activity" | "kind" | "state">): Activity | "dropped" {
+  if (it.kind !== "step") return it.state ? stateIcons[it.state] : (it.activity ?? "your-turn");
   if (it.status === "done") return "done";
   if (it.status === "dropped") return "your-turn";
   if (it.move === "you") return "waiting";
@@ -183,7 +229,7 @@ export function moveWord(it: Pick<TreeItem, "status" | "move" | "host" | "plan" 
   return moveWords[it.move] ?? "";
 }
 
-const LIVE: ReadonlySet<Activity> = new Set<Activity>(["waiting", "working", "plan-working"]);
+const LIVE: ReadonlySet<Activity | "dropped"> = new Set<Activity | "dropped">(["waiting", "working", "plan-working"]);
 
 /** An item that shows in its tree: it needs the person or works (its icon says so), or an item under it does. */
 export function isLive(it: TreeItem): boolean {

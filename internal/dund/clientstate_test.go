@@ -104,6 +104,27 @@ func TestSummaryState(t *testing.T) {
 	}
 }
 
+// A child is done once it reported and its engine stopped, or its step
+// ended it; a root never is (SessionSummary.Done, sessionFacts' "done").
+func TestSummaryDone(t *testing.T) {
+	s := &session{running: true, log: proto.NewLog("s1", 16), id: "s1", workspace: t.TempDir(), lastReport: "Done: fixed"}
+	if s.summary().Done {
+		t.Fatal("a root that reported is not done")
+	}
+	s.child = &childRec{Step: "o1#2"}
+	if s.summary().Done {
+		t.Fatal("a child whose engine runs is not done")
+	}
+	s.running = false
+	if !s.summary().Done {
+		t.Fatal("a child that reported and stopped is done")
+	}
+	s.lastReport, s.child.Ended = "", true
+	if !s.summary().Done {
+		t.Fatal("a child its step ended is done")
+	}
+}
+
 // A turn that ended on signal_state waiting_on_other runs no more: the
 // session is not busy (the list, its peer row, a message to it), though it
 // still holds its engine (occupied, no idle loop) until the next turn.

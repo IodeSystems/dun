@@ -6,8 +6,11 @@
 // opening its owner's chat), the owner's own steps under the step; then
 // the chats it started that no step names (its streams, named by their
 // folder, and its sub-agents), each with its own signal and its own tree,
-// at any depth. Read, not derived: a step's signal is its status, a
-// chat's is its own ask's state, else its record's light. Each item's at
+// at any depth. A step's signal is its status; a chat's is its state
+// (chatState: one of tree.ts AgentState, from its own ask, its light, the
+// parent's step it works and its parent), its word at the row's right. A
+// child that reported, or whose step ended it, has the light outcome done
+// (proto.ModelSession.Done). Each item's at
 // is its last update as far as the desk knows (its record's, its runner's,
 // else its start): TreeRows.tsx orders a fold by it. Pure, so it is
 // tested; SideNav calls it through askSafe, and with nothing here (an old
@@ -32,6 +35,30 @@ export function nodeActivity(n: Node, own: Ask | undefined): Activity {
   if (run === "stopped" || n.light?.outcome === "failed") return "stopped";
   if (n.row?.state === "busy") return "working";
   return "your-turn";
+}
+
+/** A session's name in a word or three: its folder's when it runs in another than parentCwd, else its title. */
+const nameOf = (n: Node, parentCwd: string) => (n.cwd && n.cwd !== parentCwd ? folderName(n.cwd) : threeWords(n.row?.title ?? "") || "a sub-agent");
+
+/**
+ * A sub-agent row's state (tree.ts AgentState), from its own ask, its
+ * record's light, its step in its parent's plan (stepOf: the step it works,
+ * if one names it) and its parent, in this order: waiting on you, working,
+ * waiting on a session, done, dropped, stopped, idle.
+ */
+export function chatState(c: Node, own: Ask | undefined, parent: Node | undefined, stepOf?: StepView["step"]): Pick<TreeItem, "state" | "on" | "why"> {
+  const l = c.light;
+  if (own?.state === "needs" || l?.run === "asking" || l?.outcome === "blocked-you") return { state: "waiting" };
+  const runs = l?.run === "working" || (!l && c.row?.state === "busy");
+  const waitsOn = own?.waits?.[own.waits.length - 1];
+  if (waitsOn && !runs) return { state: "waiting-on", on: nameOf(waitsOn, c.cwd) };
+  if (runs || own?.state === "working" || own?.state === "planning") return { state: "working" };
+  if (stepOf?.status === "dropped") return { state: "dropped", why: "its step was dropped" + (stepOf.reason ? ": " + stepOf.reason : "") };
+  if (l?.outcome === "done" || stepOf?.status === "done" || own?.state === "done") return { state: "done" };
+  if (c.row?.archived) return { state: "dropped", why: "closed" + (c.row.archived.reason ? ": " + c.row.archived.reason : "") };
+  if (parent && (parent.light?.outcome === "done" || parent.row?.archived)) return { state: "dropped", why: "its parent finished before it did" };
+  if (l?.run === "stopped" || l?.outcome === "failed") return { state: "stopped", why: c.row?.last ? "its last words: " + c.row.last : "its last turn ended short" };
+  return { state: "idle" };
 }
 
 /** An RFC 3339 time in ms; 0 for none or a bad one. */
@@ -111,6 +138,8 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
   const chatItem = (c: Node, parent: Node): TreeItem => {
     const own = asks.get(host + "\n" + c.id);
     const activity = nodeActivity(c, own);
+    const stepOf = parent.plan?.steps?.find((st) => stepWorker(parent.plan!, st) === c.id);
+    const st = chatState(c, own, parent, stepOf);
     const folder = c.cwd && c.cwd !== parent.cwd ? folderName(c.cwd) : "";
     let t = (c.row?.title ?? "").trim();
     if (folder && t.startsWith(folder)) t = t.slice(folder.length).replace(/^[\s:·-]+/, "");
@@ -122,7 +151,7 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
       full: [folder, t].filter(Boolean).join(": ") || folderName(c.cwd) || "session",
       worker: c.id,
       activity,
-      about: [activityWords[activity]],
+      ...st,
       children: [],
     };
     if (folder) it.folder = folder;

@@ -433,7 +433,8 @@ export function SubDot({ w }: { w: Work }) {
  * A session's status, as an icon in the chevron's column (Carl's legend,
  * docs/mockups/sidebar.html): amber ! waiting on you, an amber arc working
  * (turning), a part-drawn ring working on a plan, a clock scheduled, a green
- * check done, a plain ring your turn, a red × stopped; bad: a red ring while
+ * check done, a plain ring your turn (a sub-agent's: idle; tree.ts
+ * AgentState), a ring with a dash dropped, a red × stopped; bad: a red ring while
  * it reconnects. Its word is in the row's label, so the icon is hidden from
  * screen readers.
  *
@@ -446,7 +447,7 @@ export function SubDot({ w }: { w: Work }) {
  * blue while one waits on the person, pulsing blue when others still work.
  * The session's own question (!) keeps its mark: it is the person's first.
  */
-export function StatusIcon({ activity, bad, sub }: { activity: Activity; bad?: boolean; sub?: Work }) {
+export function StatusIcon({ activity, bad, sub }: { activity: Activity | "dropped"; bad?: boolean; sub?: Work }) {
   const p = { className: "navSt " + (bad ? "bad" : activity), viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
   const dot = sub && (sub.busy || sub.asking) && activity !== "waiting" ? subCircle(sub) : null;
   const ring = <circle cx="8" cy="8" r="6" />;
@@ -464,6 +465,8 @@ export function StatusIcon({ activity, bad, sub }: { activity: Activity; bad?: b
       return <svg {...p}>{ring}{dot ?? <path d="M5.3 8.2l1.8 1.8 3.6-3.8" />}</svg>;
     case "stopped":
       return <svg {...p}>{ring}{dot ?? <path d="M6 6l4 4M10 6l-4 4" />}</svg>;
+    case "dropped":
+      return <svg {...p}>{ring}{dot ?? <path d="M5.5 8h5" />}</svg>;
     default:
       return <svg {...p}>{ring}{dot}</svg>;
   }

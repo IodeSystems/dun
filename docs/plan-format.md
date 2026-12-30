@@ -641,7 +641,10 @@ any child. Under conduct and without.
 
 ## Sub-agent report
 
-A step's sub-agent ends its turn with its report, which ends with:
+A step's sub-agent ends its turn with its report. Its first line is its
+resolution: what was done, and whether done when passed (its command and
+the result), or what is not done and why. The result file's `summary` is
+that line. A report is never only the block. It ends with:
 
     ```json
     {"files_changed": ["<path>"], "deviations": ["<what differs from the step>"]}
@@ -652,6 +655,14 @@ outside `files`, an interface changed, done when changed or not met. dun
 adds the files the sub-agent wrote with `write` to `files_changed`, and
 each file in a step's `files` that a bash call changed (stamped before and
 after the call); another bash edit it knows only from the block.
+
+The desk never shows the block raw. A report leads with one line from the
+step's result: "Done: <summary>. Check `<done when>` passed.", "Done:
+<summary>. Check `<done when>` failed (exit N).", or "Not done: <why>"
+for a step not done (its reason, else the summary). Under it "Changed: N
+files", folded to the list, and "Deviations:", one per line
+(desk/src/plans/ReportView.tsx). A child's last message in its chat draws
+its closing block as those two lists.
 
 ## Result file
 

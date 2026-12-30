@@ -13,6 +13,10 @@
 // (WidgetMarkdown.tsx) with this file's links, code and tables. Both load
 // only when a message holds them.
 //
+// A sub-agent report's closing block (a json fence of files_changed and
+// deviations, docs/plan-format.md "Sub-agent report") is drawn as its two
+// lists (ReportBlock.tsx), never as raw JSON.
+//
 // Folded items (fold, a document the person approves line by line:
 // artifact/DocumentPane): a list item with blocks under its first line
 // (an act's brief, indented under its line: docs/notes/improve-process.md
@@ -24,6 +28,7 @@ import remarkGfm from "remark-gfm";
 import { openFile } from "../editor/open";
 import { DiagramBlock } from "./DiagramBlock";
 import { FORM_FENCES, growing, hasWidgets } from "./fences";
+import { closingBlock, ReportBlock } from "./ReportBlock";
 import { guessLanguage, highlight, type Piece } from "./highlight";
 import { LinkPreview, Thumb } from "../images/Thumb";
 import { dataURLImage, IMAGE_EXT } from "../images/ref";
@@ -106,6 +111,11 @@ function CodeBlock({ lang, text: raw }: { lang: string; text: string }) {
  */
 export function Fenced({ lang, meta, body, whole, cwd, host }: { lang: string; meta: string; body: string; whole: string; cwd: string; host: string }) {
   const code = <CodeBlock lang={lang} text={body} />;
+  if (lang === "json" && !growing(whole, lang, body)) {
+    // A sub-agent report's closing block: its two lists, not the JSON (ReportBlock.tsx).
+    const c = closingBlock(body);
+    if (c) return <ReportBlock c={c} />;
+  }
   if (!FORM_FENCES.has(lang)) return code;
   return (
     <Suspense fallback={code}>

@@ -8,9 +8,12 @@
 // (docs/notes/desk-asks.md phase c). A click on an item opens the chat of
 // whoever works it (store.openAgent), or, a step nobody works, its place
 // in its plan. Each level shows its live items (it needs the person, or
-// works) and folds the rest into one "N more" line at its end, shut
+// works) and folds the rest into one "N more" line at its end, its done
+// ones counted ("102 more, 98 done"), shut
 // until the person opens it, its items then in place, last update first
 // (tree.ts splitTree; docs/dun-acp.md "A tree folds its finished items").
+// Each row's quiet word at its right: a step's move word, a sub-agent's
+// state (tree.ts agentWord: done, idle, working, waiting on you, …).
 // That line's open or shut is a fold here as the tree's ("more:<key>").
 
 import { useSyncExternalStore } from "react";
@@ -18,7 +21,7 @@ import * as store from "../store";
 import { refreshPlans, stepAskOf } from "../plans/plans";
 import { StatusIcon } from "./SessRows";
 import { boxOf, useBoxNow } from "./box";
-import { moveWord, splitTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
+import { agentWord, isDone, moveWord, splitTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
 
 /** The key of an ask's tree under its row (its row's key after it): shown until the person folds it. */
 export const askTreeKey = (rowKey: string) => "ask:" + rowKey;
@@ -117,6 +120,8 @@ export function TreeList({ tkey, items, depth = 1, onOpen }: { tkey: string; ite
   if (!open || !items.length) return null;
   const { shown, folded } = splitTree(items);
   const n = folded.length;
+  const done = folded.filter(isDone).length;
+  const line = n + " more" + (done ? ", " + done + " done" : "");
   return (
     <ul className="navList navTree" role="group">
       {shown.map((it) => (
@@ -127,14 +132,14 @@ export function TreeList({ tkey, items, depth = 1, onOpen }: { tkey: string; ite
           <button
             className={"navB navTreeRow navTreeFold" + (recentOpen ? " open" : "")}
             aria-expanded={recentOpen}
-            aria-label={`${recentOpen ? "Hide" : "Show"} ${n} more: done, not started or idle`}
+            aria-label={`${recentOpen ? "Hide" : "Show"} ${n} more: done, not started or idle${done ? ", " + done + " done" : ""}`}
             title={`${n} done, not started or idle, last update first`}
             onClick={() => toggleTree(rkey)}
           >
             <svg className="navChev" width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M6 4l4 4-4 4" />
             </svg>
-            <span className="navT">{n} more</span>
+            <span className="navT">{line}</span>
           </button>
         </li>
       )}
@@ -147,7 +152,7 @@ const moveTips: Record<string, string> = { you: "waiting on you", someone: "wait
 const moveTip = (w: string) => moveTips[w] ?? "waiting on " + w; // a session's name: its ask waits on it
 
 function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (it: TreeItem) => void }) {
-  const word = moveWord(it);
+  const word = it.kind === "step" ? moveWord(it) : agentWord(it);
   const now = useBoxNow(!!it.box);
   const box = it.box ? boxOf(it.box, now) : undefined;
   const go = treeOpens(it);
@@ -156,18 +161,18 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
   const kindWord = it.kind === "step" ? it.status : ""; // a child's row says no kind: one agent kind (6a)
   // A step its own child works in another folder: the child's row under it names the folder, so the step's title gets the room (the tip still says whose).
   const folder = it.folder && !(it.kind === "step" && it.children.some((c) => c.kind === "agent" && c.folder === it.folder)) ? it.folder : "";
-  const tip = [it.folder && it.kind === "step" ? it.full + " · by " + it.folder : it.full, it.was && "was " + it.was, kindWord, ...(it.about ?? []), word && moveTip(word), box?.text, it.retargeted && "retargeted from " + it.retargeted, it.critic, whose].filter(Boolean).join(" · ");
+  const tip = [it.folder && it.kind === "step" ? it.full + " · by " + it.folder : it.full, it.was && "was " + it.was, kindWord, it.kind !== "step" && word, it.why, ...(it.about ?? []), it.kind === "step" && word && moveTip(word), box?.text, it.retargeted && "retargeted from " + it.retargeted, it.critic, whose].filter(Boolean).join(" · ");
   return (
     <li className="navTreeItem" style={{ ["--depth" as string]: depth }}>
       <div className="navTreeLine">
-        <button className={"navB navTreeRow" + (it.status === "done" || it.status === "dropped" ? " quiet" : "")} onClick={() => onOpen(it)} title={tip} aria-label={tip} disabled={!go}>
+        <button className={"navB navTreeRow" + (it.status === "done" || it.status === "dropped" || it.state === "done" || it.state === "dropped" ? " quiet" : "")} onClick={() => onOpen(it)} title={tip} aria-label={tip} disabled={!go}>
           <StatusIcon activity={stepActivity(it)} />
           <span className="navT">
             {folder && <span className="navFolder">{folder}</span>}
             {folder && it.title ? " " : ""}
             {it.title}
           </span>
-          {word ? <span className={"navM" + (it.move === "you" && word === "you" ? " navAsks" : "")}>{word}</span> : box && <span className={"navM" + (box.past ? " navPast" : "")}>{box.text}</span>}
+          {word ? <span className={"navM" + ((it.move === "you" && word === "you") || it.state === "waiting" ? " navAsks" : "")}>{word}</span> : box && <span className={"navM" + (box.past ? " navPast" : "")}>{box.text}</span>}
         </button>
         {it.retargeted && <div className="navTreeNote">retargeted from {it.retargeted}</div>}
         {it.critic && <div className="navTreeNote">{it.critic}</div>}

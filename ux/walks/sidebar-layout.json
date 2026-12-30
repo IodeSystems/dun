@@ -55,7 +55,7 @@
   },
   {
    "id": "tree-recent",
-   "promise": "A session's tree shows its working step and what waits on you; its \"N more\" line (\"2 more\"), opened, shows the done and not-started steps in place under it, last update first.",
+   "promise": "A session's tree shows its working step and what waits on you; its \"N more\" line (\"2 more, 1 done\": its done ones counted), opened, shows the done and not-started steps in place under it, last update first.",
    "actions": [
     {
      "click": {

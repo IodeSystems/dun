@@ -605,6 +605,11 @@ type SessionSummary struct {
 	Agent      int    `json:"agent,omitempty"`
 	Title      string `json:"title,omitempty"`
 	AgentState string `json:"agent_state,omitempty"`
+	// Done: a child whose work is over, dund's run "done" (SessionFacts):
+	// its step or discussion ended it, or it sent its report to its
+	// spawner and its engine stopped. False for a root, and for a child
+	// whose engine runs again.
+	Done bool `json:"done,omitempty"`
 }
 
 // UnmarshalJSON decodes a row through LoadChildRow: a row from an older

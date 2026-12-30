@@ -650,6 +650,9 @@ type ModelSession struct {
 	// or the person's Done); "" when it was started for none, or by a
 	// source from before (docs/notes/stream-children.md, phase e).
 	Outcome string `json:"outcome,omitempty"`
+	// Done: a child's work is over, as the source that runs it says it
+	// (SessionSummary.Done). Its light's outcome is done (hostmodel lightOf).
+	Done bool `json:"done,omitempty"`
 }
 
 // A subproject session's Outcome.

@@ -756,6 +756,8 @@ func (s *session) summary() proto.SessionSummary {
 		state = proto.SessionBusy
 	}
 	lastEv, lastEvAt, engBuild, origin, spawnedBy := s.lastEv, s.lastEvAt, s.engBuild, s.origin, s.spawnedBy
+	ended := s.child != nil && s.child.Ended
+	reported := s.child != nil && s.lastReport != ""
 	clients := make([]proto.ClientState, 0, len(s.clients))
 	conns := make([]*conn, 0, len(s.clients))
 	for c, st := range s.clients {
@@ -785,7 +787,8 @@ func (s *session) summary() proto.SessionSummary {
 	}
 	sum := proto.SessionSummary{LastActive: rfc3339(last), ID: s.id, Workspace: s.workspace, Owner: s.owner,
 		Members: slices.Clone(s.members), Running: s.running, LastSeq: s.log.Last(), Epoch: s.log.Epoch(), Persist: s.persist,
-		Attached: attached, LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt), SpawnedBy: spawnedBy}
+		Attached: attached, LastEvent: lastEv, LastEventAt: rfc3339(lastEvAt), SpawnedBy: spawnedBy,
+		Done: ended || (reported && !s.running)} // sessionFacts' run "done"
 	if s.running {
 		sum.State, sum.Engine = state, engBuild
 	} else if s.svc != nil && s.svc.planQueued(s.id) {

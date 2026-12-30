@@ -68,23 +68,23 @@ const draw = (its: TreeItem[]) => {
 describe("a tree's N more line", () => {
   it("shows only the working and the needs-you items, then its N more line, shut; opened, the rest in place, last update first", () => {
     draw(items());
-    expect(names()).toEqual(["Fix the check", "Pick a name", "5 more"]);
+    expect(names()).toEqual(["Fix the check", "Pick a name", "5 more, 2 done"]);
     const line = lines()[0];
     expect(line.getAttribute("aria-expanded")).toBe("false");
-    expect(line.getAttribute("aria-label")).toBe("Show 5 more: done, not started or idle");
+    expect(line.getAttribute("aria-label")).toBe("Show 5 more: done, not started or idle, 2 done");
     act(() => line.click());
     expect(line.getAttribute("aria-expanded")).toBe("true");
-    expect(names()).toEqual(["Fix the check", "Pick a name", "5 more", "Write the tests", "Post it", "Read the code", "Audit helper", "Update the docs"]);
+    expect(names()).toEqual(["Fix the check", "Pick a name", "5 more, 2 done", "Write the tests", "Post it", "Read the code", "Audit helper", "Update the docs"]);
     // At the same depth as the level's other rows: in place, not a level of its own.
     const depths = [...el.querySelectorAll<HTMLElement>(".navTree > .navTreeItem")].map((li) => li.style.getPropertyValue("--depth"));
     expect(new Set(depths)).toEqual(new Set(["1"]));
     act(() => line.click());
-    expect(names()).toEqual(["Fix the check", "Pick a name", "5 more"]);
+    expect(names()).toEqual(["Fix the check", "Pick a name", "5 more, 2 done"]);
   });
 
   it("a tree with nothing working or waiting is only its N more line", () => {
     draw([step("Read the code", "done"), step("Update the docs", "todo"), chat("Audit helper", "your-turn")]);
-    expect(names()).toEqual(["3 more"]);
+    expect(names()).toEqual(["3 more, 1 done"]);
   });
 
   it("has no line when everything is live", () => {
@@ -98,11 +98,11 @@ describe("a tree's N more line", () => {
       children: [step("Read the handler", "done", { at: 50 }), chat("Run the tests", "working"), step("Trim input", "todo"), step("Ask about the limit", "todo", { move: "you" })],
     });
     draw([step("Read the code", "done"), owner]);
-    expect(names()).toEqual(["Fix the check", "1 more"]); // nested levels start shut, as before
+    expect(names()).toEqual(["Fix the check", "1 more, 1 done"]); // nested levels start shut, as before
     act(() => el.querySelector<HTMLButtonElement>(".navTreeItem .navTreeBtn")!.click());
-    expect(names()).toEqual(["Fix the check", "Run the tests", "Ask about the limit", "2 more", "1 more"]);
+    expect(names()).toEqual(["Fix the check", "Run the tests", "Ask about the limit", "2 more, 1 done", "1 more, 1 done"]);
     act(() => lines()[0].click()); // the nested level's
-    expect(names()).toEqual(["Fix the check", "Run the tests", "Ask about the limit", "2 more", "Read the handler", "Trim input", "1 more"]);
+    expect(names()).toEqual(["Fix the check", "Run the tests", "Ask about the limit", "2 more, 1 done", "Read the handler", "Trim input", "1 more, 1 done"]);
     expect(lines()[1].getAttribute("aria-expanded")).toBe("false"); // the top level's is its own
   });
 
@@ -110,6 +110,6 @@ describe("a tree's N more line", () => {
     draw([step("Fix the check", "doing"), step("Read the code", "done")]);
     act(() => lines()[0].click());
     act(() => root.render(<TreeList tkey="t" items={[step("Fix the check", "done", { at: 10 }), step("Read the code", "done")]} onOpen={() => {}} />));
-    expect(names()).toEqual(["2 more", "Fix the check", "Read the code"]);
+    expect(names()).toEqual(["2 more, 2 done", "Fix the check", "Read the code"]);
   });
 });

@@ -576,3 +576,39 @@ func TestAReplyThatAsksNothingNeedsNoOne(t *testing.T) {
 		t.Errorf("the research ask: %+v", v)
 	}
 }
+
+// A child dund says is done (it reported, or its step ended it) lights
+// done; one whose engine runs again does not, whatever its Done says.
+func TestAChildThatReportedLightsDone(t *testing.T) {
+	in := map[string]proto.ModelInput{
+		"dund": {Sessions: []proto.ModelSession{
+			row("r1", greet, func(r *proto.ModelSession) { r.Title, r.Runs = "Ship", true }),
+			row("c1", greet, func(r *proto.ModelSession) { r.SpawnedBy, r.Runs, r.Done = "r1", true, true }),
+			row("c2", greet, func(r *proto.ModelSession) {
+				r.SpawnedBy, r.Runs, r.Done, r.State = "r1", true, true, proto.SessionBusy
+			}),
+			row("c3", greet, func(r *proto.ModelSession) { r.SpawnedBy, r.Runs = "r1", true }),
+		}},
+		"gateway": {Sessions: []proto.ModelSession{row("c1", greet, nil)}},
+	}
+	lights := map[string]proto.Light{}
+	for _, r := range Derive(in, Options{}) {
+		if r.Type != proto.RecChat {
+			continue
+		}
+		c, err := r.Chat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lights[r.ID] = c.Light
+	}
+	if lights["c1"].Outcome != proto.OutDone {
+		t.Errorf("c1 reported: %+v", lights["c1"])
+	}
+	if lights["c2"].Outcome == proto.OutDone {
+		t.Errorf("c2 runs again: %+v", lights["c2"])
+	}
+	if lights["c3"].Outcome != "" {
+		t.Errorf("c3 is idle: %+v", lights["c3"])
+	}
+}

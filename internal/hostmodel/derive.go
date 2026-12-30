@@ -150,6 +150,9 @@ func mergeSessions(inputs map[string]proto.ModelInput) (map[string]*proto.ModelS
 			m.Listed = m.Listed || r.Listed
 			m.FactsOnly = m.FactsOnly && r.FactsOnly // another source's row of it decides
 			m.Starting = m.Starting || r.Starting
+			if r.Runs {
+				m.Done = r.Done // the running source's, as its run state
+			}
 		}
 	}
 	return out, runs
@@ -470,6 +473,8 @@ func lightOf(n *node, kids []*node, needs []need) proto.Light {
 	case len(needs) > 0:
 		l.Outcome = proto.OutBlockedYou
 	case n.plan != nil && n.done:
+		l.Outcome = proto.OutDone
+	case n.row != nil && n.row.Done && !n.busy(): // it reported, or its step ended it
 		l.Outcome = proto.OutDone
 	case n.plan != nil && slices.ContainsFunc(n.plan.Steps, func(s proto.OpenPlanStep) bool { return MarkOf(s) == "other" }):
 		l.Outcome = proto.OutBlockedOther

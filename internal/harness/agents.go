@@ -241,6 +241,7 @@ func brief(pl *taskgraph.Graph, id string) string {
 	}
 	b.WriteString("\nWhen it is done, end your turn with your report: your final message is saved as the step's report. " +
 		"Your parent checks it and closes the step. If you cannot go on without an answer, run dunctl ask \"<question>\" and end your turn.")
+	b.WriteString("\n" + resolutionLine)
 	b.WriteString("\nEnd the report with this block, filled in (an empty list for none; a deviation is what differs from the step: " +
 		"a file changed outside its files:, an interface changed, done when changed or not met):\n" + structuredBlock)
 	report := pl.Get(id).Report
@@ -250,6 +251,12 @@ func brief(pl *taskgraph.Graph, id string) string {
 	b.WriteString("\nReport back: " + report)
 	return b.String()
 }
+
+// resolutionLine asks for the report's first line, its resolution: the
+// step's summary (result file) and what the desk leads a report with. A
+// report is never only the block.
+const resolutionLine = "Start the report with one line: what was done, and whether done when passed (its command and the result), " +
+	"or what is not done and why. Never send only the block."
 
 // structuredBlock is the structured part of a report (parseStructured).
 const structuredBlock = "```json\n{\"files_changed\": [\"<path>\"], \"deviations\": [\"<what differs from the step>\"]}\n```"
