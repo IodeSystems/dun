@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/iodesystems/std/testwait"
 )
 
 // apiSchemaFile is the committed SDL of the gateway's gat API. The desk
@@ -198,6 +199,20 @@ func asJSON(t *testing.T, s string) map[string]any {
 	return dropNulls(m).(map[string]any)
 }
 
+// atOneSeq reads a pair of model answers until both are of one seq, and
+// returns that pair. The gateway source moves while the test reads
+// (owner-1's run: the queue starts it, its turns run, the side bar's
+// facts follow), and a pair read across a change differs by it.
+func atOneSeq(t *testing.T, what string, read func() (a, b map[string]any)) (map[string]any, map[string]any) {
+	t.Helper()
+	var a, b map[string]any
+	testwait.Until(t, what+" at one seq", 0, func() bool {
+		a, b = read()
+		return a["seq"] == b["seq"]
+	})
+	return a, b
+}
+
 // The query model answers what GET /model answers, a snapshot and the
 // deltas after a seq, at /api/graphql and /h/<this host>/api/graphql;
 // two documents in one POST (gat's JSON-array batch) get two answers.
@@ -228,35 +243,45 @@ func TestAPIModelIsGETModel(t *testing.T) {
 	s.modelMark()
 	modelNote(t, d, func(a modelPush) bool { return putsChat(a, "owner-1", "") })
 
-	code, _, body := get(t, hs, "/model", nil)
-	if code != 200 {
-		t.Fatalf("/model: %d %s", code, body)
-	}
-	want := asJSON(t, body)
-	if recs, _ := want["records"].([]any); len(recs) == 0 {
-		t.Fatalf("/model has no records: %s", body)
-	}
-	for _, path := range []string{"/api/graphql", "/h/" + s.Name + "/api/graphql"} {
-		got := modelOf(t, gql(t, hs, path, modelVars(0, ""))[0])
-		if !reflect.DeepEqual(got, want) {
-			gb, _ := json.Marshal(got)
-			t.Fatalf("%s: model is not /model's answer:\n got %s\nwant %s", path, gb, body)
+	model := func() map[string]any {
+		code, _, body := get(t, hs, "/model", nil)
+		if code != 200 {
+			t.Fatalf("/model: %d %s", code, body)
 		}
+		return asJSON(t, body)
+	}
+	var want map[string]any
+	for _, path := range []string{"/api/graphql", "/h/" + s.Name + "/api/graphql"} {
+		got, w := atOneSeq(t, path+" and /model", func() (map[string]any, map[string]any) {
+			return modelOf(t, gql(t, hs, path, modelVars(0, ""))[0]), model()
+		})
+		if recs, _ := w["records"].([]any); len(recs) == 0 {
+			t.Fatalf("/model has no records: %+v", w)
+		}
+		if !reflect.DeepEqual(got, w) {
+			gb, _ := json.Marshal(got)
+			wb, _ := json.Marshal(w)
+			t.Fatalf("%s: model is not /model's answer:\n got %s\nwant %s", path, gb, wb)
+		}
+		want = w
 	}
 
 	seq, _ := want["seq"].(float64)
 	epoch, _ := want["epoch"].(string)
-	code, _, body = get(t, hs, "/model?since="+itoa(uint64(seq))+"&epoch="+epoch, nil)
-	if code != 200 {
-		t.Fatalf("/model since: %d %s", code, body)
-	}
-	wantSince := asJSON(t, body)
-	batch := gql(t, hs, "/api/graphql", "["+modelVars(0, "")+","+modelVars(uint64(seq), epoch)+"]")
-	if len(batch) != 2 {
-		t.Fatalf("a batch of two: %d answers", len(batch))
-	}
-	if got := modelOf(t, batch[1]); !reflect.DeepEqual(got, wantSince) {
-		t.Fatalf("model since in a batch: %+v; want %s", got, body)
+	var batch []gqlAnswer
+	got, wantSince := atOneSeq(t, "the batch and /model since", func() (map[string]any, map[string]any) {
+		code, _, body := get(t, hs, "/model?since="+itoa(uint64(seq))+"&epoch="+epoch, nil)
+		if code != 200 {
+			t.Fatalf("/model since: %d %s", code, body)
+		}
+		batch = gql(t, hs, "/api/graphql", "["+modelVars(0, "")+","+modelVars(uint64(seq), epoch)+"]")
+		if len(batch) != 2 {
+			t.Fatalf("a batch of two: %d answers", len(batch))
+		}
+		return modelOf(t, batch[1]), asJSON(t, body)
+	})
+	if !reflect.DeepEqual(got, wantSince) {
+		t.Fatalf("model since in a batch: %+v; want %+v", got, wantSince)
 	}
 	if got := modelOf(t, batch[0]); got["snapshot"] != true {
 		t.Fatalf("model in a batch: %+v", got)

@@ -125,25 +125,30 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 		}
 	}
 
-	code, _, body := get(t, hs, "/model", nil)
-	if code != 200 {
-		t.Fatalf("/model: %d %s", code, body)
-	}
-	var snap ModelAnswer
-	if err := json.Unmarshal([]byte(body), &snap); err != nil {
-		t.Fatal(err)
-	}
+	// The snapshot and a read since it, taken again until no change came
+	// between them: owner-1's run still moves the gateway source.
+	var snap, since ModelAnswer
+	var body string
+	testwait.Until(t, "/model and /model since at one seq", 0, func() bool {
+		var code int
+		code, _, body = get(t, hs, "/model", nil)
+		snap = ModelAnswer{}
+		if code != 200 || json.Unmarshal([]byte(body), &snap) != nil {
+			t.Fatalf("/model: %d %s", code, body)
+		}
+		code, _, b := get(t, hs, "/model?since="+itoa(snap.Seq)+"&epoch="+snap.Epoch, nil)
+		since = ModelAnswer{}
+		if code != 200 || json.Unmarshal([]byte(b), &since) != nil || since.Snapshot {
+			t.Fatalf("/model since: %d %s", code, b)
+		}
+		return since.Seq == snap.Seq
+	})
 	ids := map[string]proto.Record{}
 	for _, r := range snap.Records {
 		ids[r.ID] = r
 	}
 	if !snap.Snapshot || ids["owner-1"].Source != "gateway" || ids["plan:owner-1"].Kind != proto.ArtPlan || ids["owner-1#1"].Type != proto.RecTask {
 		t.Fatalf("/model: %s", body)
-	}
-	code, _, body = get(t, hs, "/model?since="+itoa(snap.Seq)+"&epoch="+snap.Epoch, nil)
-	var since ModelAnswer
-	if code != 200 || json.Unmarshal([]byte(body), &since) != nil || since.Snapshot || since.Seq != snap.Seq {
-		t.Fatalf("/model since: %d %s", code, body)
 	}
 
 	// dund restarts: a new epoch, pushed as a reset; the gateway puts its
@@ -160,7 +165,7 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 	if r.Epoch == a.Epoch {
 		t.Fatalf("a restarted dund keeps its epoch: %+v", r)
 	}
-	code, _, body = get(t, hs, "/model", nil)
+	code, _, body := get(t, hs, "/model", nil)
 	var again ModelAnswer
 	if code != 200 || json.Unmarshal([]byte(body), &again) != nil || !again.Snapshot || again.Epoch != r.Epoch {
 		t.Fatalf("/model after the reset: %d %s", code, body)
