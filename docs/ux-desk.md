@@ -519,6 +519,20 @@ machine a fixture. The release desk never has the hook: main.tsx imports
 uxstate.ts only behind the flag, and render-build fails if the embedded
 build (desk/dist) holds it.
 
+## One window per thing (Carl 2026-12-30)
+
+Carl: "We shouldn't be able to open the same window twice -- attempting to
+do so should focus and animate highlight the previous window."
+
+- Every opener goes through `store.openOnce(identity, make)`. No opener checks on its own.
+- The identity is what the window shows: a session's key, a tool call's id, an ask and its artifact, a chat's resource, a file, a preview's path or port, a host, a Plans view.
+- A window for that identity in the layout is not made again. A popped-out window's tile stays in the layout, so it counts.
+- The window found comes up: its tab to the front; on the phone, its screen.
+- A popped-out one: its browser window gets `focus()` when this page opened it; else a toast says where it is.
+- It pulses once: a soft accent background, 600 ms (`store.FLASH_MS`, `.flashWin`). No border. With prefers-reduced-motion, a static tint for the same 600 ms.
+- The Plans window is one window: another view turns it, with no pulse. The same view again pulses.
+- A new browser window and a terminal without reuse are new things each time: they open new.
+
 ## Not hermetic, or not closed
 
 - The image build reads the network (Docker Hub for the pinned base,

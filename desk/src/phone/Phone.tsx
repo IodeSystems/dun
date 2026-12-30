@@ -151,6 +151,7 @@ export function Phone() {
   const win = store.useStore((s) => (cur ? s.wins[cur] : undefined));
   const ident = identStyle(useWinIdent(win)); // the session's colour (Ident.tsx)
   const waiting = store.useStore((s) => waitingOf(s).length);
+  const flash = store.useStore((s) => s.flash);
 
   // The back stack follows the window shown; a run of swipes counts once,
   // when it settles.
@@ -395,7 +396,7 @@ export function Phone() {
         {win?.kind === "session" && parts.panel(winSessionKey(win))}
       </header>
       )}
-      <main className="pBody" onPointerDownCapture={() => streak && settle()}>
+      <main className={"pBody" + (flash && flash === cur ? " flashWin" : "")} onPointerDownCapture={() => streak && settle()}>
         {!win ? (
           <EmptyDesk />
         ) : framed ? (

@@ -65,12 +65,7 @@ async function create(host: string, body: object): Promise<BrowserInfo | null> {
 }
 
 function show(win: BrowserWin, how: "new" | "tab" | "right" | "down") {
-  const st = store.get();
-  if (st.wins[win.id] && wm.leafOf(st.layout, win.id)) {
-    store.focusWin(win.id);
-    return;
-  }
-  store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: store.placed(s, win.id, how) }));
+  store.openOnce(win.id, () => store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: store.placed(s, win.id, how) })));
 }
 
 /**

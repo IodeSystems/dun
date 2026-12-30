@@ -19,16 +19,12 @@ export const termPath = (host: string, route: string) => hostPath(host, "term/" 
  * window already on host and cwd is shown instead.
  */
 export function openTerminal(host: string, cwd: string, how: "new" | "tab" | "right" | "down" = "new", reuse = false) {
-  const st = store.get();
-  if (reuse) {
-    const w = Object.values(st.wins).find((w): w is TermWin => w.kind === "terminal" && w.host === host && w.cwd === cwd);
-    if (w && wm.leafOf(st.layout, w.id)) {
-      store.focusWin(w.id);
-      return;
-    }
-  }
   const win: TermWin = { id: wm.newId("t"), kind: "terminal", host, cwd };
-  store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: store.placed(s, win.id, how) }));
+  // Without reuse each call is a new shell, a thing of its own.
+  store.openOnce(
+    (w) => (reuse ? w.kind === "terminal" && w.host === host && w.cwd === cwd : w.id === win.id),
+    () => store.set((s) => ({ wins: { ...s.wins, [win.id]: win }, layout: store.placed(s, win.id, how) })),
+  );
 }
 
 /** Records the gateway's id for a terminal window's shell (undefined: none yet). */

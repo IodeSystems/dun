@@ -299,6 +299,7 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
   const focusId = store.useStore((s) => (drawn ?? s.layout).focus);
   const focused = focusId === leaf.id;
   const popped = store.useStore((s) => s.popped);
+  const flash = store.useStore((s) => s.flash);
   const wins = store.useStore((s) => s.wins);
   const sessions = store.useStore((s) => s.sessions);
   const host = store.useStore((s) => s.host);
@@ -320,7 +321,7 @@ export function Tile({ leaf, alone = false }: { leaf: wm.Leaf; alone?: boolean }
     return s ? status(s) : "disconnected";
   };
   return (
-    <section className={"tile" + (focused ? " focused" : "") + (alone ? " alone" : "") + ident.className} style={ident.style} data-win={active} data-leaf={alone ? undefined : leaf.id} onPointerDown={() => focusId !== leaf.id && store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
+    <section className={"tile" + (focused ? " focused" : "") + (alone ? " alone" : "") + (flash === active ? " flashWin" : "") + ident.className} style={ident.style} data-win={active} data-leaf={alone ? undefined : leaf.id} onPointerDown={() => focusId !== leaf.id && store.layout((l) => wm.focus(l, leaf.id))} aria-label={titleOf(active)}>
       <div className="tabs">
         <TabStrip rows={leaf.tabs.map((id) => ({ id, title: titleOf(id), dot: dotOf(id) }))} active={active}>
           <div className="tabRow" role="tablist">

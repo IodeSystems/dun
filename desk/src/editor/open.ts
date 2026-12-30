@@ -46,14 +46,11 @@ export function editorWins(st = store.get()): EditorWin[] {
  * nearest tile showing one, or in a new tile to the right.
  */
 export function openFile(host: string, path: string, opts: { line?: number; how?: "new" | "tab" | "right" | "down" } = {}) {
-  const st = store.get();
   if (opts.line) lineAsked(host, path, opts.line);
-  const existing = editorWins(st).find((w) => w.host === host && w.path === path);
-  if (existing && wm.leafOf(st.layout, existing.id)) {
-    store.focusWin(existing.id);
-    hooks.gotoLine?.(host, path);
-    return;
-  }
+  const isIt = (w: store.Win) => w.kind === "editor" && w.host === host && w.path === path;
+  if (store.openOnce(isIt, () => {}, () => hooks.gotoLine?.(host, path))) return;
+  const st = store.get();
+  const existing = editorWins(st).find(isIt);
   // A window the conversation creates is a peek: Back closes it
   // (phone/actions.ts goBack); one already open is only shown.
   const win: EditorWin = existing ?? { id: wm.newId("e"), kind: "editor", host, path, peek: true };
@@ -86,12 +83,11 @@ export function openFiles(host: string, root: string, path?: string) {
   // (phone/actions.ts goBack); one already open is only shown.
   const win: FilesWin = { ...(existing ?? { id: wm.newId("f"), kind: "files", host, root, peek: true }), path: path ?? existing?.path ?? root };
   const wins = { ...st.wins, [win.id]: win };
-  if (existing && wm.leafOf(st.layout, existing.id)) {
-    store.set({ wins });
-    store.focusWin(existing.id);
-    return;
-  }
-  store.set({ wins, layout: wm.open(st.layout, win.id, "tab") });
+  store.openOnce(
+    (w) => w.id === existing?.id,
+    () => store.set({ wins, layout: wm.open(st.layout, win.id, "tab") }),
+    () => store.set({ wins }), // at the path asked
+  );
 }
 
 /** Moves a files window to another directory under its root. */

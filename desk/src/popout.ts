@@ -160,6 +160,7 @@ export function waitLeft(id: string): Promise<void> {
   });
 }
 store.popoutHooks.left = waitLeft;
+store.popoutHooks.show = (id) => showPopout(id);
 
 export function onDeskMsg(m: Msg) {
   switch (m.t) {
@@ -181,8 +182,7 @@ export function onDeskMsg(m: Msg) {
     }
     case "open": {
       const st = store.get();
-      if (st.wins[m.win.id]) return store.focusWin(m.win.id);
-      store.set({ wins: { ...st.wins, [m.win.id]: m.win }, layout: store.placed(st, m.win.id, "new") });
+      store.openOnce(m.win.id, () => store.set({ wins: { ...st.wins, [m.win.id]: m.win }, layout: store.placed(st, m.win.id, "new") }));
       return;
     }
     case "back":

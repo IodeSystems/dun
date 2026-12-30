@@ -119,6 +119,7 @@ export interface State {
   mru: string[]; // the windows, most recently used first (phone/model.ts)
   popout: string | null; // this page is one window popped out of the desk (popout.ts): its id
   popped: Record<string, true>; // the desk's windows shown in their own browser window (popout.ts)
+  flash?: string; // the window an open found already open: it pulses for FLASH_MS (openOnce)
   popoutDone?: "back" | "closed" | "missing"; // a pop-out whose window went back or closed (when it cannot close itself), or that the desk does not have
   /** What the person sent to a chat not made yet (a discussion before its sub-agent exists), by its pending key: queued at once, kept on this device (keptqueue.ts) and moved into the chat's queue once it exists (adoptPending). */
   pendingQ?: Record<string, Queued[]>;
@@ -1834,6 +1835,47 @@ export function placed(st: Pick<State, "layout" | "phone">, id: string, how: wm.
 }
 
 /**
+ * The window already open for a thing, by its id or a test on the
+ * windows: one in the layout (a popped-out one's tile stays there).
+ */
+export function openWinOf(same: string | ((w: Win) => boolean), st: Pick<State, "wins" | "layout"> = state): Win | undefined {
+  if (typeof same === "string") return st.wins[same] && wm.leafOf(st.layout, same) ? st.wins[same] : undefined;
+  return Object.values(st.wins).find((w) => same(w) && !!wm.leafOf(st.layout, w.id));
+}
+
+/** How long a window found already open pulses (styles.css .flashWin). */
+export const FLASH_MS = 600;
+let flashT: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Opens a thing once (docs/ux-desk.md "One window per thing"): a window
+ * already open for it (openWinOf) is not made again. again, if given,
+ * turns it to what was asked (a view, a line); then it comes up: its tab
+ * to the front (the phone's screen), a popped-out one's browser window
+ * focused, and it pulses once. Else make opens a new one. Every opener
+ * goes through here. True when it was already open.
+ */
+export function openOnce(same: string | ((w: Win) => boolean), make: () => void, again?: (w: Win) => void): boolean {
+  const had = openWinOf(same);
+  if (!had) {
+    make();
+    return false;
+  }
+  again?.(had);
+  showAgain(had.id);
+  return true;
+}
+
+/** Window id comes up and pulses once (openOnce). */
+function showAgain(id: string) {
+  layout((l) => wm.activate(l, id));
+  if (state.popped[id]) popoutHooks.show?.(id);
+  clearTimeout(flashT);
+  set({ flash: id });
+  flashT = setTimeout(() => state.flash === id && set({ flash: undefined }), FLASH_MS);
+}
+
+/**
  * Closes window id. A session's window is hidden, not ended: the session
  * keeps running and stays in the switcher and the session list (sessions.ts).
  * A session with nothing in it goes with its last window (emptyclose.ts).
@@ -1866,8 +1908,8 @@ export function setWinLabel(id: string, label: string) {
   });
 }
 
-/** Set by popout.ts: waits until window id's pop-out let go of its session (or a while). */
-export const popoutHooks: { left?: (id: string) => Promise<void> } = {};
+/** Set by popout.ts. left: waits until window id's pop-out let go of its session (or a while). show: focuses window id's pop-out. */
+export const popoutHooks: { left?: (id: string) => Promise<void>; show?: (id: string) => void } = {};
 
 /**
  * Lets go of session window w's session on its gateway (a pop-out's page,
@@ -1945,12 +1987,8 @@ export function toggleDebug(open = !wm.leafOf(state.layout, DEBUG_WIN)) {
     if (state.wins[DEBUG_WIN]) closeWin(DEBUG_WIN);
     return;
   }
-  if (state.wins[DEBUG_WIN] && wm.leafOf(state.layout, DEBUG_WIN)) {
-    layout((l) => wm.activate(l, DEBUG_WIN));
-    return;
-  }
   const w: Win = { id: DEBUG_WIN, kind: "debug" };
-  set((st) => ({ wins: { ...st.wins, [DEBUG_WIN]: w }, layout: placed(st, DEBUG_WIN, "new") }));
+  openOnce(DEBUG_WIN, () => set((st) => ({ wins: { ...st.wins, [DEBUG_WIN]: w }, layout: placed(st, DEBUG_WIN, "new") })));
 }
 
 /** The debug panel's window id: one per desk. */
@@ -1961,14 +1999,12 @@ export const hostWinId = (host: string) => "host:" + host;
 
 /** Opens host's window (tiles/HostWindow.tsx), or shows it if open. */
 export function openHostWin(host: string, how: wm.How = "new") {
-  const open = Object.values(state.wins).find((w) => w.kind === "host" && w.host === host && wm.leafOf(state.layout, w.id));
-  if (open) {
-    layout((l) => wm.activate(l, open.id));
-    return;
-  }
   const id = hostWinId(host);
   const w: Win = { id, kind: "host", host };
-  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+  openOnce(
+    (x) => x.kind === "host" && x.host === host,
+    () => set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) })),
+  );
 }
 
 /** A host's Security window's id: one per host. */
@@ -1977,12 +2013,8 @@ export const hostSecWinId = (host: string) => "hostsec:" + host;
 /** Opens host's Security window (tiles/HostSecurity.tsx), or shows it if open. */
 export function openHostSec(host: string, how: wm.How = "new") {
   const id = hostSecWinId(host);
-  if (state.wins[id] && wm.leafOf(state.layout, id)) {
-    layout((l) => wm.activate(l, id));
-    return;
-  }
   const w: Win = { id, kind: "hostsec", host };
-  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+  openOnce(id, () => set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) })));
 }
 
 /** The New host window's id: one per desk. */
@@ -1990,12 +2022,8 @@ export const NEWHOST_WIN = "newhost";
 
 /** Opens the New host window (tiles/NewHost.tsx): the setup of a host. */
 export function openNewHost(how: wm.How = "new") {
-  if (state.wins[NEWHOST_WIN] && wm.leafOf(state.layout, NEWHOST_WIN)) {
-    layout((l) => wm.activate(l, NEWHOST_WIN));
-    return;
-  }
   const w: Win = { id: NEWHOST_WIN, kind: "newhost" };
-  set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) }));
+  openOnce(NEWHOST_WIN, () => set((st) => ({ wins: { ...st.wins, [NEWHOST_WIN]: w }, layout: placed(st, NEWHOST_WIN, how) })));
 }
 
 /** What the Plans window shows: Waiting on you as a queue at one item (plans/QueueView.tsx; "" the first; of: only a session's and its sub-agents', by its key), one ask in full, Your asks, or the plan of host's dund session (at one of its steps). Its list ("asks", "proposals") and the Tasks ("tasks") went (docs/notes/desk-asks.md phase h): a saved one opens the queue (hosts.ts migrateWins). */
@@ -2029,22 +2057,14 @@ export function openUsage(host?: string, how: wm.How = "new") {
   const h = host ?? state.hosts.find((x) => x.self)?.name ?? state.hosts[0]?.name;
   if (!h) return;
   const id = usageWinId(h);
-  if (state.wins[id] && wm.leafOf(state.layout, id)) {
-    layout((l) => wm.activate(l, id));
-    return;
-  }
   const w: Win = { id, kind: "usage", host: h };
-  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+  openOnce(id, () => set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) })));
 }
 
 /** Opens the Overview window (overview/OverviewWin.tsx), or turns the open one to it. */
 export function openOverview(how: wm.How = "new") {
   const w: Win = { id: OVERVIEW_WIN, kind: "overview" };
-  if (state.wins[OVERVIEW_WIN] && wm.leafOf(state.layout, OVERVIEW_WIN)) {
-    layout((l) => wm.activate(l, OVERVIEW_WIN));
-    return;
-  }
-  set((st) => ({ wins: { ...st.wins, [OVERVIEW_WIN]: w }, layout: placed(st, OVERVIEW_WIN, how) }));
+  openOnce(OVERVIEW_WIN, () => set((st) => ({ wins: { ...st.wins, [OVERVIEW_WIN]: w }, layout: placed(st, OVERVIEW_WIN, how) })));
 }
 
 /** A section's Recent window id: one per section (nav/RecentWin.tsx). */
@@ -2053,12 +2073,8 @@ export const recentWinId = (section: RecentSection) => "recent:" + section;
 /** Opens section's Recent window (nav/RecentWin.tsx; the side bar's "Recent (N)"), or shows it if open. */
 export function openRecent(section: RecentSection, how: wm.How = "new") {
   const id = recentWinId(section);
-  if (state.wins[id] && wm.leafOf(state.layout, id)) {
-    layout((l) => wm.activate(l, id));
-    return;
-  }
   const w: Win = { id, kind: "recent", section };
-  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+  openOnce(id, () => set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) })));
 }
 
 // The phone's views of the Plans window before this one, for Back
@@ -2075,19 +2091,21 @@ export function plansBack(): boolean {
   return true;
 }
 
-/** Opens the Plans window on view, or turns the open one to it. back: a return to the view before (an item back to its list): the phone's Back history drops that view, and gets no new entry. */
+/** Opens the Plans window on view, or turns the open one to it; one already on view comes up as openOnce shows it. back: a return to the view before (an item back to its list): the phone's Back history drops that view, and gets no new entry. */
 export function openPlans(view: PlansView, how: wm.How = "new", back = false) {
   const w: Win = { id: PLANS_WIN, kind: "plans", view };
   const was = state.wins[PLANS_WIN];
   if (back) {
     if (plansHist.length && "yours" in plansHist[plansHist.length - 1]) plansHist = plansHist.slice(0, -1);
   } else if (state.phone && was?.kind === "plans" && JSON.stringify(was.view) !== JSON.stringify(view)) plansHist = [...plansHist.slice(-20), was.view];
-  if (state.wins[PLANS_WIN] && wm.leafOf(state.layout, PLANS_WIN)) {
-    set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w } }));
-    layout((l) => wm.activate(l, PLANS_WIN));
-    return;
-  }
-  set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w }, layout: placed(st, PLANS_WIN, how) }));
+  openOnce(
+    (x) => x.id === PLANS_WIN && x.kind === "plans" && JSON.stringify(x.view) === JSON.stringify(view),
+    () => {
+      if (!openWinOf(PLANS_WIN)) return set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w }, layout: placed(st, PLANS_WIN, how) }));
+      set((st) => ({ wins: { ...st.wins, [PLANS_WIN]: w } })); // another view: the window turns to it
+      layout((l) => wm.activate(l, PLANS_WIN));
+    },
+  );
 }
 
 /**
@@ -2131,18 +2149,16 @@ export function itemPaneEmpty() {
  */
 export function openArtifact(host: string, ask: string, n: number, name: string) {
   if (state.phone) return openAskFull(host, ask);
-  const had = Object.values(state.wins).find((w) => w.kind === "artifact" && w.host === host && w.ask === ask && w.n === n);
-  if (had && wm.leafOf(state.layout, had.id)) {
-    layout((l) => wm.activate(l, had.id));
-    return;
-  }
-  const id = had?.id ?? wm.newId("art");
-  const w: Win = { id, kind: "artifact", host, ask, n, name };
-  set((st) => {
-    // Beside the asks (the queue is often maximized: it gives the room up).
-    const from = wm.leafOf(st.layout, PLANS_WIN);
-    const l = wm.focus(wm.unzoom(st.layout), from?.id ?? st.layout.focus);
-    return { wins: { ...st.wins, [id]: w }, layout: placed({ ...st, layout: l }, id, "right") };
+  const same = (w: Win) => w.kind === "artifact" && w.host === host && w.ask === ask && w.n === n;
+  openOnce(same, () => {
+    const id = Object.values(state.wins).find(same)?.id ?? wm.newId("art");
+    const w: Win = { id, kind: "artifact", host, ask, n, name };
+    set((st) => {
+      // Beside the asks (the queue is often maximized: it gives the room up).
+      const from = wm.leafOf(st.layout, PLANS_WIN);
+      const l = wm.focus(wm.unzoom(st.layout), from?.id ?? st.layout.focus);
+      return { wins: { ...st.wins, [id]: w }, layout: placed({ ...st, layout: l }, id, "right") };
+    });
   });
 }
 
@@ -2167,18 +2183,18 @@ export function openResource(of: string, r: Res, keep = true) {
   if (keep) void noteOpened(of, { ...r, host: r.ask?.host ?? s.host });
   if (r.kind === "job" && r.job) {
     const id = "tool:" + of + ":job:" + r.job.owner + ":" + r.job.id;
-    if (state.wins[id] && wm.leafOf(state.layout, id)) return void layout((l) => wm.activate(l, id));
     const w: Win = { id, kind: "tool", host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, call: "job:" + r.job.owner + ":" + r.job.id, job: { id: r.job.id, owner: r.job.owner } };
-    set((st) => ({ wins: { ...st.wins, [id]: w }, layout: besideChat(st, of, id) }));
+    openOnce(id, () => set((st) => ({ wins: { ...st.wins, [id]: w }, layout: besideChat(st, of, id) })));
     return;
   }
-  const had = Object.values(state.wins).find((w) => w.kind === "artifact" && w.of === of && winResKey(w) === r.key);
-  if (had && wm.leafOf(state.layout, had.id)) return void layout((l) => wm.activate(l, had.id));
-  const id = had?.id ?? wm.newId("res");
-  const w: Win = r.path
-    ? { id, kind: "artifact", host: s.host, ask: "", n: -1, name: r.name, of, path: r.path, made: r.made ?? "refers to", ...(r.step ? { step: r.step } : {}) }
-    : { id, kind: "artifact", host: r.ask?.host ?? s.host, ask: r.ask?.id ?? "", n: -1, name: r.name, of };
-  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: besideChat(st, of, id) }));
+  const same = (w: Win) => w.kind === "artifact" && w.of === of && winResKey(w) === r.key;
+  openOnce(same, () => {
+    const id = Object.values(state.wins).find(same)?.id ?? wm.newId("res");
+    const w: Win = r.path
+      ? { id, kind: "artifact", host: s.host, ask: "", n: -1, name: r.name, of, path: r.path, made: r.made ?? "refers to", ...(r.step ? { step: r.step } : {}) }
+      : { id, kind: "artifact", host: r.ask?.host ?? s.host, ask: r.ask?.id ?? "", n: -1, name: r.name, of };
+    set((st) => ({ wins: { ...st.wins, [id]: w }, layout: besideChat(st, of, id) }));
+  });
 }
 
 /** A resource tab's identity among its chat's resources (artifact/res.ts Res.key): its file, else its ask. */
@@ -2251,12 +2267,10 @@ export const backToYours = (list: YoursList = { yours: "open" }) => openPlans(li
 
 /** The side bar's "Your asks" line: the Plans window as it is when it shows Your asks or one of them (the person's place kept), else Your asks, Open. */
 export function showYourAsks(how: wm.How = "new") {
-  const w = state.wins[PLANS_WIN];
-  if (w?.kind === "plans" && ("yours" in w.view || "yourAsk" in w.view) && wm.leafOf(state.layout, PLANS_WIN)) {
-    layout((l) => wm.activate(l, PLANS_WIN));
-    return;
-  }
-  openYourAsks("open", how);
+  openOnce(
+    (w) => w.id === PLANS_WIN && w.kind === "plans" && ("yours" in w.view || "yourAsk" in w.view),
+    () => openYourAsks("open", how),
+  );
 }
 
 // ---- a sub-agent's chat: a session of its own
@@ -2334,12 +2348,8 @@ export function openTool(skey: string, call: string, how: wm.How = state.phone ?
   const s = state.sessions[skey];
   if (!s) return;
   const id = "tool:" + skey + ":" + call;
-  if (state.wins[id] && wm.leafOf(state.layout, id)) {
-    layout((l) => wm.activate(l, id));
-    return;
-  }
   const w: Win = { id, kind: "tool", host: s.host, agent: s.agent, sessionId: s.id, cwd: s.cwd, call };
-  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+  openOnce(id, () => set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) })));
 }
 
 /**
@@ -2352,12 +2362,8 @@ export function openRunning(host: string, agent: string, sessionId: string, cwd:
   const skey = holdOwner(host, agent, sessionId, cwd);
   const call = "call" in run ? run.call : `job:${run.job.owner}:${run.job.id}`;
   const id = "tool:" + skey + ":" + call;
-  if (state.wins[id] && wm.leafOf(state.layout, id)) {
-    layout((l) => wm.activate(l, id));
-    return;
-  }
   const w: Win = { id, kind: "tool", host, agent, sessionId, cwd, call, ...("job" in run ? { job: run.job } : {}) };
-  set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) }));
+  openOnce(id, () => set((st) => ({ wins: { ...st.wins, [id]: w }, layout: placed(st, id, how) })));
 }
 
 /** The method an agent offers for a job's output or its kill (initialize's agentCapabilities._meta["dun/jobOutput"], ["dun/jobKill"]; internal/acp/jobctl.go). */
@@ -2544,12 +2550,8 @@ export const DEVICES_WIN = "devices";
 
 /** Opens the Devices window (tiles/Devices.tsx), or shows it if open. */
 export function openDevices(how: wm.How = "new") {
-  if (state.wins[DEVICES_WIN] && wm.leafOf(state.layout, DEVICES_WIN)) {
-    layout((l) => wm.activate(l, DEVICES_WIN));
-    return;
-  }
   const w: Win = { id: DEVICES_WIN, kind: "devices" };
-  set((st) => ({ wins: { ...st.wins, [DEVICES_WIN]: w }, layout: placed(st, DEVICES_WIN, how) }));
+  openOnce(DEVICES_WIN, () => set((st) => ({ wins: { ...st.wins, [DEVICES_WIN]: w }, layout: placed(st, DEVICES_WIN, how) })));
 }
 
 /** The hosts' entry (the side bar's gear, the empty desk's Hosts): this gateway's window, else the first host's, else New host. */
@@ -2565,7 +2567,10 @@ export function focusWin(id: string) {
 
 /** Shows session key: its window, else a new one (sessions.ts). */
 export function reopenSession(key: string, how: wm.How = "new") {
-  set((st) => reopened(st, key, how, undefined, placed));
+  openOnce(
+    (w) => w.kind === "session" && sessionKey(w.host, w.agent, w.sessionId) === key,
+    () => set((st) => reopened(st, key, how, undefined, placed)),
+  );
 }
 
 /**

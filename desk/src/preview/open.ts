@@ -15,16 +15,15 @@ const same = (w: PreviewWin, t: PreviewTarget) => ("port" in t ? w.port === t.po
 
 /** Opens a preview of target on host: the one already open is shown; else a new window to the right (a tab on the phone). */
 export function openPreview(host: string, t: PreviewTarget, how: "new" | "tab" | "right" | "down" = "new") {
-  const st = store.get();
-  const existing = Object.values(st.wins).find((w): w is PreviewWin => w.kind === "preview" && w.host === host && same(w, t));
-  if (existing && wm.leafOf(st.layout, existing.id)) {
-    store.focusWin(existing.id);
-    return;
-  }
-  // A window the conversation creates is a peek: Back closes it
-  // (phone/actions.ts goBack); one already open is only shown.
-  const win: PreviewWin = existing ?? ("port" in t ? { id: wm.newId("p"), kind: "preview", host, port: t.port, urlPath: t.urlPath ?? "/", peek: true } : { id: wm.newId("p"), kind: "preview", host, path: t.path, peek: true });
-  store.set({ wins: { ...st.wins, [win.id]: win }, layout: store.placed(st, win.id, how) });
+  const isIt = (w: store.Win): w is PreviewWin => w.kind === "preview" && w.host === host && same(w, t);
+  store.openOnce(isIt, () => {
+    const st = store.get();
+    const existing = Object.values(st.wins).find(isIt);
+    // A window the conversation creates is a peek: Back closes it
+    // (phone/actions.ts goBack); one already open is only shown.
+    const win: PreviewWin = existing ?? ("port" in t ? { id: wm.newId("p"), kind: "preview", host, port: t.port, urlPath: t.urlPath ?? "/", peek: true } : { id: wm.newId("p"), kind: "preview", host, path: t.path, peek: true });
+    store.set({ wins: { ...st.wins, [win.id]: win }, layout: store.placed(st, win.id, how) });
+  });
 }
 
 /** The loopback URL a port preview shows, as the host sees it. */
