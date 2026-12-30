@@ -48,6 +48,54 @@ type moveApprovals struct {
 	once   map[string]bool // the joined keys of one question → a yes for one retry
 	open   map[string]*moveQ
 	wait   time.Duration // a test's moveWait; 0 moveWait
+	// asked are the spawns' moves waiting on dund's asks (modelask.go), by
+	// ask id; told the asks whose answer the model was told.
+	asked map[string]*askedMove
+	told  map[string]bool
+}
+
+// askedMove is a spawn's move waiting on dund's ask: stopped, the person
+// stopped the session since, so the answer starts no turn.
+type askedMove struct {
+	m       modelperm.Move
+	stopped bool
+}
+
+// waiting records move m as waiting on dund's ask id.
+func (a *moveApprovals) waiting(id string, m modelperm.Move) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.init()
+	if a.asked[id] == nil {
+		a.asked[id] = &askedMove{m: m}
+	}
+}
+
+// answered takes ask id's move: its words (zero: not asked by this
+// engine), whether the person stopped since, and whether this is the
+// first answer told.
+func (a *moveApprovals) answered(id string) (m modelperm.Move, stopped, first bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.init()
+	if a.told[id] {
+		return modelperm.Move{}, false, false
+	}
+	a.told[id] = true
+	if q := a.asked[id]; q != nil {
+		m, stopped = q.m, q.stopped
+		delete(a.asked, id)
+	}
+	return m, stopped, true
+}
+
+// stopAsked marks every move waiting on dund's ask as stopped.
+func (a *moveApprovals) stopAsked() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, q := range a.asked {
+		q.stopped = true
+	}
 }
 
 // moveQ is a spawn's question open now: done closes at its answer, and
@@ -105,6 +153,7 @@ func (a *moveApprovals) set(deny bool, k string) {
 func (a *moveApprovals) init() {
 	if a.allow == nil {
 		a.allow, a.denied, a.once, a.open = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]*moveQ{}
+		a.asked, a.told = map[string]*askedMove{}, map[string]bool{}
 	}
 }
 
@@ -158,6 +207,8 @@ type moveReq struct {
 	detach bool
 	// instead is what the model is told to do instead; "" a spawn's.
 	instead string
+	// asker is a spawn's in its move's fingerprint (BriefAsker, StepAsker).
+	asker string
 }
 
 // errMoveRefused marks a move the person refused or nobody could approve.
@@ -283,6 +334,15 @@ func (h *Harness) approveMove(ctx context.Context, r moveReq) error {
 	ask, why := h.moveAsker()
 	if ctx.Value(unattendedKey{}) != nil {
 		ask, why = nil, "a loop's plan firing started this, not the person, so no one may be there to answer"
+	}
+	if ask != nil && r.detach {
+		// dund keeps the question (modelask.go); an older dund, or none:
+		// the engine asks, below.
+		if link, ok := h.cfg.Peers.(MoveAskLink); ok {
+			if err := h.moveAskDund(ctx, link, m, r, modelRef(fromP, fromM), modelRef(toP, toM)); !errors.Is(err, ErrNoMoveAsk) {
+				return err
+			}
+		}
 	}
 	if ask == nil {
 		if r.detach && root.moves.isOpen(qk) {

@@ -610,7 +610,7 @@ func stateOf(h *harness.Harness, id string) (harness.ServerState, bool) {
 // production.
 func ctrlCmdOffReader(id, action string) bool {
 	switch id {
-	case "artifact", "plan-import", "plan-answer", "plan-block", "plan-xneed", "plan-raise", "plan-field", "plan-deadline":
+	case "artifact", "plan-import", "plan-answer", "plan-block", "plan-xneed", "plan-raise", "plan-field", "plan-deadline", "model-answer":
 		return true
 	}
 	return id == "worktree" && action == "commit" || isolateBuilds(id, action)
@@ -639,6 +639,8 @@ func runControlCmd(ctx context.Context, h *harness.Harness, id, action string) s
 		return "yours-closed: dund ends its discussion"
 	case "plan-answer":
 		return h.PlanAnswerCmd(action) // the person answered an ask on a step (harness/planask.go)
+	case "model-answer":
+		return h.ModelAnswerCmd(action) // the person answered a spawn's model ask (harness/modelask.go)
 	case "plan-block":
 		return h.PlanBlockCmd(action) // dund moved a step's ask: blocked by who has it now (harness/parentfirst.go)
 	case "plan-xneed":

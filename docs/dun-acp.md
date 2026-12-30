@@ -7352,16 +7352,18 @@ decisions.md "Model approvals: what the issues left open".
     ask for that fingerprint, or a new one. A retry with the same
     fingerprint gets the same ask id: two spawns at once ask once.
   - **The spawn returns at once**: "waiting on the person to allow
-    <model> (ask <id>); don't retry until told. Use the session's model
-    (leave --model and --tier out), or wait". No question waits in the
-    call, the turn or a client.
+    <model> (<reason>), ask:<id>; don't retry until told. Use the
+    session's model (leave --model and --tier out), or wait". No question
+    waits in the call, the turn or a client. The asker is `step:<id>`
+    (`StepAsker`) or `brief:<hash of the brief>` (`BriefAsker`).
   - **The answer is the person's only.** Like a proposal's: refused from a
     process inside a session (`PlanAnswerFrom`, insession.go) and over the
     peer op `ask_answer`. dund records it against the fingerprint (its
     state file `model-grants.json`, `plansvc.ModelGrants`), then tells the engine with the stdin
-    control `model-answer`; the engine wakes the model with it ("run the
-    same dunctl agent run again", or "use this session's own model"),
-    quietly after the person's Stop (no turn starts). A control that did
+    control `model-answer`; the engine (`ModelAnswerCmd`) wakes the model
+    with it ("run the same dunctl agent run again", or "use the session's
+    model"), quietly when the person pressed Stop after the spawn asked
+    (no turn starts). A control that did
     not reach the engine is sent when the session's engine next starts
     (its `ready`); the engine tells each ask's answer once. The grant
     itself never leaves dund: each spawn asks `move_ask`, and dund spends

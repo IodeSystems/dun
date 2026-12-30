@@ -152,7 +152,7 @@ func (h *Harness) stepStart(id string, d stepDispatch) (string, error) {
 	if d.unattended {
 		ctx = context.WithValue(ctx, unattendedKey{}, true)
 	}
-	who, err := h.childModel(ctx, s.Effort, d)
+	who, err := h.childModel(ctx, s.Effort, d, StepAsker(id))
 	if err != nil {
 		h.stepUnstart(id, prior, priorWhy)
 		return "", err
@@ -263,7 +263,7 @@ type childWho struct {
 // roles.go), and the effort it runs at. A move to a costlier model asks
 // the person, past moveWait as a question that outlives the call
 // (modelgate.go); a loop's firing refuses it.
-func (h *Harness) childModel(ctx context.Context, stepEffort string, d stepDispatch) (childWho, error) {
+func (h *Harness) childModel(ctx context.Context, stepEffort string, d stepDispatch, asker string) (childWho, error) {
 	tier, prov, model, eff := h.spawnChoice(stepEffort, d)
 	if tier == "" && eff != "" {
 		tier, _, _ = parseScale(eff)
@@ -277,7 +277,7 @@ func (h *Harness) childModel(ctx context.Context, stepEffort string, d stepDispa
 		return w, nil
 	}
 	if err := h.approveMove(ctx, moveReq{who: "The main agent", what: "a sub-agent", why: role.Note,
-		provider: role.Provider, model: role.Model, detach: true}); err != nil {
+		provider: role.Provider, model: role.Model, detach: true, asker: asker}); err != nil {
 		return w, err
 	}
 	w.ask.Model, w.ask.Provider = role.Model, role.Provider

@@ -56,7 +56,7 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 		skills = append(skills, n)
 	}
 	ctx := context.Background()
-	provider, model, err := h.briefModel(ctx, d)
+	provider, model, err := h.briefModel(ctx, d, BriefAsker(briefText))
 	if err != nil {
 		return "", err
 	}
@@ -96,7 +96,7 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 // model and provider resolve it (the child role, roles.go): "" "" for this
 // session's own. A move to a costlier model asks the person; past
 // moveWait the call returns "waiting on the person" (modelgate.go).
-func (h *Harness) briefModel(ctx context.Context, d stepDispatch) (provider, model string, err error) {
+func (h *Harness) briefModel(ctx context.Context, d stepDispatch, asker string) (provider, model string, err error) {
 	tier, prov, model, eff := h.spawnChoice("", d)
 	if tier == "" && eff != "" {
 		tier, _, _ = parseScale(eff)
@@ -109,7 +109,7 @@ func (h *Harness) briefModel(ctx context.Context, d stepDispatch) (provider, mod
 		return "", "", nil
 	}
 	if err := h.approveMove(ctx, moveReq{who: "The main agent", what: "a sub-agent on a brief", why: role.Note,
-		provider: role.Provider, model: role.Model, detach: true}); err != nil {
+		provider: role.Provider, model: role.Model, detach: true, asker: asker}); err != nil {
 		return "", "", err
 	}
 	return role.Provider, role.Model, nil

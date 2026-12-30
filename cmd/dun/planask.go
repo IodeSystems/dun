@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/proto"
@@ -136,4 +137,26 @@ func (p *peerLink) Decide(ctx context.Context, d proto.Decision) (string, error)
 		return "", errors.New("dund answered without keeping the decision (an older dund? restart it: /upgrade)")
 	}
 	return rep.ID, nil
+}
+
+// The production link asks dund about a spawn's model move (harness
+// modelask.go).
+var _ harness.MoveAskLink = (*peerLink)(nil)
+
+// MoveAsk is dund's verdict on a spawn's model move m (op move_ask): allow,
+// deny with the person's words, or wait on ask id. An older dund answers
+// an unknown op: harness.ErrNoMoveAsk, and the engine asks itself.
+func (p *peerLink) MoveAsk(ctx context.Context, m proto.ModelMove) (verdict, id, note string, err error) {
+	rep, err := p.call(ctx, proto.PeerRequest{Op: "move_ask", Move: &m})
+	switch {
+	case err != nil && strings.Contains(err.Error(), "unknown peer op"):
+		return "", "", "", harness.ErrNoMoveAsk
+	case err != nil:
+		return "", "", "", err
+	case rep.Move == "":
+		return "", "", "", harness.ErrNoMoveAsk // a dund that knows the op but not its reply
+	case rep.Move == proto.ModelWait && rep.ID == "":
+		return "", "", "", errors.New("dund kept no ask for the move")
+	}
+	return rep.Move, rep.ID, rep.Sent, nil
 }

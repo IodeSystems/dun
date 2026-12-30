@@ -163,6 +163,7 @@ func (h *Harness) Interrupt(reason string) bool {
 		// The person's Stop ends a spawn's model question that outlived
 		// its call (modelgate.go), a turn running or not.
 		h.moves.stopAll(moveStopped)
+		h.moves.stopAsked() // a model answer after it starts no turn (modelask.go)
 	}
 	h.intMu.Lock()
 	defer h.intMu.Unlock()
