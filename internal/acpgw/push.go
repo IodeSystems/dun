@@ -359,7 +359,7 @@ func (s *Server) waitingItems(ctx context.Context) ([]waitItem, bool) {
 					Title string `json:"title"`
 				} `json:"toolCall"`
 			}
-			_ = json.Unmarshal(r.m.f["params"], &p)
+			_ = json.Unmarshal(r.m.get("params"), &p)
 			t := p.ToolCall.Title
 			if t == "" {
 				t = p.Message

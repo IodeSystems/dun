@@ -89,7 +89,7 @@ func (a *Agent) gateAgentData(c peer, m msg) bool {
 	if a.blessed == nil || m.method() != "session/new" || !a.external() || a.blessed(a.Name) {
 		return true
 	}
-	_, d := dunMeta(m.f["params"])
+	_, d := dunMeta(m.get("params"))
 	var yes bool
 	if json.Unmarshal(d["withoutZdr"], &yes) == nil && yes {
 		return true
@@ -97,7 +97,7 @@ func (a *Agent) gateAgentData(c peer, m msg) bool {
 	ask := agentZDRAsk{Need: "zdr_confirmation", Agent: a.Name, NoZDR: datapolicy.NoZDRMark, Warn: agentZDRWarn(a.titleOf())}
 	e, _ := json.Marshal(map[string]any{"code": codeAgentZDR, "data": ask,
 		"message": datapolicy.Refusal(datapolicy.Default, a.Name) + ": confirm this agent without zero data retention to start it, or bless it"})
-	c.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": m.f["id"], "error": e}})
+	c.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": m.get("id"), "error": e}})
 	return false
 }
 

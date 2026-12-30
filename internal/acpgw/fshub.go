@@ -155,8 +155,8 @@ func (h *fileHub) serve(w http.ResponseWriter, r *http.Request, proto string) {
 func (h *fileHub) fromDesk(c *conn, m msg) {
 	if m.isResponse() {
 		h.mu.Lock()
-		ch := h.asks[idKey(m.f["id"])]
-		delete(h.asks, idKey(m.f["id"]))
+		ch := h.asks[idKey(m.get("id"))]
+		delete(h.asks, idKey(m.get("id")))
 		h.mu.Unlock()
 		if ch != nil {
 			ch <- m
@@ -168,7 +168,7 @@ func (h *fileHub) fromDesk(c *conn, m msg) {
 		Version string `json:"version"`
 		Dirty   bool   `json:"dirty"`
 	}
-	_ = json.Unmarshal(m.f["params"], &p)
+	_ = json.Unmarshal(m.get("params"), &p)
 	switch m.method() {
 	case "open":
 		real, err := confine(p.Path, h.roots())
@@ -466,7 +466,7 @@ func (h *fileHub) buffer(real string) (string, bool) {
 			Content *string `json:"content"`
 			Dirty   bool    `json:"dirty"`
 		}
-		if _, failed := m.f["error"]; failed || json.Unmarshal(m.f["result"], &r) != nil || r.Content == nil || !r.Dirty {
+		if _, failed := m.lookup("error"); failed || json.Unmarshal(m.get("result"), &r) != nil || r.Content == nil || !r.Dirty {
 			return "", false
 		}
 		return *r.Content, true

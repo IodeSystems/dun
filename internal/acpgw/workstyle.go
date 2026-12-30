@@ -20,7 +20,7 @@ import (
 // none (vanilla), an error for a name that is no profile. A sandbox there
 // is the old key's (gateSandbox moves it), not a profile.
 func newProfile(m msg) (string, error) {
-	_, d := dunMeta(m.f["params"])
+	_, d := dunMeta(m.get("params"))
 	var v string
 	if raw, ok := d["profile"]; !ok || json.Unmarshal(raw, &v) != nil || strings.TrimSpace(v) == "" || isSandboxRef(v) {
 		return "", nil
@@ -75,7 +75,7 @@ func sysProfile(out string, b mcpBinding) string {
 // profile (c is answered): false. a.mu is held.
 func (a *Agent) gateProfile(c peer, m msg) bool {
 	if _, err := newProfile(m); err != nil {
-		c.send(errorResponse(m.f["id"], codeInvalidParams, err.Error()))
+		c.send(errorResponse(m.get("id"), codeInvalidParams, err.Error()))
 		return false
 	}
 	return true

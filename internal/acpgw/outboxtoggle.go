@@ -27,7 +27,7 @@ func outboxDefaultOn() bool {
 // newOutbox is what a session/new's _meta.dun.outbox names: ok false for
 // none (a bool, or "on"/"off").
 func newOutbox(m msg) (on, ok bool) {
-	_, d := dunMeta(m.f["params"])
+	_, d := dunMeta(m.get("params"))
 	raw, has := d["outbox"]
 	if !has || len(raw) == 0 || string(raw) == "null" {
 		return false, false
@@ -68,7 +68,7 @@ func (a *Agent) withOutboxMeta(m msg, on bool) msg {
 	if !a.isDun() {
 		return m
 	}
-	p, d := dunMeta(m.f["params"])
+	p, d := dunMeta(m.get("params"))
 	if _, has := d["outbox"]; has {
 		return m
 	}

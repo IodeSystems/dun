@@ -25,7 +25,7 @@ func marked(m msg, key string) bool {
 			} `json:"content"`
 		} `json:"update"`
 	}
-	if m.method() != "session/update" || json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "user_message_chunk" {
+	if m.method() != "session/update" || json.Unmarshal(m.get("params"), &p) != nil || p.Update.Kind != "user_message_chunk" {
 		return false
 	}
 	_, ok := p.Update.Content.Meta[key]

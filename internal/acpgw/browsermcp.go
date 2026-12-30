@@ -79,7 +79,7 @@ func (a *Agent) offerBrowser(m msg, sid string) (msg, string) {
 		return m, ""
 	}
 	var params map[string]json.RawMessage
-	if json.Unmarshal(m.f["params"], &params) != nil || params == nil {
+	if json.Unmarshal(m.get("params"), &params) != nil || params == nil {
 		return m, ""
 	}
 	var servers []json.RawMessage
@@ -110,10 +110,7 @@ func (a *Agent) offerBrowser(m msg, sid string) (msg, string) {
 	}
 	b, _ := json.Marshal(server)
 	params["mcpServers"], _ = json.Marshal(append(servers, b))
-	out := msg{f: make(fields, len(m.f))}
-	for k, v := range m.f {
-		out.f[k] = v
-	}
+	out := m.clone()
 	out.f["params"], _ = json.Marshal(params)
 	h.mu.Lock()
 	h.mcp[secret] = &mcpBinding{agent: a.Name, sid: sid, profile: a.profileFor(sid, m), outbox: a.outboxFor(sid, m), cwd: a.sessionCwd(sid, m)}

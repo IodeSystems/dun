@@ -72,7 +72,7 @@ func toolCallStart(m msg) string {
 			ID   string `json:"toolCallId"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "tool_call" {
+	if json.Unmarshal(m.get("params"), &p) != nil || p.Update.Kind != "tool_call" {
 		return ""
 	}
 	return p.Update.ID

@@ -29,7 +29,7 @@ func deviceSidOf(m msg) string {
 			} `json:"dun"`
 		} `json:"_meta"`
 	}
-	_ = json.Unmarshal(m.f["params"], &p)
+	_ = json.Unmarshal(m.get("params"), &p)
 	return p.Meta.Dun.ID
 }
 
@@ -41,11 +41,11 @@ func (a *Agent) checkDeviceSid(c peer, m msg) bool {
 		return true
 	}
 	if !proto.ValidDeviceSessionID(dev) {
-		c.send(errorResponse(m.f["id"], codeInvalidParams, "_meta.dun.id "+dev+" is not a device-made session id"))
+		c.send(errorResponse(m.get("id"), codeInvalidParams, "_meta.dun.id "+dev+" is not a device-made session id"))
 		return false
 	}
 	if s := a.sessions[dev]; (s != nil && (s.info != nil || s.restoring != nil)) || a.logs.exists(dev) {
-		c.send(errorResponse(m.f["id"], codeSessionTaken, proto.ErrSessionTaken))
+		c.send(errorResponse(m.get("id"), codeSessionTaken, proto.ErrSessionTaken))
 		return false
 	}
 	return true

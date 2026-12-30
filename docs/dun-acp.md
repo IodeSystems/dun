@@ -4009,8 +4009,10 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
   token.
 - **Bytes**: an entry the gateway did not change is the bytes it read
   (the agent's line, or the file's), compacted: never decoded and encoded
-  again. One a hook changed (a session id, a title) is a copy, encoded
-  once for the log and every desk (`msg.encoded`, `rpc.go`). The JSON is
+  again. Its fields are found in those bytes (`msg.get`, `rpc.go`); no
+  copy or map is kept per entry. One a hook changed (a session id, a
+  title) is a copy, encoded once for the log and every desk
+  (`msg.encoded`). The JSON is
   the same; the key order and escaping are the sender's, not
   `encoding/json`'s.
 - **The window**: the file holds the same window as memory, 50,000 entries
@@ -4044,16 +4046,18 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
     one append-only record (Carl 2026-12-28)"), page it itself, and the
     splice goes for an agent that does (increments 3 and 4 there).
   - **The load's cost** (Carl 2026-12-30: "opening is quite slow";
-    `BenchmarkSessionLoadLong`, 8000 turns, the gateway's CPU 878 ms, 1068
+    `BenchmarkSessionLoadLong`, 8000 turns, the gateway's CPU 815 ms, 1068
     before I0): the whole saved file read and parsed (`logStore.read`,
-    ~9%); the agent's whole replay, each update through every hook
+    ~5%); the agent's whole replay, each update through every hook
     (`agentNote`: the id map, `heldConfig`, `configUpdated`, `noteTitle`,
-    `record`, the background and side bar tracks; ~53%); the splice
-    (`keepEarlier`, ~14%); the file written again (`startLog`, ~1%, 7%
-    before I0); the desk's window (`sendWindow`, ~7%). The desk waits for
-    all of it. A session the gateway holds answers from memory: 66 ms at
-    2000 turns. I0 (built): a message keeps the bytes it was read from, so
-    none of these encodes it again.
+    `record`, the background and side bar tracks; ~57%); the splice
+    (`keepEarlier`, ~17%); the file written again (`startLog`, under 1%,
+    6% before I0); the desk's window (`sendWindow`, ~6%). The desk waits
+    for all of it. A session the gateway holds answers from memory: 66 ms
+    at 2000 turns. I0 (built): a message keeps the bytes it was read from
+    and indexes its fields in them, so nothing encodes it again and the
+    log window holds no map per entry: the loaded session's heap is 14.8
+    MiB, 22.3 before.
   - **Proposed, for review before it is built** (graph
     `docs/graphs/session-history.yaml`, nodes "Change (I2)" and "Change
     (I3)"): I2, the bridge puts each update's record seq in its `_meta`

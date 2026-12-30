@@ -7,30 +7,160 @@ import (
 )
 
 // msg is one JSON-RPC 2.0 message, kept as its raw fields so a field the
-// gateway does not know passes through unchanged. raw is the JSON
-// parseMsg read it from, compacted: bytes() returns it instead of
-// encoding f again. A change to a message is a copy (withID, setIn, a
-// make and a loop): the copy has no raw until encoded() gives it one.
-// Never write to the f of a message with raw: raw would not change.
+// gateway does not know passes through unchanged. Two forms:
+//
+//   - Parsed (parseMsg): raw is the JSON read, compacted, and at is where
+//     each top-level field is in it. A field (get) is a subslice of raw:
+//     nothing is copied and no map is made, so a log window of parsed
+//     messages costs its bytes and a few words each.
+//   - Built (a literal, notification, clone and the helpers on it): f is
+//     the fields. encoded() gives it raw, once, for the log and the desks.
+//
+// A change to a message is a copy (clone, withID, setIn) that is built.
+// Write only to a built message's f, before encoded(): raw would not
+// change.
 type msg struct {
 	f   fields
 	raw []byte
+	at  []span
 }
 
 // fields is a message's top-level fields, each its raw JSON.
 type fields = map[string]json.RawMessage
 
-// parseMsg reads one message from b. The message keeps b (raw): the
-// caller does not reuse b's memory.
+// span is one top-level field of a parsed message: raw[k0:k1] its key
+// (no quotes, no escapes), raw[v0:v1] its value.
+type span struct{ k0, k1, v0, v1 uint32 }
+
+var errNotObject = errors.New("not a JSON-RPC object")
+
+// parseMsg reads one message from b. The message keeps b (raw, and its
+// fields point into it): the caller does not reuse b's memory.
 func parseMsg(b []byte) (msg, error) {
-	var f fields
-	if err := json.Unmarshal(b, &f); err != nil {
+	if !json.Valid(b) {
+		var v any
+		return msg{}, json.Unmarshal(b, &v) // the same error as before
+	}
+	raw := compactLine(b)
+	at, plain, err := splitObject(raw)
+	if err != nil {
 		return msg{}, err
 	}
-	if f == nil {
-		return msg{}, errors.New("not a JSON-RPC object")
+	if !plain { // a key with an escape: rare, kept as a map
+		var f fields
+		_ = json.Unmarshal(raw, &f)
+		return msg{f: f, raw: raw}, nil
 	}
-	return msg{f: f, raw: compactLine(b)}, nil
+	return msg{raw: raw, at: at}, nil
+}
+
+// get is m's top-level field k, nil when it has none.
+func (m msg) get(k string) json.RawMessage {
+	v, _ := m.lookup(k)
+	return v
+}
+
+// lookup is m's top-level field k and whether m has it. A key that
+// repeats has its last value, as json.Unmarshal gives.
+func (m msg) lookup(k string) (json.RawMessage, bool) {
+	if m.at == nil {
+		v, ok := m.f[k]
+		return v, ok
+	}
+	for i := len(m.at) - 1; i >= 0; i-- {
+		sp := m.at[i]
+		if string(m.raw[sp.k0:sp.k1]) == k {
+			return json.RawMessage(m.raw[sp.v0:sp.v1:sp.v1]), true
+		}
+	}
+	return nil, false
+}
+
+// isNil reports whether m is no message (the zero msg).
+func (m msg) isNil() bool { return m.f == nil && m.at == nil }
+
+// fieldMap is m's fields as a map: f itself for a built message, a new map
+// (its values still in raw) for a parsed one. Read it; never write to it.
+func (m msg) fieldMap() fields {
+	if m.at == nil {
+		return m.f
+	}
+	f := make(fields, len(m.at))
+	for _, sp := range m.at {
+		f[string(m.raw[sp.k0:sp.k1])] = json.RawMessage(m.raw[sp.v0:sp.v1:sp.v1])
+	}
+	return f
+}
+
+// clone is a built copy of m, to change.
+func (m msg) clone() msg {
+	c := msg{f: make(fields, max(len(m.f), len(m.at))+1)}
+	for k, v := range m.fieldMap() {
+		c.f[k] = v
+	}
+	return c
+}
+
+// splitObject is where each top-level field of b, valid compact JSON, is;
+// plain is false when a key has an escape (at is then incomplete).
+func splitObject(b []byte) (at []span, plain bool, err error) {
+	if len(b) < 2 || b[0] != '{' {
+		return nil, false, errNotObject // null, an array, a string, a number
+	}
+	at = make([]span, 0, 4)
+	i := 1
+	if b[i] == '}' {
+		return at, true, nil
+	}
+	plain = true
+	for {
+		ke := stringEnd(b, i)
+		if bytes.IndexByte(b[i:ke], '\\') >= 0 {
+			plain = false
+		}
+		vs := ke + 1 // past ':'
+		ve := valueEnd(b, vs)
+		at = append(at, span{uint32(i + 1), uint32(ke - 1), uint32(vs), uint32(ve)})
+		if b[ve] == '}' {
+			return at, plain, nil
+		}
+		i = ve + 1 // past ','
+	}
+}
+
+// stringEnd is the index just past the string that starts at b[i].
+func stringEnd(b []byte, i int) int {
+	for j := i + 1; ; j++ {
+		switch b[j] {
+		case '\\':
+			j++
+		case '"':
+			return j + 1
+		}
+	}
+}
+
+// valueEnd is the index just past the value that starts at b[i], in
+// valid compact JSON: the ',' or the '}' or ']' that closes its parent.
+func valueEnd(b []byte, i int) int {
+	depth := 0
+	for j := i; ; j++ {
+		switch b[j] {
+		case '"':
+			j = stringEnd(b, j) - 1
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth == 0 {
+				return j
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				return j
+			}
+		}
+	}
 }
 
 // compactLine is b without insignificant whitespace (a line's newline, a
@@ -42,9 +172,7 @@ func compactLine(b []byte) []byte {
 		return b
 	}
 	var c bytes.Buffer
-	if json.Compact(&c, b) != nil {
-		return nil
-	}
+	_ = json.Compact(&c, b) // b is valid
 	return c.Bytes()
 }
 
@@ -69,12 +197,12 @@ func isCompact(b []byte) bool {
 
 func (m msg) method() string {
 	var s string
-	_ = json.Unmarshal(m.f["method"], &s)
+	_ = json.Unmarshal(m.get("method"), &s)
 	return s
 }
 
 func (m msg) hasID() bool {
-	id, ok := m.f["id"]
+	id, ok := m.lookup("id")
 	return ok && string(id) != "null"
 }
 
@@ -88,7 +216,7 @@ func (m msg) sessionID() string {
 		var v struct {
 			SessionID string `json:"sessionId"`
 		}
-		if json.Unmarshal(m.f[k], &v) == nil && v.SessionID != "" {
+		if json.Unmarshal(m.get(k), &v) == nil && v.SessionID != "" {
 			return v.SessionID
 		}
 	}
@@ -97,10 +225,7 @@ func (m msg) sessionID() string {
 
 // withID is a copy of m with id replaced.
 func (m msg) withID(id json.RawMessage) msg {
-	c := msg{f: make(fields, len(m.f))}
-	for k, v := range m.f {
-		c.f[k] = v
-	}
+	c := m.clone()
 	c.f["id"] = id
 	return c
 }
@@ -110,7 +235,7 @@ func (m msg) withID(id json.RawMessage) msg {
 func (m msg) withSessionID(sid string) msg {
 	for _, k := range []string{"params", "result"} {
 		var p map[string]json.RawMessage
-		if json.Unmarshal(m.f[k], &p) != nil || p == nil {
+		if json.Unmarshal(m.get(k), &p) != nil || p == nil {
 			continue
 		}
 		if _, ok := p["sessionId"]; !ok {
@@ -124,7 +249,7 @@ func (m msg) withSessionID(sid string) msg {
 // setParam is a copy of m with params[key] set to v.
 func setParam(m msg, key string, v any) msg {
 	var p map[string]json.RawMessage
-	if json.Unmarshal(m.f["params"], &p) != nil || p == nil {
+	if json.Unmarshal(m.get("params"), &p) != nil || p == nil {
 		p = map[string]json.RawMessage{}
 	}
 	return setIn(m, "params", p, key, v)
@@ -132,10 +257,7 @@ func setParam(m msg, key string, v any) msg {
 
 func setIn(m msg, field string, p map[string]json.RawMessage, key string, v any) msg {
 	p[key], _ = json.Marshal(v)
-	c := msg{f: make(fields, len(m.f))}
-	for k, v := range m.f {
-		c.f[k] = v
-	}
+	c := m.clone()
 	c.f[field], _ = json.Marshal(p)
 	return c
 }
@@ -145,12 +267,12 @@ func setIn(m msg, field string, p map[string]json.RawMessage, key string, v any)
 func (m msg) bytes() []byte {
 	if m.raw != nil {
 		if rawCheck != nil {
-			b, _ := json.Marshal(m.f)
+			b, _ := json.Marshal(m.fieldMap())
 			rawCheck(m.raw, b)
 		}
 		return m.raw
 	}
-	b, _ := json.Marshal(m.f)
+	b, _ := json.Marshal(m.fieldMap())
 	return b
 }
 
@@ -158,7 +280,7 @@ func (m msg) bytes() []byte {
 // the window and each desk it goes to.
 func (m msg) encoded() msg {
 	if m.raw == nil {
-		m.raw, _ = json.Marshal(m.f)
+		m.raw, _ = json.Marshal(m.fieldMap())
 	}
 	return m
 }
@@ -171,11 +293,15 @@ var rawCheck func(raw, encoded []byte)
 func (m msg) MarshalJSON() ([]byte, error) { return m.bytes(), nil }
 
 func (m *msg) UnmarshalJSON(b []byte) error {
-	var f fields
-	if err := json.Unmarshal(b, &f); err != nil {
+	if string(b) == "null" {
+		*m = msg{}
+		return nil
+	}
+	p, err := parseMsg(bytes.Clone(b)) // b is the decoder's
+	if err != nil {
 		return err
 	}
-	*m = msg{f: f}
+	*m = p
 	return nil
 }
 

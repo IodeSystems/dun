@@ -463,10 +463,10 @@ func (a *Agent) bringBack(ctx context.Context, sid string) error {
 		if !ok {
 			return fmt.Errorf("%s did not bring back %s in time", a.Name, sid)
 		}
-		if !m.isResponse() || string(m.f["id"]) != "1" {
+		if !m.isResponse() || string(m.get("id")) != "1" {
 			continue
 		}
-		if e, failed := m.f["error"]; failed {
+		if e, failed := m.lookup("error"); failed {
 			return fmt.Errorf("%s could not bring back %s: %s", a.Name, sid, e)
 		}
 		return nil

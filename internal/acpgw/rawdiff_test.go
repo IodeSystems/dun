@@ -7,7 +7,10 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"unsafe"
 )
+
+func uintptrOf(p *byte) uintptr { return uintptr(unsafe.Pointer(p)) }
 
 // rawDiff compares, across every test of the package, the bytes a parsed
 // message's bytes() returns (its raw, written to the log and the desks)
@@ -79,7 +82,60 @@ func TestMsgInJSON(t *testing.T) {
 		t.Fatalf("a msg inside JSON is its bytes: %s", b)
 	}
 	var back struct{ M msg }
-	if err := json.Unmarshal(b, &back); err != nil || string(back.M.f["a"]) != "2" {
-		t.Fatalf("a msg read from JSON has its fields: %v %v", back.M.f, err)
+	if err := json.Unmarshal(b, &back); err != nil || string(back.M.get("a")) != "2" {
+		t.Fatalf("a msg read from JSON has its fields: %v %v", back.M.fieldMap(), err)
 	}
+}
+
+// splitObject's fields are json.Unmarshal's, each a subslice of the line
+// (a message with an escaped key is kept as a map instead).
+func TestSplitObjectMatchesUnmarshal(t *testing.T) {
+	for _, in := range []string{
+		`{}`,
+		`{"a":1}`,
+		`{"jsonrpc":"2.0","id":7,"method":"session/update","params":{"sessionId":"s","update":{"text":"a},{\"b\":[1,2]","n":null}}}`,
+		`{"k\"ey":"v","k\u00e9":true,"a\\b":[{"x":"]"},[]],"e":""}`,
+		`{"a":1,"a":2}`,
+		` { "a" : [ 1 , { "b" : "c d" } ] , "z" : -1.5e3 }` + "\n",
+		`{"s":"<&>\u2028","u":"日本"}`,
+	} {
+		m, err := parseMsg([]byte(in))
+		if err != nil {
+			t.Fatalf("%s: %v", in, err)
+		}
+		var want map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(in), &want); err != nil {
+			t.Fatal(err)
+		}
+		if len(m.fieldMap()) != len(want) {
+			t.Fatalf("%s: %d fields, want %d", in, len(m.fieldMap()), len(want))
+		}
+		for k, v := range want {
+			var c bytes.Buffer
+			_ = json.Compact(&c, v)
+			if got, ok := m.lookup(k); !ok || !bytes.Equal(got, c.Bytes()) {
+				t.Fatalf("%s: field %q = %s, want %s", in, k, got, c.Bytes())
+			}
+			if got := m.get(k); m.at != nil && !inside(got, m.raw) {
+				t.Fatalf("%s: field %q is a copy, not a subslice of raw", in, k)
+			}
+		}
+	}
+	if m, _ := parseMsg([]byte(`{"k\"ey":1}`)); m.at != nil || string(m.get(`k"ey`)) != "1" {
+		t.Fatalf("an escaped key: %+v", m)
+	}
+	for _, in := range []string{`null`, `[1]`, `"x"`, `3`, `{"a":`, `{"a" 1}`, ``} {
+		if _, err := parseMsg([]byte(in)); err == nil {
+			t.Fatalf("%q parsed as a message", in)
+		}
+	}
+}
+
+// inside reports whether s's bytes are within b's.
+func inside(s, b []byte) bool {
+	if len(b) == 0 {
+		return false
+	}
+	lo, hi := &b[0], &b[len(b)-1]
+	return uintptrOf(&s[0]) >= uintptrOf(lo) && uintptrOf(&s[len(s)-1]) <= uintptrOf(hi)
 }

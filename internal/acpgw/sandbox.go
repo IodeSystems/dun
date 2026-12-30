@@ -256,10 +256,7 @@ func withDunMeta(m msg, p, d map[string]json.RawMessage) msg {
 	}
 	meta["dun"], _ = json.Marshal(d)
 	p["_meta"], _ = json.Marshal(meta)
-	out := msg{f: fields{}}
-	for k, v := range m.f {
-		out.f[k] = v
-	}
+	out := m.clone()
 	out.f["params"], _ = json.Marshal(p)
 	return out
 }
@@ -309,7 +306,7 @@ func (a *Agent) gateSandbox(c peer, m msg, s *session) (msg, *sandbox.Confirmed,
 	if external && m.method() != "session/new" {
 		return m, nil, true // it has no sandbox option to change
 	}
-	p, d := dunMeta(m.f["params"])
+	p, d := dunMeta(m.get("params"))
 	min := g.minimum()
 	var want, from sandbox.Stamp
 	var err error
@@ -332,7 +329,7 @@ func (a *Agent) gateSandbox(c peer, m msg, s *session) (msg, *sandbox.Confirmed,
 				m = withDunMeta(m, p, d)
 			}
 		} else if want, err = sandbox.Lookup(ref); err != nil {
-			c.send(errorResponse(m.f["id"], codeInvalidParams, err.Error()))
+			c.send(errorResponse(m.get("id"), codeInvalidParams, err.Error()))
 			return m, nil, false
 		}
 		need = min.Needs(want)
@@ -341,12 +338,12 @@ func (a *Agent) gateSandbox(c peer, m msg, s *session) (msg, *sandbox.Confirmed,
 			ConfigID string `json:"configId"`
 			Value    string `json:"value"`
 		}
-		_ = json.Unmarshal(m.f["params"], &v)
+		_ = json.Unmarshal(m.get("params"), &v)
 		if !isSandboxOption(v.ConfigID, v.Value) {
 			return m, nil, true
 		}
 		if want, err = sandbox.Lookup(v.Value); err != nil {
-			c.send(errorResponse(m.f["id"], codeInvalidParams, err.Error()))
+			c.send(errorResponse(m.get("id"), codeInvalidParams, err.Error()))
 			return m, nil, false
 		}
 		if s != nil {
@@ -369,7 +366,7 @@ func (a *Agent) gateSandbox(c peer, m msg, s *session) (msg, *sandbox.Confirmed,
 	}
 	refuse := func(why string) (msg, *sandbox.Confirmed, bool) {
 		e, _ := json.Marshal(map[string]any{"code": codeSandboxConfirm, "message": why, "data": ask})
-		c.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": m.f["id"], "error": e}})
+		c.send(msg{f: fields{"jsonrpc": rawString("2.0"), "id": m.get("id"), "error": e}})
 		return m, nil, false
 	}
 	want1 := ask.Loosening

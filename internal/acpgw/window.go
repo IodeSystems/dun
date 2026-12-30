@@ -68,15 +68,15 @@ func (a *Agent) sessionWindow(c peer, m msg) {
 	sid := m.sessionID()
 	s := a.sessions[sid]
 	if s == nil || s.info == nil {
-		c.send(errorResponse(m.f["id"], codeInvalidParams, "no session "+sid+" on "+a.Name))
+		c.send(errorResponse(m.get("id"), codeInvalidParams, "no session "+sid+" on "+a.Name))
 		return
 	}
 	var p struct {
 		Before int64 `json:"before"`
 		Count  int   `json:"count"`
 	}
-	if len(m.f["params"]) > 0 {
-		_ = json.Unmarshal(m.f["params"], &p)
+	if len(m.get("params")) > 0 {
+		_ = json.Unmarshal(m.get("params"), &p)
 	}
 	if p.Count <= 0 {
 		p.Count = windowEntries
@@ -90,7 +90,7 @@ func (a *Agent) sessionWindow(c peer, m msg) {
 		res.Snapshot = a.windowSnapshot(s)
 		res.Info = s.info
 	}
-	c.send(response(m.f["id"], res))
+	c.send(response(m.get("id"), res))
 }
 
 // sendWindow sends the newest window's head to c: its coalesced entries,
@@ -191,7 +191,7 @@ func textChunkOf(m msg) (kind, text string, ok bool) {
 			Content json.RawMessage `json:"content"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m.f["params"], &p) != nil {
+	if json.Unmarshal(m.get("params"), &p) != nil {
 		return "", "", false
 	}
 	switch p.Update.Kind {
@@ -216,7 +216,7 @@ func textChunkOf(m msg) (kind, text string, ok bool) {
 // (its id, meta, every other key) with the merged text as its content.
 func mergedChunk(m msg, kind, text string) msg {
 	raw := map[string]json.RawMessage{}
-	_ = json.Unmarshal(m.f["params"], &raw)
+	_ = json.Unmarshal(m.get("params"), &raw)
 	u := map[string]json.RawMessage{}
 	_ = json.Unmarshal(raw["update"], &u)
 	block, _ := json.Marshal(map[string]any{"type": "text", "text": text})
@@ -227,10 +227,7 @@ func mergedChunk(m msg, kind, text string) msg {
 	if err != nil {
 		return m
 	}
-	out := msg{f: fields{}}
-	for k, v := range m.f {
-		out.f[k] = v
-	}
+	out := m.clone()
 	out.f["params"] = pb
 	return out
 }
@@ -253,19 +250,19 @@ func (a *Agent) windowSnapshot(s *session) []msg {
 				Kind string `json:"sessionUpdate"`
 			} `json:"update"`
 		}
-		if json.Unmarshal(m.f["params"], &p) == nil && p.Update.Kind == "plan" {
+		if json.Unmarshal(m.get("params"), &p) == nil && p.Update.Kind == "plan" {
 			out = append(out, m)
 			break
 		}
 	}
 	ms := a.gatewayTitle(s.id)
 	if a.loopNote != nil {
-		if n := a.loopNote(s.id); n.f != nil {
+		if n := a.loopNote(s.id); !n.isNil() {
 			ms = append(ms, n)
 		}
 	}
 	if a.markOf != nil {
-		if n := a.markOf(s.id); n.f != nil {
+		if n := a.markOf(s.id); !n.isNil() {
 			ms = append(ms, n)
 		}
 	}
@@ -279,11 +276,11 @@ func (a *Agent) windowSnapshot(s *session) []msg {
 // windowMeta reads a request's _dun/window: the newest window's size, 0 when
 // the desk asked for the whole replay.
 func windowMeta(m msg) int {
-	if len(m.f["_meta"]) == 0 {
+	if len(m.get("_meta")) == 0 {
 		return 0
 	}
 	var meta map[string]json.RawMessage
-	if json.Unmarshal(m.f["_meta"], &meta) != nil {
+	if json.Unmarshal(m.get("_meta"), &meta) != nil {
 		return 0
 	}
 	v, ok := meta[windowMetaKey]

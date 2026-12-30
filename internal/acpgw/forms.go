@@ -88,15 +88,15 @@ func (a *Agent) live(r *inReq, except peer) bool {
 // the turn waited on a question no desk held (Carl 2026-12-17: ask_user
 // shown running, Waiting on you 0).
 func (a *Agent) fromDesk(c peer, m msg) {
-	r := a.in[idKey(m.f["id"])]
+	r := a.in[idKey(m.get("id"))]
 	if r == nil {
 		return // answered already, by another desk, or withdrawn
 	}
-	if _, failed := m.f["error"]; failed && (a.live(r, c) || r.isLiveAsk()) {
+	if _, failed := m.lookup("error"); failed && (a.live(r, c) || r.isLiveAsk()) {
 		delete(r.sentTo, c)
 		return
 	}
-	delete(a.in, idKey(m.f["id"]))
+	delete(a.in, idKey(m.get("id")))
 	a.settle(r, c, m)
 	if r.proposal != "" { // proposalperm.go: not asked again while its answer goes in
 		if a.answering == nil {
@@ -118,7 +118,7 @@ func (a *Agent) settle(r *inReq, by peer, answer msg) {
 	if a.sideKick != nil && r.sid != "" {
 		a.sideKick(r.sid) // no longer waiting on it (sidebar.go)
 	}
-	cancel := notification(methodCancelRequest, map[string]json.RawMessage{"requestId": r.m.f["id"]})
+	cancel := notification(methodCancelRequest, map[string]json.RawMessage{"requestId": r.m.get("id")})
 	for p := range r.sentTo {
 		if p != by && a.peers[p] {
 			p.send(cancel)
@@ -145,7 +145,7 @@ func (a *Agent) agentCancels(p *process, m msg) bool {
 	var rp struct {
 		RequestID json.RawMessage `json:"requestId"`
 	}
-	if json.Unmarshal(m.f["params"], &rp) != nil || len(rp.RequestID) == 0 {
+	if json.Unmarshal(m.get("params"), &rp) != nil || len(rp.RequestID) == 0 {
 		return false
 	}
 	for k, r := range a.in {
@@ -182,7 +182,7 @@ func (a *Agent) noteAsked(r *inReq) {
 		Schema     json.RawMessage `json:"requestedSchema"`
 		ToolCallID string          `json:"toolCallId"`
 	}
-	_ = json.Unmarshal(r.m.f["params"], &p)
+	_ = json.Unmarshal(r.m.get("params"), &p)
 	r.schema = p.Schema
 	r.formID = newFormID()
 	note := map[string]any{"sessionId": r.sid, "formId": r.formID, "message": p.Message}
@@ -212,11 +212,11 @@ func newFormID() string {
 // named in secret (when given) and never its value.
 func formOutcome(r *inReq, answer msg) map[string]any {
 	out := map[string]any{"formId": r.formID}
-	if answer.f == nil {
+	if answer.isNil() {
 		out["action"] = "withdrawn"
 		return out
 	}
-	if e, failed := answer.f["error"]; failed {
+	if e, failed := answer.lookup("error"); failed {
 		var er struct {
 			Message string `json:"message"`
 		}
@@ -228,7 +228,7 @@ func formOutcome(r *inReq, answer msg) map[string]any {
 		Action  string                     `json:"action"`
 		Content map[string]json.RawMessage `json:"content"`
 	}
-	_ = json.Unmarshal(answer.f["result"], &res)
+	_ = json.Unmarshal(answer.get("result"), &res)
 	out["action"] = res.Action
 	if res.Action != "accept" {
 		return out
@@ -335,7 +335,7 @@ func (s *session) configUpdated(m msg) {
 			ModeID        json.RawMessage `json:"currentModeId"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m.f["params"], &p) != nil {
+	if json.Unmarshal(m.get("params"), &p) != nil {
 		return
 	}
 	switch p.Update.Kind {
@@ -374,7 +374,7 @@ func (s *session) heldConfig(m msg) bool {
 			ConfigOptions json.RawMessage `json:"configOptions"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "config_option_update" || len(p.Update.ConfigOptions) == 0 {
+	if json.Unmarshal(m.get("params"), &p) != nil || p.Update.Kind != "config_option_update" || len(p.Update.ConfigOptions) == 0 {
 		return false
 	}
 	s.cfgEarly = p.Update.ConfigOptions
@@ -463,7 +463,7 @@ func (s *session) setMode(id json.RawMessage) {
 // answers the desk that asked and sends no update for it (ACP; dun's
 // docs/acp.md "Config options"), so the others would not know.
 func (a *Agent) settingAnswered(o *outReq, m msg) {
-	if _, failed := m.f["error"]; failed {
+	if _, failed := m.lookup("error"); failed {
 		return
 	}
 	s := a.sessions[o.sid]
@@ -475,7 +475,7 @@ func (a *Agent) settingAnswered(o *outReq, m msg) {
 		var res struct {
 			ConfigOptions json.RawMessage `json:"configOptions"`
 		}
-		_ = json.Unmarshal(m.f["result"], &res)
+		_ = json.Unmarshal(m.get("result"), &res)
 		if len(res.ConfigOptions) > 0 && string(res.ConfigOptions) != "null" {
 			a.configChanged(s, res.ConfigOptions)
 		}
@@ -499,6 +499,6 @@ func modeOf(m msg) string {
 	var p struct {
 		ModeID string `json:"modeId"`
 	}
-	_ = json.Unmarshal(m.f["params"], &p)
+	_ = json.Unmarshal(m.get("params"), &p)
 	return p.ModeID
 }

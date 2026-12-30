@@ -170,7 +170,7 @@ func titleOfUpdate(m msg) (string, bool) {
 			Title *string `json:"title"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "session_info_update" || p.Update.Title == nil {
+	if json.Unmarshal(m.get("params"), &p) != nil || p.Update.Kind != "session_info_update" || p.Update.Title == nil {
 		return "", false
 	}
 	return *p.Update.Title, true
@@ -203,15 +203,12 @@ func (a *Agent) noteTitle(s *session, m msg) msg {
 func withTitle(m msg, title string) msg {
 	var p map[string]json.RawMessage
 	var u map[string]json.RawMessage
-	if json.Unmarshal(m.f["params"], &p) != nil || json.Unmarshal(p["update"], &u) != nil {
+	if json.Unmarshal(m.get("params"), &p) != nil || json.Unmarshal(p["update"], &u) != nil {
 		return m
 	}
 	u["title"], _ = json.Marshal(title)
 	p["update"], _ = json.Marshal(u)
-	out := msg{f: fields{}}
-	for k, v := range m.f {
-		out.f[k] = v
-	}
+	out := m.clone()
 	out.f["params"], _ = json.Marshal(p)
 	return out
 }
@@ -357,14 +354,14 @@ func (a *Agent) nameBySideCall(sid string) {
 	ctx, cancel := context.WithTimeout(context.Background(), nameWait)
 	defer cancel()
 	m, err := a.callSession(ctx, sid, methodDunName, map[string]any{"sessionId": sid})
-	if err == nil && m.f["error"] != nil {
-		err = errors.New(string(m.f["error"]))
+	if err == nil && m.get("error") != nil {
+		err = errors.New(string(m.get("error")))
 	}
 	var r struct {
 		Title string `json:"title"`
 	}
 	if err == nil {
-		_ = json.Unmarshal(m.f["result"], &r)
+		_ = json.Unmarshal(m.get("result"), &r)
 		if r.Title = titleOfArg(r.Title); r.Title == "" {
 			err = errors.New("no title")
 		}

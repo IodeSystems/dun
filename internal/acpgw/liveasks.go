@@ -108,9 +108,9 @@ func liveAskRow(a *Agent, k string, r *inReq) (askRow, bool) {
 			Kind string `json:"kind"`
 		} `json:"options"`
 	}
-	_ = json.Unmarshal(r.m.f["params"], &p)
+	_ = json.Unmarshal(r.m.get("params"), &p)
 	row := askRow{ID: livePrefix + a.Name + ":" + strings.Trim(k, `"`), Session: r.sid,
-		Live: &liveRow{Method: method, Params: r.m.f["params"]}}
+		Live: &liveRow{Method: method, Params: r.m.get("params")}}
 	switch method {
 	case methodPermission:
 		row.Kind, row.Question = proto.AskApprove, p.ToolCall.Title
@@ -125,7 +125,7 @@ func liveAskRow(a *Agent, k string, r *inReq) (askRow, bool) {
 		if row.Question == "" {
 			row.Question = "The agent asks"
 		}
-		row.Brief, row.Owner = elicitBrief(r.m.f["params"])
+		row.Brief, row.Owner = elicitBrief(r.m.get("params"))
 	default:
 		return askRow{}, false
 	}
@@ -179,7 +179,7 @@ func liveResult(r *inReq, b liveAnswer) (json.RawMessage, string, error) {
 				Kind     string `json:"kind"`
 			} `json:"options"`
 		}
-		_ = json.Unmarshal(r.m.f["params"], &p)
+		_ = json.Unmarshal(r.m.get("params"), &p)
 		want := "allow_once"
 		if reject {
 			want = "reject_once"

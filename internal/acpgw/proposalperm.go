@@ -175,7 +175,7 @@ func (s *Server) proposalAnswered(a *Agent, id string, ver int, m msg) {
 			OptionID string `json:"optionId"`
 		} `json:"outcome"`
 	}
-	_ = json.Unmarshal(m.f["result"], &res)
+	_ = json.Unmarshal(m.get("result"), &res)
 	if res.Outcome.Outcome == "selected" {
 		p := proto.PlanAnswer{ID: id, Version: ver}
 		if res.Outcome.OptionID == "approve" {
@@ -194,7 +194,7 @@ func (s *Server) proposalAnswered(a *Agent, id string, ver int, m msg) {
 // request: only the gateway's request is a proposal's.
 func stripProposalMeta(m msg) msg {
 	var p map[string]json.RawMessage
-	if json.Unmarshal(m.f["params"], &p) != nil {
+	if json.Unmarshal(m.get("params"), &p) != nil {
 		return m
 	}
 	var meta map[string]json.RawMessage
@@ -206,10 +206,7 @@ func stripProposalMeta(m msg) msg {
 	}
 	delete(meta, metaProposal)
 	p["_meta"], _ = json.Marshal(meta)
-	out := msg{f: fields{}}
-	for k, v := range m.f {
-		out.f[k] = v
-	}
+	out := m.clone()
 	out.f["params"], _ = json.Marshal(p)
 	return out
 }

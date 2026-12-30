@@ -2,6 +2,7 @@ package acpgw
 
 import (
 	"fmt"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -20,7 +21,8 @@ func cpuNow() time.Duration {
 // turn (the fake's "long:N", four updates a turn) and the gateway reads
 // each before it sends the window. Opening a long chat after a restart, or
 // one no desk has open, waits on this. gw-cpu-ms/op: the gateway's own
-// CPU, the agent's left out.
+// CPU, the agent's left out. heap-MiB/session: the live heap the loaded
+// session adds, after a GC (the gateway's log window, mostly).
 //
 //	go test ./internal/acpgw/ -run XXX -bench SessionLoadLong
 func BenchmarkSessionLoadLong(b *testing.B) {
@@ -38,9 +40,11 @@ func BenchmarkSessionLoadLong(b *testing.B) {
 			d.promptAll(sid, "call x")
 			g.stop()
 			var cpu time.Duration
+			var heap uint64
 			b.ResetTimer()
 			for b.Loop() {
 				b.StopTimer()
+				h0 := liveHeap()
 				g := newHomeServer(b, home, env) // not held: the agent replays it
 				d := dial(b, g.hs)
 				d.init()
@@ -51,10 +55,22 @@ func BenchmarkSessionLoadLong(b *testing.B) {
 				}
 				cpu += cpuNow() - c0
 				b.StopTimer()
+				if h := liveHeap(); h > h0 {
+					heap = max(heap, h-h0)
+				}
 				g.stop()
 				b.StartTimer()
 			}
 			b.ReportMetric(float64(cpu.Milliseconds())/float64(b.N), "gw-cpu-ms/op")
+			b.ReportMetric(float64(heap)/(1<<20), "heap-MiB/session")
 		})
 	}
+}
+
+// liveHeap is the heap in use after a full GC.
+func liveHeap() uint64 {
+	runtime.GC()
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	return ms.HeapAlloc
 }

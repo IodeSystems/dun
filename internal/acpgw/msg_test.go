@@ -23,7 +23,7 @@ func msgFromOf(m msg) (msgFrom, string, bool) {
 			} `json:"content"`
 		} `json:"update"`
 	}
-	if m.method() != "session/update" || json.Unmarshal(m.f["params"], &p) != nil || p.Update.Kind != "user_message_chunk" {
+	if m.method() != "session/update" || json.Unmarshal(m.get("params"), &p) != nil || p.Update.Kind != "user_message_chunk" {
 		return msgFrom{}, "", false
 	}
 	f, ok := p.Update.Content.Meta[metaFrom]
@@ -144,7 +144,7 @@ func TestMsgNoWake(t *testing.T) {
 		if _, text, ok := msgFromOf(m); ok && strings.HasSuffix(text, "for later") {
 			at = i + 1
 		}
-		if strings.Contains(string(m.f["params"]), `"text":"hello"`) {
+		if strings.Contains(string(m.get("params")), `"text":"hello"`) {
 			hello = i + 1
 		}
 	}

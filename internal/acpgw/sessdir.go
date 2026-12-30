@@ -54,7 +54,7 @@ func (a *Agent) selfAllowed(p *process, m msg) bool {
 			Kind     string `json:"kind"`
 		} `json:"options"`
 	}
-	if json.Unmarshal(m.f["params"], &rp) != nil {
+	if json.Unmarshal(m.get("params"), &rp) != nil {
 		return false
 	}
 	switch rp.ToolCall.Kind {
@@ -85,7 +85,7 @@ func (a *Agent) selfAllowed(p *process, m msg) bool {
 		return false
 	}
 	a.logf("dun-acp: %s %s: allowed an edit in its own session directory", a.Name, m.sessionID())
-	p.q.put(response(m.f["id"], map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": opt}}).bytes())
+	p.q.put(response(m.get("id"), map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": opt}}).bytes())
 	return true
 }
 

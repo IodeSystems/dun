@@ -371,7 +371,7 @@ func transcriptBody(log []msg) string {
 				Status     string          `json:"status"`
 			} `json:"update"`
 		}
-		if json.Unmarshal(m.f["params"], &p) != nil {
+		if json.Unmarshal(m.get("params"), &p) != nil {
 			continue
 		}
 		u := p.Update

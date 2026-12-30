@@ -177,7 +177,7 @@ func loadOverride(m msg) (accept bool, from string) {
 			} `json:"dunacp/agent"`
 		} `json:"_meta"`
 	}
-	_ = json.Unmarshal(m.f["params"], &p)
+	_ = json.Unmarshal(m.get("params"), &p)
 	return p.Meta.Agent.Accept || p.Meta.Agent.From != "", p.Meta.Agent.From
 }
 

@@ -261,7 +261,7 @@ nodes:
     phase: "4"
     group: Gateway
     title: "keepEarlier: the splice"
-    summary: "Cuts the saved log and the replay at the newest tool call (by id), else person's message (by text), both have, and remembers the joined log again, seqs from 1. A guess: no shared entry, or a repeated message, cuts in the wrong place. O(saved + replay): 157 ms of a 1068 ms load before I0, 124 ms of 878 after (14%). Phase 4 (I3 for the load): gone for an agent that pages its own history."
+    summary: "Cuts the saved log and the replay at the newest tool call (by id), else person's message (by text), both have, and remembers the joined log again, seqs from 1. A guess: no shared entry, or a repeated message, cuts in the wrong place. O(saved + replay): 157 ms of a 1068 ms load before I0, 142 ms of 815 after (17%). Phase 4 (I3 for the load): gone for an agent that pages its own history."
     source:
       - {file: internal/acpgw/earlier.go, symbol: keepEarlier}
       - {file: internal/acpgw/earlier.go, symbol: spliceAt}
@@ -285,13 +285,14 @@ nodes:
   # ---- the gateway's load of a session it does not hold (Carl 2026-12-30:
   # "opening is quite slow"). Costs: BenchmarkSessionLoadLong, 8000 turns
   # (32,000 updates), the gateway's CPU per load by pprof: 1068 ms before
-  # I0, 878 ms after (box load 50-130, so shares, not absolutes).
+  # I0, 815 ms after (box load 50-130, so shares, not absolutes).
+  # The heap one loaded session adds: 22.3 MiB before I0, 14.8 after.
   - id: gwSavedRead
     kind: service
     status: current
     group: Gateway
     title: "logStore.read: the saved log, the whole file"
-    summary: "restore reads the session's whole file (up to 64 MiB) and parses every line before it asks the agent: keepEarlier needs the saved entries, a rebuild the log. O(file): 53 ms before I0, 80 ms after (noise), about 5-9%."
+    summary: "restore reads the session's whole file (up to 64 MiB) and parses every line before it asks the agent: keepEarlier needs the saved entries, a rebuild the log. O(file): 53 ms before I0, 42 ms after, about 5%."
     source:
       - {file: internal/acpgw/logs.go, symbol: read}
       - {file: internal/acpgw/restore.go, symbol: restore}
@@ -307,8 +308,8 @@ nodes:
       The agent replays its whole store; each update is parsed and goes
       through the session id map, heldConfig, configUpdated, noteTitle,
       record (remember; no file yet), bgTrack and sideTrack, each decoding
-      it again. O(history): 567 ms of 1068 before I0, 462 ms of 878 after
-      (53%). The desk waits for all of it: the window is sent after the
+      it again. O(history): 567 ms of 1068 before I0, 464 ms of 815 after
+      (57%). The desk waits for all of it: the window is sent after the
       answer.
     source:
       - {file: internal/acpgw/agent.go, symbol: agentNote}
@@ -327,7 +328,7 @@ nodes:
     phase: "I3"
     group: Gateway
     title: "startLog: the whole file written again"
-    summary: "After the splice, restored starts the file over: the header and every entry of the window, seqs from 1, a temporary file renamed over the old. O(window): 63 ms before I0, 8 ms after (the entries' bytes are reused). I3: for an agent that declares record seqs, the file is appended to, its seqs kept; only the header is rewritten."
+    summary: "After the splice, restored starts the file over: the header and every entry of the window, seqs from 1, a temporary file renamed over the old. O(window): 63 ms before I0, under 5 ms after (the entries' bytes are reused). I3: for an agent that declares record seqs, the file is appended to, its seqs kept; only the header is rewritten."
     source:
       - {file: internal/acpgw/logs.go, symbol: startLog}
       - {file: internal/acpgw/logs.go, symbol: writeLog}
@@ -339,7 +340,7 @@ nodes:
     status: current
     group: Gateway
     title: "sendWindow: the desk's window after the answer"
-    summary: "The windowed desk (the desk's 400 entries) is attached when the load is answered and sent the newest window from the log (windowSnapshot, coalesced chunks), then the result. 57 ms before I0, 60 ms after (7%); the desk's own part, the window applied and drawn, is about 50 ms."
+    summary: "The windowed desk (the desk's 400 entries) is attached when the load is answered and sent the newest window from the log (windowSnapshot, coalesced chunks), then the result. 57 ms before I0, 52 ms after (6%); the desk's own part, the window applied and drawn, is about 50 ms."
     source:
       - {file: internal/acpgw/window.go, symbol: sendWindow}
       - {file: internal/acpgw/window.go, symbol: windowSnapshot}

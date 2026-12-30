@@ -124,14 +124,14 @@ func TestCoalesceChunks(t *testing.T) {
 	if len(out) != 4 {
 		t.Fatalf("got %d entries, want 4: %s", len(out), strings.Join(methodsOf(out), "|"))
 	}
-	if txt := chunkText(got{Params: out[0].f["params"]}); txt != "agent_message_chunk:Hello" {
-		t.Fatalf("merged message: %s", out[0].f["params"])
+	if txt := chunkText(got{Params: out[0].get("params")}); txt != "agent_message_chunk:Hello" {
+		t.Fatalf("merged message: %s", out[0].get("params"))
 	}
-	if out[1].method() == "" || !strings.Contains(string(out[1].f["params"]), "tool_call") {
-		t.Fatalf("tool call must stand alone: %s", out[1].f["params"])
+	if out[1].method() == "" || !strings.Contains(string(out[1].get("params")), "tool_call") {
+		t.Fatalf("tool call must stand alone: %s", out[1].get("params"))
 	}
-	if txt := chunkText(got{Params: out[2].f["params"]}); txt != "agent_thought_chunk:th1th2" {
-		t.Fatalf("merged thought: %s", out[2].f["params"])
+	if txt := chunkText(got{Params: out[2].get("params")}); txt != "agent_thought_chunk:th1th2" {
+		t.Fatalf("merged thought: %s", out[2].get("params"))
 	}
 }
 

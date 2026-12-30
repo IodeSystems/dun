@@ -22,7 +22,7 @@ func paramCwd(m msg) string {
 	var p struct {
 		Cwd string `json:"cwd"`
 	}
-	_ = json.Unmarshal(m.f["params"], &p)
+	_ = json.Unmarshal(m.get("params"), &p)
 	return p.Cwd
 }
 
@@ -54,7 +54,7 @@ func (a *Agent) fsRequest(proc *process, m msg) bool {
 	if method != "fs/read_text_file" && method != "fs/write_text_file" {
 		return false
 	}
-	p, id, sid := proc, m.f["id"], m.sessionID()
+	p, id, sid := proc, m.get("id"), m.sessionID()
 	cwd := ""
 	if s := a.sessions[sid]; s != nil {
 		cwd = s.cwd
@@ -76,9 +76,9 @@ func (a *Agent) fsRequest(proc *process, m msg) bool {
 		}
 		var res msg
 		if method == "fs/read_text_file" {
-			res = a.fsRead(id, []string{cwd, own}, m.f["params"])
+			res = a.fsRead(id, []string{cwd, own}, m.get("params"))
 		} else {
-			res = a.fsWrite(id, sid, []string{cwd, own}, m.f["params"])
+			res = a.fsWrite(id, sid, []string{cwd, own}, m.get("params"))
 		}
 		answer(res)
 	}()

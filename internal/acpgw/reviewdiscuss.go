@@ -274,17 +274,17 @@ func (a *Agent) waitCall(ctx context.Context, w *msgWaiter, id int, method strin
 			said[0].WriteString(agentText(m))
 			continue
 		}
-		if !m.isResponse() || string(m.f["id"]) != want {
+		if !m.isResponse() || string(m.get("id")) != want {
 			continue
 		}
-		if e, failed := m.f["error"]; failed && string(e) != "null" {
+		if e, failed := m.lookup("error"); failed && string(e) != "null" {
 			var x struct {
 				Message string `json:"message"`
 			}
 			_ = json.Unmarshal(e, &x)
 			return nil, fmt.Errorf("%s: %s", method, cmpOr(x.Message, string(e)))
 		}
-		return m.f["result"], nil
+		return m.get("result"), nil
 	}
 }
 
@@ -299,7 +299,7 @@ func agentText(m msg) string {
 			} `json:"content"`
 		} `json:"update"`
 	}
-	if json.Unmarshal(m.f["params"], &p) == nil && p.Update.Kind == "agent_message_chunk" && p.Update.Content.Type == "text" {
+	if json.Unmarshal(m.get("params"), &p) == nil && p.Update.Kind == "agent_message_chunk" && p.Update.Content.Type == "text" {
 		return p.Update.Content.Text
 	}
 	return ""
@@ -326,8 +326,8 @@ func (a *Agent) callAs(ctx context.Context, sid, cwd, method string, params any)
 			if !ok {
 				return nil, fmt.Errorf("%s did not load session %s in time", a.Name, sid)
 			}
-			if m.isResponse() && string(m.f["id"]) == "1" {
-				if e, failed := m.f["error"]; failed && string(e) != "null" {
+			if m.isResponse() && string(m.get("id")) == "1" {
+				if e, failed := m.lookup("error"); failed && string(e) != "null" {
 					return nil, fmt.Errorf("session/load %s: %s", sid, e)
 				}
 				loaded = true

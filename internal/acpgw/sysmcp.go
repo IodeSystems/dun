@@ -99,7 +99,7 @@ func (a *Agent) offerServer(m msg, secret, name, path string) msg {
 	self, exe := a.browser.selfURL, a.browser.shimExe
 	a.browser.mu.Unlock()
 	var params map[string]json.RawMessage
-	if json.Unmarshal(m.f["params"], &params) != nil || params == nil {
+	if json.Unmarshal(m.get("params"), &params) != nil || params == nil {
 		return m
 	}
 	var servers []json.RawMessage
@@ -129,7 +129,7 @@ func (a *Agent) offerServer(m msg, secret, name, path string) msg {
 	}
 	b, _ := json.Marshal(server)
 	params["mcpServers"], _ = json.Marshal(append(servers, b))
-	out := m.withID(m.f["id"])
+	out := m.withID(m.get("id"))
 	out.f["params"], _ = json.Marshal(params)
 	return out
 }

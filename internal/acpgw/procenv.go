@@ -274,7 +274,7 @@ func (a *Agent) setupFor(sid, cwd string) setup {
 // meta.
 func (a *Agent) offerSetup(m msg, st setup) msg {
 	var params map[string]json.RawMessage
-	if json.Unmarshal(m.f["params"], &params) != nil || params == nil {
+	if json.Unmarshal(m.get("params"), &params) != nil || params == nil {
 		return m
 	}
 	if len(st.inline) > 0 {
@@ -323,10 +323,7 @@ func (a *Agent) offerSetup(m msg, st setup) msg {
 			params["_meta"], _ = json.Marshal(meta)
 		}
 	}
-	out := msg{f: make(fields, len(m.f))}
-	for k, v := range m.f {
-		out.f[k] = v
-	}
+	out := m.clone()
 	out.f["params"], _ = json.Marshal(params)
 	return out
 }
