@@ -75,6 +75,7 @@ type session struct {
 	mu      sync.Mutex
 	persist bool // keeps running when its last client leaves, and past the idle stop
 	eng     Engine
+	ew      *engWriter    // eng's input: the one writer (enginewriter.go); under mu
 	engDone chan struct{} // closed when eng has exited
 	// exitMu orders a reader's exit writes (readEvents, after Wait) against
 	// a stop that gave up on it: dropFor is the engDone of the run whose
@@ -1027,6 +1028,12 @@ func (s *session) exited(eng Engine, err error) {
 		return
 	}
 	s.eng, s.running = nil, false
+	if s.ew != nil {
+		// What was put and not written fails, its marks undone; the
+		// EngineState this appends resets the activity too (track).
+		s.ew.close(errEngineGone)
+		s.ew = nil
+	}
 	s.setEngBuild(eng)
 	reason := "engine exited"
 	if err != nil {
@@ -1172,6 +1179,7 @@ func (s *session) spawnArgs(spawner grant.Grant, clamp bool) []string {
 // the config it starts on (cfgSeen). Called with mu held.
 func (s *session) attach(eng Engine, sc *bufio.Scanner, seen *cfgSeen) {
 	s.eng, s.engDone = eng, make(chan struct{})
+	s.setWriter(eng)
 	s.actMu.Lock()
 	s.cfgSeen = seen
 	s.actMu.Unlock()
@@ -1187,29 +1195,45 @@ func (s *session) attach(eng Engine, sc *bufio.Scanner, seen *cfgSeen) {
 	go s.readEvents(eng, s.engDone, sc, s.historyReason())
 	// The answers sent while the last engine stopped: this one asks the
 	// question again and takes its own (cmd/dun awaitAnswer keeps an early
-	// answer, drops one to another question). Written once its output is
-	// read (an engine writes before it reads), as sendNow writes: under mu.
+	// answer, drops one to another question). Put now, under mu: the
+	// writer writes them in order (enginewriter.go).
 	if held := s.heldAnswers; len(held) > 0 {
 		s.heldAnswers = nil
-		go func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			for _, c := range held {
-				if s.eng == eng {
-					_ = s.write(c)
-				}
-			}
-		}()
+		for _, c := range held {
+			_ = s.write(c)
+		}
 	}
 	if _, linked := eng.(*linkEngine); linked {
 		return // not held: an upgrade adopts it (docs/engine-adoption.md)
 	}
 	if on, gen := s.svc.holdGen(); on {
-		// Held from its start, as the running engines are. Not under mu: a
-		// write may wait for the engine to read. Gen: should the upgrade
-		// fail meanwhile, the failure's Off (gen+1) wins whatever the order.
-		go func() { _ = s.sendLoaded(proto.NewCommand("", &proto.UpgradeHold{On: true, Gen: gen})) }()
+		// Held from its start, as the running engines are. Gen: should the
+		// upgrade fail meanwhile, the failure's Off (gen+1) wins whatever
+		// the order.
+		_ = s.write(proto.NewCommand("", &proto.UpgradeHold{On: true, Gen: gen}))
 	}
+}
+
+// writer is eng's writer, made for an engine attached without one (mu
+// held, eng set).
+func (s *session) writer() *engWriter {
+	if s.ew == nil {
+		s.ew = newEngWriter(s.eng.Stdin(), s.id)
+	}
+	return s.ew
+}
+
+// setWriter gives eng its writer, ending the last engine's (mu held).
+func (s *session) setWriter(eng Engine) {
+	if s.ew != nil {
+		s.ew.close(errEngineGone)
+	}
+	s.ew = newEngWriter(eng.Stdin(), s.id)
+}
+
+// commandKind is c's kind for a log line ("User", "ControlCmd").
+func commandKind(c proto.Command) string {
+	return strings.TrimPrefix(fmt.Sprintf("%T", c.Payload), "*proto.")
 }
 
 // personEnded notes a client's interrupt or stop: the person ended the turn
@@ -1349,7 +1373,12 @@ func (s *session) sendIfRunning(c proto.Command) error {
 // write puts one command on the engine's stdin. Called with mu held and an
 // engine attached. A user message marks the session asked; a session
 // DeleteEmpty took writes nothing.
-func (s *session) write(c proto.Command) error {
+func (s *session) write(c proto.Command) error { return s.writeOr(c, nil) }
+
+// writeOr is write, with failed run should c not go: at once when it is
+// refused, or later, off mu, when the writer cannot write it
+// (enginewriter.go).
+func (s *session) writeOr(c proto.Command, failed func()) error {
 	if s.deleting {
 		return errDeleted
 	}
@@ -1384,13 +1413,39 @@ func (s *session) write(c proto.Command) error {
 		}
 	}
 	s.pullPerson(c)
-	if _, err := s.eng.Stdin().Write(append(b, '\n')); err != nil {
+	undo := func() {
+		if failed != nil {
+			failed()
+		}
 		if pending {
 			s.actMu.Lock()
 			act.Wrote(false)
 			s.actMu.Unlock()
 			if s.clientOwned && !armed {
 				s.settleArmed.Store(false)
+			}
+		}
+	}
+	// Put, not written: the writer writes (enginewriter.go), so a full
+	// pipe never blocks mu. Put is sent as a write into the pipe was:
+	// neither says the engine read it. A line the writer fails later is
+	// undone under mu, and only while its engine is still this session's:
+	// the next engine's marks are its own.
+	eng := s.eng
+	late := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.eng == eng {
+			undo()
+		}
+	}
+	ew := s.writer()
+	if err := ew.put(engLine{b: append(b, '\n'), kind: commandKind(c), undo: late}); err != nil {
+		undo()
+		if errors.Is(err, errEngineFull) {
+			if !ew.full {
+				ew.full = true
+				log.Printf("dund: session %s: %v; commands are refused until it reads", s.id, err)
 			}
 		}
 		return fmt.Errorf("send to engine: %w", err)
@@ -1411,11 +1466,16 @@ func (s *session) stop() {
 	s.mu.Lock()
 	eng, done := s.eng, s.engDone
 	s.stopping = true
+	if eng != nil {
+		// Put, never written here: an engine not reading its input would
+		// block the stop before its timer (enginewriter.go). A full queue
+		// skips it: the kill below ends the engine.
+		_ = s.writer().put(engLine{b: []byte(`{"type":"stop"}` + "\n")})
+	}
 	s.mu.Unlock()
 	if eng == nil {
 		return
 	}
-	_, _ = eng.Stdin().Write([]byte(`{"type":"stop"}` + "\n"))
 	select {
 	case <-done:
 	case <-time.After(stopGrace):

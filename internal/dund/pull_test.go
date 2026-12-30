@@ -679,21 +679,16 @@ func TestPull_AFailedNextOnLeavesNoSlot(t *testing.T) {
 	a := idle(t, svc, sp, root, "one")[0]
 	svc.plans.Held(a.id, true)
 	a.mu.Lock()
-	eng := a.eng
-	a.eng = brokenEngine{eng}
+	ew := a.ew
+	a.ew = newEngWriter(brokenWriter{}, a.id) // the write fails in the writer, after the put went
 	a.pullOn()
-	a.eng = eng
+	a.ew.close(errEngineGone)
+	a.ew = ew
 	a.mu.Unlock()
-	if svc.plans.Holds(a.id) {
-		t.Fatalf("a failed NextOn left the slot held: %s", svc.plans)
-	}
+	testwait.Until(t, "the slot given back", 0, func() bool { return !svc.plans.Holds(a.id) })
 }
 
-// brokenEngine is an engine whose input refuses every write.
-type brokenEngine struct{ Engine }
-
-func (brokenEngine) Stdin() io.Writer { return brokenWriter{} }
-
+// brokenWriter is an engine input that refuses every write.
 type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }

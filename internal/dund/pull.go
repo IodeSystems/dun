@@ -330,14 +330,18 @@ func (s *session) setPull(eng Engine) (nextOn bool) {
 // pullOn tells the engine to pull (mu held). One that does not go leaves
 // no slot held: the engine is not pulling, and no Next would end it.
 func (s *session) pullOn() {
-	if err := s.write(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn})); err != nil {
-		log.Printf("dund: session %s: pull on: %v", s.id, err)
+	// Refused now, or not written later by the writer: either way the
+	// engine never pulls, so no slot stays held.
+	release := func() {
 		s.actMu.Lock()
 		inQ := s.inQueue()
 		s.actMu.Unlock()
 		if inQ {
 			s.svc.plans.Held(s.id, false)
 		}
+	}
+	if err := s.writeOr(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextOn}), release); err != nil {
+		log.Printf("dund: session %s: pull on: %v", s.id, err)
 	}
 }
 

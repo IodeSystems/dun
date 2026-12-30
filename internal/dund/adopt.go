@@ -83,6 +83,7 @@ func (s *session) adopt(eng Engine, h proto.LinkHello, build string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.eng, s.engDone = eng, make(chan struct{})
+	s.setWriter(eng)
 	nextOn := s.setPull(eng)
 	s.running, s.stopping, s.gaveUp, s.shown, s.personStopped = true, false, false, true, false
 	s.svc.planHeld(s, true)
@@ -234,6 +235,16 @@ func (s *session) reattachHistory() {
 	s.log.Append(proto.NewEvent(&proto.History{Items: historyItems(items), Reason: proto.HistoryReattach}))
 }
 
+// closeInput closes s's engine writer with why and returns it (nil: none).
+func (s *session) closeInput(why error) *engWriter {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ew != nil {
+		s.ew.close(why)
+	}
+	return s.ew
+}
+
 // detach lets go of an adoptable engine, exactly: no event is taken after
 // it, every event taken is in the log, and the engine is told so (ack).
 // Another engine is stopped.
@@ -245,6 +256,11 @@ func (s *session) detach() {
 	if !ok {
 		s.stop()
 		return
+	}
+	// Its input first: what was put goes before the next dund takes it.
+	// Closed (Detach closed it already): a send now gets errDetaching.
+	if ew := s.closeInput(errDetaching); ew != nil && !ew.wait(stopGrace) {
+		log.Printf("dund: session %s: its engine did not read its input; detaching with it unsent (each line is logged as it fails)", s.id)
 	}
 	le.stopReading()
 	select {
@@ -269,6 +285,15 @@ func (s *Service) Detach() {
 		all = append(all, ses)
 	}
 	s.mu.Unlock()
+	// Every adoptable session's input closes before any detach waits: a
+	// send from here on is refused (errDetaching), never shown sent and
+	// then lost with the engine handed on. The next dund replays nothing
+	// of this one's memory, so the sender is told.
+	for _, ses := range all {
+		if ses.adoptable() {
+			ses.closeInput(errDetaching)
+		}
+	}
 	var wg sync.WaitGroup
 	for _, ses := range all {
 		wg.Add(1)

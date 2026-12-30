@@ -855,6 +855,34 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   ends and an owner's plan slot is given back, late.
   Gap: a reader stuck inside an event's handler (not in Wait) past that
   bound can still write after Close.
+- **dund's writes to an engine go through one writer** per engine
+  (`internal/dund/enginewriter.go`). A send puts the command on its
+  queue, under the session's mu, and returns; only the writer writes
+  the engine's input. So an engine that does not read (a full pipe)
+  blocks no sender and no stop: the stop puts its `stop` line, then
+  kills after `stopGrace`, and the kill breaks the pipe. Once
+  `engWriterCap` (256) lines wait, a send is refused ("the engine is
+  not reading its input"), logged once until one goes again. Lines go in
+  the order put.
+  A send that succeeded means the line is queued, as a write into the
+  pipe meant before: neither says the engine read it. An engine that
+  ends with lines queued is the same as one that ends with them in its
+  pipe: they are lost, and the engine's end (`EngineState`) resets the
+  session's activity. A line the writer cannot write is logged with its
+  kind and undoes what a failed write undid, under mu and only while its
+  engine is still the session's: a late failure of the last engine
+  leaves the next one's marks alone.
+  An upgrade's Detach first closes every adoptable session's input: a
+  send from then on is refused ("dund is restarting: the command was not
+  sent"), never shown sent and lost with the engine handed on (the next
+  dund replays nothing of this one's memory). Each detach then waits for
+  what was put before to be written, at most `stopGrace`; a line still
+  queued then was already answered sent, and is logged with its kind as
+  it fails.
+  Gap: on the engine link, the acks dund sends from its reader
+  (`linkEngine.writeJSON`) still write on the reader's goroutine: an
+  engine not reading its socket stalls dund's reading of it, though not
+  the stop (Kill closes the socket).
 - `dun session <sel> stop` (`proto.StopEngine`): the same stop; the
   conversation is kept and the question is asked when it next starts. It
   does not cascade: the sessions it spawned go on.
