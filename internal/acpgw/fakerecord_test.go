@@ -106,10 +106,10 @@ func fakeRecordLoad(send func(map[string]any), id json.RawMessage, sid string, p
 	res := map[string]any{"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}
 	if part {
 		meta := map[string]any{afterSeqKey: after}
-		var dropped []uint64
+		var dropped []droppedEntry
 		for _, d := range drops {
 			if int(d) <= after {
-				dropped = append(dropped, d)
+				dropped = append(dropped, droppedEntry{Seq: d, Text: "rec " + ids[d-1]})
 			}
 		}
 		if len(dropped) > 0 {

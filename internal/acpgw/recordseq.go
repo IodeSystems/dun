@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -57,7 +58,7 @@ func agentLoadsAfter(initRes json.RawMessage) bool {
 // loadedAfter is the agent's session/load answer's word: the replay was
 // the record's entries after seq, and dropped the seqs of entries at or
 // below it dropped since. 0: the replay was the whole conversation.
-func loadedAfter(result json.RawMessage) (seq uint64, dropped []uint64) {
+func loadedAfter(result json.RawMessage) (seq uint64, dropped []droppedEntry) {
 	var r struct {
 		Meta map[string]json.RawMessage `json:"_meta"`
 	}
@@ -69,38 +70,58 @@ func loadedAfter(result json.RawMessage) (seq uint64, dropped []uint64) {
 	return seq, dropped
 }
 
-// withTombstones removes from log the entries of the record seqs in
-// dropped, and reports whether it removed any. A dropped entry is a
-// person's message the engine gave back (dropEntry) or a note that has
-// no update (dropTagged): what goes is its seq line and the person's
-// message chunks between the seq line before it and its own (the bridge
-// sends an entry's seq after its updates).
-func (s *session) withTombstones(dropped []uint64) bool {
+// droppedEntry is one of a load's dropped entries (_meta["dun/dropped"]):
+// its record seq, and its text.
+type droppedEntry struct {
+	Seq  uint64 `json:"seq"`
+	Text string `json:"text,omitempty"`
+}
+
+// withTombstones removes from log the entries in dropped, and reports
+// whether it removed any. A dropped entry is a person's message the
+// engine gave back (dropEntry): what goes is its seq line and its
+// message, the nearest user_message_chunk before the seq line whose text
+// is the entry's, with the blocks that are not text right after it (its
+// prompt's other blocks). Not the chunks between the seq line before it
+// and its own: seqs flushed together (a turn's end) share those, and a
+// neighbour's message went too. A message not found is left.
+func (s *session) withTombstones(dropped []droppedEntry) bool {
 	if len(dropped) == 0 {
 		return false
 	}
-	gone := map[uint64]bool{}
+	gone := map[uint64]string{}
 	for _, d := range dropped {
-		gone[d] = true
+		gone[d.Seq] = strings.TrimSpace(d.Text)
 	}
 	keep := make([]bool, len(s.log))
-	from := 0 // the first entry after the last seq line
+	for i := range keep {
+		keep[i] = true
+	}
 	cut := false
 	for i, m := range s.log {
-		keep[i] = true
 		seq, ok := recordSeqOf(m)
 		if !ok {
 			continue
 		}
-		if gone[seq] {
-			for j := from; j < i; j++ {
-				if kind, _, ok := textChunkOf(s.log[j]); ok && kind == "user_message_chunk" {
-					keep[j] = false
-				}
-			}
-			keep[i], cut = false, true
+		text, ok := gone[seq]
+		if !ok {
+			continue
 		}
-		from = i + 1
+		keep[i], cut = false, true
+		for j := i - 1; j >= 0 && text != ""; j-- {
+			kind, t, ok := textChunkOf(s.log[j])
+			if !keep[j] || !ok || kind != "user_message_chunk" || strings.TrimSpace(t) != text {
+				continue
+			}
+			keep[j] = false
+			for k := j + 1; k < i && s.log[k].updateKind() == "user_message_chunk"; k++ {
+				if _, _, isText := textChunkOf(s.log[k]); isText {
+					break // the next message
+				}
+				keep[k] = false
+			}
+			break
+		}
 	}
 	if !cut {
 		return false

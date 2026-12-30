@@ -46,9 +46,9 @@ func loadAfterOf(m sdk.Meta) loadAfter {
 }
 
 // loadAfterMeta is the answer's _meta for a load dund answered with the
-// record's entries after seq: the seq, and the dropped entries' seqs.
-// nil when it answered with the whole conversation.
-func loadAfterMeta(seq uint64, dropped []uint64) sdk.Meta {
+// record's entries after seq: the seq, and the dropped entries ({seq,
+// text}). nil when it answered with the whole conversation.
+func loadAfterMeta(seq uint64, dropped []proto.DroppedEntry) sdk.Meta {
 	if seq == 0 {
 		return nil
 	}

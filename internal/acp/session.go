@@ -99,10 +99,10 @@ type session struct {
 	replay   bool // session/load: stream the first snapshot's history
 	// loadAfter: the session/load asked for the record's entries after a
 	// seq; loadedAfter is that seq once the first snapshot gave only them,
-	// and loadDropped its dropped entries' seqs (loadafter.go).
+	// and loadDropped its dropped entries (loadafter.go).
 	loadAfter   loadAfter
 	loadedAfter uint64
-	loadDropped []uint64
+	loadDropped []proto.DroppedEntry
 	// cm orders the record seqs after their entries' updates; handle's
 	// only (loadafter.go).
 	cm commits

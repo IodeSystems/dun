@@ -139,8 +139,9 @@ derive them from `turn`, tokens, tool calls or `done`.
   snapshot whose items are only the record's entries after record seq N,
   as they entered (one a fold or a drop took since included, a stub as
   its original), at most `record_max`. The snapshot says `record_after`
-  N back when they are, and `dropped`: the seqs at or below N of entries
-  dropped since. It says none, and its items are the whole conversation,
+  N back when they are, `dropped`: the entries at or below N dropped
+  since (`{seq, text}`), and `open_calls`: the tool calls at or below N
+  with no result. It says none, and its items are the whole conversation,
   when the record cannot: no line N, a gap or `/clear` mark after it,
   more than `record_max` entries. A dund that predates the field ignores
   it the same way.

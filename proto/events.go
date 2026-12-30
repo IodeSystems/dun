@@ -1573,14 +1573,22 @@ type Snapshot struct {
 	Items []HistoryItem `json:"items"`
 	State []Event       `json:"state"`
 	// RecordAfter: the items are only the record's entries after this
-	// record seq (Subscribe.RecordAfter). Dropped are the record seqs, at
-	// or below it, of entries dropped from the session since. OpenCalls
+	// record seq (Subscribe.RecordAfter). Dropped are the entries, at or
+	// below it, dropped from the session since. OpenCalls
 	// are the tool calls at or below it with no result: the client has
 	// them as running (its bridge ends them when no turn runs). 0: the
 	// items are the whole conversation.
-	RecordAfter uint64   `json:"record_after,omitempty"`
-	Dropped     []uint64 `json:"dropped,omitempty"`
-	OpenCalls   []string `json:"open_calls,omitempty"`
+	RecordAfter uint64         `json:"record_after,omitempty"`
+	Dropped     []DroppedEntry `json:"dropped,omitempty"`
+	OpenCalls   []string       `json:"open_calls,omitempty"`
+}
+
+// DroppedEntry is an entry dropped from a session (Snapshot.Dropped): its
+// record seq, and its text, by which a client finds the message it
+// showed.
+type DroppedEntry struct {
+	Seq  uint64 `json:"seq"`
+	Text string `json:"text,omitempty"`
 }
 
 // Switches is a kind of scoped switches (skills; dun/switches.go): every item

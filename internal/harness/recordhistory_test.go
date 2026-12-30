@@ -135,8 +135,8 @@ func TestHistoryAfter(t *testing.T) {
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("after %d: %v, want %v", w, got, want)
 	}
-	if len(dropped) != 1 || dropped[0] != seq["u1"] {
-		t.Fatalf("dropped %v, want [%d]", dropped, seq["u1"])
+	if len(dropped) != 1 || dropped[0] != (DroppedEntry{Seq: seq["u1"], Text: "text u1"}) {
+		t.Fatalf("dropped %v, want [{%d text u1}]", dropped, seq["u1"])
 	}
 	if _, ok := HistoryAfter(path, w, 1); ok {
 		t.Error("ok with more entries after it than max")

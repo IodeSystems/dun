@@ -470,6 +470,18 @@ func infoOf(res json.RawMessage) json.RawMessage {
 		info = map[string]json.RawMessage{}
 	}
 	delete(info, "sessionId")
+	// A load's answer to the gateway (recordseq.go), not the session's:
+	// the header keeps no dropped message's text.
+	var meta map[string]json.RawMessage
+	if json.Unmarshal(info["_meta"], &meta) == nil && meta != nil {
+		delete(meta, afterSeqKey)
+		delete(meta, droppedKey)
+		if len(meta) == 0 {
+			delete(info, "_meta")
+		} else {
+			info["_meta"], _ = json.Marshal(meta)
+		}
+	}
 	b, _ := json.Marshal(info)
 	return b
 }

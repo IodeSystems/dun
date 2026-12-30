@@ -1739,7 +1739,10 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 	replay = afterSnapshot(h.sent, replay)
 	sn := &proto.Snapshot{After: last, Items: historyItems(h.sent), State: state}
 	if h.recOK {
-		sn.RecordAfter, sn.Dropped, sn.OpenCalls = recAfter, h.tail.Dropped, h.tail.Open
+		sn.RecordAfter, sn.OpenCalls = recAfter, h.tail.Open
+		for _, d := range h.tail.Dropped {
+			sn.Dropped = append(sn.Dropped, proto.DroppedEntry{Seq: d.Seq, Text: d.Text})
+		}
 	}
 	snap := proto.NewEvent(sn)
 	snap.Session, snap.Epoch, snap.TS = s.id, s.log.Epoch(), time.Now()

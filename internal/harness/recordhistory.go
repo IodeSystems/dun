@@ -136,14 +136,22 @@ type RecordTail struct {
 	// Items are the history items of the record's entries after the seq,
 	// in the record's order, each with its seq.
 	Items []HistoryItem
-	// Dropped are the seqs, at or below it, of entries dropped since (a
-	// drop mark): the client removes them.
-	Dropped []uint64
+	// Dropped are the entries at or below it dropped since (a drop mark),
+	// in seq order: the client removes them.
+	Dropped []DroppedEntry
 	// Open are the tool calls at or below it with no result in the
 	// record: running as far as a client that has them knows. Its bridge
 	// ends them when no turn runs (internal/acp orphans.go), as it does
 	// for a full history's (Carl 2026-12-18: a call left running).
 	Open []string
+}
+
+// DroppedEntry is an entry dropped from the session (dropEntry: a
+// person's message the engine gave back): its record seq, and its text,
+// by which a client finds the message it showed.
+type DroppedEntry struct {
+	Seq  uint64
+	Text string
 }
 
 // HistoryAfter is the record after record seq after: what entered the
@@ -222,23 +230,32 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 		}
 		kept = append(kept, e)
 	}
+	below := map[uint64]bool{} // the seqs of the dropped entries at or below after
 	for id := range gone {
 		if s, have := seqs[id]; have && s <= after {
-			tail.Dropped = append(tail.Dropped, s)
+			below[s] = true
 		}
 	}
-	slices.Sort(tail.Dropped)
+	if len(below) > 0 { // rare: read their lines again for their text
+		scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
+			if m == nil && below[seq] {
+				var e lightEntry
+				_ = json.Unmarshal(line, &e)
+				tail.Dropped = append(tail.Dropped, DroppedEntry{Seq: seq, Text: st.resolved(e.Content)})
+			}
+		})
+	}
 	// The calls open at after go through the items too, so a result after
 	// after is named as its call was (ask_user: clientNames), and are then
 	// left out: the client has them.
-	below := map[string]bool{}
+	openAt := map[string]bool{}
 	var calls []agent.Entry
 	for id, line := range openBelow {
 		var e agent.Entry
 		if json.Unmarshal(line, &e) == nil {
 			e.Content, e.Reasoning = st.resolved(e.Content), "" // its reasoning item would stay
 			calls = append(calls, e)
-			below[id] = true
+			openAt[id] = true
 			if !answered[id] {
 				tail.Open = append(tail.Open, id)
 			}
@@ -247,7 +264,7 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 	slices.Sort(tail.Open)
 	names := newClientNames(planFileOf(sessionFile))
 	items := historyItemsSeq(append(calls, kept...), names, seqs)
-	items = slices.DeleteFunc(items, func(it HistoryItem) bool { return it.Kind == "tool_call" && below[it.CallID] })
+	items = slices.DeleteFunc(items, func(it HistoryItem) bool { return it.Kind == "tool_call" && openAt[it.CallID] })
 	tail.Items = attachEdits(withSpawns(items, agentSpawns(sessionFile)), st.edits())
 	return tail, true
 }

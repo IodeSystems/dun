@@ -2,6 +2,7 @@ package acpgw
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,7 +175,7 @@ func TestRecordSeq_LoadTombstone(t *testing.T) {
 	r.addRecord("drop 1")
 	texts, after := r.load()
 	if strings.Contains(texts, "user_message_chunk:rec c1") || count(after, `"text":"rec c1"`) != 0 {
-		t.Fatalf("the dropped message is still there:\n%s", texts)
+		t.Fatalf("the dropped message is still there:\n%s\nlog:\n%s", texts, strings.Join(after, "\n"))
 	}
 	if !strings.Contains(texts, "user_message_chunk:rec c2") || count(after, `"text":"rec c2"`) != 1 {
 		t.Fatalf("the other message went too:\n%s\nlog:\n%s", texts, strings.Join(after, "\n"))
@@ -182,5 +183,36 @@ func TestRecordSeq_LoadTombstone(t *testing.T) {
 	var hdr logHeader
 	if json.Unmarshal([]byte(after[0]), &hdr) != nil || hdr.SessionID != r.sid {
 		t.Fatalf("the rewritten log's header: %s", after[0])
+	}
+}
+
+// Seqs flushed together (a turn's end) share the updates before them: a
+// tombstone removes its own message, found by its text, not the
+// neighbour's that sits between the same seq lines.
+func TestRecordSeq_TombstoneLeavesTheNeighbour(t *testing.T) {
+	user := func(text string) string {
+		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"` + text + `","type":"text"},"sessionUpdate":"user_message_chunk"}}}`
+	}
+	image := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"type":"image","data":"AA==","mimeType":"image/png"},"sessionUpdate":"user_message_chunk"}}}`
+	seq := func(n int) string {
+		return fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"dun/recordSeq":%d},"sessionUpdate":"session_info_update"}}}`, n)
+	}
+	s := &session{}
+	for _, l := range []string{user("look at this"), image, user("and this"), seq(1), seq(2)} {
+		m, err := parseMsg([]byte(l))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.remember(m)
+	}
+	if !s.withTombstones([]droppedEntry{{Seq: 1, Text: "look at this"}}) {
+		t.Fatal("nothing removed")
+	}
+	var got []string
+	for _, m := range s.log {
+		got = append(got, string(m.raw))
+	}
+	if want := []string{user("and this"), seq(2)}; strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("log after the tombstone:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
