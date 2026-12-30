@@ -395,6 +395,12 @@ box wherever it appears. The session's deadline stays the hard stop.
 
 - **The main chat** is between the person and the main agent, about the
   effort: the ask, the plan, decisions, briefs.
+- **A send is saved** (2026-12-30, the work-queue design). A message,
+  an answer, a peer's message or a notice is kept for its session once
+  the send returns, and its engine reads it when it can. A failed start
+  does not fail the send: the item stays queued, and the person sees the
+  start error in the session's log. Only a session that is gone (forgot
+  or deleted) refuses it, and its sender is told.
 - **Each sub-agent has its own chat.** The person can open it and talk to
   that sub-agent about its work, its artifacts and its results, without
   filling the main chat.

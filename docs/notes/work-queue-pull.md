@@ -235,6 +235,71 @@ item waits in ses.queued until then.
 - An older engine is pushed the answer, as today (heldAnswers' behaviour
   while it stops, until increment 4).
 
+## One start owner, write first (2026-12-30)
+
+The architecture review of 25b30e55. Three review rounds found the same
+two classes: an engine started where it must not (a gave-up root, a
+forgotten session), and a failure that left state half undone (a Next
+closed, a slot held, a sender not told). Two causes:
+
+- **A. Ten call sites decide a start**, each from its own slice of the
+  state: the gates (pullGate, pullPersonGate), startOwed, startToRead,
+  flushQueued, sendNow, the restart timer, exited, ownerNow and Take,
+  Poll and Stream.
+- **B. A write changes state before its outcome is known.** pullPerson
+  voids the Next and takes a slot, answerNext closes the Next and marks
+  the item handed, flushQueued and rawAnswers take the item off the
+  queue, pullOn takes a slot: each failure then needs an undo, and each
+  undo missed a case.
+
+Product rule (docs/product.md "A send is saved"): a send is saved; a
+failed start does not fail the send; the item stays queued, and the
+person sees the start error in the session's log. Only a session that is
+gone refuses, and its sender is told.
+
+The owners after it, one each:
+
+- **enqueue(ses, c, front)** is the one way into ses.queued (increment
+  1). It refuses a gone session once (deleting: refuseGone, called only
+  here), gives the item its work id (`p` for the person's, ahead of all
+  but the person's own when front), saves the registry, kicks, and
+  returns once saved. pullGate, pullPersonGate, keepForNext, planGate's
+  push path and sendNow use it; none of them starts an engine.
+- **The plans loop is the one start owner, roots too** (increment 2).
+  One mayStart reads deleting, ended, paused, gaveUp, startFailed and
+  the person's item at the head, and nothing else decides. A root has no
+  cap; the person's item at the head goes past the cap and a pause.
+  startOwed, startToRead, plans.Take and the gates' starts go. exited
+  and the restart timer only kick (the timer, too, starts nothing for a
+  paused or gone session). Only person verbs that name a start start
+  directly: Restart, a config switch, the person's send clearing gaveUp.
+  Poll and Stream go through mayStart: a viewer starts no paused or
+  given-up session.
+- **A per-engine epoch** (increment 3), made at attach, dropped at
+  exited: it holds the Next, the item handed, the slot and the push
+  cursor. A write goes first and state changes after, so a refusal has
+  nothing to undo; a late failure means that epoch is gone. A slot is
+  released only at the epoch's end. pullPerson's void and Take,
+  answerNext's undo and pullOn's release go.
+- **A push cursor for an older engine** (increment 4): engWriter calls
+  back when it has written a line; the item leaves ses.queued then. On a
+  failure it stays at the head, in order. headBack, rawAnswers' take,
+  pushRaw and flushQueued's put-back go.
+
+Each increment gates alone, leaves a working system, and rolls back to
+v0.25.0 unchanged: the registry format does not change (ses.queued with
+work ids, as today).
+
+The findings, each made impossible by construction:
+
+| finding (review of 25b30e55) | gone in | why | test |
+| --- | --- | --- | --- |
+| a late put-back's offer restarts a root that gave up | 2 | the offer only kicks; mayStart reads gaveUp | a given-up root with work: a kick starts nothing |
+| the restart timer restarts a gave-up, paused or gone session | 2 | the timer only kicks | a crash then a pause: no restart |
+| a refused write in answerNext closes the Next | 3 | the Next is closed only after its answer is written | a refused answer: the Next is still open |
+| pullPerson's undo leaves plans.Take held | 2 (Take) and 3 (the void) | no Take; the slot is the epoch's | a refused person's write holds no slot |
+| a late put-back on a forgotten session tells no one | 4 | nothing leaves the queue before it is written; forget tells every sender of what is queued | a forget with a write failing late: the sender is told |
+
 ## Compatibility
 | engine \ dund | dund with pull | older dund |
 | --- | --- | --- |

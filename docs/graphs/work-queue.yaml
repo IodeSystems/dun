@@ -90,8 +90,8 @@ nodes:
     kind: service
     status: changed
     group: "dund"
-    title: "planGate: every session's must-deliver commands are items"
-    summary: "Change: every session (roots too), and every must-deliver kind: a user message, an answer, a loop firing, a notice, a peer report, a tell. Each is queued in ses.queued with a work id and saved before the send returns; a full queue refuses. A pending Next is answered; a turn running gets next-due. Today: only User, ControlCmd, PeerMsg and ServiceNotice, and only to a spawned owner; the rest go to the writer."
+    title: "enqueue: the one way into ses.queued"
+    summary: "Change (increment 1): enqueue(ses, c, front) refuses a gone session once (refuseGone), gives the work id, saves the registry, kicks, and returns once saved; pullGate, pullPersonGate, keepForNext, planGate's push path and sendNow use it, and none starts an engine. A failed start fails no send: the item stays, the log says why. Today: each gate appends, saves and starts on its own, and a failed start drops the item."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullGate", title: "pullGate: queued with a work id, then offered",
          relevance: "the write no longer pops the item", implies: "dund drops it only when a Next names it"}
@@ -121,10 +121,10 @@ nodes:
       - {file: internal/dund/planslots.go, symbol: StartOwner}
   - id: slots
     kind: service
-    status: current
+    status: changed
     group: "dund"
-    title: "plansvc.Queue: held is the slot state"
-    summary: "Admission as today (plans.running, agents.max, the folder lock) plus a job running in the folder (Occupied); a pull owner is never yielded; Take for the person's turn; Holds; Sync for a spawn's note."
+    title: "plansvc.Queue: the one start owner, roots too"
+    summary: "Change (increment 2): every start goes through the plans loop, by one mayStart (deleting, ended, paused, gaveUp, startFailed, the person's head item). A root has no cap; the person's item goes past the cap and a pause. Take, startOwed, startToRead and the gates' starts go; exited and the restart timer only kick. Today: admission for spawned owners (plans.running, agents.max, the folder lock, Occupied), Take for the person's turn, and ten other start sites."
     artifacts:
       - {type: code, target: "internal/plansvc/queue.go#Take", title: "Take: the person's turn holds a slot past the cap",
          relevance: "the held mark is the only slot state", implies: "no slot copy in dund"}
@@ -136,7 +136,7 @@ nodes:
     status: changed
     group: "dund"
     title: "The person's message: an item that takes a slot at once"
-    summary: "Change: the person's message is an item in ses.queued, as any send, and takes its slot at once (Take), in every session. Today: a pull session's goes straight in (pullPerson); a root's is written to the writer. The person's message answers a pending Next and takes a slot past the cap. Past the cap, the latest come of the holders give back at their Next (givesBack). No turn waits on a session's answer: an ask to a session returns at once (askNode); only an ask step's owner blocks, and it asks the person."
+    summary: "Change (increment 3): the person's message is an item as any (enqueue, front); the slot it runs in is the plans loop's, past the cap, and the Next is closed only once its answer is written: no void, no Take, no undo. Today: pullPerson voids the Next and takes a slot (Take) before the write, and a refused write undoes the void but not the Take."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
          relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}
@@ -171,7 +171,7 @@ nodes:
     status: changed
     group: "dund"
     title: "The push path: an engine without CapPull, pushed from ses.queued"
-    summary: "Change: flushQueued pushes from ses.queued and drops an item only when the engine's ledger names its id; a write that fails, late or at once, puts it back at the head, for the next engine. Today: flushQueued pops before the write, and a late failure (the writer's) loses it. The yield rule and StopOwner as today."
+    summary: "Change (increment 4): a push cursor; engWriter calls back once a line is written, and the item leaves ses.queued then; a failure leaves it at the head, in order: no put-back, no headBack, no pushRaw. Today: flushQueued and rawAnswers take the item off, then put it back on a failure (headBack, in send order) and offer the session again."
     artifacts:
       - {type: doc, target: "docs/notes/work-queue-pull.md#compatibility", title: "Compatibility",
          relevance: "an engine without the cap is pushed as on dev", implies: "dev's push path stays unchanged"}
@@ -180,10 +180,10 @@ nodes:
       - {file: internal/dund/planslots.go, symbol: StopOwner}
   - id: adopt
     kind: service
-    status: current
+    status: changed
     group: "dund"
     title: "Adopt and the link: pull per attach"
-    summary: "The hello (link) or Ready (stdio) lists the pull cap; dund says next on at the attach, and an adopted owner holds its slot (Held); an older dund says nothing, and the engine runs its own wakes. Never a flag."
+    summary: "Change (increment 3): each attach makes an epoch (the Next, the item handed, the slot, the push cursor), dropped at exited; a late failure finds its epoch gone, and a slot is released only at the epoch's end. Today: the hello (link) or Ready (stdio) lists the pull cap; dund says next on at the attach, and an adopted owner holds its slot (Held); an older dund says nothing, and the engine runs its own wakes. Never a flag."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#setPull", title: "setPull: pull negotiated per attach, by caps",
          relevance: "an adopted or new engine says its caps", implies: "a mixed fleet runs; each attach decides; an older binary is never handed a flag it refuses"}
@@ -191,10 +191,10 @@ nodes:
       - {file: internal/dund/adopt.go, symbol: adopt}
   - id: engWriter
     kind: service
-    status: current
+    status: changed
     group: "dund"
     title: "engWriter: one engine's input queue"
-    summary: "Senders put lines under the session's mu; one goroutine writes them. It lives as long as one engine: a stop, an exit or a detach drops its lines after their senders were told sent. After the change it carries items already kept in ses.queued, and controls; losing a line loses no item."
+    summary: "Senders put lines under the session's mu; one goroutine writes them. It lives as long as one engine. Change (increment 4): a line may carry an on-written callback, run when the writer has written it: an older engine's push cursor moves then. Today: a line carries an undo, run when the writer fails it."
     artifacts:
       - {type: code, target: "internal/dund/enginewriter.go#put", title: "put: queued, not written",
          relevance: "a put is told sent before the engine reads it", implies: "no must-deliver kind may rest only here"}

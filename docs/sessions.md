@@ -2269,6 +2269,12 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   its start, its Next and the push to an engine without CapPull
   (flushQueued) each ask it, so a message sent while Stop all's stop line
   is read starts the next engine when that one exits.
+- **A send is saved; a failed start does not fail it** (decided
+  2026-12-30, docs/product.md "A send is saved"; built in
+  docs/notes/work-queue-pull.md "One start owner, write first",
+  increment 1). The item stays queued, and the session's log shows the
+  start error. Only a session that is gone (forgotten, deleted) refuses
+  a send, and its sender is told.
 - **One sender per queue after a restart.** resumeFlagged sends no copy
   of a session's queue: on pull its Next takes it; an engine without
   CapPull is pushed by flushQueued, which its Ready runs too. Two senders
