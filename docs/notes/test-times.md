@@ -696,3 +696,9 @@ the rules' edge cases matched `go test -vet=off ./... -list .*` too, and
 TestGoSourceNames_TheGoCommandsRules pins it. The package 65.3 -> 1.8 s
 (314 -> 2 s of CPU, load 54-70). Its three listing tests run under
 -short again.
+
+**internal/dund in 4 shards, not 2** (tools/gotest.sh): its tests are
+serial, and one shard ran 185 s on CI beside the other's 114 s
+(52751886298, load 72-87). Here, tools/gotest.sh alone, 2 runs each
+(load 66-92): -short 29.1, 29.3 -> 22.3, 18.1 s; the full package
+50.3 -> 29.1, 27.0 s; about 4 s more CPU.

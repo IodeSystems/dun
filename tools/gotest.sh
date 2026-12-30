@@ -40,7 +40,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 load_start=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || true)
-shards=${SHARDS-./internal/harness:6 ./internal/acpgw:6 ./cmd/dun:3 ./internal/dund:2}
+shards=${SHARDS-./internal/harness:6 ./internal/acpgw:6 ./cmd/dun:3 ./internal/dund:4}
 read -ra pkgs <<<"${PKGS:-./...}"
 
 # A hung test panics with every goroutine's stack after 5 minutes, not go
