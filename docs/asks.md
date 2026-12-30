@@ -920,7 +920,10 @@ line said neither who answered nor that the turn ended.
   ChatAsks.tsx `AskWaitLine`, `CountLink`): a click scrolls this chat to
   its latest open card and marks it; with several, each click steps to the
   next older one, and after the oldest back to the latest. The card's own
-  click expands it. On the phone the same, from the chat icon's menu.
+  click expands it. On the phone the same, from the chat icon's menu
+  (About): a button in an info row closes the menu as a row does
+  (CBar.tsx MoreMenu), and the chat under it is scrolled to the card and
+  marked (phone/header.test.tsx).
   Built (ChatAsks.tsx `toCard`): the cursor is the marked card itself
   (askLineMark on the log's `.askLine.waiting`), so a card answered or
   added between clicks needs no index. When the log draws no open card

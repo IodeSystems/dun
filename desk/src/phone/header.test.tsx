@@ -119,4 +119,27 @@ describe("the phone's top bar", () => {
     expect(rule).toContain("gap: 0");
     expect(rule).not.toMatch(/border|min-height: calc\(52px/);
   });
+
+  // docs/asks.md increment c on the phone: About's "waiting on you" closes the menu and goes to the card.
+  it("About's waiting on you closes the menu, scrolls the chat to its open card and marks it; no window opens", () => {
+    setPlansForTest("hz", { asks: [{ id: "pa1", session: "s1", agent: "dun", sessionId: "s1", cwd: "/home/sam/homelab-horizon", step: "1", stepTitle: "Post", goal: "", kind: "approve", question: "Post the note", use: "post it", artifacts: [{ label: "the note", text: "hi" }], options: [], at: "2026-12-27T09:00:00Z" }] as any });
+    show(false);
+    const log = document.createElement("div"); // the chat's log as SessionTile draws it (mocked here)
+    log.className = "log";
+    log.dataset.chat = "hz/dun/s1";
+    log.innerHTML = '<div class="msg askLine waiting" data-ask="hz\npa1"></div>';
+    let scrolled = 0;
+    (log.firstElementChild as HTMLElement).scrollIntoView = () => void scrolled++;
+    document.body.append(log);
+    const wins = { ...store.get().wins };
+    act(() => host.querySelector<HTMLButtonElement>("[aria-label^='About this chat']")!.click());
+    const go = host.querySelector<HTMLButtonElement>("[role=menu] .waitLink, [role=menu] .waitWhat")!;
+    act(() => go.click());
+    expect(host.querySelector("[role=menu]")).toBeNull(); // the menu closed
+    expect(log.firstElementChild!.classList.contains("askLineMark")).toBe(true);
+    expect(scrolled).toBe(1);
+    expect(store.get().wins).toEqual(wins);
+    log.remove();
+  });
 });
+
