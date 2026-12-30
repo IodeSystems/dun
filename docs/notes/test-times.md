@@ -654,8 +654,9 @@ with a warm build: harness's shards 141-146 s on CI (52605291420, load
 alone. Ruled out: the runner's limits (gh-runner-dun.service: MemoryHigh
 12G, never hit; no CPU quota, nr_throttled 0; reproduced in a user scope
 with its limits: 100 s, as without), its HOME and TMPDIR, the pinned
-raglit on PATH (acpgw 84 s with, 103 s without). Not explained yet; the
-smoke's numbers above are this box's.
+raglit on PATH (acpgw 84 s with, 103 s without). The smoke's numbers
+above are this box's. The cause, found 2026-12-30: the disk (below,
+"The runner's disk").
 
 **Found on the way** (dev at 937c1930, not this change's): acpgw
 TestSetupAutoStartsDund waited 254 s for the second "up" push
@@ -702,3 +703,20 @@ serial, and one shard ran 185 s on CI beside the other's 114 s
 (52751886298, load 72-87). Here, tools/gotest.sh alone, 2 runs each
 (load 66-92): -short 29.1, 29.3 -> 22.3, 18.1 s; the full package
 50.3 -> 29.1, 27.0 s; about 4 s more CPU.
+
+**The runner's disk** (2026-12-30): gh-runner-dun.service bind-mounts
+/mnt/ssd/gh-runner/_work over its _work and /mnt/ssd/gh-runner/tmp over
+/tmp, and sets GOCACHE and GOMODCACHE under /mnt/ssd: the SATA SSD (sda)
+that docker's data is on too. Over 20 s at load 60, from
+/proc/diskstats: sda 84% busy at 4.4 MB/s, a read 81 ms and a write
+25 ms on average; the nvme the builders use, 4% busy, 0.1 ms and 0.6 ms.
+Since boot sda was busy 38% of the time, the nvme 6%. The runner's
+cgroup had 24420 s of io "full" stall against 6369 s of cpu "some".
+The tests that write files pay it: TestListen_FullBoxDropsTheOldest
+(205 mailbox rewrites) 0.03 s here, 26-47 s on CI; the dund package
+30 s here in one process, its two shards 114 and 185 s on CI; harness
+15 s a shard here, 67-150 s on CI. The unit's IOWeight=20 does
+nothing: sda's scheduler (mq-deadline) and the nvme's (none) read no io
+weight. Its CPUWeight=50 is against system.slice's other units only;
+system.slice and user.slice are 100 each. The move off sda is Carl's
+(the runner's unit).
