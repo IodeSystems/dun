@@ -85,8 +85,8 @@ type dundRun struct {
 	opts    tui.TuiOpts // its engine flags, as the TUI's (Workspace is the run's)
 	noTools bool
 	// timeout and grace are --timeout and --timeout-grace: the engine's
-	// run clock (headlessDundFlags); timeout also bounds the dial and the
-	// create, here, on the wall clock. 0: none.
+	// run clock (headlessDundFlags), from its first turn, as standalone's.
+	// The dial and the create are not on it. 0: none.
 	timeout, grace time.Duration
 }
 
@@ -99,9 +99,10 @@ func (e errDundFallback) Error() string { return e.why }
 // runHeadlessDund runs r through dund and returns its exit code; an
 // errDundFallback before anything is sent.
 func runHeadlessDund(r dundRun) (int, error) {
-	// ctrl-c ends the run: the dial and the create too, as --timeout does
-	// until the session is up (then the engine's run clock bounds it). Once
-	// the session is up ctrl-c ends it, and the connection after its ack.
+	// ctrl-c ends the run: the dial and the create too. Once the session
+	// is up ctrl-c ends it, and the connection after its ack. --timeout is
+	// the engine's run clock only: it starts at the turn, as standalone's,
+	// so a slow start on a busy box spends none of it.
 	var cut atomic.Value
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -111,12 +112,6 @@ func runHeadlessDund(r dundRun) (int, error) {
 			cancel()
 		}
 	}
-	stopTimer := func() {}
-	if r.timeout > 0 { // 0: none
-		tm := time.AfterFunc(r.timeout, func() { end(fmt.Sprintf("--timeout %s: the run was cut", r.timeout)) })
-		stopTimer = func() { tm.Stop() }
-	}
-	defer stopTimer()
 	// The first ctrl-c ends the run (the session's end is waited for);
 	// a second closes the connection.
 	var conns atomic.Pointer[dundConn]
@@ -197,7 +192,6 @@ func runHeadlessDund(r dundRun) (int, error) {
 		fmt.Fprintf(os.Stderr, "dun: dund did not create the session: %v\n", err)
 		return 1, nil
 	}
-	stopTimer()        // the engine's run clock from here
 	if !stopBefore() { // a cut after the check above closed the connection
 		fmt.Fprintf(os.Stderr, "dun: %s (creating the session)\n", cutWhy())
 		return 1, nil

@@ -30,6 +30,7 @@ func TestHeadlessThroughDund(t *testing.T) {
 		args   []string
 		stdin  string
 		signal bool // SIGINT once the first token is printed
+		gate   bool // the --timeout fires once the first token is printed (clockGateEnv)
 		env    []string
 		git    bool
 	}{
@@ -39,7 +40,7 @@ func TestHeadlessThroughDund(t *testing.T) {
 		{name: "fatal", args: []string{"-p", "fail: the endpoint refuses"}},
 		{name: "interrupted", args: []string{"-p", "hang: until interrupted"}, signal: true},
 		{name: "tool-diff", args: []string{"--worktree", "-p", "edit: write hello.txt"}, git: true},
-		{name: "timeout", args: []string{"--timeout", "2s", "--timeout-grace", "-1s", "-p", "hang: until the clock cuts it"}},
+		{name: "timeout", args: []string{"--timeout", "2s", "--timeout-grace", "-1s", "-p", "hang: until the clock cuts it"}, gate: true},
 		{name: "plain", args: []string{"--timeout", "0", "-p", "plain: say the answer"}}, // 0: no clock, here or in the engine
 		{name: "job-quiet", args: []string{"-p", "job: start the server"}, env: []string{quietJobEndEnv + "=1s"}},
 	}
@@ -55,6 +56,11 @@ func TestHeadlessThroughDund(t *testing.T) {
 			cmd := exec.Command(testDun(t), append([]string{"--workspace", ws, "--no-suggest"}, c.args...)...)
 			cmd.Dir = ws
 			cmd.Env = append(append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1"), c.env...)
+			gate := ""
+			if c.gate {
+				gate = newClockGate(t)
+				cmd.Env = append(cmd.Env, clockGateEnv+"="+gate) // the engine dund starts gets it: Create's Env
+			}
 			cmd.Stdin = strings.NewReader(c.stdin)
 			var out, errb syncBuf
 			cmd.Stdout, cmd.Stderr = &out, &errb
@@ -65,6 +71,10 @@ func TestHeadlessThroughDund(t *testing.T) {
 				testwait.Recv(t, "the model asked", 0, llm.hung)
 				testwait.Until(t, "the first token printed", 0, func() bool { return strings.Contains(errb.String(), "Starting") })
 				_ = cmd.Process.Signal(syscall.SIGINT) // this test's own process, by its handle
+			}
+			if c.gate {
+				testwait.Until(t, "the first token printed", 0, func() bool { return strings.Contains(errb.String(), "Starting") })
+				openClockGate(t, gate)
 			}
 			_ = cmd.Wait()
 			// The quiet job runs on past the run, as standalone's does.
@@ -283,11 +293,17 @@ func TestHeadlessThroughDundTimeoutKeepsJobs(t *testing.T) {
 	llm := newGoldenLLM(t)
 	home, ws := shortDir(t), t.TempDir()
 	t.Cleanup(func() { stopDundOf(t, home) })
+	gate := newClockGate(t) // the cut once the job runs and the turn waits, whatever the load
 	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--timeout", "4s", "--timeout-grace", "-1s", "-p", "jobcut: start it, then wait")
-	cmd.Dir, cmd.Env = ws, append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
+	cmd.Dir, cmd.Env = ws, append(append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1"), clockGateEnv+"="+gate)
 	var out, errb syncBuf
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	_ = cmd.Run()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the turn waiting", 0, func() bool { return strings.Contains(errb.String(), "Waiting") })
+	openClockGate(t, gate)
+	_ = cmd.Wait()
 	stderr := errb.String()
 	t.Cleanup(func() { killJobs(stderr) })
 	m := goldenJobGroup.FindStringSubmatch(stderr)

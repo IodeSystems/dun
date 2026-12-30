@@ -136,8 +136,10 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   told at the budget, the grace follows, then the turn is cut; 0 is none.
   Another engine takes `--timeout` as one turn's bound. The clock is the
   engine's: the engine is the client's own build, and both marks (tell
-  the model, cut the turn) act in it. The client bounds only its dial and
-  create by it, on the wall clock. A restart of the session's engine (a
+  the model, cut the turn) act in it. It starts at the first turn, as
+  standalone's: the client's dial and create are not on it (ctrl-c cuts
+  them; the dial has its own waits), so a slow start on a busy box spends
+  none of the budget. A restart of the session's engine (a
   model or sandbox switch, `/reconnect`) starts a new engine, and its
   clock starts again at the full `--timeout`.
 - **`DUN_P_CLIENT=1`** (proto.ClientRunEnv) makes the engine ask the main

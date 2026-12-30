@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -65,6 +67,33 @@ const asDunEnv = "DUN_TEST_MAIN"
 // runs (asDun): a job-quiet case waits 1s, not 30s.
 const quietJobEndEnv = "DUN_TEST_QUIET_JOB_END"
 
+// clockGateEnv, a FIFO's path, makes the turn clock's timers in the duns
+// a test runs (asDun) fire when the test opens the FIFO to write, not
+// after their duration: a --timeout case cuts at a point the test chose
+// (after the model's first token is printed), whatever the box's load.
+const clockGateEnv = "DUN_TEST_CLOCK_GATE"
+
+// openClockGate fires the timers armed on the gate fifo: its open meets
+// their opens. Blocks until one is armed.
+func openClockGate(t *testing.T, fifo string) {
+	t.Helper()
+	f, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+}
+
+// newClockGate is a FIFO for clockGateEnv.
+func newClockGate(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "clock")
+	if err := syscall.Mkfifo(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 // asDun is main() in this test binary. go test's -test.* flags are on
 // flag.CommandLine (testing.Init) and dun's own go there too: a fresh set
 // keeps them out of dun's parsing and its --help. Its Usage calls
@@ -72,6 +101,23 @@ const quietJobEndEnv = "DUN_TEST_QUIET_JOB_END"
 func asDun() {
 	if d, err := time.ParseDuration(os.Getenv(quietJobEndEnv)); err == nil {
 		harness.QuietJobEnd = d // a test's short quiet end, in each dun it runs (dund's engines too)
+	}
+	if gate := os.Getenv(clockGateEnv); gate != "" {
+		clockAfter = func(_ time.Duration, f func()) func() bool {
+			var stopped atomic.Bool
+			go func() {
+				// The open returns when the test opens it to write: the
+				// gate, not the duration. A stopped timer's open is left
+				// to the process's exit.
+				if g, err := os.Open(gate); err == nil {
+					g.Close()
+					if !stopped.Load() {
+						f()
+					}
+				}
+			}()
+			return func() bool { return !stopped.Swap(true) }
+		}
 	}
 	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 	flag.CommandLine.Usage = func() { flag.Usage() }

@@ -44,7 +44,10 @@ func TestHeadlessGolden(t *testing.T) {
 		git   bool
 		// signal: send SIGINT once the model is asked, and hold its reply.
 		signal bool
-		env    []string // more of the run's environment
+		// gate: the run's --timeout fires once the first token is printed
+		// (clockGateEnv), not on the wall clock: load-independent.
+		gate bool
+		env  []string // more of the run's environment
 	}{
 		{name: "plain", args: []string{"-p", "plain: say the answer"}},
 		{name: "stdin-task", args: []string{"-p"}, stdin: "plain: from stdin\n"},
@@ -54,7 +57,7 @@ func TestHeadlessGolden(t *testing.T) {
 		{name: "usage-empty-stdin", args: []string{"-p"}},
 		{name: "fatal", args: []string{"-p", "fail: the endpoint refuses"}},
 		{name: "interrupted", args: []string{"-p", "hang: until interrupted"}, signal: true},
-		{name: "timeout", args: []string{"--timeout", "2s", "--timeout-grace", "-1s", "-p", "hang: until the clock cuts it"}},
+		{name: "timeout", args: []string{"--timeout", "2s", "--timeout-grace", "-1s", "-p", "hang: until the clock cuts it"}, gate: true},
 		{name: "job-quiet", args: []string{"-p", "job: start the server"}, env: []string{quietJobEndEnv + "=1s"}},
 	}
 	for _, c := range cases {
@@ -72,6 +75,11 @@ func TestHeadlessGolden(t *testing.T) {
 				"XDG_RUNTIME_DIR="+home, "RAGLIT_ROOT="+home+"/rag",
 				"DUN_URL="+llm.srv.URL+"/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=")
 			cmd.Env = append(cmd.Env, c.env...)
+			gate := ""
+			if c.gate {
+				gate = newClockGate(t)
+				cmd.Env = append(cmd.Env, clockGateEnv+"="+gate)
+			}
 			cmd.Stdin = strings.NewReader(c.stdin)
 			var out, errb syncBuf
 			cmd.Stdout, cmd.Stderr = &out, &errb
@@ -83,6 +91,10 @@ func TestHeadlessGolden(t *testing.T) {
 				// Its first token printed: the ctrl-C lands in the stream.
 				testwait.Until(t, "the first token printed", 0, func() bool { return strings.Contains(errb.String(), "Starting") })
 				_ = cmd.Process.Signal(syscall.SIGINT) // this test's own process, by its handle
+			}
+			if c.gate {
+				testwait.Until(t, "the first token printed", 0, func() bool { return strings.Contains(errb.String(), "Starting") })
+				openClockGate(t, gate)
 			}
 			_ = cmd.Wait()
 			killJobs(errb.String())
