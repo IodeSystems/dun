@@ -252,6 +252,18 @@ describe("the item pane", () => {
   });
 });
 
+describe("the item pane, answered in the queue", () => {
+  it("closes once the answered item is no longer listed and nothing else waits", () => {
+    setPlansForTest("hz", { plans: [], asks: [keptAsk("a")] });
+    act(() => store.openQueue("hz\na"));
+    act(() => root.render(<PlansWin view={(store.get().wins[store.PLANS_WIN] as any).view} />));
+    expect(host.textContent).toContain("Which parser?");
+    act(() => markAnswered("hz", "a")); // the answer, sent from the queue
+    act(() => setPlansForTest("hz", { plans: [], asks: [] })); // the next read lists it no more
+    expect(store.get().wins[store.PLANS_WIN]).toBeUndefined();
+  });
+});
+
 describe("the item in hand", () => {
   it("is marked in the side bar, and the mark follows Next; a plan open marks no item", () => {
     setPlansForTest("hz", {
