@@ -112,7 +112,7 @@ export function TreeList({ tkey, items, depth = 1, onOpen }: { tkey: string; ite
   const { shown, folded } = splitTree(items);
   const n = folded.length;
   const done = folded.filter(isDone).length;
-  const line = n + " more" + (done ? ", " + done + " done" : "");
+  const line = done === n ? n + " done" : n + " more" + (done ? ", " + done + " done" : ""); // all done: "1 done", not "1 more, 1 done"
   return (
     <ul className="navList navTree" role="group">
       {shown.map((it) => (

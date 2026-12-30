@@ -260,7 +260,7 @@ describe("the side bar's ask trees", () => {
     const inner = el.querySelector<HTMLButtonElement>(".navTreeItem .navTreeBtn")!;
     expect(inner.getAttribute("aria-expanded")).toBe("false");
     act(() => inner.click());
-    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more, 1 done", "Read the sign-in", "1 more, 1 done", "Post to the"]);
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more, 1 done", "Read the sign-in", "1 done", "Post to the"]);
   });
 
   it("an ask with nothing in its tree keeps today's", async () => {

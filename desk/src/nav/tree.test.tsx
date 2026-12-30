@@ -276,7 +276,7 @@ describe("a step whose sub-agent ended", () => {
     act(() => root.render(<SideNav variant="rail" />));
     act(() => sessItem().querySelector<HTMLButtonElement>(".navTreeBtn")!.click());
     act(() => openMore());
-    expect(names()).toEqual(["1 more, 1 done", "Hero copy for"]); // the step stands for its sub-agent: one row
+    expect(names()).toEqual(["1 done", "Hero copy for"]); // the step stands for its sub-agent: one row
     act(() => treeRows()[1].click());
     const sessWins = () => Object.values(store.get().wins).filter((w) => w.kind === "session") as { id: string; sessionId: string }[];
     expect(sessWins().map((w) => w.sessionId).sort()).toEqual(["d1", "d1.2"]);

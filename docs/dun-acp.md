@@ -2390,7 +2390,8 @@ across hosts as it does sessions.
   todo, blocked on another, an idle or stopped chat) go in one line at
   the level's end, **N more** ("2 more"), N the items at that level, a
   chevron before it; with done ones among them it counts them ("102
-  more, 98 done": a step closed done, a sub-agent in state done). It
+  more, 98 done": a step closed done, a sub-agent in state done); all of
+  them done, the count alone ("1 done"). It
   starts shut. A click opens it: its items show
   under it, at the same depth, last update first (`TreeItem.at`: the
   chat's record's last update, a step's runner's, else the step's
