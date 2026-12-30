@@ -402,7 +402,7 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 			return resume, nil
 		}
 		s.mu.Lock()
-		_, taken := s.sessions[resume]
+		ses, taken := s.sessions[resume]
 		busy := s.resuming[resume]
 		if !taken && busy == nil {
 			// Two clients resuming one saved conversation at once (an editor
@@ -422,7 +422,12 @@ func (s *Service) create(principal, workspace string, args []string, resume stri
 		}
 		s.mu.Unlock()
 		if taken {
-			return "", ErrNoSession // someone else's
+			// Another Create of it registered it since the Get: this
+			// principal's, it is running now; else someone else's.
+			if ses.isMember(principal) {
+				return resume, nil
+			}
+			return "", ErrNoSession
 		}
 		if busy != nil {
 			select {
