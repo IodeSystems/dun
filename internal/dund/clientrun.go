@@ -457,6 +457,7 @@ func (x *session) settleIdle() bool {
 	if x.pull {
 		return x.pullSettled() // in Next with nothing to give it (pull.go)
 	}
+	occupied := x.inTurn || x.waitingOther || x.asking || x.loudJobs() || len(x.agents) > 0
 	if x.report.UserPending {
 		return false
 	}
@@ -465,9 +466,14 @@ func (x *session) settleIdle() bool {
 	if paused {
 		queued = 0
 	}
-	return x.act.Idle(plansvc.IdleInputs{Occupied: x.occupied(), Flushing: x.flushing, Tripping: x.tripping,
+	return x.act.Idle(plansvc.IdleInputs{Occupied: occupied, Flushing: x.flushing, Tripping: x.tripping,
 		Queued: queued, Paused: paused})
 }
+
+// loudJobs: x has jobs running that are not quiet (proto.Jobs.Quiet). The
+// tree check alone reads it: quiet jobs hold the queue's slot and the
+// folder as any job does. Called with actMu held.
+func (x *session) loudJobs() bool { return len(x.jobs) > 0 && !x.jobsQuiet }
 
 // queuedSpawn: ses is a spawned session the queue runs (inQueue).
 func (x *session) queuedSpawn() bool {

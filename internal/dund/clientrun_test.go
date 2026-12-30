@@ -372,3 +372,47 @@ func TestClientRun_AMoveSaysItIsOne(t *testing.T) {
 		t.Fatal("no stopping with Move")
 	}
 }
+
+// A job running holds the tree until its engine says it is quiet
+// (proto.Jobs.Quiet), as a standalone `dun -p` waits for its jobs until
+// they are quiet: then the tree is settled, the job still running. The
+// queue's slot and idle rule still count it.
+func TestClientRun_QuietJobsSettleTheTree(t *testing.T) {
+	sp := &fakeSpawner{}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	id, _, err := svc.CreateClient(alice, caller{}, proto.Create{Workspace: t.TempDir(), ClientOwned: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := svc.Get(alice, id)
+	settled := func() int { return countType(logEvents(t, root), "tree_settled") }
+	say := func(text string) {
+		t.Helper()
+		if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: text})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// "job" and "quietjob" start no turn: a turn after reads them.
+	say("job")
+	say("hello")
+	waitRecord(t, sp, "user "+id+": hello")
+	testwait.Until(t, "the job's event", 0, func() bool {
+		root.actMu.Lock()
+		defer root.actMu.Unlock()
+		return len(root.jobs) == 1
+	})
+	testwait.Never(t, "settled with a job printing", 100*time.Millisecond, func() bool { return settled() > 0 })
+	say("quietjob")
+	say("again")
+	testwait.Until(t, "settled, the job quiet", 0, func() bool { return settled() == 1 })
+	root.actMu.Lock()
+	occupied := root.occupied()
+	root.actMu.Unlock()
+	if !occupied {
+		t.Fatal("a quiet job does not occupy the engine for the queue")
+	}
+}

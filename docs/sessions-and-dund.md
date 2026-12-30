@@ -142,11 +142,17 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   not carry (`--media`, `--worktree`, `--docker`, `--continue`,
   `--resume`, `--timeout`, an engine-only flag) or a dund that does not
   start; it runs standalone and says so.
-- **A long-lived background job differs** (increment 4 must close it
-  before this is the default). Standalone, a run ends once every job left
-  printed nothing for 30s (`bareQuietJobEnd`). Through dund a job holds
-  the tree, so the run ends when the job ends or at the wall clock. A run
-  that leaves a server running stays standalone: unset DUN_P_DUND.
+- **Quiet jobs end the run, as standalone.** A standalone run ends once
+  every job left printed nothing for `harness.QuietJobEnd` (30s), none
+  busy or with news pending. Through dund the engine says it: `jobs`
+  carries `quiet`, said again when it turns: not quiet, a timer at the
+  next quiet deadline; quiet, a check every 5s (a job busy again without
+  printing) and a quiet job's output. dund's tree check counts a quiet
+  session's jobs as nothing left (`quiet_jobs` in Hello's caps; without
+  it the run is standalone), and the run says "all jobs quiet" as a
+  standalone one does. One difference: standalone leaves the quiet job
+  running past its exit; through dund the leave's Stop all stops it with
+  the tree.
 - **stderr differs, stdout and the exit code do not** (the golden cases
   plain, stdin-task, ask, fatal, interrupted): the engine's own start
   lines (`spawning tool servers`) go to dund's log; the tools and servers
@@ -184,7 +190,8 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
 - **Tree settled.** dund sends `tree_settled` on a client-owned session when
   one check turns true: its engine runs, and it and every session under it
   has nothing left to do by itself (the queue's idle rule,
-  `plansvc.Activity.Idle`: no turn, question or job; no message written and
+  `plansvc.Activity.Idle`: no turn, question or job, a job its engine says
+  is quiet (`jobs.quiet`) not counted; no message written and
   unread; nothing queued or being sent; no `/until` run), none waits for a
   slot, and no child's settle report is on its way. The check runs under one
   lock, off the event readers, after each state event of a session in the
@@ -206,9 +213,9 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   queue (a slot is a turn; dund queues the items, exactly once) is proposed
   in docs/notes/coordinators-and-asks.md "The queue as workers" and waits
   for Carl's go.
-  It replaces `dun -p`'s 30 s quiet end (`bareQuietJobEnd`) once the client
-  uses it (increment 3); the standalone one stays. A running job holds it:
-  the quiet end ended with jobs still running.
+  It ends a client run where a standalone run's quiet end does: a job
+  running holds it until its engine says the jobs are quiet ("Quiet jobs
+  end the run, as standalone" above).
 - **From inside a session.** A Create from a process that runs for one of this
   dund's sessions is that session's spawn: SpawnedBy it, the grant its Args
   ask clamped to the session's (`grant.Clamp`), an id dund makes, in the one

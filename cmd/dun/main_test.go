@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/dun/internal/ctlmain"
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/update/updatetest"
 )
 
@@ -59,11 +61,18 @@ func TestMain(m *testing.M) {
 // os.Executable) inherits the variable and is dun too.
 const asDunEnv = "DUN_TEST_MAIN"
 
+// quietJobEndEnv, a duration, is harness.QuietJobEnd in the duns a test
+// runs (asDun): a job-quiet case waits 1s, not 30s.
+const quietJobEndEnv = "DUN_TEST_QUIET_JOB_END"
+
 // asDun is main() in this test binary. go test's -test.* flags are on
 // flag.CommandLine (testing.Init) and dun's own go there too: a fresh set
 // keeps them out of dun's parsing and its --help. Its Usage calls
 // flag.Usage, as the flag package's own CommandLine does (main sets it).
 func asDun() {
+	if d, err := time.ParseDuration(os.Getenv(quietJobEndEnv)); err == nil {
+		harness.QuietJobEnd = d // a test's short quiet end, in each dun it runs (dund's engines too)
+	}
 	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 	flag.CommandLine.Usage = func() { flag.Usage() }
 	main()

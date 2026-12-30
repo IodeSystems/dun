@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/iodesystems/dun/internal/enginecmd"
 	"github.com/iodesystems/dun/internal/harness"
@@ -25,12 +24,6 @@ import (
 // writer of the answer and the work, and its only reader of an ask's
 // answer; it reads proto events, so a run through dund feeds it the same
 // events (increment 3, headless_dund.go).
-
-// bareQuietJobEnd is how long every remaining job must stay quiet before a
-// one-shot run ends: a job that has printed nothing for this long is treated
-// as one that will never print, and the run returns its answer instead of
-// blocking until the outer --timeout.
-var bareQuietJobEnd = 30 * time.Second
 
 // firstTurn is the task a run starts with: `-p`'s, or `--engine`'s
 // command-line task. Images only from `-p --media`; ready, -p's, runs once

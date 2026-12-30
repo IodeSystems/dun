@@ -1315,7 +1315,7 @@ func main() {
 	// The whole list every time, not a delta: it is a handful of rows, and a
 	// UI that has to reconstruct state from deltas gets it wrong the first
 	// time an event is dropped.
-	cfg.OnJobs = func(js []harness.JobInfo) { em.emit(&proto.Jobs{Jobs: jobsProto(js)}) }
+	cfg.OnJobs = func(js []harness.JobInfo, quiet bool) { em.emit(&proto.Jobs{Jobs: jobsProto(js), Quiet: quiet}) }
 	// started is filled in once harness.Start returns. The breakdown callback is
 	// installed BEFORE the Harness exists and fires after it does, and the
 	// window division it wants to carry can only come from the Harness — so

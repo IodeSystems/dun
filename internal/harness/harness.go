@@ -381,8 +381,9 @@ type Config struct {
 	OnCompacting func(CompactingNote)
 	// OnJobs fires when a background job starts, finishes, or is re-tuned:
 	// jobs is model-facing, so without this a job the human can see running
-	// has no place to be seen from.
-	OnJobs func([]JobInfo)
+	// has no place to be seen from. quiet: jobs run and every one printed
+	// nothing for QuietJobEnd (jobsquiet.go); it fires again when that turns.
+	OnJobs func(jobs []JobInfo, quiet bool)
 	// OnSystemBreakdown fires when the pre-conversation cost is (re)measured:
 	// once with estimates the moment tools are built, and again with exact
 	// counts when the tokenizer answers.
@@ -568,6 +569,14 @@ type Harness struct {
 	// inside its grace has no id yet, and /jobs kill all and an interrupt
 	// must still find it (see bgkill.go).
 	bgLive map[*bgJob]struct{}
+	// quietSaid is the last quiet OnJobs said; quietTimer checks it again
+	// (jobsquiet.go). quietMu: the word computed, said and the timer armed
+	// as one step; quietTimer and quietClosed under it.
+	quietMu     sync.Mutex
+	quietSaid   atomic.Bool
+	quietTimer  *time.Timer
+	quietClosed bool
+	quietEvery  time.Duration // quietRecheck, unless a test sets it
 
 	// limits are /limits's values (agentlimits.go; the root's).
 	limits sessionLimits
@@ -1452,6 +1461,7 @@ func (h *Harness) Close() {
 	h.infoMu.Unlock()
 	h.settleClose()
 	h.netWaitClose()
+	h.quietClose()
 	h.end()       // the plan's result file (import.go)
 	h.box.close() // no box's check-in from here on (box.go)
 	h.close()     // the control socket (ctl.go)

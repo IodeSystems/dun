@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -247,11 +248,14 @@ func TestQuietIn_BusyJob(t *testing.T) {
 // whatever pgid. It stands in for the live /proc read so a test of the
 // quiet-busy check cannot flake on a real process's sampling gaps.
 type busySampler struct {
+	mu    sync.Mutex // a test may change rated while a timer samples
 	pgid  int
 	rated procstat.Usage
 }
 
 func (s *busySampler) Sample(pgid int) procstat.Usage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if pgid == s.pgid {
 		return s.rated
 	}

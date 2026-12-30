@@ -202,6 +202,7 @@ func (j *bgJob) Write(p []byte) (int, error) {
 		j.early = append(j.early, p...)
 	}
 	now := time.Now()
+	outBefore := j.outAt
 	j.written += int64(len(p))
 	nl := int64(bytes.Count(p, []byte{'\n'}))
 	j.lines += nl
@@ -246,6 +247,7 @@ func (j *bgJob) Write(p []byte) (int, error) {
 	}
 	note := j.reportLocked(false)
 	j.armReportLocked()
+	moved := !j.outAt.Equal(outBefore) // activity, not Ignore's noise
 	j.mu.Unlock()
 
 	// Notify outside the lock: it takes the harness's queue lock and may call
@@ -256,6 +258,9 @@ func (j *bgJob) Write(p []byte) (int, error) {
 	}
 	if matchNote != "" {
 		j.sendMatch(matchNote)
+	}
+	if moved && j.h != nil && j.h.quietSaid.Load() { // a quiet job printed: no longer quiet
+		j.h.jobsChanged()
 	}
 	return len(p), nil
 }
@@ -1141,17 +1146,6 @@ func (h *Harness) Jobs() []JobInfo {
 		out = append(out, j.info())
 	}
 	return out
-}
-
-// jobsChanged pushes the job list to the UI, on the same terms as
-// agentsChanged: every transition a human would want to see. Start and finish
-// are the only ones — progress is a byte count, and a pane that repainted on
-// every chunk of a build log would be a firehose, not a monitor.
-func (h *Harness) jobsChanged() {
-	if h == nil || h.cfg.OnJobs == nil {
-		return
-	}
-	h.cfg.OnJobs(h.Jobs())
 }
 
 // spillExec saves a foreground result too large to hand the model whole, and

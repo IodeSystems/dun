@@ -235,6 +235,11 @@ type Create struct {
 // a Create from inside a session's process tree that session's spawn.
 const CapClientRun = "client_run"
 
+// CapQuietJobs, in Hello's caps: dund's tree check counts a session whose
+// jobs are quiet (Jobs.Quiet) as having nothing left, as a standalone
+// `dun -p` ends once its jobs are quiet. A client run ends on it.
+const CapQuietJobs = "quiet_jobs"
+
 // ClientRunEnv marks the engine of a client-owned session (`dun -p`
 // through dund) in its environment: its main agent's questions are asked
 // in the turn (harness AsksInTurn). dund sets it from Create.ClientOwned

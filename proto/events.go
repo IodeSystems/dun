@@ -1110,6 +1110,12 @@ func AgentBusy(state string) bool { return state == "running" || state == AgentW
 // seconds.
 type Jobs struct {
 	Jobs []JobInfo `json:"jobs"`
+	// Quiet: jobs run, and every one printed nothing for the one-shot
+	// run's quiet end (harness.QuietJobEnd, 30s) and none is busy or has
+	// news pending. The engine says it again when it turns. dund's tree
+	// check (tree_settled) counts a quiet session's jobs as nothing left
+	// (CapQuietJobs). An older engine never says it: its jobs hold.
+	Quiet bool `json:"quiet,omitempty"`
 }
 
 type JobInfo struct {

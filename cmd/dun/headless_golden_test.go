@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -41,6 +42,7 @@ func TestHeadlessGolden(t *testing.T) {
 		git   bool
 		// signal: send SIGINT once the model is asked, and hold its reply.
 		signal bool
+		env    []string // more of the run's environment
 	}{
 		{name: "plain", args: []string{"-p", "plain: say the answer"}},
 		{name: "stdin-task", args: []string{"-p"}, stdin: "plain: from stdin\n"},
@@ -50,6 +52,7 @@ func TestHeadlessGolden(t *testing.T) {
 		{name: "usage-empty-stdin", args: []string{"-p"}},
 		{name: "fatal", args: []string{"-p", "fail: the endpoint refuses"}},
 		{name: "interrupted", args: []string{"-p", "hang: until interrupted"}, signal: true},
+		{name: "job-quiet", args: []string{"-p", "job: start the server"}, env: []string{quietJobEndEnv + "=1s"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -65,6 +68,7 @@ func TestHeadlessGolden(t *testing.T) {
 				"DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0", "DUN_USER_RULES=0", "DUN_NO_BROWSER=1",
 				"XDG_RUNTIME_DIR="+home, "RAGLIT_ROOT="+home+"/rag",
 				"DUN_URL="+llm.srv.URL+"/v1", "DUN_MODEL=m", "DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=")
+			cmd.Env = append(cmd.Env, c.env...)
 			cmd.Stdin = strings.NewReader(c.stdin)
 			var out, errb syncBuf
 			cmd.Stdout, cmd.Stderr = &out, &errb
@@ -78,6 +82,7 @@ func TestHeadlessGolden(t *testing.T) {
 				_ = cmd.Process.Signal(syscall.SIGINT) // this test's own process, by its handle
 			}
 			_ = cmd.Wait()
+			killJobs(errb.String())
 			got := fmt.Sprintf("exit: %d\n--- stdout ---\n%s--- stderr ---\n%s", cmd.ProcessState.ExitCode(),
 				out.String(), goldenNorm(errb.String(), ws, home))
 			path := filepath.Join("testdata", "headless", c.name+".golden")
@@ -100,6 +105,19 @@ func TestHeadlessGolden(t *testing.T) {
 		})
 	}
 }
+
+// killJobs kills the process groups of the jobs a run left running (its
+// stderr names each: "kill -- -<pgid>"): a one-shot run ends past a quiet
+// job, which runs on. They are this test's.
+func killJobs(stderr string) {
+	for _, m := range goldenJobGroup.FindAllStringSubmatch(stderr, -1) {
+		if pg, err := strconv.Atoi(m[1]); err == nil && pg > 1 {
+			_ = syscall.Kill(-pg, syscall.SIGKILL)
+		}
+	}
+}
+
+var goldenJobGroup = regexp.MustCompile(`kill -- -([0-9]+)`)
 
 // syncBuf is a strings.Builder two copiers may write.
 type syncBuf struct {
@@ -127,6 +145,9 @@ var (
 	goldenTree    = regexp.MustCompile(`projects/[^/\s]+/worktrees/dun-worktree-[0-9]+`)
 	goldenBranch  = regexp.MustCompile(`\bdun/[0-9A-Za-z._-]+`)
 	goldenIndex   = regexp.MustCompile(`index [0-9a-f]+\.\.[0-9a-f]+`)
+	// A job's pid, and the rest of its line: the line is cut to a width,
+	// so the pid's digits move where it is cut.
+	goldenPID = regexp.MustCompile(`\bpid [0-9]+ \(its process group: kill -- -[0-9]+\)[^\n]*`)
 )
 
 // goldenNorm is stderr with the run's own names in place of its paths,
@@ -143,6 +164,7 @@ func goldenNorm(s, ws, home string) string {
 	s = goldenTree.ReplaceAllString(s, "$$TREE")
 	s = goldenBranch.ReplaceAllString(s, "dun/$$BRANCH")
 	s = goldenIndex.ReplaceAllString(s, "index $$A..$$B")
+	s = goldenPID.ReplaceAllString(s, "pid $$PID …")
 	// agentkit names a ctrl-C in the stream with or without "stream cut":
 	// the same interrupt, by which goroutine saw it first.
 	s = strings.ReplaceAll(s, "stream cut: interrupt signal received", "interrupt signal received")
@@ -196,7 +218,7 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 				c = string(m.Content)
 			}
 			if m.Role == "user" && task == "" {
-				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:", "crash:"} {
+				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:", "crash:", "job:"} {
 					if strings.Contains(c, k) {
 						task = k
 					}
@@ -225,8 +247,12 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{}, "finish_reason": "stop"}}, "usage": usage})
 			fmt.Fprint(w, "data: [DONE]\n\n")
 		}
-		call := func(command string) {
-			args, _ := json.Marshal(map[string]any{"command": command})
+		call := func(command string, more ...any) {
+			a := map[string]any{"command": command}
+			for i := 0; i+1 < len(more); i += 2 {
+				a[more[i].(string)] = more[i+1]
+			}
+			args, _ := json.Marshal(a)
 			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{
 				"index": 0, "id": "call_1", "type": "function",
 				"function": map[string]any{"name": "bash", "arguments": string(args)}}}}}}})
@@ -241,6 +267,10 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 			default:
 			}
 			<-r.Context().Done()
+		case task == "job:" && result == "": // a server: a job after its 1s grace, printing once
+			call(`echo up; sleep 60`, "timeout", 1)
+		case task == "job:":
+			reply("Started it.\n" + answerDelim + "\nThe server is up.")
 		case task == "crash:": // the engine's exit mid-turn: its bash kills the engine, bash's parent
 			call(`kill -9 $PPID`)
 		case task == "edit:" && result == "":

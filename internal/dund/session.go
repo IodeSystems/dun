@@ -208,6 +208,9 @@ type session struct {
 	// the session's files (questionPending).
 	reask bool
 	jobs  []proto.JobInfo // the running ones
+	// jobsQuiet: its engine said its jobs are quiet (proto.Jobs.Quiet);
+	// the tree check counts them as nothing left (loudJobs).
+	jobsQuiet bool
 	// agents are an older engine's in-process children that run (its
 	// agents event; this build sends none).
 	agents []proto.AgentInfo
@@ -436,6 +439,7 @@ func (s *session) track(ev proto.Event) {
 			s.personSeq++
 		}
 	case *proto.Jobs:
+		s.jobsQuiet = p.Quiet
 		s.jobs = nil
 		for _, j := range p.Jobs {
 			if j.State == "running" {

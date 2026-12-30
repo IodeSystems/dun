@@ -27,12 +27,14 @@ func TestHeadlessThroughDund(t *testing.T) {
 		args   []string
 		stdin  string
 		signal bool // SIGINT once the first token is printed
+		env    []string
 	}{
 		{name: "plain", args: []string{"-p", "plain: say the answer"}},
 		{name: "stdin-task", args: []string{"-p"}, stdin: "plain: from stdin\n"},
 		{name: "ask", args: []string{"-p", "ask: pick a color"}, stdin: "2\n"},
 		{name: "fatal", args: []string{"-p", "fail: the endpoint refuses"}},
 		{name: "interrupted", args: []string{"-p", "hang: until interrupted"}, signal: true},
+		{name: "job-quiet", args: []string{"-p", "job: start the server"}, env: []string{quietJobEndEnv + "=1s"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -42,7 +44,7 @@ func TestHeadlessThroughDund(t *testing.T) {
 			t.Cleanup(func() { stopDundOf(t, home) }) // the dund this run started, by its pidfile
 			cmd := exec.Command(testDun(t), append([]string{"--workspace", ws, "--no-suggest"}, c.args...)...)
 			cmd.Dir = ws
-			cmd.Env = append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
+			cmd.Env = append(append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1"), c.env...)
 			cmd.Stdin = strings.NewReader(c.stdin)
 			var out, errb syncBuf
 			cmd.Stdout, cmd.Stderr = &out, &errb
@@ -55,6 +57,7 @@ func TestHeadlessThroughDund(t *testing.T) {
 				_ = cmd.Process.Signal(syscall.SIGINT) // this test's own process, by its handle
 			}
 			_ = cmd.Wait()
+			killJobs(errb.String())
 			want, err := os.ReadFile(filepath.Join("testdata", "headless", c.name+".golden"))
 			if err != nil {
 				t.Fatal(err)
@@ -62,6 +65,9 @@ func TestHeadlessThroughDund(t *testing.T) {
 			head, _, _ := strings.Cut(string(want), "--- stderr ---\n")
 			got := "exit: " + strconv.Itoa(cmd.ProcessState.ExitCode()) + "\n--- stdout ---\n" + out.String()
 			stderr := errb.String()
+			if c.name == "job-quiet" && !strings.Contains(stderr, "--- all jobs quiet; ending one-shot run ---") {
+				t.Fatalf("no quiet end said:\n%s", stderr)
+			}
 			if got != head || !strings.Contains(stderr, "(through dund)") {
 				t.Fatalf("through dund:\n%s--- stderr ---\n%s\nwant:\n%s", got, stderr, head)
 			}

@@ -485,7 +485,7 @@ func TestJobs_PushedOnStartAndOnFinish(t *testing.T) {
 	h := testHarness(t)
 	var mu sync.Mutex
 	var pushes [][]JobInfo
-	h.cfg.OnJobs = func(js []JobInfo) {
+	h.cfg.OnJobs = func(js []JobInfo, _ bool) {
 		mu.Lock()
 		pushes = append(pushes, js)
 		mu.Unlock()
@@ -537,7 +537,7 @@ func TestJobs_MutedJobIsStillPushed(t *testing.T) {
 	h := testHarness(t)
 	var mu sync.Mutex
 	var finished bool
-	h.cfg.OnJobs = func(js []JobInfo) {
+	h.cfg.OnJobs = func(js []JobInfo, _ bool) {
 		mu.Lock()
 		for _, j := range js {
 			if j.State != "running" {

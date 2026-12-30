@@ -625,9 +625,9 @@ makes the event printer the only one first, then moves its feed.
    does not start or lacks `client_run`, run standalone.
 4. **The default**: what A lists moves (`--media`, the `--worktree` diff
    report, `--docker`'s re-run, `--continue`/`--resume`, `--timeout`'s
-   paused clock), the knob goes, and `bareQuietJobEnd` with the
-   standalone path's quiet end: through dund a long-lived job holds the
-   tree until it ends or the wall clock cuts the run.
+   paused clock), and the knob goes. The quiet end is carried (built
+   2026-12-29 on dunp-default): the engine's `jobs` says `quiet`, and
+   dund's tree check counts quiet jobs as nothing left.
 
 **Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
 only parent link. A legacy `S.n` is read by one loader. No registry record

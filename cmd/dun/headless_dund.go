@@ -32,8 +32,9 @@ import (
 // all), and dund's ack of it is the run's last word. Increment 4 makes it
 // the default and moves --media, --worktree's diff report, --docker and
 // --timeout onto it; until then a run with one of them, or a flag dund
-// does not take, stays standalone. A long-lived background job holds the
-// tree (no bareQuietJobEnd here): docs/sessions-and-dund.md.
+// does not take, stays standalone. Quiet jobs end it as standalone: the
+// engine's jobs event says quiet (harness.QuietJobEnd), and dund's tree
+// check counts them as nothing left (CapQuietJobs).
 
 // headlessDundWanted: DUN_P_DUND=1 asks for it.
 func headlessDundWanted() bool { return os.Getenv("DUN_P_DUND") == "1" }
@@ -158,6 +159,8 @@ func runHeadlessDund(r dundRun) (int, error) {
 	}
 	if hr, ok := ev.Payload.(*proto.HelloReply); !ok || !proto.HasCap(hr.Caps, proto.CapClientRun) {
 		return 0, errDundFallback{"dund runs no client sessions (an older build: no " + proto.CapClientRun + ")"}
+	} else if !proto.HasCap(hr.Caps, proto.CapQuietJobs) {
+		return 0, errDundFallback{"dund does not end a run on quiet jobs (an older build: no " + proto.CapQuietJobs + ")"}
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -219,7 +222,8 @@ func runHeadlessDund(r dundRun) (int, error) {
 
 	code, outcome := -1, ""
 	started := false
-	moving := false // a move to a new engine (EngineState.Move), until its start
+	moving := false    // a move to a new engine (EngineState.Move), until its start
+	quietJobs := false // the session's own jobs run, quiet (Jobs.Quiet): the settle is their quiet end
 	start := func(rd *proto.Ready) {
 		if started {
 			return
@@ -286,7 +290,12 @@ func runHeadlessDund(r dundRun) (int, error) {
 				}
 				finish(1, "the engine exited: "+why)
 			}
+		case *proto.Jobs:
+			quietJobs = x.Quiet && slices.ContainsFunc(x.Jobs, func(j proto.JobInfo) bool { return j.State == "running" })
 		case *proto.TreeSettled:
+			if pr.over() && quietJobs {
+				fmt.Fprintf(os.Stderr, "\n--- all jobs quiet; ending one-shot run ---\n") // as a standalone run's (headlessPrinter)
+			}
 			if pr.over() {
 				if why := pr.finish(); why != "" {
 					finish(1, why)

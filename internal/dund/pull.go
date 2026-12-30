@@ -301,7 +301,7 @@ func (s *Service) pullAnswerAll() {
 // pullSettled: a pull session waits in Next with nothing to give it, no
 // turn and no job or agent running. actMu held.
 func (ses *session) pullSettled() bool {
-	if ses.next == nil || ses.next.OwnWake || ses.inTurn || len(ses.jobs) > 0 || len(ses.agents) > 0 {
+	if ses.next == nil || ses.next.OwnWake || ses.inTurn || ses.loudJobs() || len(ses.agents) > 0 {
 		return false
 	}
 	return len(ses.queued) == 0 || ses.spend.Paused != ""

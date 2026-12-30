@@ -12,7 +12,7 @@ func TestClearDoneJobs(t *testing.T) {
 		2: {id: 2},
 		3: {id: 3, done: true},
 	}}
-	h.cfg.OnJobs = func(js []JobInfo) { pushed = js }
+	h.cfg.OnJobs = func(js []JobInfo, _ bool) { pushed = js }
 	if n := h.ClearDoneJobs(); n != 2 {
 		t.Fatalf("cleared %d, want 2", n)
 	}
@@ -35,7 +35,7 @@ func TestClearDoneJobsAfterRestartPushes(t *testing.T) {
 	pushed := false
 	var got []JobInfo
 	h := &Harness{bgJobs: map[int]*bgJob{}}
-	h.cfg.OnJobs = func(js []JobInfo) { pushed, got = true, js }
+	h.cfg.OnJobs = func(js []JobInfo, _ bool) { pushed, got = true, js }
 	if n := h.ClearDoneJobs(); n != 0 {
 		t.Fatalf("cleared %d, want 0", n)
 	}

@@ -1209,15 +1209,15 @@ func drainStep(ctx context.Context, h *harness.Harness, em *emitter) (more bool,
 		return continueTurn(ctx, h, em), closed
 	}
 	if h.BackgroundRunning() > 0 {
-		if h.AllJobsQuiet(bareQuietJobEnd) {
+		if h.AllJobsQuiet(harness.QuietJobEnd) {
 			return false, quiet
 		}
 		select {
 		case <-h.Wake():
 		case <-ctx.Done():
 			return false, closed
-		case <-time.After(h.QuietIn(bareQuietJobEnd)):
-			if h.AllJobsQuiet(bareQuietJobEnd) {
+		case <-time.After(h.QuietIn(harness.QuietJobEnd)):
+			if h.AllJobsQuiet(harness.QuietJobEnd) {
 				return false, quiet
 			}
 		}

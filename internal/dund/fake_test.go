@@ -587,6 +587,9 @@ func (e *fakeEngine) run(id string) {
 				jobOn = true
 				e.emit(enc, &proto.Jobs{Jobs: []proto.JobInfo{{ID: 3, Command: "go test ./...", State: "running"}}})
 				goto handled
+			case "quietjob": // the job goes quiet (harness.QuietJobEnd): it still runs
+				e.emit(enc, &proto.Jobs{Jobs: []proto.JobInfo{{ID: 3, Command: "go test ./...", State: "running"}}, Quiet: true})
+				goto handled
 			case "endjob":
 				jobOn = false
 				e.emit(enc, &proto.Jobs{Jobs: []proto.JobInfo{{ID: 3, Command: "go test ./...", State: "done"}}})
