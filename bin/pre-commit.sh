@@ -22,8 +22,12 @@
 #                  change, then the tests the change adds or edits, once
 #                  without -short, and the 5 slowest packages and tests
 #   desk           on a desk/ change: tsc -b, and vitest on the changed files
-#                  and what imports them (vitest related); all of vitest when
-#                  a file that is not a source file changed
+#                  and what imports them (vitest related), with the tests
+#                  that read the whole tree (a readdirSync: csslint's
+#                  ratchets, net's bare fetches, gql's generated code)
+#                  always, and those that name a changed .css, .svg or
+#                  public/ file by its name; all of vitest when a file that
+#                  is not a source file changed
 #
 # The budget: SMOKE_BUDGET seconds (120) for the whole run, on this box
 # under load. It is reported with each step's time and the load average,
@@ -79,24 +83,33 @@ gofmt_check() {
 }
 
 # desk_check: tsc, then vitest on what the change reaches. vitest related
-# takes source files; a changed config, lockfile or deleted file runs it all.
+# follows imports from source files; a test that reads files by path is
+# not reached that way, so the tree's readers (a readdirSync) always run,
+# and a changed .css, .svg or public/ file runs the tests that name it. A
+# changed config, lockfile or deleted file runs it all.
 desk_check() {
 	(
 		cd desk
 		[ -d node_modules ] || pnpm install --frozen-lockfile
 		npx tsc -b
-		local src=() all=0 f
+		local src=() all=0 f t
+		local tests
+		tests=$(grep -rlE --include='*.test.ts' --include='*.test.tsx' 'readdirSync' src || true)
 		while IFS= read -r f; do
 			f=${f#desk/}
 			case "$f" in
 			src/*.ts | src/*.tsx) if [ -f "$f" ]; then src+=("$f"); else all=1; fi ;;
-			src/*.css | src/*.svg | public/* | index.html) ;;
+			src/*.css | src/*.svg | public/* | index.html)
+				[ -f "$f" ] || { all=1; continue; }
+				tests+=$'\n'$(grep -rlF --include='*.test.ts' --include='*.test.tsx' "${f##*/}" src || true)
+				;;
 			*) all=1 ;;
 			esac
 		done <<<"$deskfiles"
+		while IFS= read -r t; do [ -z "$t" ] || src+=("$t"); done < <(sort -u <<<"$tests")
 		if [ "$all" = 1 ]; then
 			TZ=UTC npx vitest run
-		elif [ "${#src[@]}" -gt 0 ]; then
+		else
 			TZ=UTC npx vitest related --run --passWithNoTests "${src[@]}"
 		fi
 	)

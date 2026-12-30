@@ -514,6 +514,19 @@ changes, same box, load 92-112:
 | a comment in desk/src/address.ts | 60 | build, graphview and tools/ux -short: 27; tsc and vitest related (1155 tests in 122 files: address.ts is imported widely): 33 |
 | a docs line | 8 | build (cached) |
 
+**The desk step's tests read by path** (2026-12-30). `vitest related`
+follows imports, so a test that reads files by path was not run: a
+phone read added in plans/askcall.ts passed the gate while csslint's
+ratchet failed, and a .css change ran no test. Now the tree's readers
+(a `readdirSync`: csslint, net, gql/gen) always run, and a changed .css,
+.svg or public/ file runs the tests that name it. desk_check alone, the
+same box, load 90-160:
+
+| change | before (s) | after (s) |
+|---|---:|---:|
+| a line in plans/askcall.ts (71 files; after, 74) | 26-31 | 26-27 |
+| a line in phone/phone.css | 7-10 (tsc only, no test) | 36-39 (8 files) |
+
 **What -short skips**, and each package alone through tools/gotest.sh,
 `-count=1`, without and with -short (load 82-122; at this load the
 difference under 10 s is noise):
