@@ -10,15 +10,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as store from "../store";
 import * as wm from "../wm";
 import { PlansWin } from "./PlansWin";
-import { resetPlansForTest, setPlansForTest } from "./plans";
+import { QueueView } from "./QueueView";
+import { refreshPlans, resetPlansForTest, setPlansForTest } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
-// GET /plans: each read waits for the test to answer it.
-let pending: ((j: object) => void)[] = [];
+// GET /plans: each read waits for the test to answer it (a number: that status, no list).
+let pending: ((j: object | number) => void)[] = [];
 globalThis.fetch = (async (url: string) => {
   if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 });
-  if (String(url).endsWith("/plans")) return new Promise((res) => pending.push((j) => res(new Response(JSON.stringify(j), { status: 200 }))));
+  if (String(url).endsWith("/plans")) return new Promise((res) => pending.push((j) => res(typeof j === "number" ? new Response("dund did not answer within 5s", { status: j }) : new Response(JSON.stringify(j), { status: 200 }))));
   return new Response("", { status: 404 });
 }) as any;
 
@@ -44,7 +45,7 @@ afterEach(() => {
 });
 
 const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
-const answer = async (j: object) => {
+const answer = async (j: object | number) => {
   const f = pending.shift()!;
   expect(f).toBeDefined();
   f(j);
@@ -64,7 +65,6 @@ describe("an ask opened from a link", () => {
 
   it("a read under way when it opened does not count: the one after it does", async () => {
     setPlansForTest("hz", { plans: [], asks: [] });
-    const { refreshPlans } = await import("./plans");
     void refreshPlans("hz", true); // a read started before the link was clicked
     await settle();
     act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa85" }} />));
@@ -82,6 +82,26 @@ describe("an ask opened from a link", () => {
     await settle();
     expect(host.textContent).toBe("Reading hz's asks…");
     await answer({ plans: [], asks: [] });
+    expect(host.textContent).toBe("No record of this ask.");
+  });
+
+  it("a host whose dund is slow (503) keeps its last list, and says so", async () => {
+    setPlansForTest("hz", { plans: [], asks: [ask] });
+    act(() => root.render(<QueueView />));
+    await settle();
+    expect(host.textContent).toContain("Which one?");
+    void refreshPlans("hz", true);
+    await settle();
+    await answer(503);
+    expect(host.textContent).toContain("Which one?"); // the last list stays
+    expect(host.textContent).toContain("hz is slow to answer; showing what it last said.");
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa86" }} />));
+    await settle();
+    await answer(503);
+    expect(host.textContent).toBe("hz is slow to answer; this ask is not in what it last said."); // not "No record"
+    void refreshPlans("hz", true);
+    await settle();
+    await answer({ plans: [], asks: [ask] });
     expect(host.textContent).toBe("No record of this ask.");
   });
 });

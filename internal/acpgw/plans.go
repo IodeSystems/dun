@@ -23,7 +23,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -233,24 +235,37 @@ func artifactRowOf(i int, x proto.Artifact) artifactRow {
 	return artifactRow{Label: x.Label(i), Name: x.Name, Link: x.Link, Version: x.Version, Text: x.Text, Mime: x.Mime}
 }
 
-// dundPlans is dund's plan_list; ok false when dund is not used or does
-// not answer (or is older than plan_list).
-func (s *Server) dundPlans(ctx context.Context) (proto.PlanListing, bool) {
+// dundPlansWait is how long a listing waits on dund's plan_list.
+var dundPlansWait = 5 * time.Second
+
+// errDundSlow: dund did not answer plan_list within dundPlansWait. GET
+// /plans says so (503) rather than list nothing: a listing with dund's
+// part missing reads as every ask gone (Carl 2026-12-30: "No record of
+// this ask." on a loaded box).
+var errDundSlow = fmt.Errorf("dund did not answer within %s", dundPlansWait)
+
+// dundPlans is dund's plan_list; an error when dund is not used, does
+// not answer (errDundSlow, past dundPlansWait), or is older than
+// plan_list.
+func (s *Server) dundPlans(ctx context.Context) (proto.PlanListing, error) {
 	sock := s.msg.dund()
 	if sock == "" {
-		return proto.PlanListing{}, false
+		return proto.PlanListing{}, errors.New("no dund")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, dundPlansWait)
 	defer cancel()
 	ev, err := dundAsk(ctx, sock, &proto.PlanList{})
+	if ne, ok := err.(net.Error); (ok && ne.Timeout()) || errors.Is(err, context.DeadlineExceeded) {
+		return proto.PlanListing{}, errDundSlow
+	}
 	if err != nil {
-		return proto.PlanListing{}, false
+		return proto.PlanListing{}, err
 	}
 	l, ok := ev.Payload.(*proto.PlanListing)
 	if !ok {
-		return proto.PlanListing{}, false
+		return proto.PlanListing{}, errors.New("not a plan listing")
 	}
-	return *l, true
+	return *l, nil
 }
 
 // planOpener names dund session ids as the desk opens them.
@@ -278,7 +293,12 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET", http.StatusMethodNotAllowed)
 		return
 	}
-	l, up := s.dundPlans(r.Context())
+	l, err := s.dundPlans(r.Context())
+	if errors.Is(err, errDundSlow) {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable) // the desk keeps the listing it has
+		return
+	}
+	up := err == nil
 	dundOpen := s.planOpener(r.Context())
 	gw := s.tasks.listing() // tasks.go: the gateway's own
 	mine := map[string]bool{}
@@ -647,7 +667,7 @@ func (s *Server) servePlansImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "?ask=<id>&n=<index>", http.StatusBadRequest)
 		return
 	}
-	l, _ := s.dundPlans(r.Context())
+	l, _ := s.dundPlans(r.Context()) // none: the gateway's own asks only
 	for _, a := range append(s.tasks.listing().Asks, l.Asks...) {
 		if a.ID != id {
 			continue

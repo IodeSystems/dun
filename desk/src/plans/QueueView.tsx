@@ -49,7 +49,7 @@ export const resetLaterForTest = () => {
 
 export function QueueView({ at, of }: { at?: string; /** A session's key: only its items and its sub-agents'. */ of?: string }) {
   const hosts = store.useStore((s) => s.hosts);
-  const { plans, asks, askSteps, answered } = usePlans({ hosts });
+  const { plans, asks, askSteps, answered, slow } = usePlans({ hosts });
   const pins = usePinned(PIN_SECTION).map((p) => p.key);
   const [, redraw] = useState(0);
   const [cur, setCur] = useState(at);
@@ -77,7 +77,17 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
     ...(owner ? [{ host: owner.host, skey: sessionKey(owner.host, owner.s.agent, owner.s.sessionId), live: it?.kind === "ask" && it.a.live ? it.a.id : undefined }] : []),
     ...(closing ? [{ host: closing.host, skey: sessionKey(closing.host, closing.agent, closing.sessionId) }] : []),
   ]);
-  const head = scope && <ScopeHead scope={scope} all={all} at={it?.key} />;
+  const slowLine = slow.map((h) => (
+    <p key={h} className="plSaid" role="status">
+      {h} is slow to answer; showing what it last said.
+    </p>
+  ));
+  const head = (
+    <>
+      {slowLine}
+      {scope && <ScopeHead scope={scope} all={all} at={it?.key} />}
+    </>
+  );
   if (!it && closing)
     return (
       <div className="pane plansWin plQueue" aria-label="Waiting on you">
@@ -96,6 +106,7 @@ export function QueueView({ at, of }: { at?: string; /** A session's key: only i
   if (!it)
     return (
       <div className="pane plansWin" aria-label="Waiting on you">
+        {slowLine}
         <AllDun back={back && { name: chatName(back), open: () => openChat(back.host, back) }} />
       </div>
     );

@@ -53,6 +53,8 @@ function noPlan(host: string, reachable: boolean): string {
       return `${host} has not answered.`;
     case "reading":
       return `Reading ${host}'s plans…`;
+    case "slow":
+      return `${host} is slow to answer; this plan is not in what it last said.`;
   }
 }
 

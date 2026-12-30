@@ -864,6 +864,9 @@ const settled = new Set<string>(); // the hosts a read of has ended, however it 
 // Per host: how many reads have started, and the number of the last that ended.
 // A window that opened at started[h] = n trusts only a read numbered past n.
 let started: Record<string, number> = {};
+// The hosts whose last read was a 503: their gateway's dund did not answer
+// in time. Their last lists stay, said to be the last (QueueView, AskFullView).
+let slow = new Set<string>();
 let ended: Record<string, number> = {};
 let again: Record<string, boolean> = {};
 /**
@@ -881,8 +884,10 @@ export interface Snap {
   closed: PlanAsk[];
   finished: Plan[];
   decisions: Decision[];
+  /** The hosts slow to answer: what they list is what they last said. */
+  slow: string[];
 }
-let snap: Snap = { plans: [], asks: [], elsewhere: [], askSteps: [], answered: [], closed: [], finished: [], decisions: [] };
+let snap: Snap = { plans: [], asks: [], elsewhere: [], askSteps: [], answered: [], closed: [], finished: [], decisions: [], slow: [] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 
@@ -907,7 +912,7 @@ function emit() {
     else delete answered[k];
   }
   const open = sortAsks(Object.values(asks).flat());
-  snap = { plans: all, asks: open.filter((a) => !a.to), elsewhere: open.filter((a) => !!a.to), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat(), finished: Object.values(finished).flat(), decisions: Object.values(decisions).flat() };
+  snap = { plans: all, asks: open.filter((a) => !a.to), elsewhere: open.filter((a) => !!a.to), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat(), finished: Object.values(finished).flat(), decisions: Object.values(decisions).flat(), slow: [...slow].sort() };
   for (const f of subs) f();
 }
 
@@ -952,6 +957,11 @@ async function readPlans(host: string): Promise<void> {
   fetched = { ...fetched, [host]: Date.now() };
   try {
     const r = await gwFetch(hostPath(host, "plans"), { credentials: "same-origin" });
+    if (r.status === 503) {
+      slow.add(host); // dund did not answer the gateway in time: the last lists stay
+      return;
+    }
+    slow.delete(host);
     if (!r.ok) {
       if (r.status === 404 && (plans[host] || asks[host])) {
         // an older gateway: nothing to show
@@ -1024,8 +1034,9 @@ export const readMark = (host: string) => started[host] ?? 0;
  * it says "gone": an older list may predate the ask. Until that read ends,
  * and while any read of host runs, it is "reading".
  */
-export function askMissing(host: string, reachable: boolean, since?: number): "gone" | "unread" | "reading" {
+export function askMissing(host: string, reachable: boolean, since?: number): "gone" | "unread" | "reading" | "slow" {
   if (reachable && since !== undefined && (host in reading || (ended[host] ?? 0) <= since)) return "reading";
+  if (reachable && slow.has(host)) return "slow"; // its last read was a 503: what it lists is old
   if (plansLoaded(host)) return "gone";
   return !reachable || settled.has(host) ? "unread" : "reading";
 }
@@ -1290,6 +1301,7 @@ export function resetPlansForTest() {
   settled.clear();
   started = {};
   ended = {};
+  slow = new Set();
   asks = {};
   askSteps = {};
   fetched = {};

@@ -28,7 +28,7 @@ function AskArtifact({ win }: { win: Extract<Win, { kind: "artifact" }> }) {
   const a = last.current;
   const copy = a ? artifactCopy(a, win.n) : undefined;
   if (!a || !copy)
-    return <div className="pane muted">{{ gone: "This ask is answered or withdrawn.", unread: "This ask can't be read now: its host is not reachable, or does not list asks.", reading: "Reading the ask…" }[askMissing(win.host, !!hosts.find((h) => h.name === win.host)?.reachable)]}</div>;
+    return <div className="pane muted">{{ gone: "This ask is answered or withdrawn.", unread: "This ask can't be read now: its host is not reachable, or does not list asks.", reading: "Reading the ask…", slow: "Its host is slow to answer; this ask is not in what it last said." }[askMissing(win.host, !!hosts.find((h) => h.name === win.host)?.reachable)]}</div>;
   return (
     <div className="pane artWin" aria-label={win.name || "Artifact"}>
       <p className="plAskHead">

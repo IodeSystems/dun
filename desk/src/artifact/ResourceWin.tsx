@@ -121,7 +121,7 @@ function ResourceTab({ win }: { win: ResWin }) {
     ver = askVersion(a, now) + (answeredNow && !a.status ? " · answered" : "");
   } else {
     const why = askMissing(win.host, !!hosts.find((h) => h.name === win.host)?.reachable);
-    top = <p className="muted resGone">{why === "gone" ? "This is answered or withdrawn." : why === "unread" ? "It can't be read now: its host is not reachable, or does not list asks." : "Reading it…"}</p>;
+    top = <p className="muted resGone">{why === "gone" ? "This is answered or withdrawn." : why === "unread" ? "It can't be read now: its host is not reachable, or does not list asks." : why === "slow" ? "Its host is slow to answer; this is not in what it last said." : "Reading it…"}</p>;
   }
 
   const up = owner && (

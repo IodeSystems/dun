@@ -3,12 +3,15 @@ package acpgw
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/dun/proto"
 )
@@ -281,5 +284,57 @@ func TestPlansRouteIsHostScopedAndRelayed(t *testing.T) {
 		if c != 200 || out["plan"] != host.want {
 			t.Errorf("%splans/living: %d %v", host.path, c, out)
 		}
+	}
+}
+
+// dund past dundPlansWait: GET /plans is a 503 that says so, not a
+// listing without dund's asks (which the desk would read as all gone).
+func TestPlans_SlowDundIsAnErrorNotAnEmptyListing(t *testing.T) {
+	was := dundPlansWait
+	dundPlansWait = 50 * time.Millisecond // the wait under test: dund never answers
+	t.Cleanup(func() { dundPlansWait = was })
+	dir, err := os.MkdirTemp("", "dund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "dund.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var held []net.Conn // read, never answered
+	var mu sync.Mutex
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			held = append(held, c)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range held {
+			c.Close()
+		}
+	})
+	srv, hs := newTestServer(t)
+	srv.msg.dund = func() string { return sock }
+	req, _ := http.NewRequest("GET", hs.URL+"/plans", nil)
+	req.Header.Set("Authorization", "Bearer tok")
+	resp, err := hs.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(body), "dund did not answer within") {
+		t.Fatalf("/plans with dund slow: %d %q", resp.StatusCode, body)
 	}
 }

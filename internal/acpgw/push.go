@@ -324,8 +324,8 @@ func (s *Server) waitingItems(ctx context.Context) ([]waitItem, bool) {
 	gw := s.tasks.listing()
 	asks := gw.Asks
 	if s.msg.dund() != "" {
-		l, up := s.dundPlans(ctx)
-		complete = up
+		l, err := s.dundPlans(ctx)
+		complete = err == nil
 		asks = append(asks, l.Asks...)
 	}
 	seen := map[string]bool{}

@@ -69,7 +69,7 @@ export function AskFullView({ host, id }: { host: string; id: string }) {
 
   if (!a) {
     const why = askMissing(host, !!hosts.find((h) => h.name === host)?.reachable, since);
-    return <div className="pane plansWin muted">{why === "reading" ? `Reading ${host}'s asks…` : why === "unread" ? `${host} has not answered.` : "No record of this ask."}</div>;
+    return <div className="pane plansWin muted">{why === "reading" ? `Reading ${host}'s asks…` : why === "unread" ? `${host} has not answered.` : why === "slow" ? `${host} is slow to answer; this ask is not in what it last said.` : "No record of this ask."}</div>;
   }
   const isClosed = !!said || !live;
   const { plan, step } = stepOfAsk([...plans, ...finished], a);
