@@ -61,6 +61,13 @@ type treeStops struct {
 // StopTree stops every session under principal's session id by
 // SpawnedBy (above).
 func (s *Service) StopTree(principal, id string) (proto.StopAllResult, error) {
+	return s.stopTree(principal, id, false)
+}
+
+// stopTree is StopTree; keepJobs stops each engine with no stop-all
+// control first, so its background jobs (their own process groups) run
+// on, as a standalone run's exit leaves them (endClientOwned).
+func (s *Service) stopTree(principal, id string, keepJobs bool) (proto.StopAllResult, error) {
 	var r proto.StopAllResult
 	root, err := s.Get(principal, id)
 	if err != nil {
@@ -110,7 +117,7 @@ func (s *Service) StopTree(principal, id string) (proto.StopAllResult, error) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				parts[j] = s.stopMarked(c, id)
+				parts[j] = s.stopMarked(c, id, keepJobs)
 			}()
 		}
 		wg.Wait()
@@ -173,14 +180,15 @@ func (s *Service) markStopped(c *session) (live bool) {
 	return live
 }
 
-// stopMarked is step 2 for c: its engine's stop-all, then its engine
-// stopped. root is the session the stop was asked on, for the log.
-func (s *Service) stopMarked(c *session, root string) proto.StopAllResult {
+// stopMarked is step 2 for c: its engine's stop-all (not with keepJobs),
+// then its engine stopped. root is the session the stop was asked on, for
+// the log.
+func (s *Service) stopMarked(c *session, root string, keepJobs bool) proto.StopAllResult {
 	var r proto.StopAllResult
 	c.mu.Lock()
 	running := c.running
 	c.mu.Unlock()
-	if running {
+	if running && !keepJobs {
 		got, err := s.engineStopAll(c)
 		if err != nil {
 			r.Failed = append(r.Failed, c.id+": "+err.Error())

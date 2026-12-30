@@ -225,7 +225,7 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 				c = string(m.Content)
 			}
 			if m.Role == "user" && task == "" {
-				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:", "crash:", "job:"} {
+				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:", "crash:", "jobcut:", "job:"} {
 					if strings.Contains(c, k) {
 						task = k
 					}
@@ -273,6 +273,11 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 			case l.hung <- struct{}{}:
 			default:
 			}
+			<-r.Context().Done()
+		case task == "jobcut:" && result == "": // a job, then a turn that waits for the clock's cut
+			call(`echo up; sleep 60`, "timeout", 1)
+		case task == "jobcut:":
+			send(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "Waiting"}}}})
 			<-r.Context().Done()
 		case task == "job:" && result == "": // a server: a job after its 1s grace, printing once
 			call(`echo up; sleep 60`, "timeout", 1)

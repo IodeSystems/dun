@@ -67,7 +67,16 @@ func TestHeadlessThroughDund(t *testing.T) {
 				_ = cmd.Process.Signal(syscall.SIGINT) // this test's own process, by its handle
 			}
 			_ = cmd.Wait()
+			// The quiet job runs on past the run, as standalone's does.
+			jobAlive := false
+			if m := goldenJobGroup.FindStringSubmatch(errb.String()); m != nil {
+				pg, _ := strconv.Atoi(m[1])
+				jobAlive = pg > 1 && syscall.Kill(-pg, 0) == nil
+			}
 			killJobs(errb.String())
+			if c.name == "job-quiet" && !jobAlive {
+				t.Fatalf("the quiet job did not outlive the run:\n%s", errb.String())
+			}
 			want, err := os.ReadFile(filepath.Join("testdata", "headless", c.name+".golden"))
 			if err != nil {
 				t.Fatal(err)
@@ -261,5 +270,31 @@ func TestHeadlessThroughDundCarriesMediaAndEngineFlags(t *testing.T) {
 	}
 	if i := strings.Index(stderr, "tools ready: "); i < 0 || strings.Contains(stderr[i:i+strings.IndexByte(stderr[i:], '\n')], "bash") {
 		t.Fatalf("--no-exec did not reach the engine:\n%s", stderr)
+	}
+}
+
+// Every end the run chooses leaves the tree's jobs running, as every
+// standalone exit does: here --timeout's cut, the job started before it.
+func TestHeadlessThroughDundTimeoutKeepsJobs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dun and its dund on a fake model")
+	}
+	t.Parallel()
+	llm := newGoldenLLM(t)
+	home, ws := shortDir(t), t.TempDir()
+	t.Cleanup(func() { stopDundOf(t, home) })
+	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--timeout", "4s", "--timeout-grace", "-1s", "-p", "jobcut: start it, then wait")
+	cmd.Dir, cmd.Env = ws, append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
+	var out, errb syncBuf
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	_ = cmd.Run()
+	stderr := errb.String()
+	t.Cleanup(func() { killJobs(stderr) })
+	m := goldenJobGroup.FindStringSubmatch(stderr)
+	if cmd.ProcessState.ExitCode() != 1 || m == nil || !strings.Contains(stderr, "ran past its 4s budget") {
+		t.Fatalf("exit %d, stderr:\n%s", cmd.ProcessState.ExitCode(), stderr)
+	}
+	if pg, _ := strconv.Atoi(m[1]); pg <= 1 || syscall.Kill(-pg, 0) != nil {
+		t.Fatalf("the job did not outlive the cut:\n%s", stderr)
 	}
 }

@@ -226,11 +226,14 @@ func runHeadlessDund(r dundRun) (int, error) {
 
 	// The session's end: a leave, which dund acks once it has ended it, so
 	// a resume right after finds it closed. Bounded by the connection: a
-	// second ctrl-c closes it.
+	// second ctrl-c closes it. KeepJobs on every end the run chooses (its
+	// good end, a failure, ctrl-c, --timeout's cut): the tree's background
+	// jobs run on, as every standalone run's exit leaves them. Only a
+	// connection dropped (this process died) ends with Stop all.
 	leaving := atomic.Bool{}
 	leave := func() {
 		if leaving.CompareAndSwap(false, true) {
-			send(proto.NewCommand(leaveCID, &proto.Leave{}))
+			send(proto.NewCommand(leaveCID, &proto.Leave{KeepJobs: true}))
 			// dund's end of the session waits on the engine's stop-all
 			// answer at most TreeStopWait; past that and a grace, the
 			// connection's close ends it.

@@ -326,20 +326,22 @@ func (s *Service) createSpawn(principal string, from *session, p proto.Create, c
 // endClientOwned ends a client-owned session whose client's connection
 // closed: no restart from here on (ended), every session under it stopped
 // (StopTree), its own engine's stop-all and stop, then out of the
-// registry. Its transcript stays in its workspace.
-func (s *Service) endClientOwned(principal, id string) {
+// registry. Its transcript stays in its workspace. keepJobs (its client's
+// Leave.KeepJobs) skips the stop-alls: the tree's background jobs run on,
+// as a standalone run's exit leaves them.
+func (s *Service) endClientOwned(principal, id string, keepJobs bool) {
 	ses, err := s.Get(principal, id)
 	if err != nil || !ses.clientOwned {
 		return
 	}
 	ses.ended.Store(true)
-	if _, err := s.StopTree(principal, id); err != nil {
+	if _, err := s.stopTree(principal, id, keepJobs); err != nil {
 		log.Printf("dund: session %s: its client left; stopping its tree: %v", id, err)
 	}
 	ses.mu.Lock()
 	running := ses.running
 	ses.mu.Unlock()
-	if running {
+	if running && !keepJobs {
 		if _, err := s.engineStopAll(ses); err != nil {
 			log.Printf("dund: session %s: its client left; its engine's stop-all: %v", id, err)
 		}

@@ -500,7 +500,13 @@ type UpgradeWait struct {
 // Leave is a client exiting (/exit): its subscription ends, and the engine
 // stops unless the session persists or another client is attached. A
 // session with no messages is then forgotten.
-type Leave struct{}
+type Leave struct {
+	// KeepJobs, from a client-owned session's own client: its end leaves
+	// the tree's background jobs running, as every standalone `dun -p`
+	// exit does. Without it (and on a dropped connection), the end's Stop
+	// all kills them.
+	KeepJobs bool `json:"keep_jobs,omitempty"`
+}
 
 // UIGet asks for the caller's UI state in the envelope's session.
 type UIGet struct{}

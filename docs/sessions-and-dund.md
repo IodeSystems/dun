@@ -119,7 +119,8 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
 - **Its end.** The run's leave (`Leave` from the owning connection) ends
   the session and its tree; dund acks it after, and the run exits after
   the ack, so a resume right after finds the session closed. ctrl-c sends
-  the leave and exits 1; a second ctrl-c closes the connection. The run
+  the leave (`keep_jobs`, below) and exits 1; a second ctrl-c closes the
+  connection. The run
   waits for the ack at most `proto.TreeStopWait` (dund's bound on the
   engine's stop-all answer) and 30s, then closes the connection. The
   engine's exit before the first turn ends (a crash: `restarting`;
@@ -169,9 +170,15 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
   printing) and a quiet job's output. dund's tree check counts a quiet
   session's jobs as nothing left (`quiet_jobs` in Hello's caps; without
   it the run is standalone), and the run says "all jobs quiet" as a
-  standalone one does. One difference: standalone leaves the quiet job
-  running past its exit; through dund the leave's Stop all stops it with
-  the tree.
+  standalone one does.
+- **Jobs outlive the run, as standalone.** A standalone run's exit kills
+  no job, on any end: each runs in its own process group, and an
+  interrupt leaves the turn's jobs running (harness bgkill.go). So every
+  leave the run sends (its good end, a failure, ctrl-c, `--timeout`'s
+  cut) says `keep_jobs`: dund stops each engine in the tree with no
+  stop-all control, and the jobs run on. Only a dropped connection (the
+  client died; dund cannot know its intent) ends with Stop all, which
+  kills the tree's jobs.
 - **stderr differs, stdout and the exit code do not** (the golden cases
   plain, stdin-task, ask, fatal, interrupted): the engine's own start
   lines (`spawning tool servers`) go to dund's log; the tools and servers

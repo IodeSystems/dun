@@ -311,7 +311,7 @@ func (c *conn) own(id string) {
 	c.mu.Unlock()
 	if closed {
 		svc := c.srv.svc
-		svc.bg.Go(func() { svc.endClientOwned(c.who, id) })
+		svc.bg.Go(func() { svc.endClientOwned(c.who, id, false) })
 	}
 }
 
@@ -367,7 +367,7 @@ func (c *conn) close() {
 		c.mu.Unlock()
 		svc := c.srv.svc
 		for _, id := range owned {
-			svc.bg.Go(func() { svc.endClientOwned(c.who, id) })
+			svc.bg.Go(func() { svc.endClientOwned(c.who, id, false) })
 		}
 		for ses := range views {
 			c.leaveViews(ses, views[ses])
@@ -810,7 +810,7 @@ func (c *conn) handle(cmd proto.Command) {
 		c.leaveViews(cmd.Session, views)
 		if owned {
 			if !svc.bg.Go(func() {
-				svc.endClientOwned(c.who, cmd.Session)
+				svc.endClientOwned(c.who, cmd.Session, cmd.Payload.(*proto.Leave).KeepJobs)
 				c.ack(cmd, cmd.Session, nil)
 			}) {
 				c.ack(cmd, cmd.Session, errors.New("dund is closing: the session ends with it"))

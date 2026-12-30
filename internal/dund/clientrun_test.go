@@ -456,3 +456,30 @@ func TestClientRun_RestartKeepsItsEngineFlags(t *testing.T) {
 		t.Fatal("another session's restart took --effort")
 	}
 }
+
+// A Leave with KeepJobs ends the tree with no stop-all control: the
+// engines stop, their background jobs (their own process groups) run on.
+func TestClientRun_LeaveKeepJobsSendsNoStopAll(t *testing.T) {
+	briefCaps(t, 16, 1)
+	svc, sp, _ := newSvc(t)
+	a := dial(t, serveSvc(t, svc))
+	a.send("c1", "", &proto.Create{Workspace: t.TempDir(), ClientOwned: true})
+	id := a.until(ackOf("c1")).Session
+	who := "unix:" + strconv.Itoa(os.Getuid())
+	root, _ := svc.Get(who, id)
+	run := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow"})
+	testwait.Until(t, "the child's turn", 0, func() bool { return briefStarted(sp, run.ID, "slow") })
+	a.send("l1", id, &proto.Leave{KeepJobs: true})
+	if ack := a.until(ackOf("l1")).Payload.(*proto.Ack); ack.Error != "" {
+		t.Fatalf("leave: %+v", ack)
+	}
+	got := sp.received()
+	if slices.ContainsFunc(got, func(r string) bool { return strings.Contains(r, "stop-all") }) {
+		t.Fatalf("a stop-all with KeepJobs: %q", got)
+	}
+	for _, want := range []string{"stop " + run.ID, "stop " + id} {
+		if !slices.ContainsFunc(got, func(r string) bool { return strings.HasPrefix(r, want) }) {
+			t.Fatalf("no %q in %q", want, got)
+		}
+	}
+}
