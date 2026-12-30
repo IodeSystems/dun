@@ -128,6 +128,13 @@ derive them from `turn`, tokens, tool calls or `done`.
   replies are two entries. Fallback, marked in dund, for an engine older
   than reply ids: a `message` with no `id` equal to the last reply in the
   items is dropped.
+- Each of the snapshot's `items` carries `record_seq`, its entry's seq in
+  the engine's record (`committed` carries the same seq live), and the
+  record's text: a result a rehead stubbed or a clip cut since is whole.
+  The span is the transcript's: an entry a fold took is not in it. The
+  seq is the record's, so a dund restart (a new log epoch) does not
+  change it. An entry the record does not have yet (its line comes after
+  the transcript's), or a session an older engine wrote, has none.
 - A client that gets a snapshot on a reconnect replaces its conversation
   with the snapshot's items: what happened while it was away is only there.
   The TUI keeps the splash, the draft, the open question and its picker,

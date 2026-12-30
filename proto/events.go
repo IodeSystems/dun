@@ -804,6 +804,11 @@ type HistoryItem struct {
 	// Tag: a notification's entry tag ("askfork": an ask fork's brief,
 	// the point it was forked at).
 	Tag string `json:"tag,omitempty"`
+	// RecordSeq: the seq of the item's entry in the engine's record, as
+	// its live committed event carried it; 0 when the record does not
+	// have the entry (an older engine's session, or a line not yet
+	// written).
+	RecordSeq uint64 `json:"record_seq,omitempty"`
 }
 
 // Workspace is the worktree the session runs in.

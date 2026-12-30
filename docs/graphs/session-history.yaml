@@ -373,10 +373,16 @@ nodes:
     group: Gateway
     title: "Change (I2b): the record seq on replayed items"
     summary: >-
-      dund's historyAt reads the record, so each snapshot item carries the
-      record seq of its entry, and the bridge's replay puts it in _meta as
-      the live path does. A dund restart keeps the seqs; a fold or a
-      rehead while the gateway was away replays the record's originals.
+      dund's historyAt reads the record (SessionHistory, withRecord), so
+      each snapshot item carries the record seq of its entry, and the
+      bridge's replay sends it after the entry's items as the live path
+      does. A dund restart keeps the seqs. A rehead's stub or a clip made
+      while the gateway was away replays the record's original. The span
+      stays the transcript's: what a fold kept keeps its seqs; what it
+      took comes back only through I2c's afterSeq.
+    source:
+      - {file: internal/harness/recordhistory.go, symbol: withRecord}
+      - {file: internal/acp/convert.go, symbol: replayItems}
     artifacts:
       - {type: doc, target: "docs/session-events.md#snapshots-and-reconnects", title: "docs/session-events.md: Snapshots and reconnects",
          relevance: "the snapshot's items", implies: "an item's seq is the record's, not dund's log seq"}

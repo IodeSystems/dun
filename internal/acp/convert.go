@@ -412,13 +412,14 @@ func availableCommands(c *proto.Commands) []sdk.AvailableCommand {
 // replayItems is a conversation's history as the updates session/load
 // streams before it answers: the messages, the thinking, and each tool call
 // with its result. Notifications and command lines are dun's own and are
-// left out. A result with no edits recorded (a session from before the
+// left out; an entry's record seq is sent after its items, its
+// notification's included. A result with no edits recorded (a session from before the
 // edits sidecar, or one an engine with no client wrote) has its diff made
 // from its call's arguments (argEdits).
 func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 	var out []sdk.SessionUpdate
 	args := map[string]map[string]any{}
-	for _, it := range items {
+	for i, it := range items {
 		if it.Kind == "tool_call" && it.CallID != "" {
 			args[it.CallID] = it.Args
 		}
@@ -440,6 +441,11 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 			out = append(out, startCall(&proto.ToolCall{CallID: it.CallID, Tool: it.Tool, Args: it.Args, TitleForUser: it.TitleForUser}, cwd))
 		case "tool_result":
 			out = append(out, endCall(&proto.ToolResult{CallID: it.CallID, Tool: it.Tool, Result: it.Content, IsError: it.IsError, Edits: it.Edits}))
+		}
+		// The entry's record seq after its last item, as the live
+		// committed event comes after the entry's own (recordSeqUpdate).
+		if s := it.RecordSeq; s > 0 && (i+1 == len(items) || items[i+1].RecordSeq != s) {
+			out = append(out, recordSeqUpdate(s))
 		}
 	}
 	return out

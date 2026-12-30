@@ -120,7 +120,10 @@ shows the editor's default icon. No change to `internal/acp` helps.
   (stopped, or older than dund) is adopted from the workspace's session
   file. The conversation is streamed before the answer: user messages,
   thinking, replies, and each tool call with its result and diffs. dun's
-  own notices are left out.
+  own notices are left out. After each entry's updates comes its record
+  seq, as the `committed` row below sends it live (an entry the record
+  does not have, none). Each text is what entered the session: a result
+  stubbed or clipped since is sent whole.
 - Closing the editor detaches; dund keeps the session. `session/close`
   (advertised) cancels the session's turn as `session/cancel` does, ends
   its prompts `cancelled`, and detaches.

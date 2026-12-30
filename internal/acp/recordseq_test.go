@@ -3,10 +3,12 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"testing"
 
 	sdk "github.com/coder/acp-go-sdk"
+	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
 
@@ -55,5 +57,39 @@ func TestRecordSeq_ThroughDund(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != 42 {
 		t.Fatalf("record seqs %v, want [42]", got)
+	}
+}
+
+// A replay sends each entry's record seq after the entry's last item,
+// as the live path sends it after the entry: one for the reasoning and
+// the reply it rode on, one for a notification the replay leaves out,
+// none for an item with no seq.
+func TestRecordSeq_Replay(t *testing.T) {
+	items := []proto.HistoryItem{
+		{Kind: "user", ID: "u1", Content: "hi", RecordSeq: 3},
+		{Kind: "reasoning", Content: "think", RecordSeq: 4},
+		{Kind: "assistant", ID: "a1", Content: "ok", RecordSeq: 4},
+		{Kind: "notification", Content: "aside", RecordSeq: 5},
+		{Kind: "user", ID: "u2", Content: "older engine's"},
+	}
+	var got []string
+	for _, u := range replayItems(items, "") {
+		switch {
+		case u.UserMessageChunk != nil:
+			got = append(got, "user")
+		case u.AgentThoughtChunk != nil:
+			got = append(got, "thought")
+		case u.AgentMessageChunk != nil:
+			got = append(got, "reply")
+		case u.SessionInfoUpdate != nil:
+			m, _ := u.SessionInfoUpdate.Meta.Value()
+			got = append(got, "seq "+string(m[recordSeqKey]))
+		default:
+			got = append(got, "other")
+		}
+	}
+	want := "[user seq 3 thought reply seq 4 seq 5 user]"
+	if fmt.Sprint(got) != want {
+		t.Fatalf("replay %v, want %s", got, want)
 	}
 }

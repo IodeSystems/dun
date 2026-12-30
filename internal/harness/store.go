@@ -123,13 +123,7 @@ func openSessionStore(path string) (*sessionStore, error) {
 			if dec.Decode(&e) != nil {
 				break
 			}
-			if strings.HasPrefix(e.Content, blobMarker) {
-				if full, ok := s.readBlob(e.Content); ok {
-					e.Content = full
-				} else {
-					e.Content = "[dun: session blob missing]"
-				}
-			}
+			e.Content = s.resolved(e.Content)
 			e.Parts = s.loadMedia(e.Parts)
 			s.entries = append(s.entries, sanitizeOnLoad(e))
 		}

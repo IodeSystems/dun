@@ -197,6 +197,7 @@ func wantCrossRefusal(t *testing.T, pair string, err error, words ...string) {
 type crossDund struct {
 	home string
 	env  []string
+	stop func() // SIGTERM to dund (which ends its engines), and the wait; once
 }
 
 func (d *crossDund) engines() string { return filepath.Join(d.home, "dund", "engines") }
@@ -210,12 +211,21 @@ func startCrossDund(t *testing.T, exe, llmURL string, args ...string) *crossDund
 	if err != nil {
 		t.Fatal(err)
 	}
+	d := startCrossDundIn(t, home, exe, llmURL, args...)
+	t.Cleanup(func() { os.RemoveAll(home) })
+	return d
+}
+
+// startCrossDundIn is startCrossDund in home, which it does not remove: a
+// second dund on the same home after d.stop is a dund restart.
+func startCrossDundIn(t *testing.T, home, exe, llmURL string, args ...string) *crossDund {
+	t.Helper()
 	d := &crossDund{home: home, env: append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "XDG_RUNTIME_DIR="+home,
 		"DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1", "DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0",
 		"DUN_USER_RULES=0", "DUN_NO_BROWSER=1", "DUN_URL="+llmURL+"/v1", "DUN_MODEL=m",
 		"DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=", "INVOCATION_ID=", "XPC_SERVICE_NAME=")}
 	logPath := filepath.Join(home, "dund.test.log")
-	logf, err := os.Create(logPath)
+	logf, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // a restart's dund adds to it
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,14 +237,20 @@ func startCrossDund(t *testing.T, exe, llmURL string, args ...string) *crossDund
 	}
 	exited := make(chan struct{})
 	go func() { _ = dund.Wait(); close(exited) }()
+	var once sync.Once
+	d.stop = func() {
+		once.Do(func() {
+			_ = dund.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-exited:
+			case <-time.After(30 * time.Second): // testlint:timer a stop grace before a kill, not a failure
+				_ = dund.Process.Kill()
+				<-exited
+			}
+		})
+	}
 	t.Cleanup(func() {
-		_ = dund.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-exited:
-		case <-time.After(30 * time.Second): // testlint:timer a stop grace before a kill in cleanup, not a failure
-			_ = dund.Process.Kill()
-			<-exited
-		}
+		d.stop()
 		for _, info := range engineInfos(d.engines()) {
 			_ = syscall.Kill(info.Pid, syscall.SIGKILL)
 		}
@@ -253,7 +269,6 @@ func startCrossDund(t *testing.T, exe, llmURL string, args ...string) *crossDund
 			b, _ := os.ReadFile(logPath)
 			t.Logf("dund log:\n%s", b)
 		}
-		os.RemoveAll(home)
 	})
 	sock := dundcli.Socket(home)
 	testwait.Until(t, "dund to listen at "+sock, 0, func() bool {

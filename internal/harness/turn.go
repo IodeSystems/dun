@@ -46,6 +46,10 @@ type HistoryItem struct {
 	TitleForUser string `json:"title_for_user,omitempty"`
 	// Tag: a notification's entry tag.
 	Tag string `json:"tag,omitempty"`
+	// RecordSeq: the seq of the item's entry in the session's record
+	// (record.go); 0 when the record does not have it. SessionHistory's
+	// items only (recordhistory.go).
+	RecordSeq uint64 `json:"record_seq,omitempty"`
 }
 
 // History returns the loaded conversation as replayable items in chronological
@@ -112,7 +116,8 @@ func SessionHistory(sessionFile string) []HistoryItem {
 		return nil
 	}
 	plan := planFileOf(sessionFile)
-	return withBrief(systemBriefOf(sessionFile), attachEdits(withSpawns(historyItems(st.History(), newClientNames(plan)), agentSpawns(sessionFile)), st.edits()))
+	seqs := st.withRecord(sessionFile) // recordhistory.go
+	return withBrief(systemBriefOf(sessionFile), attachEdits(withSpawns(historyItemsSeq(st.History(), newClientNames(plan), seqs), agentSpawns(sessionFile)), st.edits()))
 }
 
 // withSpawns names the child on each agent call that spawned one: the call
@@ -178,6 +183,12 @@ func (c *clientNames) result(tool, id string) string {
 }
 
 func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
+	return historyItemsSeq(entries, names, nil)
+}
+
+// historyItemsSeq is historyItems, each item with its entry's record seq
+// from seqs (by recordKey; nil: none).
+func historyItemsSeq(entries []agent.Entry, names *clientNames, seqs map[string]uint64) []HistoryItem {
 	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].CreatedAt != entries[j].CreatedAt {
 			return entries[i].CreatedAt < entries[j].CreatedAt
@@ -192,7 +203,15 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 			refused[e.ToolCallID] = true
 		}
 	}
+	from, seq := 0, uint64(0) // the items of the entry before, and its seq
+	stamp := func() {
+		for i := from; seq > 0 && i < len(out); i++ {
+			out[i].RecordSeq = seq
+		}
+	}
 	for _, e := range entries {
+		stamp()
+		from, seq = len(out), seqs[recordKey(e.ID, string(e.Kind), e.CreatedAt)]
 		// The round's reasoning rides the entry it produced (agentkit stamps it
 		// on the reply, or on the first call of a round with no prose). It goes
 		// out as its own item just BEFORE that entry — where it happened — so a
@@ -254,6 +273,7 @@ func historyItems(entries []agent.Entry, names *clientNames) []HistoryItem {
 			out = append(out, HistoryItem{Kind: "command", Content: e.Content})
 		}
 	}
+	stamp()
 	return out
 }
 
