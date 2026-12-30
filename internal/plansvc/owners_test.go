@@ -1029,3 +1029,50 @@ func TestQueue_LogsQueuedAndStarted(t *testing.T) {
 		t.Fatalf("b's queueing said %d times: %q", n, got())
 	}
 }
+
+// An Asked owner starts past plans.running and agents.max; a pause, the
+// Hold and the folder lock still hold it back (OwnerNow.Asked).
+func TestQueue_AskedLiftsTheCapsOnly(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 1)
+	q.PerSpawner = func() int { return 1 }
+	hold := true
+	var mu sync.Mutex
+	q.Hold = func() bool { mu.Lock(); defer mu.Unlock(); return hold }
+	f.add("c", "/c", false) // the asker, in the one slot
+	f.add("p", "/p", false)
+	f.add("x", "/p", false) // in p's folder
+	f.set("c", func(o *OwnerNow) { o.Spawner = "s" })
+	f.set("p", func(o *OwnerNow) { o.Asked, o.Paused, o.Spawner = true, true, "s" })
+	q.Take("c")
+	q.Load([]string{"p"})
+	q.Kick()
+	if len(f.startedNow()) != 0 {
+		t.Fatalf("started under the Hold: %v", f.startedNow())
+	}
+	mu.Lock()
+	hold = false
+	mu.Unlock()
+	q.Kick()
+	if !q.Queued("p") || len(f.startedNow()) != 0 {
+		t.Fatalf("a paused Asked owner started: %v; %s", f.startedNow(), q)
+	}
+	q.Take("x")
+	f.set("p", func(o *OwnerNow) { o.Paused = false })
+	q.Kick()
+	if !q.Queued("p") || !strings.Contains(q.WaitNote("p", "/p"), "works in /p") {
+		t.Fatalf("an Asked owner passed the folder lock: %s", q)
+	}
+	q.Held("x", false, false)
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "p") }) {
+		t.Fatalf("p did not start past the caps: %s", q)
+	}
+	f.set("p", func(o *OwnerNow) { o.Loaded, o.Asked = false, false })
+	q.Held("p", false, false)
+	q.Load([]string{"p"})
+	q.Kick()
+	if !q.Queued("p") {
+		t.Fatalf("p, no longer asked, started past the cap: %s", q)
+	}
+}

@@ -76,6 +76,7 @@ func (s *Service) initPlans() {
 		Log: func(line string) { log.Printf("dund: %s", line) }}
 	s.asks = plansvc.OpenAsks(dundState{s.dir}, s.dir)
 	s.asks.Edited = s.proposalEdited
+	s.asks.Changed = s.plans.Poke             // OwnerNow.Asked
 	s.yours = yourasks.Open(dundState{s.dir}) // yourasks.go
 	s.xneeds = &plansvc.XNeeds{Plans: dundPlans{s}, Writer: h, Waker: h, State: dundState{s.dir}}
 	s.live = s.newLive() // live.go
@@ -266,7 +267,8 @@ func (h planHost) OwnersNow() []plansvc.OwnerNow {
 }
 
 func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
-	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded()}
+	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded(),
+		Asked: len(ses.svc.asks.WaitingOn(ses.id)) > 0}
 	ses.actMu.Lock()
 	defer ses.actMu.Unlock()
 	if !ses.inQueue() {

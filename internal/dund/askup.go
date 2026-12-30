@@ -75,7 +75,6 @@ func (s *Service) tellAsk(r plansvc.Rec) {
 	}
 	err := planHost{s}.Tell(r.Owner, r.To, r.Session, plansvc.AskNotice(r.StepAsk, who))
 	if err == nil {
-		s.admitAsked(r.To)
 		return
 	}
 	log.Printf("dund: ask %s: to %s: %v", r.ID, r.To, err)

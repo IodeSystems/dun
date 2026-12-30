@@ -18,15 +18,19 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   Next, the slot asked for again after): each round found a new bug in
   the same place (the turn's ctx, the person's Take, a restart), so it
   went (decisions.md).
-- **A question asked of a session is admitted at once** (admitAsked):
-  an ask readdressed to it (askup.go tellAsk) takes a slot past the cap
-  (Take), as the person's message does. Why: the asker's turn is blocked
-  on the answer and keeps its slot; an answer the blocked turn needs
-  never waits for one. The slot stays while the session has queued work
-  (each Next is handed the next item), so the notice is read in it.
-  Bound: at most one over the cap per question open in the tree, and the
-  waiting asker uses no model while it waits. Pull sessions only; a push
-  owner waits as before.
+- **A session a question waits on is Asked** (`OwnerNow.Asked`: an open
+  ask's `To` is it, read from the asks at each kick). The queue starts it
+  past plans.running and agents.max, through StartOwner as any owner.
+  Why: the asker's turn is blocked on the answer and keeps its slot; an
+  answer the blocked turn needs never waits for one. Asked lifts the caps
+  only: a pause, the Hold (an upgrade pending) and the folder lock still
+  hold it back. Each change to the asks kicks the queue (`Asks.Changed`):
+  an ask put, readdressed, answered or withdrawn. An exit, a failed start
+  or a pause is as for any owner: the next kick decides again. Bound: one
+  over the cap per session with a question waiting on it, while it is
+  Asked; the waiting asker uses no model while it waits.
+  Round 7 removed a one-shot Take at the ask (admitAsked): an exit, a
+  failed start or a pause undid or leaked it.
 - **The answer**: one item (`work_item`) with a slot; the grant (control
   `grant`) for `own_wake`; or later, when the queue admits the owner. A
   session outside the queue (a root, a discussion) is answered at once.

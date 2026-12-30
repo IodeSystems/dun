@@ -15061,7 +15061,13 @@ numbers: test-times.md "The smoke's time".
   admitted past the cap** (the coordinator's call after review rounds 4
   to 6, for Carl's veto). Giving the slot back during the wait (a `wait`
   Next) found a new bug in each of three rounds, all in that path.
-  Instead an ask readdressed to a session admits it at once (Take), as
-  the person's message does: the asker is blocked on the answer, and an
-  answer a blocked turn needs never waits. At most one over the cap per
-  question open in the tree; the asker uses no model while it waits.
+  Instead a session an open ask waits on is Asked (OwnerNow.Asked, read
+  from the asks at each kick): the queue starts it past plans.running and
+  agents.max. The asker is blocked on the answer, and an answer a blocked
+  turn needs never waits. Asked lifts the caps only: a pause, the Hold (an
+  upgrade pending) and the folder lock still hold it back. Bound: one
+  over the cap per session with a question waiting on it, while it is
+  Asked; the asker uses no model while it waits.
+  Round 7 replaced a one-shot Take at the ask (admitAsked): an exit, a
+  failed start or a pause undid or leaked it. A one-time event standing
+  in for durable state; the state is the asks, so decide reads them.

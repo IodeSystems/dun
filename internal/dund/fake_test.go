@@ -41,7 +41,10 @@ type fakeSpawner struct {
 	crashAfterCommit atomic.Bool
 	// onItem, when set, sees each work item an engine is handed, with its
 	// session id, before the engine reads it.
-	onItem         atomic.Value // func(id string)
+	onItem atomic.Value // func(id string)
+	// crashOnItem, a session id: its engine exits when next handed an
+	// item, before it reads it (once).
+	crashOnItem    atomic.Value // string
 	busy, mostBusy atomic.Int32
 	ledger         map[string][]string // session id: the work items its engines committed, in order (mu)
 	// untilRuns: an until control starts (or, off, ends) a run its engine
@@ -340,6 +343,11 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow 
 	if c.WorkItem != "" {
 		if f, ok := e.sp.onItem.Load().(func(string)); ok {
 			f(id)
+		}
+		if e.sp.crashOnItem.CompareAndSwap(id, "") {
+			e.sp.record("crash on item " + id)
+			e.end()
+			return true
 		}
 		e.answered()
 		e.own = false

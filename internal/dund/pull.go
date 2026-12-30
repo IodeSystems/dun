@@ -74,7 +74,7 @@ func (s *Service) pullOffer(ses *session) {
 		ses.actMu.Unlock()
 		switch {
 		case n == 0 || paused:
-		case inQ && !s.plans.Holds(ses.id): // admitted (Take): it starts now
+		case inQ:
 			s.plans.Wait(ses.id)
 			s.plans.Poke()
 		default:
@@ -182,29 +182,6 @@ func (s *Service) answerNext(ses *session) {
 	}
 }
 
-// admitAsked admits session id past the cap for a question asked of it
-// (an ask readdressed to it, tellAsk), as the person's message is (Take):
-// the asker's turn waits on the answer and keeps its slot, so the answer
-// never waits for one. The slot stays while it has queued work (each
-// Next is handed the next item), so the notice is read in it. At most one
-// over the cap per question open in the tree; the asker uses no model
-// while it waits. A pull session only: Remove after v0.27.x (a push
-// owner waits as before).
-func (s *Service) admitAsked(id string) {
-	ses := s.byID(id)
-	if ses == nil || !ses.pulls() {
-		return
-	}
-	ses.actMu.Lock()
-	inQ := ses.inQueue()
-	ses.actMu.Unlock()
-	if !inQ {
-		return
-	}
-	s.plans.Take(id)
-	s.pullOffer(ses)
-}
-
 // pullIDs gives each queued command of ses that has no work id one, and
 // keeps them, before any is handed: one queued by a spawn (its kickoff),
 // an upgrade or an older dund.
@@ -278,14 +255,21 @@ func (s *Service) pullAnswerSoon() {
 }
 
 // pullAnswerAll answers every pull session's pending Next that now can
-// be (a pause lifted, a slot freed outside the queue).
+// be (a pause lifted, a slot freed outside the queue), and queues each
+// owner with no engine whose work waited out a pause.
 func (s *Service) pullAnswerAll() {
 	for _, ses := range s.all() {
+		loaded := ses.loaded()
 		ses.actMu.Lock()
 		pending := ses.pull && ses.next != nil
+		owed := !loaded && ses.inQueue() && ses.spend.Paused == "" && len(ses.queued) > 0
 		ses.actMu.Unlock()
-		if pending {
+		switch {
+		case pending:
 			s.answerNext(ses)
+		case owed:
+			s.plans.Wait(ses.id)
+			s.plans.Poke()
 		}
 	}
 }

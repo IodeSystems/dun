@@ -126,12 +126,12 @@ nodes:
     kind: service
     status: changed
     group: "dund"
-    title: "The person's message and a question asked of a session: straight in, Take"
-    summary: "Answers a pending Next; takes a slot past the cap. A question readdressed to a session (askup) admits it the same way: the asker's turn keeps its slot and is blocked on the answer. At most one over the cap per open question."
+    title: "The person's message: straight in, Take; a session asked: past the caps"
+    summary: "The person's message answers a pending Next and takes a slot past the cap. A session an open ask waits on is Asked (OwnerNow.Asked): decide starts it past plans.running and agents.max, not past a pause, the Hold or the folder lock. The asker's turn keeps its slot, blocked on the answer. One over the cap per session with a question waiting on it, while Asked."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
          relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}
-      - {type: code, target: "internal/dund/pull.go#admitAsked", title: "admitAsked: the asked session past the cap",
+      - {type: code, target: "internal/plansvc/queue.go#decide", title: "decide: an Asked owner past the caps",
          relevance: "an answer a blocked turn needs never waits", implies: "plans.running 1 with a child asking its parent does not deadlock"}
     source:
       - {file: internal/dund/session.go, symbol: send}

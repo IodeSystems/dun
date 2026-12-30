@@ -64,6 +64,14 @@ type OwnerNow struct {
 	// Occupied: a job or an agent of its runs: the folder lock holds it
 	// with no slot (a turn waiting on another session does not).
 	Occupied bool
+	// Asked: a session waits on its answer (an ask addressed to it). It
+	// starts past plans.running and agents.max: the asker's turn keeps
+	// its slot and is blocked on the answer, and an answer a blocked turn
+	// needs never waits for a slot. Asked lifts the caps only: a pause,
+	// the Hold (an upgrade pending) and the folder lock still hold it.
+	// Read at each kick, so an exit, a failed start or a pause is as for
+	// any owner.
+	Asked bool
 }
 
 // Queue is the running slots and the owners waiting for one.
@@ -396,6 +404,10 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 		}
 		was := q.why[w.id]
 		switch {
+		case o.Asked && busyIn(o):
+			q.why[w.id] = folderWhy(o.Folder)
+		case o.Asked:
+			q.why[w.id] = "" // past the caps (OwnerNow.Asked)
 		case len(q.held) >= running:
 			q.why[w.id] = capWhy(len(q.held), running)
 		case q.spawnerFull(o, owners):

@@ -697,37 +697,134 @@ type brokenWriter struct{}
 func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 // One slot, root → P → C, and B waiting. C's turn asks (its ask goes to
-// P, askup.go) and keeps its slot while it waits. P is admitted at once,
-// past the cap, as the person's message is: it reads the ask and answers
+// P, askup.go) and keeps its slot while it waits. P is Asked: the queue
+// admits it past the cap (OwnerNow.Asked); it reads the ask and answers
 // it, and C goes on. B, which waits for a slot, does not start beside
 // them; it starts once they are done.
 func TestPull_AQuestionToASessionAdmitsItPastTheCap(t *testing.T) {
+	svc, sp, p, cs, b, ask := askedRig(t)
+	id := ask()
+	waitRecord(t, sp, "waking notice "+p.id+": [dun] ") // P ran, C in its slot
+	if !svc.plans.Holds(cs.id) {
+		t.Fatalf("C's turn on its question gave its slot back: %s", svc.plans)
+	}
+	answered(t, svc, sp, p, cs, b, id)
+}
+
+// askedRig is P idle, its child C in the one slot (plans.running 1), B
+// waiting for it; ask has C ask P a question (P is Asked).
+func askedRig(t *testing.T) (svc *Service, sp *fakeSpawner, p, cs *session, b string, ask func() string) {
 	svc, sp, root := pullSvc(t, 1, 0)
-	p := idle(t, svc, sp, root, "parent")[0]
+	p = idle(t, svc, sp, root, "parent")[0]
 	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "slow"}).ID
 	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "slow") })
-	b := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"}).ID
+	b = spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"}).ID
 	if !svc.plans.Queued(b) {
 		t.Fatalf("B does not wait: %s", svc.plans)
 	}
-	cs, _ := svc.Get(alice, c)
+	cs, _ = svc.Get(alice, c)
 	writePlanJSON(t, cs.workspace, cs.id, `{"graph":{"goal":"name it","nodes":[{"id":"1","title":"Pick a name","status":"blocked","done_when":"`+"`true`"+`","why":"asked","meta":{"blocked by":"you"}}]}}`)
-	ask := proto.StepAsk{Step: "1", Kind: proto.AskClarify, Question: "Which name?"}
-	rep := svc.peerOp(cs, nil, proto.PeerRequest{Op: "plan_ask", Ask: &ask})
-	if rep.Error != "" || rep.Asked == nil || rep.Asked.To != p.id {
-		t.Fatalf("plan_ask: %+v", rep)
+	ask = func() string {
+		q := proto.StepAsk{Step: "1", Kind: proto.AskClarify, Question: "Which name?"}
+		rep := svc.peerOp(cs, nil, proto.PeerRequest{Op: "plan_ask", Ask: &q})
+		if rep.Error != "" || rep.Asked == nil || rep.Asked.To != p.id {
+			t.Fatalf("plan_ask: %+v", rep)
+		}
+		return rep.ID
 	}
-	waitRecord(t, sp, "waking notice "+p.id+": [dun] ") // P ran, C in its slot
-	if !svc.plans.Holds(c) {
-		t.Fatalf("C's turn on its question gave its slot back: %s", svc.plans)
-	}
-	if r := svc.peerOp(p, nil, proto.PeerRequest{Op: "ask_answer", Answer: &proto.PlanAnswer{ID: rep.ID, Note: "dun"}}); r.Error != "" {
+	return svc, sp, p, cs, b, ask
+}
+
+// stopped stops ses's engine and waits for it to exit.
+func stopped(t *testing.T, ses *session) {
+	t.Helper()
+	ses.stop()
+	testwait.Until(t, ses.id+"'s engine gone", 0, func() bool { return !ses.loaded() })
+}
+
+// answered is P's answer to ask id reaching C, B still waiting; then C's
+// turn ends and B starts in its slot.
+func answered(t *testing.T, svc *Service, sp *fakeSpawner, p, cs *session, b, id string) {
+	t.Helper()
+	if r := svc.peerOp(p, nil, proto.PeerRequest{Op: "ask_answer", Answer: &proto.PlanAnswer{ID: id, Note: "dun"}}); r.Error != "" {
 		t.Fatalf("P's answer: %+v", r)
 	}
-	waitRecord(t, sp, "control "+c+": plan-answer")
+	waitRecord(t, sp, "control "+cs.id+": plan-answer")
 	if briefStarted(sp, b, "two") {
 		t.Fatalf("B started past the cap: %s", svc.plans)
 	}
-	finish(t, svc, c)
+	finish(t, svc, cs.id)
 	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp, b, "two") })
+}
+
+// P's engine exits after the queue admitted it, before it read the
+// question, and is not restarted (a stop): its slot goes back and it
+// waits again. P is still Asked, so it is admitted again past the cap;
+// its next engine reads the question, and P answers.
+func TestPull_AnAskedSessionWhoseEngineExitsIsAdmittedAgain(t *testing.T) {
+	svc, sp, p, cs, b, ask := askedRig(t)
+	sp.onItem.Store(func(id string) {
+		if id == p.id {
+			p.mu.Lock()
+			p.stopping = true // no restart: the exit gives the slot back
+			p.mu.Unlock()
+		}
+	})
+	sp.crashOnItem.Store(p.id)
+	id := ask()
+	waitRecord(t, sp, "crash on item "+p.id)
+	sp.onItem.Store(func(string) {})
+	waitRecord(t, sp, "waking notice "+p.id+": [dun] ")
+	answered(t, svc, sp, p, cs, b, id)
+}
+
+// P's start fails: its slot goes back (none leaks) and the question goes
+// up the chain, as for any start that fails.
+func TestPull_AnAskedSessionWhoseStartFailsLeavesNoSlot(t *testing.T) {
+	svc, sp, p, cs, b, ask := askedRig(t)
+	stopped(t, p)
+	sp.mu.Lock()
+	sp.fail = errors.New("no engine")
+	sp.mu.Unlock()
+	id := ask()
+	testwait.Until(t, "the question moved up", 0, func() bool {
+		r, ok := svc.asks.ByID(id)
+		return ok && r.To != p.id
+	})
+	testwait.Until(t, "P's slot back", 0, func() bool { return !svc.plans.Holds(p.id) })
+	sp.mu.Lock()
+	sp.fail = nil
+	sp.mu.Unlock()
+	finish(t, svc, cs.id)
+	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp, b, "two") })
+}
+
+// P is paused once the queue admitted it (its engine starting), and its
+// engine stops: it waits out the pause, past no cap; resumed, it starts,
+// reads the question and answers.
+func TestPull_APausedAskedSessionStartsWhenResumed(t *testing.T) {
+	svc, sp, p, cs, b, ask := askedRig(t)
+	stopped(t, p)
+	gate := make(chan struct{})
+	sp.mu.Lock()
+	sp.gate = gate
+	sp.mu.Unlock()
+	id := ask()
+	testwait.Until(t, "P's engine starting", 0, func() bool { return p.loaded() })
+	p.actMu.Lock()
+	p.spend.Paused = plansvc.PausedBudget
+	p.actMu.Unlock()
+	sp.mu.Lock()
+	sp.gate = nil
+	sp.mu.Unlock()
+	close(gate)
+	stopped(t, p) // its engine exits at the pause (a crash's restart ignores it: aw4 i_1mb28eay6bqd6gd6tnn2zn)
+	testwait.Until(t, "P's slot back", 0, func() bool { return !svc.plans.Holds(p.id) })
+	testwait.Never(t, "P started paused", 100*time.Millisecond, func() bool { return p.loaded() })
+	p.actMu.Lock()
+	p.spend.Paused = ""
+	p.actMu.Unlock()
+	svc.planPoke() // as budgetRearm, the pause lifted
+	waitRecord(t, sp, "waking notice "+p.id+": [dun] ")
+	answered(t, svc, sp, p, cs, b, id)
 }
