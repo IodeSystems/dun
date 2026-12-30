@@ -99,7 +99,7 @@ type Host struct {
 	stores    map[string]*raglit.Store // by "<dir>/<index>"
 	guard     *embedGuard              // the default embed model's runtime guard; nil with an embed facet or none
 	stale     map[string]string        // index → why its vectors are not the embed role's
-	staleSaid map[string]bool          // the mismatches said already (attachEmbed)
+	staleSaid map[string]bool          // the mismatches said already (attachEmbedLocked)
 	filling   map[string]bool          // index → a backfill runs
 	trees     map[string]string        // canonical root → its main checkout; "" not a worktree (Worktree)
 	closed    bool
@@ -112,6 +112,9 @@ type Host struct {
 	// nothing. inflight counts them for Close.
 	opening  map[string]chan struct{}
 	inflight sync.WaitGroup
+	// reembeds is the re-embeds in flight, by index name, as opening is:
+	// their sqlite writes (DropVectors, SyncEmbedModel) run off h.mu.
+	reembeds map[string]chan struct{}
 
 	// The caps (caps.go): the limits, each open project set's use, and the
 	// counters.
@@ -161,7 +164,7 @@ func openHost(root string, r Roles, logf func(string, ...any), run bool) (*Host,
 	if m.Channels == nil {
 		m.Channels = raglit.NewChannels()
 	}
-	h := &Host{root: root, models: m, code: newCodeSeg(), logf: logf, stores: map[string]*raglit.Store{}, opening: map[string]chan struct{}{},
+	h := &Host{root: root, models: m, code: newCodeSeg(), logf: logf, stores: map[string]*raglit.Store{}, opening: map[string]chan struct{}{}, reembeds: map[string]chan struct{}{},
 		stale: map[string]string{}, filling: map[string]bool{}, trees: map[string]string{}, roots: map[string]string{},
 		meters: map[string]*meter{}, meterOf: map[*raglit.Store]*meter{}, now: time.Now,
 		caps: DefaultCaps(), sets: map[string]*setUse{},
@@ -397,13 +400,15 @@ var openHome = raglit.OpenHome
 var errStopping = errors.New("rag: dund is stopping")
 
 func (h *Host) open(name string) (*raglit.Store, error) {
+	var rec embedRecord
 	return h.openOnce(name, func() (*raglit.Store, error) {
 		st, err := openHome(raglit.Home(filepath.Join(h.root, name)))
 		if err != nil {
 			return nil, fmt.Errorf("rag: open %s: %w", name, err)
 		}
+		rec = h.embedSync(st)
 		return st, nil
-	}, func(st *raglit.Store) { h.addStoreLocked(name, st) })
+	}, func(st *raglit.Store) { h.addStoreLocked(name, st, rec) })
 }
 
 // openOnce opens name with do, off h.mu: an open writes the index (sqlite
@@ -452,11 +457,11 @@ func (h *Host) openOnce(name string, do func() (*raglit.Store, error), add func(
 }
 
 // addStoreLocked takes a just-opened index in (h.mu held).
-func (h *Host) addStoreLocked(name string, st *raglit.Store) {
+func (h *Host) addStoreLocked(name string, st *raglit.Store, rec embedRecord) {
 	// Both before the runner can see the store: search embeds queries through
 	// the embedder, and the caption queue drains only where an identifier is.
 	h.meterLocked(name, st)
-	h.attachEmbed(name, st)
+	h.attachEmbedLocked(name, st, rec)
 	st.SetIdentifier(h.ident)
 	if h.opens == nil {
 		h.opens = map[string]int{}
@@ -469,21 +474,53 @@ func (h *Host) addStoreLocked(name string, st *raglit.Store) {
 	}
 }
 
-// attachEmbed gives st the embedder when its record matches the embed role,
-// under h.mu. An index with no record adopts the role's model (raglit's
-// rule: its vectors are from the model configured when they were made). A
-// match with fragments that have no vector (ingested while embed was off,
-// or a re-embed cut off by a stop) starts a backfill.
-func (h *Host) attachEmbed(name string, st *raglit.Store) {
+// embedRecord is what an index's embed record came to against the embed
+// role (embedSync): stale, why its vectors are not the role's ("" they
+// are); dropped, vectors of another dimension went; err, the record's
+// write failed.
+type embedRecord struct {
+	stale   string
+	dropped bool
+	err     error
+}
+
+// syncEmbed and dropVectors are raglit's (a test holds one at a gate).
+var (
+	syncEmbed   = (*raglit.Store).SyncEmbedModel
+	dropVectors = (*raglit.Store).DropVectors
+)
+
+// embedSync reads st's embed record and, when it matches the role or there
+// is none, records the role: a sqlite write, so off h.mu, in the open
+// (openOnce). An index with no record adopts the role's model (raglit's
+// rule: its vectors are from the model configured when they were made).
+// Vectors of another length than h.dim (an index with no dim record)
+// cannot be compared with a query at all; raglit drops them, and the
+// backfill rebuilds them.
+func (h *Host) embedSync(st *raglit.Store) embedRecord {
 	if h.embed == nil {
-		st.SetEmbedder(nil)
-		return
+		return embedRecord{}
 	}
 	have := st.EmbedModel()
 	haveDim := metaInt(st, metaEmbedDim)
 	if have != "" && (have != h.embed.Model || haveDim > 0 && h.dim > 0 && haveDim != h.dim) {
-		why := fmt.Sprintf("its vectors are from %s%s, the embed role is %s%s",
-			have, dimSaid(haveDim), h.embed.Model, dimSaid(h.dim))
+		return embedRecord{stale: fmt.Sprintf("its vectors are from %s%s, the embed role is %s%s",
+			have, dimSaid(haveDim), h.embed.Model, dimSaid(h.dim))}
+	}
+	dropped, err := syncEmbed(st, h.embed.Model, h.dim)
+	return embedRecord{dropped: dropped, err: err}
+}
+
+// attachEmbedLocked gives st the embedder when its record matches the
+// embed role (r, from embedSync), under h.mu. A match with fragments that
+// have no vector (ingested while embed was off, or a re-embed cut off by a
+// stop) starts a backfill.
+func (h *Host) attachEmbedLocked(name string, st *raglit.Store, r embedRecord) {
+	if h.embed == nil {
+		st.SetEmbedder(nil)
+		return
+	}
+	if why := r.stale; why != "" {
 		h.stale[name] = why
 		st.SetEmbedder(nil)
 		// Said once per mismatch, not per index (Carl 2026-12-09: one line
@@ -497,13 +534,9 @@ func (h *Host) attachEmbed(name string, st *raglit.Store) {
 		}
 		return
 	}
-	// No record: adopt the role. A match: record a dimension not yet
-	// recorded. Vectors of another length than h.dim (an index with no dim
-	// record) cannot be compared with a query at all; raglit drops them, and
-	// the backfill below rebuilds them.
-	if dropped, err := st.SyncEmbedModel(h.embed.Model, h.dim); err != nil {
-		h.logf("dund: rag: %s: embed model record: %v", name, err)
-	} else if dropped {
+	if r.err != nil {
+		h.logf("dund: rag: %s: embed model record: %v", name, r.err)
+	} else if r.dropped {
 		h.logf("dund: rag: %s: dropped vectors of another dimension than %s%s", name, h.embed.Model, dimSaid(h.dim))
 	}
 	st.SetEmbedder(h.embedFor(name))
@@ -582,17 +615,41 @@ func (h *Host) Reembed(q proto.RagReembed) (*proto.RagReembedding, error) {
 	if st == nil {
 		return nil, fmt.Errorf("rag: no index %s yet", name)
 	}
+	// The drop and the record are sqlite writes: off h.mu, one re-embed per
+	// index in flight (a second waits for it, then goes), Close waiting for
+	// it as for an open (inflight).
+	h.mu.Lock()
+	for {
+		if h.closed {
+			h.mu.Unlock()
+			return nil, errStopping
+		}
+		ch, ok := h.reembeds[name]
+		if !ok {
+			break
+		}
+		h.mu.Unlock()
+		<-ch
+		h.mu.Lock()
+	}
+	ch := make(chan struct{})
+	h.reembeds[name] = ch
+	h.inflight.Add(1)
+	h.mu.Unlock()
+	defer h.inflight.Done()
+	n, err := dropVectors(st)
+	if err == nil {
+		_, err = syncEmbed(st, h.embed.Model, h.dim)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed {
-		return nil, errStopping
-	}
-	n, err := st.DropVectors()
+	delete(h.reembeds, name)
+	close(ch)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := st.SyncEmbedModel(h.embed.Model, h.dim); err != nil {
-		return nil, err
+	if h.closed {
+		return nil, errStopping // the vectors are gone and the record set: the next open backfills
 	}
 	delete(h.stale, name)
 	st.SetEmbedder(h.embedFor(name))
@@ -1068,15 +1125,16 @@ func (h *Host) Close(grace time.Duration) bool {
 			return false
 		}
 	}
-	// An open in flight (openOnce) is waited for off h.mu, as long as the
-	// runners are; it closes its own store, closed having begun.
+	// An open or a re-embed in flight (openOnce, Reembed) is waited for off
+	// h.mu, as long as the runners are; an open closes its own store,
+	// closed having begun.
 	opened := make(chan struct{})
 	go func() { h.inflight.Wait(); close(opened) }()
 	select {
 	case <-opened:
 	case <-wait:
-		h.logf("dund: rag: an index open did not end within %s; it closes its index when it does", stopWait)
-		ok = false
+		h.logf("dund: rag: an index open or re-embed did not end within %s; the indexes are left open", stopWait)
+		return false
 	}
 	h.closeStores()
 	return ok

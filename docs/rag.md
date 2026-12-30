@@ -992,7 +992,9 @@ Carl are marked **D1..D5**, each with a recommendation.
 and turn end (above). `Host.open` keeps every Store it opens until
 dund stops (`closeStores`): no cap, no idle close. The open itself (sqlite
 schema, fsync) runs off `h.mu`, one per index name (`openOnce`): a slow
-one blocks no call for another index, and Close waits for it off the lock. Search ranks
+one blocks no call for another index, and Close waits for it off the lock.
+The embed record's write at an open (`embedSync`) and a re-embed's drop and
+record run off it too, one re-embed per index. Search ranks
 by raglit's score only; the session's reads and writes do not count.
 `/close` removes the session's folds (`ForgetSessionFolds`). `fetch` and
 `web` results are not indexed.

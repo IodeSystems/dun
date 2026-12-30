@@ -137,11 +137,13 @@ func (h *Host) openBranch(name, root, main string) (*raglit.Store, error) {
 			return nil, fmt.Errorf("rag: open branch %s: %w", name, err)
 		}
 		gone := false
+		var rec embedRecord
 		st, err := h.openOnce(name, func() (*raglit.Store, error) {
 			st, err := raglit.OpenBranchOn(parent, raglit.Home(filepath.Join(h.root, name)), root, main)
 			if err != nil {
 				return nil, fmt.Errorf("rag: open branch %s: %w", name, err)
 			}
+			rec = h.embedSync(st)
 			return st, nil
 		}, func(st *raglit.Store) {
 			// The parent closed meanwhile (the caps): the branch is over a
@@ -151,7 +153,7 @@ func (h *Host) openBranch(name, root, main string) (*raglit.Store, error) {
 				return
 			}
 			h.meterLocked(name, st)
-			h.attachEmbed(name, st)
+			h.attachEmbedLocked(name, st, rec)
 			st.SetIdentifier(h.ident)
 			h.stores[name] = st
 		})
