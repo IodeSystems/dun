@@ -8,7 +8,8 @@ import (
 )
 
 // SideFile is the store's second file in its State: the fields an older
-// dund does not know (F20, docs/notes/improve-process.md), by item id.
+// dund does not know (F20, docs/notes/improve-process.md), by item id:
+// its findings, folder, fix, lessons, refusal and acts.
 // An older dund reads File into its own YourAsk, drops the fields it does
 // not know and writes File again (a rollback): kept here, they are read
 // back at the next Open of a dund that knows them.
@@ -21,14 +22,15 @@ type sideItem struct {
 	Fixes    string                `json:"fixes,omitempty"`
 	Lessons  []proto.LessonOutcome `json:"lessons,omitempty"`
 	Refused  string                `json:"refused,omitempty"`
+	Acts     []proto.Act           `json:"acts,omitempty"`
 }
 
 // sideOf takes it's SideFile fields off it: what they were, and whether
 // it has any.
 func sideOf(it *proto.YourAsk) (sideItem, bool) {
-	x := sideItem{Findings: it.Findings, Folder: it.Folder, Fixes: it.Fixes, Lessons: it.Lessons, Refused: it.Refused}
-	it.Findings, it.Folder, it.Fixes, it.Lessons, it.Refused = nil, "", "", nil, ""
-	return x, len(x.Findings) > 0 || x.Folder != "" || x.Fixes != "" || len(x.Lessons) > 0 || x.Refused != ""
+	x := sideItem{Findings: it.Findings, Folder: it.Folder, Fixes: it.Fixes, Lessons: it.Lessons, Refused: it.Refused, Acts: it.Acts}
+	it.Findings, it.Folder, it.Fixes, it.Lessons, it.Refused, it.Acts = nil, "", "", nil, "", nil
+	return x, len(x.Findings) > 0 || x.Folder != "" || x.Fixes != "" || len(x.Lessons) > 0 || x.Refused != "" || len(x.Acts) > 0
 }
 
 // into puts x's fields on it; a field x leaves empty keeps it's (File
@@ -48,6 +50,9 @@ func (x sideItem) into(it *proto.YourAsk) {
 	}
 	if x.Refused != "" {
 		it.Refused = x.Refused
+	}
+	if len(x.Acts) > 0 {
+		it.Acts = x.Acts
 	}
 }
 

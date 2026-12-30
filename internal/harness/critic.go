@@ -95,7 +95,7 @@ func (r *Harness) criticStart(step string, k *stepKid, rep proto.StepReport, rep
 	if why == "" {
 		b := 0.0
 		var err error
-		got, err = link.SpawnOwner(context.Background(), PlanSpawnRequest{Brief: r.criticBrief(n, changed) + rulesNoticeIn(r.Workspace()),
+		got, err = link.SpawnOwner(context.Background(), PlanSpawnRequest{Brief: r.criticBrief(n, changed) + RulesNoticeIn(r.Workspace()),
 			Folder: r.Workspace(), Budget: &b})
 		if err != nil {
 			why = err.Error()

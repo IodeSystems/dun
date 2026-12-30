@@ -62,7 +62,11 @@ func (s *Service) planSpawnNew(from *session, req *proto.PlanSpawnReq) (proto.Pe
 	from.mu.Lock()
 	spawnerArgs := slices.Clone(from.args)
 	from.mu.Unlock()
-	return s.spawnOwner(from.owner, by, g, spawnerArgs, req)
+	rep, err := s.spawnOwner(from.owner, by, g, spawnerArgs, req, "")
+	if err != nil {
+		return proto.PeerReply{}, err
+	}
+	return rep, nil
 }
 
 // ownerArgs are an owner's engine flags: the ones asked (the grant's taken
@@ -114,8 +118,12 @@ func askedGrant(spawnerArgs []string, req *proto.PlanSpawnReq) grant.Asked {
 // no engine starts here: the session is registered on a transcript of its
 // own and its first commands are queued until the owner has a running
 // slot. Spawning 16 at once is 16 registrations; plans.running of them
-// start.
-func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerArgs []string, req *proto.PlanSpawnReq) (proto.PeerReply, error) {
+// start. act is dund's act key (acts.go; "" none): a brief's child made
+// for it carries it on its registry record (childRec.Act), written with
+// the child in one step, and a second spawn for the key returns the
+// child it has. A save that fails after the child is made returns its id
+// with the error.
+func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerArgs []string, req *proto.PlanSpawnReq, act string) (proto.PeerReply, error) {
 	g, clamped := grant.Clamp(spawner, askedGrant(spawnerArgs, req))
 	args, err := ownerArgs(spawnerArgs, req, g)
 	if err != nil {
@@ -145,6 +153,10 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 		s.mu.Unlock()
 		return proto.PeerReply{}, err
 	}
+	if had := s.actChildLocked(act); had != nil {
+		s.mu.Unlock()
+		return proto.PeerReply{ID: had.id, Name: nameOr(s.sessionNames(principal)[had.id], had.id)}, nil
+	}
 	id, err := s.newOwnerFile(ws)
 	if err != nil {
 		s.mu.Unlock()
@@ -161,7 +173,7 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 		// first message (subject.go).
 		ses.planUntil = ""
 		ses.child = &childRec{Effort: strings.TrimSpace(req.Effort), Skills: slices.Clone(req.Skills), Rules: strings.TrimSpace(req.Rules),
-			Step: strings.TrimSpace(req.Step), Subject: strings.TrimSpace(req.Subject)}
+			Step: strings.TrimSpace(req.Step), Subject: strings.TrimSpace(req.Subject), Act: act}
 		first := brief
 		if discussion = ses.child.discussion(); discussion {
 			f := briefFile(ws, id)
@@ -183,7 +195,7 @@ func (s *Service) spawnOwner(principal, by string, spawner grant.Grant, spawnerA
 	}
 	s.mu.Unlock()
 	if err := s.saveRegistry(); err != nil {
-		return proto.PeerReply{}, fmt.Errorf("session %s is made, but its plan could not be kept for it: %w", id, err)
+		return proto.PeerReply{ID: id}, fmt.Errorf("session %s is made, but its plan could not be kept for it: %w", id, err)
 	}
 	if discussion {
 		s.bg.Go(func() { s.discussionStart(ses) }) // in no queue: it starts now (subject.go)

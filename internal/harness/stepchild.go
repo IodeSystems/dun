@@ -145,7 +145,7 @@ func (h *Harness) stepStart(id string, d stepDispatch) (string, error) {
 	brief, told := h.briefFor(pl, id, ctxMode, d)
 	rules := planfile.Rules(s) == "workspace"
 	if !rules {
-		brief += rulesNoticeIn(h.Workspace())
+		brief += RulesNoticeIn(h.Workspace())
 	}
 	ctx := context.Background()
 	if d.unattended {

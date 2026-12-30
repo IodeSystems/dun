@@ -108,8 +108,8 @@ nodes:
     summary: "findings-<item>.md: Item: ask:<id>, Folder: <folder>, then - [x] f1: <claim> | fix: … | measure: `…`, every box ticked; a [!] step whose approve ask's doc is the file, its raw artifact (docBlock, intake's), its subject the investigation, its folder and acts: pick (docAsk). Each line's child brief is in the file, its F22 check run before the ask, so the hash covers it."
     source:
       - {file: internal/harness/findings.go, symbol: findingsPick}
-      - {file: internal/harness/findings.go, symbol: pickText}
-      - {file: internal/harness/trusted.go, symbol: subjectLines}
+      - {file: internal/acttext/pick.go, symbol: PickText}
+      - {file: internal/acttext/acttext.go, symbol: SubjectLines}
       - {file: internal/harness/intake.go, symbol: docAsk}
       - {file: internal/harness/intake.go, symbol: docBlock}
     artifacts:
@@ -202,7 +202,7 @@ nodes:
       - {file: internal/harness/findings.go, symbol: lessonProposed}
       - {file: proto/yourasks.go, symbol: LessonOutcome}
       - {file: internal/harness/findings.go, symbol: ruleFile}
-      - {file: internal/harness/findings.go, symbol: lessonText}
+      - {file: internal/acttext/lesson.go, symbol: LessonText}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#lessons-increment-4", title: "Lessons",
          relevance: "what is proposed", implies: "no model call drafts it"}
@@ -227,7 +227,7 @@ nodes:
       - {file: internal/harness/findings.go, symbol: lessonAnswered}
       - {file: internal/harness/findings.go, symbol: lessonFix}
       - {file: internal/harness/findings.go, symbol: lessonApproved}
-      - {file: internal/harness/findings.go, symbol: ruleDoneWhen}
+      - {file: internal/acttext/lesson.go, symbol: RuleDoneWhen}
       - {file: internal/harness/findings.go, symbol: lessonStep}
     artifacts:
       - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F20",
@@ -249,21 +249,35 @@ nodes:
     kind: service
     status: added
     group: "dund"
-    title: "dund's acts: the decision makes them"
-    summary: "plansvc.AnswerTo.Decided, on the person's approval of an ask whose subject names a kind of acts: the text shown read with that kind's parser; under the Your asks store's lock, per line, the act recorded first, then the ask (from the item, fixes the finding, its done when from the text, done_when_by the person), then the child spawned under the item's session, its brief from the text; the child on the act. Before the control goes."
+    title: "dund's acts: the decision records them"
+    summary: "plansvc.AnswerTo.Decided, on the person's decision on an ask whose subject names a kind of acts: the text shown read with that kind's parser; under the Your asks store's lock, per line, the act recorded with its ask (from the item, fixes the finding, its done when from the text, done_when_by the person) and its child's task; then the hook returns. A parse failure refuses every act, the item's refused line naming why. A second live act for a line is refused."
     source:
-      - {file: internal/plansvc/asks.go, text: "Decided func(d ProposalDecision, shown string) error"}
+      - {file: internal/dund/acts.go, symbol: recordActs}
+      - {file: internal/plansvc/asks.go, text: "Decided func(d ProposalDecision, shown string) (start func(), err error)"}
     artifacts:
       - {type: decision, target: "docs/decisions.md#dund-makes-each-act-from-the-persons-decision-the-engine-only-proposes-2026-12-30", title: "dund makes each act",
          relevance: "no session op can make an act", implies: "the model's dunctl and the engine share a pipe"}
+  - id: startActs
+    kind: service
+    status: added
+    group: "dund"
+    title: "startActs: each act's child, outside every lock"
+    summary: "Once the control went, off the answer's call: each recorded act's child spawned under the item's session, in its folder, the act's key on the child's registry record in the same step; then the act started (its child, the ask working) or refused (why)."
+    source:
+      - {file: internal/dund/acts.go, symbol: startActs}
+      - {file: internal/dund/acts.go, symbol: spawnAct}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dunds-acts-no-spawn-under-a-lock-a-restart-finds-the-child-by-the-acts-key-2026-12-30", title: "No spawn under a lock",
+         relevance: "a slow spawn never delays the answer", implies: "the act is recorded before its spawn"}
   - id: act
     kind: store
     status: added
     group: "dund"
     title: "The act record"
-    summary: "proto.Act on the subject item, keyed by (approval, line): its kind, the ask, the child, its state (recorded, started, sent, unknown, refused); set by dund only, kept in your-asks-findings.json."
+    summary: "proto.Act on the subject item, keyed by (approval, line): its kind, the line approved, the ask, the child's task and folder, the child, its state (recorded, started, sent, unknown, refused); set by dund only (yourasks.Store.Acts), kept in your-asks-findings.json."
     source:
       - {file: proto/yourasks.go, symbol: Act}
+      - {file: internal/yourasks/acts.go, symbol: Acts}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#what-is-trusted", title: "What is trusted",
          relevance: "started is an act with a child", implies: "no session's claim reads as started"}
@@ -271,8 +285,11 @@ nodes:
     kind: service
     status: added
     group: "dund"
-    title: "Replay: lines with no act"
-    summary: "At dund's start, each approved decision with acts: the lines with no act are made; an act recorded with no child is unknown, for the person to check, never made again."
+    title: "Replay: the child by the act's key"
+    summary: "At dund's start, each act still recorded: a child with its key on its registry record is the act's (started, no second child); none, it is started now; unknown only when the key cannot be checked (the spawner gone from the registry, a child whose registry save failed)."
+    source:
+      - {file: internal/dund/acts.go, symbol: replayActs}
+      - {file: internal/dund/acts.go, symbol: actChildLocked}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#what-is-trusted", title: "What is trusted",
          relevance: "a restart between record and spawn", implies: "never a second child"}
@@ -280,19 +297,23 @@ nodes:
     kind: service
     status: added
     group: "dund"
-    title: "The approved text's parsers, dund's"
-    summary: "The pick file's lines (fix, measure, brief), the lesson's rule line and file, the intake list's lines: parsed by dund from the text the person saw (in internal/findings and intake's package), never from the engine."
+    title: "The approved text's formats and parsers"
+    summary: "The pick's lines (fix, measure, the brief indented under each), the lesson's rule line and file, the intake list's lines: written by the engine, parsed by dund from the text the person saw (internal/acttext), never read back from the engine."
+    source:
+      - {file: internal/acttext/pick.go, symbol: ParsePicks}
+      - {file: internal/acttext/lesson.go, symbol: ParseLesson}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#what-is-trusted", title: "What is trusted",
          relevance: "the proposal is complete", implies: "nothing is completed after the approval"}
-  - id: createSpawn
+  - id: spawnOwner
     kind: service
-    status: current
+    status: changed
     group: "dund"
-    title: "createSpawn: a spawn under a session"
-    summary: "dund's spawn of a child under a session's process tree: the fix's child, under the item's session."
+    title: "spawnOwner: a brief's child, with its act's key"
+    summary: "dund's spawn of a brief's child under a session: for an act, the act's key on the child's registry record (childRec.Act), written with the child; a second spawn for the key returns the child it has."
     source:
-      - {file: internal/dund/clientrun.go, symbol: createSpawn}
+      - {file: internal/dund/planowners.go, symbol: spawnOwner}
+      - {file: internal/dund/briefchild.go, symbol: childRec}
     artifacts:
       - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "Sub-agents are sessions",
          relevance: "a child is a session", implies: "dund spawns it, not the engine"}
@@ -328,8 +349,10 @@ edges:
   - {from: decided, to: approvedText, kind: calls, status: added}
   - {from: decided, to: act, kind: calls, status: added}
   - {from: decided, to: store, kind: calls, status: added}
-  - {from: decided, to: createSpawn, kind: calls, status: added}
-  - {from: replay, to: decided, kind: calls, status: added}
+  - {from: decided, to: startActs, kind: calls, status: added, wire: [{file: internal/plansvc/asks.go, text: "start()"}, {file: internal/dund/acts.go, text: "s.bg.Go(func() { s.startActs(principal, item) })"}]}
+  - {from: startActs, to: spawnOwner, kind: calls, status: added, wire: [{file: internal/dund/acts.go, text: "s.spawnOwner(principal, from.id, g, args, req, a.Key())"}]}
+  - {from: startActs, to: act, kind: calls, status: added}
+  - {from: replay, to: startActs, kind: calls, status: added}
   - {from: answered, to: act, kind: reads, status: added}
   - {from: deskItem, to: act, kind: reads, status: added}
   - {from: pick, to: completeBrief, kind: calls, status: added}

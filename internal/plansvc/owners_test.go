@@ -1072,3 +1072,39 @@ func TestQueue_LogsQueuedAndStarted(t *testing.T) {
 		t.Fatalf("b's queueing said %d times: %q", n, got())
 	}
 }
+
+// An ask whose subject names acts: the host's hook gets the decision and
+// the text shown, after the decision is kept; its start runs once the
+// control went. A hook error takes the answer back; a control not sent
+// starts nothing.
+func TestAsks_AnswerActsHook(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "3", Kind: proto.AskApprove, Question: "ok?", Doc: filepath.Join(dir, "pick.md"), DocText: "v1",
+		Subject: &proto.AskSubject{Item: "ya3", Folder: "/w", Acts: proto.ActsPick}})
+	r, _ := a.Get("alice", k.ID)
+	yes := true
+	ok := writerFunc(func(string, ...proto.Command) error { return nil })
+	hook := func(err error, started *int) func(ProposalDecision, string) (func(), error) {
+		return func(d ProposalDecision, shown string) (func(), error) {
+			if !a.Approved(d.ID) || shown != "v1" || d.Subject.Acts != proto.ActsPick {
+				t.Errorf("the hook got %+v %q", d, shown)
+			}
+			return func() { *started++ }, err
+		}
+	}
+	n := 0
+	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: ok, Decided: hook(errors.New("disk full"), &n)}); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("a hook error: %v", err)
+	}
+	if _, kept := a.Get("alice", k.ID); !kept || a.Approved(k.ID) || n != 0 {
+		t.Fatalf("taken back: kept %v approved %v started %d", kept, a.Approved(k.ID), n)
+	}
+	fail := writerFunc(func(string, ...proto.Command) error { return errors.New("gone") })
+	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: fail, Decided: hook(nil, &n)}); err == nil || n != 0 {
+		t.Fatalf("a control not sent: %v, started %d", err, n)
+	}
+	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: ok, Decided: hook(nil, &n)}); err != nil || n != 1 {
+		t.Fatalf("answered: %v, started %d", err, n)
+	}
+}

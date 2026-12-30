@@ -15446,3 +15446,28 @@ the same uid can open its file descriptors (filed separately). Decided:
   too.
 - **An older dund makes no acts**; the engine says "update dund to start
   these". F20 is held whole until this lands.
+
+## dund's acts: no spawn under a lock; a restart finds the child by the act's key (2026-12-30)
+
+The build notes on "dund makes each act from the person's decision"
+(docs/notes/improve-process.md "What is trusted"; internal/dund/acts.go).
+Decided:
+
+- **No spawn under a lock.** The answer's hook records each act
+  `recorded`, with its ask, under the Your asks store's lock, and returns.
+  dund spawns once the control went, off the answer's call, outside every
+  lock (plansvc's, the store's, a session's), then marks the act started
+  or refused with a why. A slow spawn never delays the person's answer.
+- **The act's key is on the child.** The spawn writes the key (approval,
+  line) on the child's registry record in the same step that makes the
+  child. After a restart a recorded act with a child of its key is
+  started; one with none is started then. `unknown` is only for a key dund
+  cannot check: the spawner gone from the registry, or a child made whose
+  registry save failed.
+- **A parse failure is visible.** A text dund cannot read leaves the
+  decision kept, every act `refused` with the parser's reason, and the
+  item's "refused: …". Never a silent no-op.
+- **One fix per finding, one rule per lesson** on an item: a second
+  approval asking for the same line is refused, naming the first's ask.
+- **The child's brief is the act's** (`proto.Act.Task`), from the text
+  approved: dund never reads the session's copy of it.

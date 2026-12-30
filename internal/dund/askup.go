@@ -196,8 +196,9 @@ func (s *Service) askAnswer(from *session, p proto.PlanAnswer) (string, error) {
 			}
 			return ""
 		},
-		Name: func(id string) string { return names[id] },
-		By:   nameOr(names[from.id], from.id),
+		Name:    func(id string) string { return names[id] },
+		By:      nameOr(names[from.id], from.id),
+		Decided: s.decidedFor(principal),
 	})
 	if errors.Is(err, errNoAsk) {
 		return "", fmt.Errorf("ask:%s: %w", p.ID, err)

@@ -10,6 +10,7 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/std/testwait"
 
+	"github.com/iodesystems/dun/internal/acttext"
 	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -129,7 +130,7 @@ func TestFindings_PicksSpawnAsks(t *testing.T) {
 	r.mu.Lock()
 	nb := len(r.briefs)
 	r.mu.Unlock()
-	if nb != 1 {
+	if nb != 3 { // each finding's at the pick, then the engine's start's (until dund's acts replace it)
 		t.Errorf("%d briefs checked", nb)
 	}
 	var fix *proto.YourAsk
@@ -642,7 +643,7 @@ func TestFindings_ALessonFixWithNoChildIsUnknown(t *testing.T) {
 	h, link, _, id := lessonHarness(t)
 	fromDund(h, pickNotice(id))
 	ask := link.got()[1]
-	_, line := lessonParts(ask.Artifacts[0].Text)
+	_, line := acttext.LessonParts(ask.Artifacts[0].Text)
 	if _, err := link.store.Record(link.who, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "rule duplicate-cron: " + line, Message: proto.YourQuote{Text: ask.Artifacts[0].Text}, From: id, DoneWhen: "x"}}, nil); err != nil {
 		t.Fatal(err)
 	}

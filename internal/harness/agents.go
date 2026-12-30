@@ -27,7 +27,7 @@ import (
 // an id of its own, SpawnedBy this session, a grant clamped to this one's
 // (--sandbox narrows it), the model the call's tier, model and provider
 // resolve to, its effort and skills, and the workspace's rules left out
-// (the brief names them, rulesNoticeIn). Its budget is --budget's cost,
+// (the brief names them, RulesNoticeIn). Its budget is --budget's cost,
 // else dund's plans.budget; --budget time is its deadline. dund queues it
 // (plans.running, agents.max) and sends its last reply here at each turn's
 // end, as a message: "<child> finished: …". No in-process child.
@@ -65,7 +65,7 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 	if gaps := h.briefGaps(ctx, briefText); len(gaps) > 0 {
 		return "", fmt.Errorf("agent run --brief: the brief is missing: %s. Add them and run it again; the same brief sent again starts the child as it is", strings.Join(gaps, ", "))
 	}
-	req := PlanSpawnRequest{Brief: strings.TrimSpace(briefText) + rulesNoticeIn(h.Workspace()), Folder: h.Workspace(),
+	req := PlanSpawnRequest{Brief: strings.TrimSpace(briefText) + RulesNoticeIn(h.Workspace()), Folder: h.Workspace(),
 		Sandbox: d.sandbox, Model: model, Provider: provider, Effort: strings.TrimSpace(d.effort), Skills: skills}
 	// Its cost budget is --budget's, else none of its own (not plans.budget,
 	// a plan's): its spend counts against its spawner's tree's budgets.
@@ -192,9 +192,9 @@ func scopeEntriesOverlap(x, y string) bool {
 	return strings.HasPrefix(x, y+"/") || strings.HasPrefix(y, x+"/")
 }
 
-// rulesNoticeIn is rulesNotice for a child working in ws with its rules
+// RulesNoticeIn is rulesNotice for a child working in ws with its rules
 // off: a brief's child, whose rules dund leaves out (--workspace-rules=off).
-func rulesNoticeIn(ws string) string {
+func RulesNoticeIn(ws string) string {
 	set := loadRulesAdded(ws, false, true, nil)
 	var paths []string
 	for _, d := range set.Roots {

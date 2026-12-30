@@ -652,3 +652,35 @@ func TestRecord_AgentsAndFixesAreTheOwnSessions(t *testing.T) {
 	}
 	mustRecord(t, s, kid, nil, []proto.YourAskSet{{ID: fix.ID, Agents: []string{kid.Session}, Progress: "half"}}) // no change: not refused
 }
+
+// dund's acts: Acts records an act and its ask (its done when the
+// person's), kept across a restart in the side file; no session sets the
+// agents of an ask an act made, its own session included.
+func TestActs_AreDundsAndKept(t *testing.T) {
+	st := memState{}
+	s := Open(st)
+	clock(s)
+	w := main1()
+	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
+	var ask string
+	if err := s.Acts(w.Owner, func(tx *Tx) error {
+		it := tx.Find(inv.ID)
+		ask = tx.Add(proto.YourAsk{Session: it.Session, Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: it.ID, Fixes: "f1", DoneWhen: "x; `true` passes"})
+		it.Acts = append(it.Acts, proto.Act{Approval: "pa1", Line: "f1", Kind: proto.ActFix, Ask: ask, State: proto.ActRecorded, At: tx.At})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: ask, Agents: []string{w.Session + ".1"}}}); err == nil || !strings.Contains(err.Error(), "dund made it") {
+		t.Fatalf("its own session set an act's ask's agents: %v", err)
+	}
+	s2 := Open(st)
+	it, _ := s2.Get(w.Owner, inv.ID)
+	fix, _ := s2.Get(w.Owner, ask)
+	if len(it.Acts) != 1 || it.Acts[0].Ask != ask || fix.DoneWhenBy != proto.YoursByYou || fix.Fixes != "f1" {
+		t.Fatalf("after a restart: %+v %+v", it.Acts, fix)
+	}
+	if r := s2.Recorded(); len(r) != 1 || r[0].ID != inv.ID {
+		t.Fatalf("recorded: %+v", r)
+	}
+}

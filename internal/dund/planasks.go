@@ -87,8 +87,20 @@ func (s *Service) askSubject(from *session, sub *proto.AskSubject) error {
 	case filepath.Clean(nameOr(it.Folder, it.Workspace)) != filepath.Clean(sub.Folder):
 		return fmt.Errorf("plan_ask: its subject's folder %s is not ask:%s's (%s)", sub.Folder, sub.Item, nameOr(it.Folder, it.Workspace))
 	}
+	switch want := actsOf[sub.Acts]; {
+	case sub.Acts == "":
+	case want == "":
+		return fmt.Errorf("plan_ask: acts %q: %s, %s or %s", sub.Acts, proto.ActsPick, proto.ActsLesson, proto.ActsIntake)
+	case it.Kind != want:
+		return fmt.Errorf("plan_ask: acts %s are a %s's; ask:%s is a %s", sub.Acts, want, sub.Item, it.Kind)
+	case sub.Acts != proto.ActsIntake && len(it.Findings) == 0:
+		return fmt.Errorf("plan_ask: acts %s are of findings; ask:%s has none", sub.Acts, sub.Item)
+	}
 	return nil
 }
+
+// actsOf is the item kind each kind of acts is of (proto.AskSubject.Acts).
+var actsOf = map[string]string{proto.ActsPick: proto.YoursInvestigation, proto.ActsLesson: proto.YoursInvestigation, proto.ActsIntake: proto.YoursMeeting}
 
 // askRecord is op ask_record: from's asks as a close reads them. It
 // reads no plans (a close is frequent): the step being closed is open, so
@@ -304,7 +316,8 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 			}
 			return ""
 		},
-		Name: func(id string) string { return s.sessionNames(principal)[id] },
+		Name:    func(id string) string { return s.sessionNames(principal)[id] },
+		Decided: s.decidedFor(principal),
 	})
 }
 
@@ -390,6 +403,7 @@ func (s *Service) interpret(from *session, id string, in proto.Interpretation) (
 			}
 			return ""
 		},
-		Name: func(id string) string { return s.sessionNames(principal)[id] },
+		Name:    func(id string) string { return s.sessionNames(principal)[id] },
+		Decided: s.decidedFor(principal),
 	})
 }

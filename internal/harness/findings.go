@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/acttext"
 	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -269,72 +269,19 @@ func (h *Harness) investigation(ctx context.Context, id string) (proto.YourAsk, 
 	return proto.YourAsk{}, fmt.Errorf("no open ask:%s", id)
 }
 
-// pickText is the pick's file: the investigation and its folder (sub,
-// what the approval is for), a box per finding, every one ticked, then
-// the evidence.
-func pickText(inv proto.YourAsk, sub proto.AskSubject) string {
-	var b strings.Builder
-	b.WriteString("# Pick fixes: " + inv.Words + "\n\n" + subjectLines(sub) + "\n")
-	b.WriteString("Untick a finding to leave it out ([x] picked, [ ] not), or fix its words or its measure in place. Approve starts an ask for each picked finding; it is done when its measure passes.\n\n")
-	for _, f := range inv.Findings {
-		fmt.Fprintf(&b, "- [x] %s: %s | fix: %s | measure: `%s`\n", f.ID, f.Claim, f.Fix, f.Measure)
-	}
-	b.WriteString("\n## Evidence\n\n")
-	for _, f := range inv.Findings {
-		fmt.Fprintf(&b, "- %s: %s\n", f.ID, strings.Join(f.Evidence, "; "))
-	}
-	b.WriteString("\nThe report: " + inv.Report + "\n")
-	return b.String()
-}
-
-// pickLine is a finding's line in the pick file.
-var pickLine = regexp.MustCompile(`^\s*[-*]\s+\[([ xX])\]\s+([Ff]\d+)\s*:\s*(.*)$`)
-
-// parsePicks is the pick file's findings, as the person left them: ticked
-// or not, its fix and its measure.
+// parsePicks is the pick file's findings as acttext reads them, each
+// with no state yet.
 func parsePicks(text string) []pick {
 	var out []pick
-	for _, s := range strings.Split(text, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(s), "## ") {
-			break
-		}
-		m := pickLine.FindStringSubmatch(s)
-		if m == nil {
-			continue
-		}
-		p := pick{Finding: strings.ToLower(m[2]), Picked: m[1] != " "}
-		// The measure last, a command in backticks that may hold " | "
-		// itself; the fix before it.
-		head, measure, ok := cutLast(m[3], " | measure:")
-		if ok {
-			p.Measure = findings.Command(measure)
-		}
-		if _, fix, ok := strings.Cut(head, " | fix:"); ok {
-			p.Fix = strings.TrimSpace(fix)
-		}
-		out = append(out, p)
+	for _, p := range acttext.ParsePicks(text) {
+		out = append(out, pick{Finding: p.Finding, Fix: p.Fix, Measure: p.Measure, Picked: p.Picked})
 	}
 	return out
 }
 
-// cutLast is strings.Cut at sep's last place.
-func cutLast(s, sep string) (before, after string, found bool) {
-	i := strings.LastIndex(s, sep)
-	if i < 0 {
-		return s, "", false
-	}
-	return s[:i], s[i+len(sep):], true
-}
-
 // pickQuestion is the pick's ask.
 func pickQuestion(text, words string) string {
-	n := 0
-	for _, p := range parsePicks(text) {
-		if p.Picked {
-			n++
-		}
-	}
-	return fmt.Sprintf("Start a fix for these %d findings of %s?", n, words)
+	return fmt.Sprintf("Start a fix for these %d findings of %s?", acttext.Picked(acttext.ParsePicks(text)), words)
 }
 
 // pickWhy is the pick ask's why.
@@ -356,7 +303,14 @@ func (h *Harness) findingsPick(ctx context.Context, id string) (string, error) {
 	}
 	file := filepath.Join(h.sessionDir(), "findings-"+id+".md")
 	sub := subjectOf(inv)
-	text := pickText(inv, sub)
+	sub.Acts = proto.ActsPick
+	// Each child's brief is written now, before the ask, so the hash the
+	// person approves covers it; dund gives it to the child as approved.
+	briefs := map[string]string{}
+	for _, f := range inv.Findings {
+		briefs[f.ID] = h.completeBrief(ctx, acttext.FixBrief(inv, sub.Folder, f))
+	}
+	text := acttext.PickText(inv, sub, briefs)
 	if err := writePlanFile(file, text); err != nil {
 		return "", err
 	}
@@ -428,7 +382,7 @@ func (h *Harness) picksEdited(ctx context.Context, inv string) {
 
 // subject is what l's ask is for: the investigation and its folder.
 func (l pickList) subject() proto.AskSubject {
-	return proto.AskSubject{Item: l.Inv, Folder: l.Folder}
+	return proto.AskSubject{Item: l.Inv, Folder: l.Folder, Acts: proto.ActsPick}
 }
 
 // findingsAnswered is dund's plan-answer control on a pick step, as
@@ -481,7 +435,13 @@ func (h *Harness) findingsAnswered(c proto.PlanAnswerCtl) bool {
 	h.settlePlan()
 	switch {
 	case same:
-		h.offCaller(func() { h.findingsStart(context.Background(), l.Inv) })
+		h.offCaller(func() {
+			if h.showActs(context.Background(), l.Inv, l.Ask, "Fixes for "+l.Words) { // dund's acts
+				h.editPicks(l.Inv, func(x *pickList) bool { x.State = intakeStarted; return true })
+				return
+			}
+			h.findingsStart(context.Background(), l.Inv)
+		})
 	case approved:
 		h.offCaller(func() {
 			if id, err := h.docAsk(context.Background(), l.Step, l.subject()); err == nil {
@@ -719,7 +679,7 @@ func (h *Harness) pickAct(ctx context.Context, t trustedPick, p pick, recorded f
 	recorded(id) // before the spawn: a restart finds the ask (pickExisting)
 	brief := h.completeBrief(ctx, fixBrief(t, f, p)) + intakeTail(id, intakeNew)
 	b := 0.0
-	kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + rulesNoticeIn(t.Folder), Folder: t.Folder, Budget: &b})
+	kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + RulesNoticeIn(t.Folder), Folder: t.Folder, Budget: &b})
 	if err != nil {
 		return "", "not started: " + err.Error()
 	}
@@ -758,19 +718,6 @@ func ruleFile(folder string) string {
 	return "AGENTS.md"
 }
 
-// lessonText is the proposal's text: the investigation and its folder
-// (what the approval is for), the lesson, both findings, the rule file and
-// the rule.
-func lessonText(inv proto.YourAsk, sub proto.AskSubject, file string, f proto.Finding) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# A lesson found twice: %s\n\n%s\n", f.Lesson, subjectLines(sub))
-	fmt.Fprintf(&b, "- %s %s: %s (fix: %s)\n", f.Seen.Item, f.Seen.Finding, f.Seen.Claim, f.Seen.Fix)
-	fmt.Fprintf(&b, "- %s:%s %s: %s (fix: %s)\n\n", proto.KindAsk, inv.ID, f.ID, f.Claim, f.Fix)
-	fmt.Fprintf(&b, "The rule file: %s\n\n", filepath.Join(sub.Folder, file))
-	fmt.Fprintf(&b, "The rule, added to it:\n\n- %s: %s. Found twice (%s %s, %s:%s %s).\n", f.Lesson, f.Fix, f.Seen.Item, f.Seen.Finding, proto.KindAsk, inv.ID, f.ID)
-	return b.String()
-}
-
 // lessonPropose proposes the rule change for finding f, whose lesson was
 // seen in another investigation: one proposal for the person, its subject
 // the investigation, the change not made. Once per key for the person
@@ -785,12 +732,13 @@ func (h *Harness) lessonPropose(ctx context.Context, inv proto.YourAsk, sub prot
 		return false, why, nil
 	}
 	file := ruleFile(sub.Folder)
-	if link := linkUnder(sub.Folder, file); link != "" { // the person never approves a write through a link
+	if link := acttext.LinkUnder(sub.Folder, file); link != "" { // the person never approves a write through a link
 		return false, link + " is a symlink: no rule is proposed through a link", nil
 	}
-	text := lessonText(inv, sub, file, f)
+	text := acttext.LessonText(inv, sub, file, f)
+	sub.Acts = proto.ActsLesson // dund makes the rule's fix of the approval
 	p, err := h.propose(ctx, plansvc.ProposeOpts{
-		Artifacts: []proto.Artifact{{Name: lessonArtifact(f.Lesson), Text: text, Mime: "text/markdown"}},
+		Artifacts: []proto.Artifact{{Name: acttext.LessonArtifact(f.Lesson), Text: text, Mime: "text/markdown"}},
 		Use:       "dun starts a fix that adds the rule line to " + filepath.Join(sub.Folder, file),
 		Why:       "the lesson " + f.Lesson + " was found in two investigations: " + f.Seen.Item + " " + f.Seen.Finding + " and " + proto.KindAsk + ":" + inv.ID + " " + f.ID,
 		TLDR:      "Add a rule for " + f.Lesson + " to " + file + ": it was found twice.",
@@ -808,26 +756,6 @@ func (h *Harness) lessonPropose(ctx context.Context, inv proto.YourAsk, sub prot
 	h.lessonOutcome(ctx, inv.ID, proto.LessonOutcome{Key: f.Lesson, Finding: f.ID, Fix: f.Fix, Proposal: p.ID, State: proto.LessonProposed, File: filepath.Join(sub.Folder, file)})
 	return true, "", nil
 }
-
-// linkUnder is the first part of rel's path under folder that is a
-// symlink (Lstat each; a part not there yet is none), "" none.
-func linkUnder(folder, rel string) string {
-	cur := folder
-	for _, part := range strings.Split(filepath.Clean(rel), string(filepath.Separator)) {
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if err != nil {
-			return ""
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return cur
-		}
-	}
-	return ""
-}
-
-// lessonArtifact is a lesson's proposal's artifact name.
-func lessonArtifact(key string) string { return "lesson-" + key + ".md" }
 
 // lessonProposed is why f's lesson is not proposed again, from the
 // person's investigations in dund's record (any session's): proposed or
@@ -894,7 +822,13 @@ func (h *Harness) lessonAnswered(c proto.PlanAnswerCtl) bool {
 		})
 		return true
 	}
-	h.offCaller(func() { h.lessonFix(context.Background(), inv, k) })
+	h.offCaller(func() {
+		if h.showActs(context.Background(), inv, x.Proposal, "The rule for "+x.Key) { // dund's acts
+			h.editPicks(inv, func(p *pickList) bool { p.Lessons[k].State = lineDone; return true })
+			return
+		}
+		h.lessonFix(context.Background(), inv, k)
+	})
 	return true
 }
 
@@ -985,8 +919,9 @@ func (h *Harness) lessonFix(ctx context.Context, inv string, k int) {
 func (h *Harness) lessonAgain(ctx context.Context, l pickList, k int, why error) {
 	x := l.Lessons[k]
 	sub := l.subject()
+	sub.Acts = proto.ActsLesson
 	p, err := h.propose(ctx, plansvc.ProposeOpts{
-		Artifacts: []proto.Artifact{{Name: lessonArtifact(x.Key), Text: x.Text, Mime: "text/markdown"}},
+		Artifacts: []proto.Artifact{{Name: acttext.LessonArtifact(x.Key), Text: x.Text, Mime: "text/markdown"}},
 		Use:       "dun starts a fix that adds the rule line to " + filepath.Join(sub.Folder, x.File),
 		Why:       why.Error() + ": the lesson " + x.Key + " was found in two investigations",
 		TLDR:      "Add a rule for " + x.Key + " to " + x.File + ": approve again.",
@@ -1017,33 +952,22 @@ func (h *Harness) lessonAct(ctx context.Context, a approvedLesson, words string)
 		return "", "no dund to start it"
 	}
 	got, err := link.RecordAsks(ctx, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: words,
-		Message: proto.YourQuote{Text: a.text}, From: a.inv.ID, DoneWhen: ruleDoneWhen(a.file, a.line)}}})
+		Message: proto.YourQuote{Text: a.text}, From: a.inv.ID, DoneWhen: acttext.RuleDoneWhen(a.file, a.line)}}})
 	if err != nil || len(got) == 0 {
 		return "", fmt.Sprintf("not recorded: %v", err)
 	}
 	id := got[0].ID
 	brief := "Add this line, exactly, as its own line, to " + a.file + ":\n\n" + a.line +
-		"\n\nDone when: " + ruleDoneWhen(a.file, a.line) + "\nFolder: " + a.folder +
+		"\n\nDone when: " + acttext.RuleDoneWhen(a.file, a.line) + "\nFolder: " + a.folder +
 		"\n\nThe person approved this rule (the lesson " + a.key + ", found twice; " + proto.KindAsk + ":" + a.inv.ID + "). Change nothing else in the file." +
 		intakeTail(id, intakeNew)
 	b := 0.0
-	kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + rulesNoticeIn(a.folder), Folder: a.folder, Budget: &b})
+	kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + RulesNoticeIn(a.folder), Folder: a.folder, Budget: &b})
 	if err != nil {
 		return proto.KindAsk + ":" + id, "not started: " + err.Error()
 	}
 	_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: id, State: proto.YoursWorking, Agents: []string{kid.ID}}}})
 	return proto.KindAsk + ":" + id, ""
-}
-
-// ruleDoneWhen is a lesson's fix's done when: the line in the file, by
-// grep, in backticks so the existing done check runs it.
-func ruleDoneWhen(file, line string) string {
-	return "`grep -qxF " + shQuote(line) + " " + shQuote(file) + "`"
-}
-
-// shQuote is s in single quotes for a shell.
-func shQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // approvedLesson is a lesson's facts as dund's decision has them: the
@@ -1082,15 +1006,15 @@ func (h *Harness) lessonApproved(ctx context.Context, inv string, x lesson) (app
 		return a, fmt.Errorf("%w: ask:%s has no finding with the lesson %s", errNotApproved, a.inv.ID, x.Key)
 	}
 	a.finding = a.inv.Findings[fi].ID
-	i := slices.IndexFunc(st.Artifacts, func(ar proto.Artifact) bool { return ar.Name == lessonArtifact(x.Key) })
+	i := slices.IndexFunc(st.Artifacts, func(ar proto.Artifact) bool { return ar.Name == acttext.LessonArtifact(x.Key) })
 	if i < 0 {
-		return a, fmt.Errorf("%w: the proposal approved has no %s", errNotApproved, lessonArtifact(x.Key))
+		return a, fmt.Errorf("%w: the proposal approved has no %s", errNotApproved, acttext.LessonArtifact(x.Key))
 	}
 	a.text = st.Artifacts[i].Text
-	if !strings.Contains(a.text, subjectLines(*st.Subject)) {
+	if !strings.Contains(a.text, acttext.SubjectLines(*st.Subject)) {
 		return a, fmt.Errorf("%w: the text approved does not name ask:%s in %s", errNotApproved, a.inv.ID, st.Subject.Folder)
 	}
-	a.file, a.line = lessonParts(a.text)
+	a.file, a.line = acttext.LessonParts(a.text)
 	rel, err := filepath.Rel(a.folder, a.file)
 	switch {
 	case a.line == "":
@@ -1101,23 +1025,4 @@ func (h *Harness) lessonApproved(ctx context.Context, inv string, x lesson) (app
 		return a, fmt.Errorf("%w: %s is not under %s", errNotApproved, a.file, a.folder)
 	}
 	return a, nil
-}
-
-// lessonParts reads a lesson's text (lessonText, as the person left it):
-// the rule file and the rule line, the first line after "The rule, added
-// to it:".
-func lessonParts(text string) (file, line string) {
-	after := false
-	for _, s := range strings.Split(text, "\n") {
-		t := strings.TrimSpace(s)
-		switch {
-		case strings.HasPrefix(t, "The rule file:"):
-			file = filepath.Clean(strings.TrimSpace(strings.TrimPrefix(t, "The rule file:")))
-		case strings.HasPrefix(t, "The rule, added to it:"):
-			after = true
-		case after && t != "":
-			return file, t
-		}
-	}
-	return file, ""
 }

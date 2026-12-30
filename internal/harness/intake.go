@@ -14,6 +14,7 @@ import (
 
 	"github.com/iodesystems/agentkit/taskgraph"
 
+	"github.com/iodesystems/dun/internal/acttext"
 	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
@@ -417,7 +418,7 @@ func (l intakeLine) lineText(self string) string {
 // how to fix them, the notes.
 func intakeText(sub proto.AskSubject, meeting string, lines []intakeLine, notes, self string) string {
 	var b strings.Builder
-	b.WriteString("# Intake: " + meeting + "\n\n" + subjectLines(sub) + "\n")
+	b.WriteString("# Intake: " + meeting + "\n\n" + acttext.SubjectLines(sub) + "\n")
 	b.WriteString("Fix a line in place: its words, its target (a move: an ask, or a folder), or delete it (a drop). Approve starts the list as it is then.\n\n")
 	for i, l := range lines {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, l.lineText(self))
@@ -982,7 +983,7 @@ func (h *Harness) intakeAct(ctx context.Context, l intakeList, ln intakeLine) (s
 		id := got[0].ID
 		brief := h.completeBrief(ctx, intakeBrief(l, ln)) + intakeTail(id, ln.Kind)
 		b := 0.0
-		kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + rulesNoticeIn(ln.Target), Folder: ln.Target, Budget: &b})
+		kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + RulesNoticeIn(ln.Target), Folder: ln.Target, Budget: &b})
 		if err != nil {
 			return "", "not started: " + err.Error()
 		}

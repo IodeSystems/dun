@@ -1,0 +1,324 @@
+package dund
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/iodesystems/dun/internal/acttext"
+	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/internal/yourasks"
+	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
+)
+
+// dund's acts (acts.go; docs/notes/improve-process.md "What is trusted").
+
+const actsReport = "### f1: the job runs twice\nevidence: crontab.txt\nfix: drop the second line\nmeasure: `true`\nlesson: dup-cron\n\n" +
+	"### f2: no test\nevidence: no test file\nfix: add a test\nmeasure: `go test ./refund/`\n"
+
+// actsSetup is a dund with alice's session in ws and its investigation,
+// done with the two findings of actsReport.
+func actsSetup(t *testing.T, dir string) (*Service, *session, proto.YourAsk) {
+	svc, _, from, inv := actsSetupSp(t, dir)
+	return svc, from, inv
+}
+
+func actsSetupSp(t *testing.T, dir string) (*Service, *fakeSpawner, *session, proto.YourAsk) {
+	t.Helper()
+	sp := &fakeSpawner{}
+	svc, err := New(dir, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := t.TempDir()
+	a1, _ := svc.Create(alice, ws, nil, "")
+	from, _ := svc.Get(alice, a1)
+	m := proto.YourQuote{ID: "m1", At: time.Now(), Text: "why did refunds double?"}
+	inv := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why did refunds double?", Message: m}}})[0]
+	rep := filepath.Join(ws, "report.md")
+	if err := os.WriteFile(rep, []byte(actsReport), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inv = yoursOn(t, svc, from, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "twice", Report: rep}}})[0]
+	return svc, sp, from, inv
+}
+
+// askActs is from's approve ask of text, its subject inv with acts kind.
+func askActs(t *testing.T, svc *Service, from *session, inv proto.YourAsk, kind, text string, arts []proto.Artifact) plansvc.Rec {
+	t.Helper()
+	sub := proto.AskSubject{Item: inv.ID, Folder: nameOr(inv.Folder, inv.Workspace), Acts: kind}
+	a := proto.StepAsk{Step: "2", Kind: proto.AskApprove, Question: "start the fixes?", Use: "fixes", Subject: &sub}
+	if arts != nil {
+		a.Artifacts = arts
+	} else {
+		a.Doc, a.DocText, a.DocFormat = filepath.Join(from.workspace, "pick.md"), text, "markdown"
+	}
+	r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_ask", Ask: &a})
+	if r.Error != "" {
+		t.Fatal(r.Error)
+	}
+	rec, ok := svc.asks.Get(alice, r.ID)
+	if !ok {
+		t.Fatal("no ask kept")
+	}
+	return rec
+}
+
+// answerActs is the person's answer to rec on the answer path dund's
+// clients take, its hook dund's.
+func answerActs(svc *Service, rec plansvc.Rec, approve bool) error {
+	_, err := svc.asks.Answer(alice, rec, proto.PlanAnswer{ID: rec.ID, Approve: &approve}, plansvc.AnswerTo{Writer: planHost{svc}, Decided: svc.decidedFor(alice)})
+	return err
+}
+
+// pickOf is inv's pick as the engine writes it, f2 unticked.
+func pickOf(inv proto.YourAsk) string {
+	sub := proto.AskSubject{Item: inv.ID, Folder: nameOr(inv.Folder, inv.Workspace), Acts: proto.ActsPick}
+	text := acttext.PickText(inv, sub, map[string]string{"f1": "Read crontab.txt; keep the 02:00 line."})
+	return strings.Replace(text, "- [x] f2:", "- [ ] f2:", 1)
+}
+
+// actOn is item id's act on line, as dund's record has it now.
+func actOn(svc *Service, id, line string) (proto.Act, bool) {
+	it, _ := svc.yours.Get(alice, id)
+	for _, a := range it.Acts {
+		if a.Line == line {
+			return a, true
+		}
+	}
+	return proto.Act{}, false
+}
+
+// waitAct waits for item id's act on line to leave recorded.
+func waitAct(t *testing.T, svc *Service, id, line string) proto.Act {
+	t.Helper()
+	var a proto.Act
+	testwait.Until(t, "act "+line+" made", 0, func() bool {
+		x, ok := actOn(svc, id, line)
+		a = x
+		return ok && x.State != proto.ActRecorded
+	})
+	return a
+}
+
+// The person's approval of a pick: dund records f1's act and its fix ask
+// (from the investigation, fixing f1, its done when the fix and measure
+// approved, the person's), then spawns its child under the item's session
+// with the brief approved and the act's key on its record. f2, unticked,
+// has no act.
+func TestActs_APickApprovedStartsItsFixes(t *testing.T) {
+	svc, sp, from, inv := actsSetupSp(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+	if err := answerActs(svc, rec, true); err != nil {
+		t.Fatal(err)
+	}
+	a := waitAct(t, svc, inv.ID, "f1")
+	if a.State != proto.ActStarted || a.Child == "" || a.Kind != proto.ActFix || a.Approval != rec.ID {
+		t.Fatalf("f1's act: %+v", a)
+	}
+	if _, ok := actOn(svc, inv.ID, "f2"); ok {
+		t.Error("f2, unticked, has an act")
+	}
+	fix, _ := svc.yours.Get(alice, a.Ask)
+	if fix.From != inv.ID || fix.Fixes != "f1" || fix.DoneWhen != "drop the second line; `true` passes" || fix.DoneWhenBy != proto.YoursByYou ||
+		fix.State != proto.YoursWorking || len(fix.Agents) != 1 || fix.Agents[0] != a.Child || fix.Session != from.id {
+		t.Errorf("the fix ask: %+v", fix)
+	}
+	kid := svc.byID(a.Child)
+	if kid == nil {
+		t.Fatal("no child")
+	}
+	kid.actMu.Lock()
+	c, by := kid.child, kid.spawnedBy
+	kid.actMu.Unlock()
+	if c == nil || c.Act != a.Key() || by != from.id {
+		t.Errorf("the child's record: %+v by %s", c, by)
+	}
+	if first := waitRecord(t, sp, "user "+a.Child+": "); !strings.Contains(first, "keep the 02:00 line") || !strings.Contains(first, "dunctl asks set "+a.Ask) {
+		t.Errorf("the child's first message: %s", first)
+	}
+	// A second approval asking f1 again: refused, its fix is the first.
+	rec2 := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+	if err := answerActs(svc, rec2, true); err != nil {
+		t.Fatal(err)
+	}
+	it, _ := svc.yours.Get(alice, inv.ID)
+	if n := len(it.Acts); n != 2 || it.Acts[1].State != proto.ActRefused || !strings.Contains(it.Acts[1].Why, "its fix is ask:"+a.Ask+" already") {
+		t.Errorf("f1 asked twice: %+v", it.Acts)
+	}
+}
+
+// A spawn that waits does not hold the person's answer: the answer
+// returns with the act recorded, and the act starts when the spawn goes.
+func TestActs_ASlowSpawnDoesNotDelayTheAnswer(t *testing.T) {
+	gate := make(chan struct{})
+	actSpawning = func() { <-gate }
+	t.Cleanup(func() { actSpawning = nil })
+	svc, from, inv := actsSetup(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+	rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+	if err := answerActs(svc, rec, true); err != nil { // returns while the spawn waits on gate
+		t.Fatal(err)
+	}
+	if a, ok := actOn(svc, inv.ID, "f1"); !ok || a.State != proto.ActRecorded || a.Ask == "" {
+		t.Fatalf("at the answer's reply: %+v", a)
+	}
+	close(gate)
+	if a := waitAct(t, svc, inv.ID, "f1"); a.State != proto.ActStarted {
+		t.Fatalf("after the spawn: %+v", a)
+	}
+}
+
+// A text dund cannot parse: the decision stands, every act is refused with
+// the parser's reason, the item shows it, and nothing spawns.
+func TestActs_AParseFailureRefusesEveryAct(t *testing.T) {
+	svc, from, inv := actsSetup(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	sub := proto.AskSubject{Item: inv.ID, Folder: inv.Folder}
+	text := "# Pick fixes\n\n" + acttext.SubjectLines(sub) + "\nf1, please.\n"
+	rec := askActs(t, svc, from, inv, proto.ActsPick, text, nil)
+	if err := answerActs(svc, rec, true); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.asks.Approved(rec.ID) {
+		t.Error("the decision was not kept")
+	}
+	it, _ := svc.yours.Get(alice, inv.ID)
+	if len(it.Acts) != 1 || it.Acts[0].State != proto.ActRefused || !strings.Contains(it.Acts[0].Why, "no finding line") ||
+		!strings.HasPrefix(it.Refused, "nothing started: the text approved has no finding line") {
+		t.Fatalf("refused: %+v %q", it.Acts, it.Refused)
+	}
+	if n := len(svc.all()); n != 1 {
+		t.Errorf("%d sessions: one spawned", n)
+	}
+}
+
+// A restart: an act still recorded whose child has its key is that
+// child's (started, no second child); one with no child is started now;
+// one whose spawner is gone from the registry cannot be checked (unknown).
+func TestActs_ReplayFindsTheChildOrStartsTheAct(t *testing.T) {
+	dir := t.TempDir()
+	svc, from, inv := actsSetup(t, dir)
+	rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+	if err := answerActs(svc, rec, true); err != nil {
+		t.Fatal(err)
+	}
+	a := waitAct(t, svc, inv.ID, "f1")
+	recorded := func(svc *Service) {
+		t.Helper()
+		if err := svc.yours.Acts(alice, func(tx *yourasks.Tx) error {
+			x := yourasks.Act(tx.Find(inv.ID), a.Approval, a.Line)
+			x.State, x.Child = proto.ActRecorded, ""
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Its child was spawned and its state not kept.
+	recorded(svc)
+	svc.Close()
+	svc, err := New(dir, &fakeSpawner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := waitAct(t, svc, inv.ID, "f1"); b.State != proto.ActStarted || b.Child != a.Child {
+		t.Fatalf("with its child: %+v (was %s)", b, a.Child)
+	}
+	if n := len(svc.all()); n != 2 {
+		t.Errorf("%d sessions: a second child", n)
+	}
+	// Its child is not in the registry: started now.
+	recorded(svc)
+	svc.mu.Lock()
+	delete(svc.sessions, a.Child)
+	svc.mu.Unlock()
+	if err := svc.saveRegistry(); err != nil {
+		t.Fatal(err)
+	}
+	svc.Close()
+	if svc, err = New(dir, &fakeSpawner{}); err != nil {
+		t.Fatal(err)
+	}
+	b := waitAct(t, svc, inv.ID, "f1")
+	if b.State != proto.ActStarted || b.Child == "" || b.Child == a.Child {
+		t.Fatalf("with no child: %+v", b)
+	}
+	// Its spawner is gone from the registry too: unknown.
+	recorded(svc)
+	svc.mu.Lock()
+	delete(svc.sessions, b.Child)
+	delete(svc.sessions, from.id)
+	svc.mu.Unlock()
+	if err := svc.saveRegistry(); err != nil {
+		t.Fatal(err)
+	}
+	svc.Close()
+	if svc, err = New(dir, &fakeSpawner{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	if c := waitAct(t, svc, inv.ID, "f1"); c.State != proto.ActUnknown || !strings.Contains(c.Why, "cannot be checked") {
+		t.Fatalf("no spawner: %+v", c)
+	}
+}
+
+// A lesson's approval: dund records the rule's act and its fix ask, its
+// done when the line in the file, and the lesson started on the item;
+// rejected, the lesson is rejected and nothing starts.
+func TestActs_ALessonApprovedStartsItsRuleFix(t *testing.T) {
+	svc, from, inv := actsSetup(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	f := inv.Findings[0]
+	f.Seen = &proto.FindingSeen{Item: "ask:ya0", Finding: "f3", Claim: "it ran twice", Fix: "one line"}
+	sub := proto.AskSubject{Item: inv.ID, Folder: inv.Folder}
+	text := acttext.LessonText(inv, sub, "AGENTS.md", f)
+	rec := askActs(t, svc, from, inv, proto.ActsLesson, "", []proto.Artifact{{Name: acttext.LessonArtifact("dup-cron"), Text: text}})
+	if err := answerActs(svc, rec, true); err != nil {
+		t.Fatal(err)
+	}
+	a := waitAct(t, svc, inv.ID, "dup-cron")
+	if a.State != proto.ActStarted || a.Kind != proto.ActRule {
+		t.Fatalf("the rule's act: %+v", a)
+	}
+	fix, _ := svc.yours.Get(alice, a.Ask)
+	if !strings.HasPrefix(fix.DoneWhen, "`grep -qxF '- dup-cron: drop the second line.") || fix.DoneWhenBy != proto.YoursByYou {
+		t.Errorf("the rule's fix: %+v", fix)
+	}
+	it, _ := svc.yours.Get(alice, inv.ID)
+	if len(it.Lessons) != 1 || it.Lessons[0].State != proto.LessonStarted || it.Lessons[0].Item != "ask:"+a.Ask {
+		t.Errorf("the lesson: %+v", it.Lessons)
+	}
+	// Rejected: the lesson's outcome, no act.
+	rec2 := askActs(t, svc, from, inv, proto.ActsLesson, "", []proto.Artifact{{Name: acttext.LessonArtifact("dup-cron"), Text: text}})
+	if err := answerActs(svc, rec2, false); err != nil {
+		t.Fatal(err)
+	}
+	it, _ = svc.yours.Get(alice, inv.ID)
+	if len(it.Acts) != 1 || it.Lessons[0].State != proto.LessonRejected {
+		t.Errorf("rejected: %+v %+v", it.Acts, it.Lessons)
+	}
+}
+
+// An ask's kind of acts is checked at the ask, against its item's kind.
+func TestActs_TheKindIsTheItems(t *testing.T) {
+	svc, from, inv := actsSetup(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	for kind, want := range map[string]string{proto.ActsIntake: "are a meeting's", "spawn": "acts \"spawn\""} {
+		sub := proto.AskSubject{Item: inv.ID, Folder: inv.Folder, Acts: kind}
+		a := proto.StepAsk{Step: "2", Kind: proto.AskApprove, Question: "ok?", Doc: filepath.Join(from.workspace, "l.md"), DocText: "x", Subject: &sub}
+		if r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_ask", Ask: &a}); !strings.Contains(r.Error, want) {
+			t.Errorf("acts %s: %+v", kind, r)
+		}
+	}
+}

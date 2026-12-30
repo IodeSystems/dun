@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/iodesystems/dun/internal/acttext"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -101,15 +102,10 @@ func (h *Harness) dundApproved(ctx context.Context, step, copyOf, kind string) (
 		return "", it, "", err
 	case !filepath.IsAbs(sub.Folder):
 		return "", it, "", fmt.Errorf("%w: the approval of ask:%s names no folder", errNotApproved, sub.Item)
-	case !strings.Contains(text, subjectLines(sub)):
+	case !strings.Contains(text, acttext.SubjectLines(sub)):
 		return "", it, "", fmt.Errorf("%w: the version approved does not name ask:%s in %s", errNotApproved, sub.Item, sub.Folder)
 	}
 	return text, it, sub.Folder, nil
-}
-
-// subjectLines name an ask's subject in its text, the item and its folder.
-func subjectLines(sub proto.AskSubject) string {
-	return "Item: " + proto.KindAsk + ":" + sub.Item + "\nFolder: " + sub.Folder + "\n"
 }
 
 // subjectOf is item it's subject: it and its folder (Folder, else its
@@ -124,4 +120,49 @@ func (h *Harness) refusedOn(ctx context.Context, id, why string) {
 	if link, err := h.yourAsksLink(); err == nil && id != "" {
 		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: id, Refused: why}}})
 	}
+}
+
+// showActs tells the person what dund made of approval on item id (its
+// acts, dund's record): false when dund made none (a dund before acts).
+func (h *Harness) showActs(ctx context.Context, id, approval, what string) bool {
+	all, err := h.dundItems(ctx)
+	if err != nil {
+		return false
+	}
+	i := slices.IndexFunc(all, func(it proto.YourAsk) bool { return it.ID == id })
+	if i < 0 {
+		return false
+	}
+	var acts []proto.Act
+	for _, a := range all[i].Acts {
+		if a.Approval == approval {
+			acts = append(acts, a)
+		}
+	}
+	if len(acts) == 0 {
+		return false
+	}
+	h.notify(actsOutcome(what, id, acts))
+	return true
+}
+
+// actsOutcome is the line the person sees of dund's acts on item id.
+func actsOutcome(what, id string, acts []proto.Act) string {
+	var on, off []string
+	for _, a := range acts {
+		line := nameOr(a.Line, "the text")
+		switch {
+		case a.State == proto.ActRefused || a.State == proto.ActUnknown:
+			off = append(off, line+" ("+a.Why+")")
+		case a.Ask != "":
+			on = append(on, line+" "+proto.KindAsk+":"+a.Ask)
+		default:
+			on = append(on, line)
+		}
+	}
+	s := what + ": dund starts " + orNone(strings.Join(on, ", "))
+	if len(off) > 0 {
+		s += "; not started " + strings.Join(off, ", ")
+	}
+	return s + ". Your asks shows each one under " + proto.KindAsk + ":" + id + "."
 }

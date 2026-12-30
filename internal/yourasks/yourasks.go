@@ -440,8 +440,13 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			it.Items = items
 			what = append(what, "items: "+strings.Join(c.Items, ", "))
 		}
-		if agents := union(it.Agents, c.Agents); len(agents) != len(it.Agents) && w.Session != it.Session {
-			return nil, fmt.Errorf("item %s: its agents are set by its own session (%s), which spawns them", it.ID, it.Session)
+		if agents := union(it.Agents, c.Agents); len(agents) != len(it.Agents) {
+			switch {
+			case actAsk(items, it.ID):
+				return nil, fmt.Errorf("item %s: dund made it from the person's approval: its agent is the child dund started, never set by a session", it.ID)
+			case w.Session != it.Session:
+				return nil, fmt.Errorf("item %s: its agents are set by its own session (%s), which spawns them", it.ID, it.Session)
+			}
 		}
 		if steps := union(it.Steps, c.Steps); len(steps) != len(it.Steps) && s.Decided != nil && s.Decided(it.ID) {
 			return nil, fmt.Errorf("item %s: the person answered the ask on its step: its steps stay as they are", it.ID)

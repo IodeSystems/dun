@@ -15,10 +15,9 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
 ## What is trusted
 
 **No session op can make an act.** dund makes each act from the person's decision; the engine
-only proposes. (Designed 2026-12-30, docs/decisions.md "dund makes each act from the person's
-decision"; the build follows this design. Until it lands, the sections below describe the engine's
-acts as built, and F20 is held whole: a pick approved that starts nothing would confuse the
-person.)
+only proposes (docs/decisions.md "dund makes each act from the person's decision", "dund's acts:
+no spawn under a lock"; internal/dund/acts.go). Built for the pick and the lesson; the intake list
+follows, and the engine's own acts go once dund's pass. F20 is held whole until then.
 
 Four review rounds found one class of bug. The shared cause: the model's `dunctl` reaches dund
 on the engine's own pipe, through the same `RecordAsks` the engine's acts use. A guard keyed on
@@ -30,21 +29,29 @@ The design:
 
 - **The proposal is complete.** The pick file, the lesson proposal and the intake list carry
   every input of every act, in the text the person sees: per line its fix, its measure (the
-  done when) and its child's brief, the brief's F22 check run before the ask. The ask names its
+  done when) and its child's brief, indented under the line (the desk folds it), the brief's
+  F22 check run before the ask. The ask names its
   subject and the kind of acts (`proto.AskSubject`: item, folder, `acts`). The hash the person
   approves covers all of it. Nothing is completed or read from the engine after the approval.
-- **The decision makes the acts.** When the person approves, dund, on its answer path
-  (`plansvc.AnswerTo.Decided`), reads the text shown with that kind's parser and, under the Your
-  asks store's lock, for each picked line:
-  - records the act first (`proto.Act`, keyed by the approval and the line), on the subject item;
-  - makes the ask: `from` the item, `fixes` the finding, its done when from the approved text,
-    `done_when_by` the person;
-  - spawns the child under the item's session (`createSpawn`), its brief from the approved text,
-    in the subject's folder, and records the child on the act.
-  An extend or refine line of an intake list is an act too: dund adds the refinement to the
-  target ask and tells its session.
-- **Replay is dund's.** After a restart dund starts only the lines of a decision with no act. An
-  act recorded with no child is `unknown`, for the person to check, never started again.
+- **The decision makes the acts.** When the person approves, dund's answer path
+  (`plansvc.AnswerTo.Decided`) reads the text shown with that kind's parser (internal/acttext)
+  and, under the Your asks store's lock, for each picked line records the act (`proto.Act`, keyed
+  by the approval and the line, `recorded`) on the subject item, with its ask: `from` the item,
+  `fixes` the finding, its done when from the approved text, `done_when_by` the person. The act
+  carries its child's task and folder, from the approved text. Then the hook returns.
+- **No spawn under a lock.** Once the control went, dund spawns each recorded act's child off the
+  answer's call, outside every lock, under the item's session, in the subject's folder; the
+  spawn writes the act's key on the child's registry record in the same step. Then the act is
+  `started` (its child) or `refused` (why). A slow spawn never delays the answer.
+- **A parse failure is visible.** A text dund cannot read keeps the decision; every act is
+  `refused` with the parser's reason, and the item shows "refused: …".
+- **One fix per finding, one rule per lesson.** A second approval asking for a line with a live
+  act is refused, naming the first's ask.
+- **Intake's lines are acts too.** A new or investigate line is an ask and a child; an extend
+  or refine line is dund's refinement of the target ask and a tell to its session.
+- **Replay is dund's.** At dund's start, an act still `recorded` with a child of its key is
+  `started`; one with none is started then. `unknown` is only for a key dund cannot check (the
+  spawner gone from the registry, a child made whose registry save failed).
 - **What sessions cannot do.** `record()` refuses `fixes` on every peer op, and `agents` on an
   ask that has an act. A done when set by the person (`done_when_by` the person) is changed only
   by the person. "Started" is an act with a child, as dund recorded it.

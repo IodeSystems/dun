@@ -710,11 +710,14 @@ type AnswerTo struct {
 	// on (StepAsk.To), by its name, which the words name in place of
 	// "you" (owner first). The host sets it, never the answer.
 	By string
-	// Decided is the host's hook on the person's approval of an ask whose
+	// Decided is the host's hook on the person's decision on an ask whose
 	// subject names a kind of acts (proto.AskSubject.Acts): given the
-	// decision and the text shown, it makes the acts (dund), after the
-	// decision is kept and before the control goes. nil: no acts.
-	Decided func(d ProposalDecision, shown string) error
+	// decision and the text shown, it records the acts (dund), after the
+	// decision is kept and before the control goes. An error takes the
+	// answer back, as a control not sent does. start, called once the
+	// control went, starts what the acts spawn, off the caller: nothing
+	// spawns under this answer's call. nil: no acts.
+	Decided func(d ProposalDecision, shown string) (start func(), err error)
 }
 
 // Answer delivers the person's answer to their ask p.ID, whose record is
@@ -763,6 +766,7 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	// before the control goes, so the engine that acts on the control finds
 	// it, and taken back when the control does not go.
 	decided := len(r.Artifacts) > 0 || r.Kind == proto.AskApprove
+	var start func()
 	if decided {
 		st := proto.ProposalApproved
 		if Rejected(p) {
@@ -774,6 +778,15 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 			d.DocHash = DocHash(r.DocText)
 		}
 		a.decide(d)
+		if r.Subject != nil && r.Subject.Acts != "" && to.Decided != nil {
+			s, err := to.Decided(d, r.DocText)
+			if err != nil {
+				a.undecide(r.ID)
+				a.Restore(r)
+				return proto.PlanAnswered{}, fmt.Errorf("the acts of your answer were not recorded (kept, answer again): %w", err)
+			}
+			start = s
+		}
 	}
 	if err := to.Writer.WriteCommands(r.Session, AnswerCommands(r, what, extra, p)...); err != nil {
 		if decided {
@@ -787,6 +800,9 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 			}
 		}
 		return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach session %s (kept, answer again): %w", name, err)
+	}
+	if start != nil {
+		start()
 	}
 	sent := what
 	if strings.TrimSpace(r.Step) != "" {
@@ -823,6 +839,15 @@ func (a *Asks) decide(d ProposalDecision) {
 	a.decided = slices.DeleteFunc(a.decided, func(x ProposalDecision) bool { return x.ID == d.ID })
 	a.decided = append(a.decided, d)
 	a.saveLocked()
+}
+
+// Approved: the person's decision on ask id is kept, an approval (dund
+// starts an act of it only then: an answer whose control did not go was
+// taken back).
+func (a *Asks) Approved(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.ContainsFunc(a.decided, func(d ProposalDecision) bool { return d.ID == id && d.Status == proto.ProposalApproved })
 }
 
 // Decided: the person answered an ask whose subject is item (an approval

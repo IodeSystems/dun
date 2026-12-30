@@ -190,21 +190,30 @@ type FindingSeen struct {
 
 // Act is one act dund made of the person's decision, keyed by Approval
 // (the decided ask, pa3) and Line (a finding, f1; a lesson's key; an
-// intake line's number): its Kind (an ActFix…), the ask it made or
-// changed (ya9), the child dund spawned on it ("" none), its state (an
-// Act… state), why when it did not start, and when. Recorded before the
-// ask and the spawn: after a restart a line with an act is never made
-// again (docs/notes/improve-process.md "What is trusted").
+// intake line's number): its Kind (an ActFix…), the line as approved
+// (Text: the fix line the person sees), the ask it made or changed (ya9),
+// the child's task and folder, from the text approved (Task, Folder), the
+// child dund spawned on it ("" none), its state (an Act… state), why when
+// it did not start, and when. Recorded with its ask, before the spawn;
+// the spawn writes the act's key (Approval/Line) on the child's registry
+// record in the same step, so a restart finds the child, or starts the
+// act once (docs/notes/improve-process.md "What is trusted").
 type Act struct {
 	Approval string    `json:"approval"`
 	Line     string    `json:"line"`
 	Kind     string    `json:"kind"`
+	Text     string    `json:"text,omitempty"`
 	Ask      string    `json:"ask,omitempty"`
+	Task     string    `json:"task,omitempty"`
+	Folder   string    `json:"folder,omitempty"`
 	Child    string    `json:"child,omitempty"`
 	State    string    `json:"state"`
 	Why      string    `json:"why,omitempty"`
 	At       time.Time `json:"at"`
 }
+
+// Key is the act's key, as the child's registry record names it.
+func (a Act) Key() string { return a.Approval + "/" + a.Line }
 
 // An Act's kinds.
 const (
@@ -218,10 +227,10 @@ const (
 
 // An Act's states. Started is an act with its child, as dund recorded it.
 const (
-	ActRecorded = "recorded" // written before its ask and spawn
+	ActRecorded = "recorded" // written with its ask, before its spawn
 	ActStarted  = "started"  // its child spawned (Child)
 	ActSent     = "sent"     // an extend or refine, told to the ask's session
-	ActUnknown  = "unknown"  // recorded, no child after a restart: the person checks
+	ActUnknown  = "unknown"  // its child cannot be checked (its spawner gone from the registry, the registry not saved): the person checks
 	ActRefused  = "refused"  // not made: Why
 )
 

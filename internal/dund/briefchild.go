@@ -65,6 +65,9 @@ type childRec struct {
 	Subject   string `json:"subject,omitempty"`
 	BriefFile string `json:"brief_file,omitempty"`
 	Ending    bool   `json:"ending,omitempty"`
+	// Act is the key of dund's act it was spawned for (acts.go,
+	// proto.Act.Key): "" none. A restart finds the act's child by it.
+	Act string `json:"act,omitempty"`
 }
 
 // discussion: c is a discussion's (its Subject a discussion key).
