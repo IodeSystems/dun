@@ -15554,3 +15554,15 @@ view."
   no full listing on open.
 - The rule: docs/asks.md "Where an ask renders". The change and its
   increments: docs/graphs/ask-card.yaml.
+
+## CI runs wait for the last one; pushes batch (2026-12-30)
+
+Carl: "I would prefer that a ci waits until the last ci is done, so it
+auto batches." ci.yml's concurrency group no longer cancels in progress:
+one run per ref at a time; a push during a run waits, and a later push
+replaces the waiting one, so the next run tests every push since the
+last. Why: a cancelled run had spent its minutes for nothing, and a busy
+dev day stacked 17-24 runs an hour on the one self-hosted runner. The
+cost: a commit between runs has no CI result of its own; `make tag`
+reads a full run on the tagged commit (a vN.x push), which this leaves
+as it was.

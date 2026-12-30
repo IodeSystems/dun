@@ -33,9 +33,14 @@ on:
 permissions:
   contents: read
 
+# One run per ref at a time, never cancelled (Carl 2026-12-30: "I would
+# prefer that a ci waits until the last ci is done, so it auto batches").
+# A push while a run is going waits; a later push replaces the waiting
+# one (GitHub keeps one pending run per group), so the next run covers
+# every push since the last. A commit in between gets no run of its own.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -124,8 +129,8 @@ jobs:
 
   # The README's CI badge (tools/ci-badge.sh): "building" when a push's run
   # starts, then its result when the tests finish, passing or failing. A
-  # cancelled run (a newer push: the concurrency group) writes nothing, so
-  # the badge never says "cancelled". On GitHub's runners: these run only
+  # cancelled run (by hand; the concurrency group waits, it cancels no
+  # running run) writes nothing, so the badge never says "cancelled". On GitHub's runners: these run only
   # the repo's own script on a push, never a pull request's code, and the
   # self-hosted runner takes one job at a time.
   badge-start:
@@ -194,10 +199,10 @@ jobs:
       contents: write # move the unstable and old beta tags, replace the prereleases' assets
       id-token: write # actions/attest: the OIDC token Sigstore certifies
       attestations: write # actions/attest: store the provenance
-    # A newer push cancels this run (the concurrency group above) and
-    # publishes its own build; the manifest goes up last, so a cancelled run
-    # leaves at worst a manifest whose archives the next run is replacing,
-    # which clients refuse (sha256) until it lands.
+    # A newer push waits for this run (the concurrency group above), then
+    # publishes its own build. A run cancelled by hand: the manifest goes up
+    # last, so it leaves at worst a manifest whose archives the next run is
+    # replacing, which clients refuse (sha256) until it lands.
     env:
       SHA: ${{ github.sha }}
       RUN: ${{ github.run_number }}
