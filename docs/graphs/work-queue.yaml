@@ -173,7 +173,7 @@ nodes:
     status: changed
     group: "dund"
     title: "The push path: an engine without CapPull, pushed from ses.queued"
-    summary: "Change (increment 4): a push cursor; engWriter calls back once a line is written, and the item leaves ses.queued then; a failure leaves it at the head, in order: no put-back, no headBack, no pushRaw. Today: flushQueued and rawAnswers take the item off, then put it back on a failure (headBack, in send order) and offer the session again."
+    summary: "Built (increment 4): a push cursor (ses.pushing, the engine's epoch's). flushQueued and rawAnswers mark the head item and put its line (pushItem); engWriter calls back once the line is written (engLine.wrote), and the item leaves ses.queued then. A failure clears the mark: it waits at the head, in order, and a late one offers the session again. Nothing is put back: the item never left, so a forget tells its sender. A flush waits for the replaced writer (prevEW) first: no line twice."
     artifacts:
       - {type: doc, target: "docs/notes/work-queue-pull.md#compatibility", title: "Compatibility",
          relevance: "an engine without the cap is pushed as on dev", implies: "dev's push path stays unchanged"}

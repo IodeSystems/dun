@@ -75,7 +75,9 @@ type session struct {
 	mu      sync.Mutex
 	persist bool // keeps running when its last client leaves, and past the idle stop
 	eng     Engine
-	ew      *engWriter    // eng's input: the one writer (enginewriter.go); under mu
+	ew      *engWriter // eng's input: the one writer (enginewriter.go); under mu
+	prevEW  *engWriter // the writer ew replaced (under mu): a flush waits for its lines to be written or failed
+
 	engDone chan struct{} // closed when eng has exited
 	// exitMu orders a reader's exit writes (readEvents, after Wait) against
 	// a stop that gave up on it: dropFor is the engDone of the run whose
@@ -175,6 +177,12 @@ type session struct {
 	engineBudget       float64
 	act                plansvc.Activity
 	flushing, tripping bool
+	// pushing is the push cursor (actMu): the work ids at the head of
+	// queued put to the writer and not yet written. An item leaves queued
+	// when its line is written (pushItem); a failure clears its mark, and
+	// it waits at the head, in order. The engine's epoch: dropped at
+	// exited (planHeld off).
+	pushing map[string]bool
 	// report is a waking peer message's (a child's settle report) unread
 	// state, apart from act: written and no turn has read it (its
 	// UserPending, by the same Wrote and Work). The tree-settled check
@@ -1245,6 +1253,7 @@ func (s *session) writer() *engWriter {
 func (s *session) setWriter(eng Engine) {
 	if s.ew != nil {
 		s.ew.close(errEngineGone)
+		s.prevEW = s.ew
 	}
 	s.ew = newEngWriter(eng.Stdin(), s.id)
 }
@@ -1422,12 +1431,12 @@ func (s *session) sendIfRunning(c proto.Command) error {
 // write puts one command on the engine's stdin. Called with mu held and an
 // engine attached. A user message marks the session asked; a session
 // forget or DeleteEmpty took (deleting) writes nothing.
-func (s *session) write(c proto.Command) error { return s.writeOr(c, nil) }
+func (s *session) write(c proto.Command) error { return s.writeOr(c, nil, nil) }
 
 // writeOr is write, with failed run under mu when the writer fails c
 // later (enginewriter.go); a refusal now is only its error. same: the
 // engine c was put for is still the session's (a new one may have come).
-func (s *session) writeOr(c proto.Command, failed func(same bool)) error {
+func (s *session) writeOr(c proto.Command, failed func(same bool), wrote func()) error {
 	if s.deleting {
 		return errDeleted
 	}
@@ -1483,14 +1492,14 @@ func (s *session) writeOr(c proto.Command, failed func(same bool)) error {
 		defer s.mu.Unlock()
 		same := s.eng == eng
 		if failed != nil {
-			failed(same) // the command's, engine or none (headBack puts it back)
+			failed(same) // the command's, engine or none (pushItem clears its mark)
 		}
 		if same {
 			marks()
 		}
 	}
 	ew := s.writer()
-	if err := ew.put(engLine{b: append(b, '\n'), kind: commandKind(c), undo: late}); err != nil {
+	if err := ew.put(engLine{b: append(b, '\n'), kind: commandKind(c), undo: late, wrote: wrote}); err != nil {
 		marks()
 		if errors.Is(err, errEngineFull) {
 			if !ew.full {

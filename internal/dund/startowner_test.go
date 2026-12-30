@@ -151,22 +151,3 @@ func TestUpgrade_ARootWithOnlyAutomaticItemsStartsNoEngine(t *testing.T) {
 	endUpgrade(t, svc, sp, busy)
 	waitRecord(t, sp, "user "+root.id+": later")
 }
-
-// A put-back whose earlier put-backs left the queue since (a forget's
-// drop, a pull) goes to the head of what is there: no index past its end
-// (headBack.put panicked: slice bounds out of range).
-func TestHeadBack_APutBackAfterTheQueueShrankGoesToItsHead(t *testing.T) {
-	svc, _, _ := pullSvc(t, 1, 0)
-	root := stoppedRoot(t, svc)
-	h := &headBack{ses: root}
-	h.put(0, proto.NewCommand("", &proto.User{Content: "zero"}), false)
-	root.actMu.Lock()
-	root.queued = nil // taken since
-	root.actMu.Unlock()
-	h.put(1, proto.NewCommand("", &proto.User{Content: "one"}), false)
-	root.actMu.Lock()
-	defer root.actMu.Unlock()
-	if len(root.queued) != 1 || root.queued[0].Payload.(*proto.User).Content != "one" {
-		t.Fatalf("queued %+v", root.queued)
-	}
-}

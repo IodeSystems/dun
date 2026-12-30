@@ -170,7 +170,7 @@ func TestALateFailureSparesB(t *testing.T) {
 	ses.setWriter(a)
 	ewA := ses.ew
 	released := false
-	if err := ses.writeOr(proto.NewCommand("", &proto.User{Content: "to A"}), func(bool) { released = true }); err != nil {
+	if err := ses.writeOr(proto.NewCommand("", &proto.User{Content: "to A"}), func(bool) { released = true }, nil); err != nil {
 		t.Fatal(err)
 	}
 	b := &deafEngine{Engine: a.Engine, pw: nil}

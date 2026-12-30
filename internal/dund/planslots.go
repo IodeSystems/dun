@@ -6,7 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
+
 	"sort"
 	"time"
 
@@ -146,7 +146,7 @@ func (s *Service) planHeld(ses *session, on bool) {
 	if !on {
 		// The engine's epoch ends: its Next, the item it was handed and
 		// (below) its slot go with it, the one place they are dropped.
-		ses.pull, ses.next, ses.handed = false, nil, ""
+		ses.pull, ses.next, ses.handed, ses.pushing = false, nil, "", nil
 	}
 	if !on && owner {
 		ses.spend.Released()
@@ -237,25 +237,26 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 	return true, nil
 }
 
-// flushQueued sends ses's queued commands in order, each once; one that
-// does not go stays first, for the next start. A plan paused at its
-// budget keeps them.
+// flushQueued sends ses's queued commands in order, each once, through
+// the push cursor (pushItem): one leaves the queue when its line is
+// written; one that does not go stays first, for the next start. A plan
+// paused at its budget keeps them. The writer an attach replaced is
+// waited for first: a line it still writes is not written twice.
 func (ses *session) flushQueued() {
 	ses.flushMu.Lock()
 	defer ses.flushMu.Unlock()
-	sent := false
-	back := &headBack{ses: ses}
-	sentN := 0 // ranks: send order in this flush
+	ses.svc.pullIDs(ses) // the cursor marks work ids: a kickoff's, an older dund's
 	defer func() {
 		ses.actMu.Lock()
 		ses.flushing = false
 		ses.actMu.Unlock()
-		if sent {
-			if err := ses.svc.saveRegistry(); err != nil {
-				log.Printf("dund: registry: %v", err)
-			}
-		}
 	}()
+	ses.mu.Lock()
+	prev := ses.prevEW
+	ses.mu.Unlock()
+	if prev != nil {
+		<-prev.done // closed at the attach: each line written or failed now (an ended engine's pipe fails at once)
+	}
 	for {
 		if ses.host != nil {
 			return
@@ -282,25 +283,16 @@ func (ses *session) flushQueued() {
 			ses.mu.Unlock()
 			return
 		}
-		c := ses.queued[0]
-		ses.queued = slices.Clone(ses.queued[1:])
+		c := ses.unpushed()[0]
+		ses.markPushing(c.WorkItem)
 		ses.flushing = true
 		ses.actMu.Unlock()
-		// Put back at the head should it not go, now or late (the writer's
-		// failure, the engine gone with it unwritten), in send order
-		// (headBack), for the next engine.
-		rank := sentN
-		err := ses.writeOr(c, back.onFail(rank, c))
+		err := ses.pushItem(c)
+		ses.mu.Unlock()
 		if err != nil {
-			back.put(rank, c, false)
-			ses.mu.Unlock()
-			sent = true // the registry is saved for the put-back
 			log.Printf("dund: session %s: a queued command did not go: %v", ses.id, err)
 			return
 		}
-		ses.mu.Unlock()
-		sent = true
-		sentN++
 	}
 }
 

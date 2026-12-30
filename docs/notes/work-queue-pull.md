@@ -144,14 +144,21 @@ more. Graph: docs/graphs/work-queue.yaml.
   and a peer's message's sender gets the same not-read notice.
 - **Close keeps them.** ses.queued is in the registry; the next dund's
   engine pulls them.
-- **An older engine (no CapPull) is pushed from ses.queued, with
-  put-back** (built: increment 4). It has no ledger, so flushQueued
-  takes the head off and writes it under mu; a write that fails, at once
-  or late (the writer's failure, the engine gone with it unwritten), puts
-  it back at the head, once, in send order (headBack, as pushRaw's
-  answers). A late put-back may land after the next engine's Ready
-  flush, so it offers the session again (offer: a start, a pull offer or
-  a flush). It writes nothing to an engine whose stop line is out, and
+- **An older engine (no CapPull) is pushed from ses.queued, through a
+  push cursor** (built: increment 4). It has no ledger, so flushQueued
+  marks the head item pushing (ses.pushing, its work id) and puts its
+  line to the writer under mu (pushItem). The item stays queued until
+  the writer has written the line (engLine.wrote); then it leaves the
+  queue and the registry is saved. A write that fails, at once or late
+  (the writer's failure, the engine gone with it unwritten), clears its
+  mark: it waits at the head, in order, never out of the queue, so a
+  forget tells its sender. A late failure offers the session again
+  (offer: a start, a pull offer or a flush). The cursor is the engine's
+  epoch's, dropped at exited (planHeld off). A flush first waits for the
+  writer the attach replaced (prevEW) to write or fail each line, so no
+  line goes twice. What waits is the items after the cursor (unpushed):
+  owedNow, personHead, upgradeHeld and the idle counts read it, and the
+  person's item goes in behind the cursor. It writes nothing to an engine whose stop line is out, and
   starts no engine with nothing owed: the next engine's Ready flushes. A line
   the engine read and lost (a crash) is lost, as before: Remove after
   v0.27.x.
@@ -159,8 +166,9 @@ more. Graph: docs/graphs/work-queue.yaml.
   answer is an item (a `p` work id, as their message) for an engine that
   says CapAnswerItems; one with CapPull alone (v0.26) is pushed it as
   before: an answer item at the head for it is pushed raw on its next
-  Next (rawAnswers, pushRaw), and leaves the queue only once written; a
-  write that fails, at once or late, puts it back at the head in order.
+  Next (rawAnswers marks it pushing, pushRaw puts it through pushItem),
+  and leaves the queue only once written; a write that fails, at once or
+  late, clears its mark: it waits at the head in order.
   v0.26 sends a Next while its replay waits on a question (an OwnWake
   Next for its slot first; a Mid one on next-due), so the push path
   needs no raw answers. The engine (inputStream.answerItem) takes one
@@ -193,7 +201,7 @@ more. Graph: docs/graphs/work-queue.yaml.
   the send returns, the person's ahead). The engine's exit starts the
   next engine for it (exited kicks the plans loop; push or pull), which pulls it or
   is pushed it at its Ready. The writer's undo is the idle rule's marks
-  only; the command's put-back is flushQueued's. A control is not saved.
+  and the push cursor's mark; nothing is put back: the item never left. A control is not saved.
 
 ### Rollback check: verified
 
@@ -300,10 +308,11 @@ The owners after it, one each:
   back at the epoch's end or at an idle owner's Next (a yield), never
   at a write's failure. Gone: pullPerson's void undo and Take,
   answerNext's undo, pullOn's release.
-- **A push cursor for an older engine** (increment 4): engWriter calls
-  back when it has written a line; the item leaves ses.queued then. On a
-  failure it stays at the head, in order. headBack, rawAnswers' take,
-  pushRaw and flushQueued's put-back go.
+- **A push cursor for an older engine** (built: increment 4): engWriter
+  calls back when it has written a line (engLine.wrote); the item leaves
+  ses.queued then. On a failure it stays at the head, in order.
+  headBack, rawAnswers' take and flushQueued's put-back are gone;
+  pushRaw is a loop over pushItem.
 
 Each increment gates alone, leaves a working system, and rolls back to
 v0.25.0 unchanged: the registry format does not change (ses.queued with

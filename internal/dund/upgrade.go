@@ -456,10 +456,11 @@ func (s *Service) queueIfUpgrading(ses *session, c proto.Command) (bool, error) 
 // for a slot before). The caller locks actMu. An adopted engine's, too:
 // it reads it after the restart.
 func (s *session) upgradeHeld() bool {
-	if s.svc == nil || !s.svc.up.pending.Load() || len(s.queued) == 0 {
+	w := s.unpushed()
+	if s.svc == nil || !s.svc.up.pending.Load() || len(w) == 0 {
 		return false
 	}
-	u, ok := s.queued[0].Payload.(*proto.User)
+	u, ok := w[0].Payload.(*proto.User)
 	return ok && u.Auto
 }
 

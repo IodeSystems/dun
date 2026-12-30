@@ -40,12 +40,14 @@ type engWriter struct {
 	done   chan struct{} // closed when run has returned: every line written or failed
 }
 
-// engLine is one line, its kind for the log, and what undoes its marks
-// should it not go (undo checks its engine is still the session's).
+// engLine is one line, its kind for the log, what undoes its marks
+// should it not go (undo checks its engine is still the session's), and
+// what runs once it is written (wrote: the push cursor's, pushItem).
 type engLine struct {
-	b    []byte
-	kind string
-	undo func()
+	b     []byte
+	kind  string
+	undo  func()
+	wrote func()
 }
 
 func newEngWriter(dst io.Writer, sid string) *engWriter {
@@ -67,6 +69,8 @@ func (w *engWriter) run(dst io.Writer) {
 			if l.undo != nil {
 				l.undo() // not written: as a failed write did
 			}
+		} else if l.wrote != nil {
+			l.wrote()
 		}
 	}
 }

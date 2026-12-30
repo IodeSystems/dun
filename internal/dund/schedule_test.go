@@ -1079,9 +1079,10 @@ func TestPersonLoopStandsAgainstModel(t *testing.T) {
 }
 
 // A queued command pushed to an engine without CapPull that its writer
-// fails late (the put went, the write did not) goes back to the head of
-// the queue, once, and is offered again: the engine is pushed it once.
-func TestFlushPutsBackWhatTheWriterFailed(t *testing.T) {
+// fails late (the put went, the write did not) stays at the head of the
+// queue (its push mark cleared) and is offered again: the engine is
+// pushed it once.
+func TestFlushKeepsWhatTheWriterFailed(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	b, _ := svc.Create(alice, t.TempDir(), nil, "")
 	ses, _ := svc.Get(alice, b)
@@ -1103,7 +1104,7 @@ func TestFlushPutsBackWhatTheWriterFailed(t *testing.T) {
 	ses.mu.Unlock()
 	_ = pr.CloseWithError(io.ErrClosedPipe) // the write fails in the writer, after the put went
 	bad.close(errEngineGone)
-	// Put back, and offered again (offer): the working writer pushes it.
+	// Still queued, and offered again (offer): the working writer pushes it.
 	waitRecord(t, sp, "user "+b+": late")
 	if n := countRec(sp, "user "+b+": late"); n != 1 {
 		t.Fatalf("sent %d times", n)
@@ -1127,10 +1128,10 @@ func TestFlushWithNothingOwedStartsNothing(t *testing.T) {
 	}
 }
 
-// Two commands pushed to an older engine whose writer fails both late go
-// back in send order, and the late put-back offers them again (offer): the
-// engine is pushed both, in order, once.
-func TestFlushLatePutBackKeepsOrderAndIsOffered(t *testing.T) {
+// Two commands pushed to an older engine whose writer fails both late
+// stay queued in send order, and the late failure offers them again
+// (offer): the engine is pushed both, in order, once.
+func TestFlushLateFailureKeepsOrderAndIsOffered(t *testing.T) {
 	svc, sp, _ := newSvc(t)
 	b, _ := svc.Create(alice, t.TempDir(), nil, "")
 	ses, _ := svc.Get(alice, b)

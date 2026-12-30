@@ -19,7 +19,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/iodesystems/dun/proto"
@@ -73,7 +72,7 @@ func wakes(c proto.Command) bool {
 }
 
 // queuedWakes reports whether an item queued for s needs a turn (the caller locks actMu).
-func (s *session) queuedWakes() bool { return slices.ContainsFunc(s.queued, wakes) }
+func (s *session) queuedWakes() bool { return slices.ContainsFunc(s.unpushed(), wakes) }
 
 // answerItems reports whether s's running engine takes the person's
 // answer as a work item: it pulls and says CapAnswerItems.
@@ -88,45 +87,98 @@ func (s *session) answerItems() bool {
 	return s.pull && proto.HasCap(s.engCaps, proto.CapAnswerItems)
 }
 
-// rawAnswers takes the answers at the head of s's queue that its engine
-// cannot take as items (no CapAnswerItems: an engine started after the
-// item was made), to be pushed as commands, as before (actMu held). An
-// answer item handed to it would never be committed. Each keeps its work
-// id: one whose write fails goes back (pushRaw).
+// rawAnswers marks the answers at the head of what waits for s that its
+// engine cannot take as items (no CapAnswerItems: an engine started after
+// the item was made) as pushing, to be written as commands, as before
+// (actMu held). An answer item handed to it would never be committed.
+// They stay queued until written (pushRaw).
 func (s *session) rawAnswers() []proto.Command {
 	if proto.HasCap(s.engCaps, proto.CapAnswerItems) {
 		return nil
 	}
 	var out []proto.Command
-	for len(s.queued) > 0 {
-		if _, ok := s.queued[0].Payload.(*proto.Answer); !ok {
+	for _, c := range s.unpushed() {
+		if _, ok := c.Payload.(*proto.Answer); !ok || c.WorkItem == "" {
 			break
 		}
-		out = append(out, s.queued[0])
-		s.queued = slices.Clone(s.queued[1:])
+		s.markPushing(c.WorkItem)
+		out = append(out, c)
 	}
 	return out
 }
 
-// pushRaw writes rawAnswers' answers as commands, in order (mu held).
-// One the writer refuses, now or later, goes back to the head of the
-// queue in send order (headBack). ok is false on a refusal now: it and
-// all after it go back, and nothing after them is written (it would go
-// before them).
+// pushRaw writes rawAnswers' answers as commands, in order (mu held),
+// each through the push cursor (pushItem). ok is false on a refusal now:
+// it and all after it wait again, unwritten (one after it would go
+// before it).
 func (s *session) pushRaw(raw []proto.Command) (ok bool) {
-	back := &headBack{ses: s}
-	for i, r := range raw { // Remove after v0.27.x: an engine with CapPull alone
-		c := r
-		c.WorkItem = ""
-		if err := s.writeOr(c, back.onFail(i, r)); err != nil {
+	for i, c := range raw { // Remove after v0.27.x: an engine with CapPull alone
+		if err := s.pushItem(c); err != nil {
 			log.Printf("dund: session %s: an answer did not go, saved for the next engine: %v", s.id, err)
-			for j := i; j < len(raw); j++ {
-				back.put(j, raw[j], false)
+			s.actMu.Lock()
+			for _, r := range raw[i+1:] {
+				delete(s.pushing, r.WorkItem)
 			}
+			s.actMu.Unlock()
 			return false
 		}
 	}
 	return true
+}
+
+// markPushing puts id under the push cursor (actMu held).
+func (s *session) markPushing(id string) {
+	if s.pushing == nil {
+		s.pushing = map[string]bool{}
+	}
+	s.pushing[id] = true
+}
+
+// pushItem writes queued item c, marked pushing, as a command (mu held):
+// it leaves the queue when its line is written, and the registry is
+// saved. A refusal now or a failure later clears its mark: it waits at
+// the head, in order, for the next engine, and was never out of the
+// queue (a forget tells its sender). A late failure offers it again.
+func (s *session) pushItem(c proto.Command) error {
+	id := c.WorkItem
+	c.WorkItem = "" // a push engine reads commands, not items
+	unmark := func() {
+		s.actMu.Lock()
+		delete(s.pushing, id)
+		s.actMu.Unlock()
+	}
+	wrote := func() {
+		s.actMu.Lock()
+		if s.pushing[id] {
+			delete(s.pushing, id)
+		}
+		s.queued = slices.DeleteFunc(slices.Clone(s.queued), func(q proto.Command) bool { return q.WorkItem == id })
+		s.actMu.Unlock()
+		s.svc.bg.Go(func() {
+			if err := s.svc.saveRegistry(); err != nil {
+				log.Printf("dund: registry: %v", err)
+			}
+		})
+	}
+	failed := func(bool) {
+		unmark()
+		s.svc.bg.Go(func() { s.svc.offer(s) })
+	}
+	if err := s.writeOr(c, failed, wrote); err != nil {
+		unmark()
+		return err
+	}
+	return nil
+}
+
+// unpushed is what waits in s's queue (actMu held): the items after the
+// push cursor's (pushing), those put to the writer and not yet written.
+func (s *session) unpushed() []proto.Command {
+	i := 0
+	for i < len(s.queued) && s.pushing[s.queued[i].WorkItem] && s.queued[i].WorkItem != "" {
+		i++
+	}
+	return s.queued[i:]
 }
 
 // refuseGone is a send to a session a forget or DeleteEmpty took
@@ -141,7 +193,7 @@ func (s *Service) refuseGone(ses *session, c proto.Command) error {
 	return errDeleted
 }
 
-// offer looks at what waits for ses (enqueue, a put-back): for a session
+// offer looks at what waits for ses (enqueue, a late write failure): for a session
 // with no engine the plans loop is kicked (kick: it starts one if
 // mayStart), a pull engine is offered it (pullOffer), an older one is
 // pushed it (flushQueued). offer starts nothing itself.
@@ -156,52 +208,11 @@ func (s *Service) offer(ses *session) {
 	}
 }
 
-// headBack puts commands back at the head of ses's queue when their write
-// fails, at once or late (writeOr's failed): in the order they were sent
-// (rank), whatever order the failures come in. One per batch (a flush,
-// pushRaw's answers). A late one may land after the next engine's Ready
-// flush: the registry is saved and the session offered it again (offer).
-type headBack struct {
-	ses   *session
-	ranks []int // ranks put back; under actMu
-}
-
-func (h *headBack) put(rank int, c proto.Command, late bool) {
-	s := h.ses
-	s.actMu.Lock()
-	at := 0
-	for _, r := range h.ranks {
-		if r < rank {
-			at++
-		}
-	}
-	h.ranks = append(h.ranks, rank)
-	// What was put back before may have left the queue since (a forget's
-	// drop, the next engine's pull): at most the head of what is there.
-	at = min(at, len(s.queued))
-	s.queued = slices.Insert(slices.Clone(s.queued), at, c)
-	s.actMu.Unlock()
-	if late {
-		s.svc.bg.Go(func() {
-			if err := s.svc.saveRegistry(); err != nil {
-				log.Printf("dund: registry: %v", err)
-			}
-			s.svc.offer(s)
-		})
-	}
-}
-
-// onFail is writeOr's failed for c, rank in its batch: put back once.
-func (h *headBack) onFail(rank int, c proto.Command) func(bool) {
-	var once sync.Once
-	return func(bool) { once.Do(func() { h.put(rank, c, true) }) }
-}
-
 // wakingQueued is how many items queued for s need a turn (the caller
 // locks actMu): what the idle rules count (a quiet one waits on no turn).
 func (s *session) wakingQueued() int {
 	n := 0
-	for _, c := range s.queued {
+	for _, c := range s.unpushed() {
 		if wakes(c) {
 			n++
 		}
@@ -213,14 +224,14 @@ func (s *session) wakingQueued() int {
 func personItem(c proto.Command) bool { return strings.HasPrefix(c.WorkItem, personItemPrefix) }
 
 // personHead reports whether the head item is the person's (actMu held).
-func (s *session) personHead() bool { return len(s.queued) > 0 && personItem(s.queued[0]) }
+func (s *session) personHead() bool { w := s.unpushed(); return len(w) > 0 && personItem(w[0]) }
 
 // owedNow reports whether the head item may go now: the person's own, or
 // any while the session is not paused (the caller locks actMu). The one
 // rule for planHeld, flushQueued, pullOffer and answerNext: a pause (Stop
 // all) stops every item but the person's word.
 func (s *session) owedNow() bool {
-	return s.personHead() || len(s.queued) > 0 && s.spend.Paused == "" && !s.upgradeHeld()
+	return s.personHead() || len(s.unpushed()) > 0 && s.spend.Paused == "" && !s.upgradeHeld()
 }
 
 // enqueue is the one way into ses.queued: a session a forget or
@@ -238,7 +249,7 @@ func (s *Service) enqueue(ses *session, c proto.Command, front bool) error {
 	}
 	if front {
 		c.WorkItem = newPersonItem()
-		i := 0
+		i := len(ses.queued) - len(ses.unpushed()) // behind what is being written
 		for i < len(ses.queued) && personItem(ses.queued[i]) {
 			i++
 		}
@@ -347,6 +358,7 @@ func (s *Service) answerNext(ses *session) {
 		return
 	}
 	raw := ses.rawAnswers()
+	w := ses.unpushed() // after raw, now pushing
 	paused := ses.spend.Paused != ""
 	inQ := ses.inQueue()
 	person := ses.personHead()
@@ -358,20 +370,20 @@ func (s *Service) answerNext(ses *session) {
 	// A quiet head (pull.go wakes) costs no turn: an engine in its Next
 	// commits it with none, so it goes with no slot, in or out of the
 	// queue (owed nothing for it, the owner would wait forever).
-	quiet := owed && !paused && !wakes(ses.queued[0])
+	quiet := owed && !paused && !wakes(w[0])
 	var c *proto.Command
 	switch {
 	case n.Mid:
 		none := proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextNone})
 		c = &none
 		if owed {
-			c = &ses.queued[0]
+			c = &w[0]
 		}
 	case quiet:
-		c = &ses.queued[0]
+		c = &w[0]
 	case !want || (inQ && !held) || (held && over && !person):
-	case len(ses.queued) > 0:
-		c = &ses.queued[0]
+	case len(w) > 0:
+		c = &w[0]
 	default:
 		g := proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextGrant})
 		c = &g
@@ -386,14 +398,7 @@ func (s *Service) answerNext(ses *session) {
 	}
 	ses.actMu.Unlock()
 	defer ses.mu.Unlock()
-	wrote := ses.pushRaw(raw)
-	if len(raw) > 0 {
-		s.bg.Go(func() {
-			if err := s.saveRegistry(); err != nil {
-				log.Printf("dund: registry: %v", err)
-			}
-		})
-	}
+	wrote := ses.pushRaw(raw) // each leaves the queue, and the registry is saved, once written
 	if c != nil && wrote {
 		if err := ses.write(answer); err != nil {
 			log.Printf("dund: session %s: the answer to its next did not go, its Next stays open: %v", ses.id, err)
