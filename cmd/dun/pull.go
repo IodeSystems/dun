@@ -70,10 +70,17 @@ func (p *puller) start(h *harness.Harness, emit func(any)) {
 // resume turns pull on (dund's NextOn) or off (a dund's attach on the
 // link: off until that dund says NextOn; an older one never does). On,
 // the pending Next is sent again (a re-exec in place, a dund restart).
+// On with a turn running, it asks Mid: the turn began with pull off (a
+// question asked again at start, mayRun), and an item queued before it
+// (the person's answer to that question) got no due; the turn would wait
+// on it for good.
 func (p *puller) resume(on bool) {
 	p.on.Store(on)
 	p.mu.Lock()
 	p.asked = false // that dund never read it, or a new one asks again
+	if on && p.turn {
+		p.due = true
+	}
 	p.mu.Unlock()
 	p.ask()
 	p.wake()

@@ -52,6 +52,10 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   session outside the queue (a root, a discussion) is answered at once.
 - **Mid-turn**: an item queued while the turn runs gets `next-due`; the
   answer rides the turn. A hint, not a poll: exec's wait is still freed.
+  An engine that reads NextOn with a turn running sends a Mid Next itself:
+  that turn began with pull off (a question asked again at start), and an
+  item queued before it (the answer, sent during the last engine's stop)
+  got no `next-due`.
 - **The person's message and answer** go straight in, answer a pending
   Next, and take a slot past the cap (Take). A session's answer (an ask
   readdressed up, askup.go) is an item; the asked session is admitted

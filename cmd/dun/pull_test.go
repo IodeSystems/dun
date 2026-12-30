@@ -284,6 +284,20 @@ func TestPuller_ACommitInATurnAsksMid(t *testing.T) {
 	}
 }
 
+// NextOn read with a turn running asks Mid: a question asked again at
+// start runs its turn before pull is on, and the person's answer queued
+// meanwhile (during the last engine's stop) got no due
+// (TestConfigEditCarriesTheDesksQuestion "in the gap").
+func TestPuller_PullOnInATurnAsksMid(t *testing.T) {
+	p, ch := pullerRig(t)
+	p.on.Store(false)
+	p.turnRuns(true)
+	p.resume(true)
+	if n := nextOf(t, ch, "the Mid one"); !n.Mid {
+		t.Fatalf("pull on in a turn: %+v", n)
+	}
+}
+
 // An item whose turn writes no entry (an image that cannot be read) is
 // committed at the turn's end: it does not stay in flight, holding the
 // slot and every later Next.
