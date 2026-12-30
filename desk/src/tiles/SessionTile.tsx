@@ -37,7 +37,7 @@ import { UpLink } from "./UpLink";
 import { AskCard, PermissionCard } from "../plans/AskCard";
 import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
-import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLiveQuestion, openWaiting, useChatAsks, type ChatAskLine } from "../plans/ChatAsks";
+import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, openLiveQuestion, openWaiting, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
 import { FailedOnFolder } from "../MissingFolder";
 import { noFolder } from "../folders";
@@ -59,7 +59,7 @@ const changesPlans = (t: Parameters<typeof changesPlansOf>[0]) => askSafe("chat:
 const callOutcomes = (items: Item[], tools: Record<string, ToolCall>) => askSafe("chat: the calls' outcomes", () => callOutcomesOf(items, tools), new Map<string, string>());
 const resolvedAsks = (items: Item[]) => askSafe("chat: the answered asks", () => resolvedAsksOf(items), new Map<string, string>());
 
-type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void; /** A `dunctl ask` or `dunctl propose` call: its line, drawn in place of the call (callToPerson). */ askLine?: CallAsk; /** A sub-agent's first message, its brief from its parent (named): folded, it is not the person's. */ briefFrom?: string; /** The engine did not start, why: said under this message, the person's that waits (session.ts startFailedAt). */ startFailed?: string };
+type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void; /** A withdrawn question's: the chat asks it again now (its open request, or a later form of it). */ reasked?: boolean; /** A `dunctl ask` or `dunctl propose` call: its line, drawn in place of the call (callToPerson). */ askLine?: CallAsk; /** A sub-agent's first message, its brief from its parent (named): folded, it is not the person's. */ briefFrom?: string; /** The engine did not start, why: said under this message, the person's that waits (session.ts startFailedAt). */ startFailed?: string };
 /** A `dunctl ask` call's line: what it asked, and "open" or how it ended. */
 type CallAsk = { text: string; outcome?: string; onOpen?: () => void };
 /** A queued message's row (queue.ts): its state and what can be done to it. */
@@ -72,7 +72,7 @@ const Row = memo(function Row(p: RowProps) {
   return imgs && imgs.length > 0 ? <ImageSet.Provider value={imgs}>{row}</ImageSet.Provider> : row;
 });
 
-function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine, briefFrom, startFailed }: RowProps) {
+function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, reasked, askLine, briefFrom, startFailed }: RowProps) {
   if ("nudge" in it && it.nudge) return null; // the rename nudge's turn (session.ts)
   switch (it.kind) {
     case "user":
@@ -174,7 +174,11 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine,
       // The person's question (ask_user, dunctl ask) is in Waiting on you,
       // not here: one line where it was asked, "open" while it waits, then
       // what they answered (docs/asks.md "Where an ask renders").
-      if (isPersonAsk(it.schema)) return <AskLine text={"Asked you: " + firstLine(it.message)} outcome={it.outcome && answeredText(it.outcome, it.schema)} onOpen={asking} />;
+      if (isPersonAsk(it.schema)) {
+        if (it.outcome?.startsWith("no longer") && reasked) return null; // asked again, open below: one card for it
+        const out = it.outcome?.startsWith("no longer") ? withdrawnWords(skey, it.message) : it.outcome && answeredText(it.outcome, it.schema);
+        return <AskLine text={"Asked you: " + firstLine(it.message)} outcome={out} onOpen={out ? undefined : asking} />;
+      }
       if (!it.outcome) return null; // open: the question itself is below
       return (
         <div className="msg formLog">
@@ -753,6 +757,8 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             // the answer in the log, else the item's line); the item's own
             // line is not drawn again.
             const resolved = callOutcomes(s.items, s.tools);
+            // The person's questions open now: the chat's request, and each form not answered yet.
+            const openQs = new Set<string>([...(personQ && s.ask ? [askTitle(s.ask).trim()] : []), ...s.items.flatMap((x) => (x.kind === "form" && !x.outcome ? [x.message.trim()] : []))]);
             const asked = new Set<string>();
             const callAsk = (t: ToolCall | undefined): CallAsk | undefined => {
               const c = callToPerson(t);
@@ -762,7 +768,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               // The item's line: the open one first (a proposal sent back and made again has the same question).
               const l = askLines.find((x) => x.question === q && !x.outcome) ?? askLines.find((x) => x.question === q);
               const outcome = resolved.get(t.id) ?? l?.outcome;
-              return { text: (c.kind === "ask" ? "Asked you: " : "Proposed: ") + firstLine(q), outcome, onOpen: discussion || outcome ? undefined : () => openWaiting(skey, l ? l.key : "") };
+              return { text: (c.kind === "ask" ? "Asked you: " : "Proposed: ") + firstLine(q), outcome, onOpen: discussion || outcome ? undefined : () => (l ? openLineItem(skey, l.key) : openWaiting(skey, "")) };
             };
             for (const it of s.items) if (it.kind === "tool") callAsk(s.tools[it.id]);
             // A sub-agent's session: its first message is its parent's brief, unless the brief is in its system prompt (a discussion's, shown by its own folded line).
@@ -776,7 +782,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             const row = (at: number) => {
               const it = s.items[at];
               const t = it.kind === "tool" ? s.tools[it.id] : undefined;
-              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={t} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} asking={at === liveFormAt && !discussion ? openQuestion : undefined} askLine={callAsk(t)} briefFrom={at === briefAt ? briefFrom : undefined} startFailed={at === failAt ? s.startFailed?.reason : undefined} />;
+              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={t} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} asking={at === liveFormAt && !discussion ? openQuestion : undefined} reasked={it.kind === "form" && !!it.outcome && openQs.has(it.message.trim())} askLine={callAsk(t)} briefFrom={at === briefAt ? briefFrom : undefined} startFailed={at === failAt ? s.startFailed?.reason : undefined} />;
             };
             // Each kept ask's and sub-agent's line before the log row it
             // came before (rows: [its first item, the row], in order).
@@ -786,7 +792,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               let k = 0;
               // A line of the plan's own (an ask its import or a write made): how it ended, as its notice says it, else the queue's word.
               const byQ = resolvedAsks(s.items);
-              const line = (l: ChatAskLine) => <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome && l.question ? byQ.get(l.question) ?? l.outcome : l.outcome} onOpen={discussion ? undefined : () => openWaiting(skey, l.key)} />;
+              const line = (l: ChatAskLine) => <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome && l.question ? byQ.get(l.question) ?? l.outcome : l.outcome} onOpen={discussion ? undefined : () => openLineItem(skey, l.key)} />;
               for (const [at, el] of rows) {
                 for (; k < ls.length && ls[k].anchor <= at; k++) out.push(line(ls[k]));
                 out.push(el);

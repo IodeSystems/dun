@@ -221,27 +221,66 @@ function CountLink({ skey }: { skey: string }) {
   );
 }
 
-/** One quiet line in the chat: what was asked, then "open" (the queue at it) or how it ended. */
+/**
+ * The condensed card in the chat (docs/asks.md "Where an ask renders",
+ * increment a; Carl 2026-12-30: "an in-conversation card that shows the
+ * ask"). Open: what it wants, and its act at the right (Review a
+ * proposal, Answer the rest); a click on its text expands it too. Closed:
+ * one quiet line, how it ended (outcome), no act; its text expands it to
+ * its record when onOpen is given. Approve is not on the condensed card:
+ * an approval sends the hash of the text it was shown (askcopy.ts), so it
+ * is given where the text is, expanded.
+ */
 export function AskLine({ text, outcome, onOpen }: { text: string; outcome?: string; onOpen?: () => void }) {
-  // While it waits the line is not muted, and its link says what it does
-  // ("answer" a question, "open" anything else): the first desk round's
-  // personas missed a dim line with a small "open".
-  const asked = text.startsWith("Asked you:");
+  const review = /^(Proposed:|.+ proposed:)/.test(text);
+  const open = !outcome && !!onOpen;
   return (
-    <div className={"msg askLine" + (!outcome && onOpen ? " waiting" : "")}>
-      {text}
-      {outcome ? (
-        ` · ${outcome}`
-      ) : onOpen ? (
-        <>
-          {" · "}
-          <button type="button" className="linkish" onClick={onOpen} title="Open it in Waiting on you">
-            {asked ? "answer" : "open"}
+    <div className={"msg askLine" + (open ? " waiting" : "")}>
+      <span className="askLineText">
+        {onOpen ? (
+          <button type="button" className="askLineGo" onClick={onOpen} title={open ? (review ? "Open it to approve or reject" : "Open it to answer") : "Open its record"}>
+            {text}
           </button>
-        </>
-      ) : null}
+        ) : (
+          text
+        )}
+        {outcome && ` · ${outcome}`}
+      </span>
+      {open && (
+        <button type="button" className="askLineAct" onClick={onOpen}>
+          {review ? "Review" : "Answer"}
+        </button>
+      )}
     </div>
   );
+}
+
+/**
+ * Opens a chat line's item in full (the condensed card's expand): its ask
+ * by its queue key (askKey: host and id) with openAskFull, else (a step
+ * item) Waiting on you at it, filtered to the chat.
+ */
+export function openLineItem(skey: string, key: string) {
+  const st = plansNow();
+  const a = [...st.asks, ...st.elsewhere, ...st.closed].find((x) => askKey(x) === key);
+  if (a && !a.live) return store.openAskFull(a.host, a.id);
+  openWaiting(skey, key);
+}
+
+/**
+ * How a question the chat asked and the agent withdrew ended (Carl
+ * 2026-12-30: "no longer asked (answered elsewhere, or the turn ended)"
+ * said neither): its closed ask of that question in session skey, by
+ * whom and with what, else that the turn ended.
+ */
+export function withdrawnWords(skey: string, question: string): string {
+  const st = plansNow();
+  const q = question.trim();
+  const a = [...st.answered, ...st.closed].findLast((x) => sessionKey(x.host, x.agent, x.sessionId) === skey && (x.question ?? "").trim() === q);
+  if (!a) return "the turn ended";
+  const words = a.answer?.words?.trim();
+  const by = "answered by " + (a.answer?.by || "you"); // the person's answer has no by
+  return a.status && a.status !== "answered" ? a.status : words ? `${by}: ${words.split("\n")[0]}` : by;
 }
 
 /** How many of your asks in chat skey and its sub-agents are open: Your asks N's number. */

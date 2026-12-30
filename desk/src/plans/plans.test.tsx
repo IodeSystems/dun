@@ -591,10 +591,10 @@ describe("in the originator's chat", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("answer", { id: "pa_2" })] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".plOrigin, .plAsk")).toBeNull();
-    expect([...host.querySelectorAll(".askLine")].map((l) => l.textContent).sort()).toEqual(["site asked you: Q answer · open", "site asked you: Q text · open"]);
+    expect([...host.querySelectorAll(".askLine")].map((l) => l.textContent).sort()).toEqual(["site asked you: Q answerAnswer", "site asked you: Q textAnswer"]);
     const line = [...host.querySelectorAll(".askLine")].find((l) => l.textContent!.includes("Q answer"))!;
     act(() => line.querySelector<HTMLButtonElement>("button")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ kind: "plans", view: { queue: "hz\npa_2", of: "hz/dun/d0" } });
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ kind: "plans", view: { host: "hz", ask: "pa_2" } }); // the ask in full
     act(() => root.render(<SessionTile skey="hz/dun/d9" />));
     expect(host.querySelector(".askLine")).toBeNull();
   });
@@ -1021,7 +1021,7 @@ describe("an ask in its session's chat", () => {
     });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".plAsk")).toBeNull();
-    expect([...host.querySelectorAll(".askLine")].map((l) => l.textContent)).toEqual(["Asked you: Q answer · answer"]);
+    expect([...host.querySelectorAll(".askLine")].map((l) => l.textContent)).toEqual(["Asked you: Q answerAnswer"]);
     act(() => root.render(<SessionTile skey="hz/dun/d9" />));
     expect(host.querySelector(".askLine, .plAsk")).toBeNull();
   });

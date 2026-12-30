@@ -870,11 +870,19 @@ line said neither who answered nor that the turn ended.
   the log's length when this page first saw the item (a replayed log
   carries no times), the page's memory. One line: what it wants ("Asked
   you: <question>", "Proposed: <title>"), its state, and the primary
-  action on the right (Approve a proposal, Answer the rest); Reject on the
-  left. A click on its text expands it.
+  action on the right: Review a proposal, Answer the rest. A click on its
+  text expands it too. Built (ChatAsks.tsx `AskLine`, `openLineItem`):
+  Approve and Reject are not on the condensed card. An approval sends the
+  hash of the text it was shown (askcopy.ts), and a reject says why, so
+  both are given expanded, where the text is. Until (b) expanding opens
+  the ask in full (`openAskFull`); the chat's live question, the queue at
+  it.
 - **A closed ask's card is one quiet line** with how it ended and who
   answered ("· you picked A", "· answered by fix-login", "· withdrawn"),
-  or "· the turn ended" when no one did; no action. A click expands it
+  or "· the turn ended" when no one did; no action. A question the agent
+  withdrew reads its closed ask of that question in the chat, by whom
+  and what ("· answered by you: yes, gemini"), else "· the turn ended"
+  (ChatAsks.tsx `withdrawnWords`); one asked again shows once, open. A click expands it
   to its record. Expanding never opens a second tab of a chat already
   open: that window is focused.
 - **Expanded: the Full Ask View is the ask's conversation** (increment b).

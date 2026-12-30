@@ -110,11 +110,11 @@ describe("the chat", () => {
     setPlansForTest("hz", { asks: [liveQ("d0")] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".choices, .plAsk")).toBeNull(); // no form, no card
-    expect(lines()).toEqual(["Asked you: Which parser? · answer"]);
+    expect(lines()).toEqual(["Asked you: Which parser?Answer"]);
     // Where it was asked: after the message before it (the log is drawn newest first).
     const log = [...host.querySelector(".log")!.children].map((c) => c.className);
     expect(log.indexOf("msg askLine")).toBeLessThan(log.indexOf("msg agent"));
-    act(() => btn(".askLine button", "answer").click());
+    act(() => btn(".askLine button", "Answer").click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\nlive:dun:g1", of: "hz/dun/d0" } });
     expect(store.get().layout.zoom).toBeNull(); // the item pane, beside the chat
   });
@@ -154,9 +154,9 @@ describe("the chat", () => {
     setPlansForTest("hz", { asks: [row("k1", "d0"), proposal("p2", "d0.2"), row("x9", "d9")] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".plAsk")).toBeNull();
-    expect(lines().sort()).toEqual(["Asked you: Which error format? · answer", "Sub-agent 2 proposed: Approve PR #41 for merge · open"]);
-    act(() => btn(".askLine button", "answer").click()); // the newest first: the proposal
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { of: "hz/dun/d0" } });
+    expect(lines().sort()).toEqual(["Asked you: Which error format?Answer", "Sub-agent 2 proposed: Approve PR #41 for mergeReview"]);
+    act(() => btn(".askLine button", "Answer").click()); // the condensed card's act: the ask in full (docs/asks.md increment a)
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "k1" } });
     act(() => markAnswered("hz", "k1"));
     act(() => setPlansForTest("hz", { asks: [proposal("p2", "d0.2"), row("x9", "d9")] }));
     expect(lines()).toContain("Asked you: Which error format? · answered");
@@ -293,10 +293,10 @@ describe("a dunctl ask in the chat", () => {
     let s = applyNotes(sess("d0"), [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Get greet ready" } }), ...call("completed"), said("I have asked you.", "m.1"), said("\n\nWaiting on you:\n- Which greeting…: waiting on the person's answer", "m.1.end", { "dun/turnNote": true })], 0);
     hold(s);
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print? · answer"]); // before the plan is read
+    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print?Answer"]); // before the plan is read
     expect(host.querySelector(".tool, .trunBlock")).toBeNull(); // no RUN bash: dunctl ask …
     expect(host.textContent).not.toContain("waiting on the person's answer"); // the turn's end note is the desk's own lines
-    act(() => btn(".askLine button", "answer").click());
+    act(() => btn(".askLine button", "Answer").click());
     expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { of: "hz/dun/d0" } });
     s = applyNotes(s, [notice, said("You chose to keep it. greet is ready.", "m.2"), said("Noted: nothing else is waiting.", "m.3")], 0);
     act(() => hold(s));
@@ -311,9 +311,9 @@ describe("a dunctl ask in the chat", () => {
     hold(s);
     setPlansForTest("hz", { asks: [row("a1", "d0", { question: "Which greeting should Friday's release print?" })] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print? · answer"]);
-    act(() => btn(".askLine button", "answer").click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\na1", of: "hz/dun/d0" } });
+    expect(lines()).toEqual(["Asked you: Which greeting should Friday's release print?Answer"]);
+    act(() => btn(".askLine button", "Answer").click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "a1" } }); // the ask in full
   });
 
   it("draws a dunctl propose as its proposal's line; one sent back and made again: each call its own outcome", async () => {
@@ -330,11 +330,11 @@ describe("a dunctl ask in the chat", () => {
     let s = applyNotes(sess("d0"), [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "Write the release note" } }), ...prop("p1", "greet 1.1"), said("I put it to you.", "m.1")], 0);
     hold(s);
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
-    expect(lines()).toEqual([`Proposed: ${use} · open`]);
+    expect(lines()).toEqual([`Proposed: ${use}Review`]);
     expect(host.querySelector(".tool, .trunBlock")).toBeNull(); // no RUN bash: dunctl propose …
     s = applyNotes(s, [back, ...prop("p2", "greet 1.1: a quiet release"), said("I revised it.", "m.2")], 0);
     act(() => hold(s));
-    expect(lines().reverse()).toEqual([`Proposed: ${use} · you sent it back: say it is a quiet release`, `Proposed: ${use} · open`]); // the log is newest first
+    expect(lines().reverse()).toEqual([`Proposed: ${use} · you sent it back: say it is a quiet release`, `Proposed: ${use}Review`]); // the log is newest first
     const ok = upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: `[dun] step 2 ("${use}") approved by you\nyou approved proposal pa2 (${use}): text release-note.md.` } });
     act(() => hold(applyNotes(s, [ok], 0)));
     expect(lines().reverse()).toEqual([`Proposed: ${use} · you sent it back: say it is a quiet release`, `Proposed: ${use} · you approved it`]);
@@ -359,7 +359,7 @@ describe("a dunctl ask in the chat", () => {
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(lines()).toHaveLength(1);
     expect(lines()[0]).toContain(q);
-    expect(lines()[0]).toMatch(/· (open|answer)$/); // waiting
+    expect(lines()[0]).toMatch(/(Review|Answer)$/); // waiting: its act
     act(() => setPlansForTest("hz", { asks: [] })); // answered: gone from the queue
     s = applyNotes(s, [upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: `[dun] step 3 (${JSON.stringify(q)}) answered by you\nyou chose "v1.1.0".` } })], 0);
     act(() => hold(s));
@@ -412,5 +412,56 @@ describe("a sub-agent's chat", () => {
     act(() => root.render(<SessionTile skey="hz/dun/d0.1" discussion />));
     expect(host.querySelector("textarea")!.getAttribute("placeholder")).toBe("Ask about this item…");
     expect(host.querySelector(".subOf")).toBeNull(); // the discussion's own head says whose it is
+  });
+});
+
+// docs/asks.md "Where an ask renders", increment a: the condensed card.
+// Carl 2026-12-30: "Asked you: The main agent wants a sub-agent on
+// google/gemini-4-neon on openrouter, which dun cannot show the move costs
+// no more (~d… · no longer asked (answered elsewhere, or the turn ended)",
+// which still offered answer, and answer opened a second tab of the chat.
+describe("the condensed card (Carl's gemini case)", () => {
+  const q = "The main agent wants a sub-agent on google/gemini-4-neon on openrouter, which dun cannot show the move costs no more (~d9 a day)";
+  const done = (formId: string) => ({ method: "_dunacp/form_done", params: { formId, action: "withdrawn" } });
+  const acts = () => [...host.querySelectorAll(".askLineAct")].map((b) => b.textContent);
+  const shown = "Asked you: The main agent wants a sub-agent on google/gemini-4-neon on openrouter, which dun cannot show the move costs no more (~d…"; // Carl's line, cut as he saw it
+
+  it("withdrawn with no one's answer: one quiet line, the turn ended, no act", () => {
+    hold(applyNotes(sess("d0"), [asked("f1", q, askSchema), done("f1")], 0));
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(lines()).toEqual([shown + " · the turn ended"]);
+    expect(acts()).toEqual([]);
+    expect(host.querySelector(".askLine button")).toBeNull(); // nothing to open: no record
+  });
+
+  it("withdrawn because it was answered elsewhere: who answered, and what", () => {
+    hold(applyNotes(sess("d0"), [asked("f1", q, askSchema), done("f1")], 0));
+    setPlansForTest("hz", { asks: [], closed: [row("a1", "d0", { question: q, status: "answered", answer: { by: "", at: "2026-12-30T10:00:00Z", words: "yes, gemini" } })] });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(lines()).toEqual([shown + " · answered by you: yes, gemini"]);
+    expect(acts()).toEqual([]);
+  });
+
+  it("asked again (its open request): one card, open, Answer on the right; never a chat tab", () => {
+    const s = applyNotes(sess("d0"), [asked("f1", q, askSchema), done("f1"), asked("f2", q, askSchema)], 0);
+    hold({ ...s, ask: ask({ sessionId: "d0", message: q, requestedSchema: askSchema }) });
+    setPlansForTest("hz", { asks: [{ ...liveQ("d0"), question: q }] });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(lines()).toEqual([shown + "Answer"]);
+    expect(host.querySelector(".askLine")!.lastElementChild!.textContent).toBe("Answer"); // the act at the right
+    const tabs = () => Object.values(store.get().wins).filter((w: any) => w.kind === "session").length;
+    const before = tabs();
+    act(() => btn(".askLine button", "Answer").click());
+    expect(tabs()).toBe(before); // no second tab of the chat
+    expect(store.get().wins[store.PLANS_WIN]).toBeDefined();
+  });
+
+  it("a kept proposal: Review on the right, and its text expands it in full", () => {
+    hold(sess("d0"));
+    setPlansForTest("hz", { asks: [proposal("p1", "d0")] });
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    expect(acts()).toEqual(["Review"]);
+    act(() => host.querySelector<HTMLButtonElement>(".askLineGo")!.click());
+    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { host: "hz", ask: "p1" } });
   });
 });
