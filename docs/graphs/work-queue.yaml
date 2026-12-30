@@ -95,7 +95,7 @@ nodes:
     status: added
     group: "dund"
     title: "nextIn: the engine's Next"
-    summary: "Pops the head when last names it; ends the slot (not mid); notes the Next; an item or own_wake waits for a slot (Wait) or, outside the queue, is answered now."
+    summary: "Pops the head when last names it; ends the slot (not mid); notes the Next; an item or own_wake waits for a slot (OwnerNow.Owed, derived at each kick; Wait stamps the order only) or, outside the queue, is answered now."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#answerNext", title: "answerNext: an item, the grant, or later",
          relevance: "dund's one answer point", implies: "paused or not held: no answer"}
@@ -126,8 +126,8 @@ nodes:
     kind: service
     status: changed
     group: "dund"
-    title: "The person's message: straight in, Take; a session asked: past the caps"
-    summary: "The person's message answers a pending Next and takes a slot past the cap. A session an open ask waits on, its asker in a turn waiting on ask_user, is Asked (OwnerNow.Asked): decide starts it past plans.running and agents.max, not past a pause, the Hold or the folder lock. The asker's turn keeps its slot, blocked on the answer. One over the cap per session with a question waiting on it, while Asked; over the cap and not Asked, its Next gives the slot back."
+    title: "The person's message: straight in, Take; a session asked: lent a slot"
+    summary: "The person's message answers a pending Next and takes a slot past the cap. A session an open ask waits on, its asker in ask_user on that ask id, is Asked (OwnerNow.Asked): decide starts it past plans.running and agents.max, not past a pause, the Hold or the folder lock, and held it does not count toward the cap. Slots held never exceed the cap plus the Asked holders; past the answer the latest come of the counted holders give back at their Next (givesBack)."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
          relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}

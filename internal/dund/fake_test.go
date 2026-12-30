@@ -436,8 +436,9 @@ func (e *fakeEngine) run(id string) {
 	}
 	sc := bufio.NewScanner(e.in)
 	slow, asking := false, false
-	hang := false  // "hang": it ignores the stop command, as a wedged engine
-	jobOn := false // "job" until "endjob" or a stop-all
+	hang := false       // "hang": it ignores the stop command, as a wedged engine
+	jobOn := false      // "job" until "endjob" or a stop-all
+	turnStated := false // a turn_state sent: its end sends idle
 	replayAsk := ""
 	if a := e.sp.pendingAsk(id); a != "" { // asked again, as the harness's Replay does
 		e.sp.record("reasked " + id + ": " + a)
@@ -585,6 +586,14 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Ask{AskID: replayAsk, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 				slow, asking = true, true
 				goto handled
+			case "askid pa1": // ask_user on ask pa1 (a step ask's id), waiting for the answer, with turn_state as cmd/dun's (a link replays it at attach)
+				e.emit(enc, &proto.UserEcho{Content: p.Content})
+				e.emit(enc, &proto.Turn{Kind: "user"})
+				ask := proto.Ask{AskID: "pa1", Question: "Which name?", Options: []string{"a", "b"}, NoCustom: true}
+				e.emit(enc, &ask)
+				e.emit(enc, &proto.TurnState{Phase: proto.PhaseWaitingAnswer, Ask: &ask, Queued: []proto.QueuedMsg{}})
+				slow, asking, turnStated = true, true, true
+				goto handled
 			case "ask": // a turn that asks the user (ask_user) and waits for the answer
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
@@ -682,6 +691,9 @@ func (e *fakeEngine) run(id string) {
 				slow = false
 				e.emit(enc, &proto.Message{Role: "assistant", Content: "finished"})
 				e.emit(enc, &proto.Done{})
+				if turnStated {
+					e.emit(enc, &proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{}})
+				}
 			}
 			if p.ID == "until" && e.sp.untilRuns.Load() { // a run under way, as /until plan starts one
 				e.emit(enc, &proto.Until{Running: p.Action != "off"})

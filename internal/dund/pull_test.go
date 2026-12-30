@@ -677,7 +677,7 @@ func TestPull_AnAdoptedWorkingOwnerHoldsItsSlot(t *testing.T) {
 func TestPull_AFailedNextOnLeavesNoSlot(t *testing.T) {
 	svc, sp, root := pullSvc(t, 1, 0)
 	a := idle(t, svc, sp, root, "one")[0]
-	svc.plans.Held(a.id, true, false)
+	svc.plans.Held(a.id, true)
 	a.mu.Lock()
 	eng := a.eng
 	a.eng = brokenEngine{eng}
@@ -719,8 +719,8 @@ func TestPull_AQuestionToASessionAdmitsItPastTheCap(t *testing.T) {
 func askedRig(t *testing.T, bBrief ...string) (svc *Service, sp *fakeSpawner, p, cs *session, b string, ask func() string) {
 	svc, sp, root := pullSvc(t, 1, 0)
 	p = idle(t, svc, sp, root, "parent")[0]
-	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "ask"}).ID
-	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "ask") })
+	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "askid pa1"}).ID // its ask_user waits on the ask below (pa1)
+	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "askid pa1") })
 	bb := "two"
 	if len(bBrief) > 0 {
 		bb = bBrief[0]
@@ -734,7 +734,7 @@ func askedRig(t *testing.T, bBrief ...string) (svc *Service, sp *fakeSpawner, p,
 	ask = func() string {
 		q := proto.StepAsk{Step: "1", Kind: proto.AskClarify, Question: "Which name?"}
 		rep := svc.peerOp(cs, nil, proto.PeerRequest{Op: "plan_ask", Ask: &q})
-		if rep.Error != "" || rep.Asked == nil || rep.Asked.To != p.id {
+		if rep.Error != "" || rep.Asked == nil || rep.Asked.To != p.id || rep.ID != "pa1" { // pa1: C's ask_user waits on it
 			t.Fatalf("plan_ask: %+v", rep)
 		}
 		return rep.ID
@@ -838,7 +838,7 @@ func TestPull_APausedAskedSessionStartsWhenResumed(t *testing.T) {
 
 // A start that keeps failing is not retried on each poke: the owner's
 // work waits for a new reason (its next item), not for every turn event
-// of another owner (pausedOwed is a pause's alone).
+// of another owner (startFailed waits for new work).
 func TestPull_AFailedStartIsNotRetriedOnEveryPoke(t *testing.T) {
 	svc, sp, root := pullSvc(t, 2, 0)
 	o := idle(t, svc, sp, root, "p", "a")
@@ -922,4 +922,193 @@ func TestPull_AStaleAskLiftsNoCap(t *testing.T) {
 	testwait.Never(t, "P past the cap", 100*time.Millisecond, func() bool { return countRec(sp, "waking notice "+p.id) > 0 })
 	finish(t, svc, b)
 	waitRecord(t, sp, "waking notice "+p.id+": [dun] ")
+}
+
+// A paused owner with work queued, across a dund restart: nothing in
+// memory says it is owed; once its pause lifts the queue derives it
+// (OwnerNow.Owed) and starts it, and it reads its work.
+func TestPull_APausedOwnerWithWorkStartsAfterARestartOnResume(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	a := idle(t, svc, sp, root, "one")[0]
+	a.actMu.Lock()
+	a.spend.Paused = plansvc.PausedBudget
+	a.actMu.Unlock()
+	stopped(t, a)
+	reportTo(t, svc, a.id, "for later")
+	dir := svc.dir
+	svc.Close()
+	sp2 := &fakeSpawner{}
+	sp2.pull.Store(true)
+	sp2.peerTurns.Store(true)
+	svc2, err := New(dir, sp2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc2.Close)
+	a2, err := svc2.Get(alice, a.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2.actMu.Lock()
+	paused, n := a2.spend.Paused, len(a2.queued)
+	a2.actMu.Unlock()
+	if paused != plansvc.PausedBudget || n == 0 {
+		t.Fatalf("after the restart: paused %q, %d queued", paused, n)
+	}
+	testwait.Never(t, "a started paused", 100*time.Millisecond, func() bool { return a2.loaded() })
+	a2.actMu.Lock()
+	a2.spend.Paused = ""
+	a2.actMu.Unlock()
+	svc2.planPoke() // as budgetRearm: the pause lifted, nothing sent
+	testwait.Until(t, "the work read", 0, func() bool { return reads(t, svc2, a.id, "for later") == 1 })
+}
+
+// Three workers at plans.running 2: X holds a slot with work queued, C
+// (P's child) holds the other, blocked in ask_user on P. P is admitted
+// past the cap (Asked), answers, and at its next Next gives the slot
+// back; X keeps its slot and reads all its work. The person's Take on B
+// is given back the same way: unrelated A keeps its slot.
+func TestPull_TheOvershootEndsAtTheOwnerThatMadeIt(t *testing.T) {
+	svc, sp, root := pullSvc(t, 2, 0)
+	o := idle(t, svc, sp, root, "parent", "x")
+	p, x := o[0], o[1]
+	gate := make(chan struct{})
+	sp.mu.Lock()
+	sp.peerGate = gate
+	sp.mu.Unlock()
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+	for _, r := range []string{"x1", "x2", "x3"} {
+		reportTo(t, svc, x.id, r)
+	}
+	waitRecord(t, sp, "peer "+x.id+": from ") // X's turn on x1, held: X holds its slot
+	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "askid pa1"}).ID
+	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "askid pa1") })
+	cs, _ := svc.Get(alice, c)
+	writePlanJSON(t, cs.workspace, cs.id, `{"graph":{"goal":"name it","nodes":[{"id":"1","title":"Pick a name","status":"blocked","done_when":"`+"`true`"+`","why":"asked","meta":{"blocked by":"you"}}]}}`)
+	q := proto.StepAsk{Step: "1", Kind: proto.AskClarify, Question: "Which name?"}
+	if rep := svc.peerOp(cs, nil, proto.PeerRequest{Op: "plan_ask", Ask: &q}); rep.Error != "" || rep.ID != "pa1" {
+		t.Fatalf("plan_ask: %+v", rep)
+	}
+	waitRecord(t, sp, "waking notice "+p.id+": [dun] ") // P past the cap
+	reportTo(t, svc, p.id, "p1")                        // read in a turn held at the gate: P holds its slot, Asked
+	waitRecord(t, sp, "peer "+p.id+": from ")
+	if r := svc.peerOp(p, nil, proto.PeerRequest{Op: "ask_answer", Answer: &proto.PlanAnswer{ID: "pa1", Note: "dun"}}); r.Error != "" {
+		t.Fatalf("P's answer: %+v", r)
+	}
+	waitRecord(t, sp, "control "+c+": plan-answer")
+	reportTo(t, svc, p.id, "p2") // P's next item, after its answer: P counts again
+	close(gate)
+	testwait.Until(t, "X read its work", 0, func() bool {
+		return reads(t, svc, x.id, "x1") == 1 && reads(t, svc, x.id, "x2") == 1 && reads(t, svc, x.id, "x3") == 1
+	})
+	testwait.Until(t, "P read p2", 0, func() bool { return reads(t, svc, p.id, "p2") == 1 })
+	if i, j := recIndex(sp, "peerturn "+x.id+": x3"), recIndex(sp, "peerturn "+p.id+": p2"); j < i {
+		t.Fatalf("P read p2 (%d) before X its x3 (%d): P kept a slot past the cap", j, i)
+	}
+
+	// The person's Take on B, with A and X in the two slots: B's turn
+	// runs, and B's next Next gives the slot back; A keeps its own.
+	finish(t, svc, c)
+	o2 := idle(t, svc, sp, root, "a", "b")
+	a, b := o2[0], o2[1]
+	sp.mu.Lock()
+	sp.peerGate = make(chan struct{})
+	g2 := sp.peerGate
+	sp.mu.Unlock()
+	t.Cleanup(func() {
+		select {
+		case <-g2:
+		default:
+			close(g2)
+		}
+	})
+	reportTo(t, svc, a.id, "a1")
+	reportTo(t, svc, x.id, "x4")
+	testwait.Until(t, "A and X hold the slots", 0, func() bool { return svc.plans.Holds(a.id) && svc.plans.Holds(x.id) })
+	reportTo(t, svc, a.id, "a2")
+	reportTo(t, svc, b.id, "b1")
+	if err := svc.Send(alice, b.id, proto.NewCommand("", &proto.User{Content: "hello"})); err != nil { // the person's Take
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "user "+b.id+": hello")
+	testwait.Until(t, "B's slot back after its turn", 0, func() bool { return !svc.plans.Holds(b.id) && svc.plans.Queued(b.id) })
+	if !svc.plans.Holds(a.id) || !svc.plans.Holds(x.id) || reads(t, svc, b.id, "b1") != 0 {
+		t.Fatalf("the Take's overshoot ended at another: %s; b1 read %d", svc.plans, reads(t, svc, b.id, "b1"))
+	}
+	close(g2)
+	testwait.Until(t, "A read its work", 0, func() bool { return reads(t, svc, a.id, "a1") == 1 && reads(t, svc, a.id, "a2") == 1 })
+	testwait.Until(t, "B read b1", 0, func() bool { return reads(t, svc, b.id, "b1") == 1 })
+}
+
+// The Asked deadlock across a restart: C, in the one slot, is adopted by
+// the next dund mid-ask (its engine's turn_state, replayed at attach,
+// says it waits on ask pa1). Its question to P then admits P past the cap
+// in the new dund; P answers, and B waits for C's slot throughout.
+func TestPull_AnAdoptedAskerStillLendsItsSlot(t *testing.T) {
+	fastUpgrade(t)
+	briefCaps(t, 1, 0)
+	dir := t.TempDir()
+	sp := newLinkSpawner(t, engDir(t))
+	sp.pull.Store(true)
+	sp.peerTurns.Store(true)
+	svc, err := New(dir, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	rid, _ := svc.Create(alice, t.TempDir(), nil, "")
+	root, _ := svc.Get(alice, rid)
+	p := idle(t, svc, sp.fakeSpawner, root, "parent")[0]
+	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "askid pa1"}).ID
+	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp.fakeSpawner, c, "askid pa1") })
+	b := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"}).ID
+	if !svc.plans.Queued(b) {
+		t.Fatalf("B does not wait: %s", svc.plans)
+	}
+	if err := svc.RequestUpgrade("/x/dun", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-svc.UpgradeReady():
+	case <-testwait.After(t):
+		t.Fatalf("the upgrade waits for %v", svc.Waiting())
+	}
+	svc.Detach()
+	sp2 := sp.next()
+	sp2.pull.Store(true)
+	sp2.peerTurns.Store(true)
+	svc2, err := New(dir, sp2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc2.Close)
+	cs, _ := svc2.Get(alice, c)
+	testwait.Until(t, "C adopted, asking", 0, func() bool {
+		cs.actMu.Lock()
+		defer cs.actMu.Unlock()
+		return cs.loaded() && cs.asking && cs.ask != nil && cs.ask.AskID == "pa1"
+	})
+	writePlanJSON(t, cs.workspace, cs.id, `{"graph":{"goal":"name it","nodes":[{"id":"1","title":"Pick a name","status":"blocked","done_when":"`+"`true`"+`","why":"asked","meta":{"blocked by":"you"}}]}}`)
+	q := proto.StepAsk{Step: "1", Kind: proto.AskClarify, Question: "Which name?"}
+	rep := svc2.peerOp(cs, nil, proto.PeerRequest{Op: "plan_ask", Ask: &q})
+	if rep.Error != "" || rep.ID != "pa1" || rep.Asked == nil || rep.Asked.To != p.id {
+		t.Fatalf("plan_ask: %+v", rep)
+	}
+	waitRecord(t, sp.fakeSpawner, "waking notice "+p.id+": [dun] ") // P's engine, adopted
+	p2, _ := svc2.Get(alice, p.id)
+	if r := svc2.peerOp(p2, nil, proto.PeerRequest{Op: "ask_answer", Answer: &proto.PlanAnswer{ID: rep.ID, Note: "dun"}}); r.Error != "" {
+		t.Fatalf("P's answer: %+v", r)
+	}
+	waitRecord(t, sp.fakeSpawner, "control "+c+": plan-answer")
+	if briefStarted(sp2.fakeSpawner, b, "two") {
+		t.Fatalf("B started past the cap: %s", svc2.plans)
+	}
+	finish(t, svc2, c)
+	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp2.fakeSpawner, b, "two") })
 }

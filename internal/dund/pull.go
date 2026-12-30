@@ -15,6 +15,8 @@ import (
 	"encoding/hex"
 	"log"
 	"slices"
+	"sort"
+	"time"
 
 	"github.com/iodesystems/dun/proto"
 )
@@ -53,6 +55,7 @@ func (s *Service) pullGate(ses *session, c proto.Command) error {
 	c.WorkItem = newWorkItem()
 	ses.actMu.Lock()
 	ses.queued = append(ses.queued, c)
+	ses.startFailed = false // new work: a start is worth trying again
 	ses.actMu.Unlock()
 	if err := s.saveRegistry(); err != nil {
 		ses.actMu.Lock()
@@ -71,9 +74,6 @@ func (s *Service) pullOffer(ses *session) {
 	if !ses.loaded() {
 		ses.actMu.Lock()
 		inQ, paused, n := ses.inQueue(), ses.spend.Paused != "", len(ses.queued)
-		if inQ && paused && n > 0 {
-			ses.pausedOwed = true
-		}
 		ses.actMu.Unlock()
 		switch {
 		case n == 0 || paused:
@@ -130,11 +130,20 @@ func (ses *session) nextIn(n proto.Next) {
 // rode, if it holds one.
 func (s *Service) answerNext(ses *session) {
 	s.pullIDs(ses)
-	// Past the cap only while Asked (OwnerNow.Asked): over it and not
-	// asked, its slot goes back at this Next instead of the next item.
-	over := s.plans.Over() && !s.asked(ses.id)
+	// Which holders are Asked is read before mu: asked takes the askers'
+	// locks, never under another session's mu. The slots are read under
+	// mu (the person's Take is made under it), once, and both words below
+	// come from that one read; a holder come since the asked read counts
+	// toward the cap (the safe side: at worst this one gives back early).
+	asked := map[string]bool{}
+	for id := range s.plans.HeldSince() {
+		asked[id] = s.asked(id)
+	}
+	asked[ses.id] = s.asked(ses.id)
 	ses.mu.Lock()
-	holds := s.plans.Holds(ses.id) // the queue's before actMu (planslots.go)
+	slots := s.plans.HeldSince() // the queue's before actMu (planslots.go)
+	_, holds := slots[ses.id]
+	over := !asked[ses.id] && givesBack(ses.id, slots, asked, s.plans.Cap())
 	ses.actMu.Lock()
 	n := ses.next
 	if n == nil || !ses.pull || ses.eng == nil || !ses.running {
@@ -147,9 +156,6 @@ func (s *Service) answerNext(ses *session) {
 	// paused: it waits on the person, not a slot.
 	want := (len(ses.queued) > 0 || n.OwnWake) && !paused
 	held := inQ && holds
-	if inQ && paused && len(ses.queued) > 0 {
-		ses.pausedOwed = true
-	}
 	var c *proto.Command
 	switch {
 	case n.Mid:
@@ -180,15 +186,44 @@ func (s *Service) answerNext(ses *session) {
 	// do not block.
 	switch {
 	case c != nil || n.Mid || !inQ:
+	case held && over && want:
+		s.plans.GiveBack(ses.id) // past the cap: it keeps its place in the order
 	case held:
-		// Its slot goes back; with work owed it waits again. Not only for
-		// a Next just come: the queue's choice that this answers nothing
-		// (it was paused meanwhile) leaves no slot held.
-		s.plans.Held(ses.id, false, want)
+		// Its slot goes back; with work owed it waits again (OwnerNow.Owed).
+		// Not only for a Next just come: the queue's choice that this
+		// answers nothing (it was paused meanwhile) leaves no slot held.
+		s.plans.Held(ses.id, false)
 	case want:
 		s.plans.Wait(ses.id)
 		s.plans.Poke() // the queue answers it (StartOwner), not pullAnswerSoon: that would loop
 	}
+}
+
+// givesBack: the slots counted toward the cap (an Asked holder's is not:
+// its slot is lent by the turn blocked on it) are over it, and id is one
+// of the latest come of them (by since, then id), as many as are over.
+// So the overshoot ends at the owner that caused it, an Asked one past
+// its answer or the person's Take, not at one counted inside the cap
+// before. Two giving back at once leave the box one under the cap until
+// the next kick fills it.
+func givesBack(id string, slots map[string]time.Time, asked map[string]bool, limit int) bool {
+	var counted []string
+	for h := range slots {
+		if !asked[h] {
+			counted = append(counted, h)
+		}
+	}
+	over := len(counted) - limit
+	if over <= 0 {
+		return false
+	}
+	sort.Slice(counted, func(i, j int) bool {
+		if !slots[counted[i]].Equal(slots[counted[j]]) {
+			return slots[counted[i]].After(slots[counted[j]])
+		}
+		return counted[i] > counted[j]
+	})
+	return slices.Contains(counted[:over], id)
 }
 
 // pullIDs gives each queued command of ses that has no work id one, and
@@ -264,24 +299,15 @@ func (s *Service) pullAnswerSoon() {
 }
 
 // pullAnswerAll answers every pull session's pending Next that now can
-// be (a pause lifted, a slot freed outside the queue), and queues each
-// owner with no engine whose work a pause turned away (pausedOwed).
+// be (a pause lifted, a slot freed outside the queue). An owner with no
+// engine is the queue's: OwnerNow.Owed at the next kick.
 func (s *Service) pullAnswerAll() {
 	for _, ses := range s.all() {
-		loaded := ses.loaded()
 		ses.actMu.Lock()
 		pending := ses.pull && ses.next != nil
-		owed := ses.pausedOwed && !loaded && ses.inQueue() && ses.spend.Paused == "" && len(ses.queued) > 0
-		if owed {
-			ses.pausedOwed = false
-		}
 		ses.actMu.Unlock()
-		switch {
-		case pending:
+		if pending {
 			s.answerNext(ses)
-		case owed:
-			s.plans.Wait(ses.id)
-			s.plans.Poke()
 		}
 	}
 }
@@ -324,7 +350,7 @@ func (s *session) pullOn() {
 		inQ := s.inQueue()
 		s.actMu.Unlock()
 		if inQ {
-			s.svc.plans.Held(s.id, false, false)
+			s.svc.plans.Held(s.id, false)
 		}
 	}
 }

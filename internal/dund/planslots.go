@@ -107,8 +107,10 @@ func (s *Service) planPoke() {
 	s.pullAnswerSoon() // outside the queue too: a pause lifted
 }
 
-// planLoad marks the owners a restart found waiting: work queued, or a
-// /until run under way (owed its next turn), oldest session first.
+// planLoad reads, at a restart, which owners a /until run is owed its
+// next turn (untilOwed, from disk), and stamps the owed ones' wait order,
+// oldest session first. Who waits is OwnerNow.Owed at each kick: a
+// paused owner with work queued is owed once its pause lifts.
 func (s *Service) planLoad() {
 	var ids []string
 	for _, ses := range s.all() {
@@ -119,7 +121,14 @@ func (s *Service) planLoad() {
 		if discussion && n > 0 {
 			s.bg.Go(func() { s.discussionStart(ses) }) // a discussion's first message, not sent before the restart
 		}
-		if owner && !paused && (n > 0 || harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))) {
+		if !owner {
+			continue
+		}
+		until := n == 0 && harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))
+		ses.actMu.Lock()
+		ses.untilOwed = until
+		ses.actMu.Unlock()
+		if !paused && (n > 0 || until) {
 			ids = append(ids, ses.id)
 		}
 	}
@@ -139,7 +148,9 @@ func (s *Service) planHeld(ses *session, on bool) {
 	}
 	if !on && owner {
 		ses.spend.Released()
-		ses.pausedOwed = ses.pausedOwed || (paused && len(ses.queued) > 0)
+	}
+	if on {
+		ses.untilOwed = false // its engine runs the run
 	}
 	ses.actMu.Unlock()
 	if !owner {
@@ -156,7 +167,7 @@ func (s *Service) planHeld(ses *session, on bool) {
 		// one already; adopted mid-turn after a restart it holds one now
 		// (its Next gives it back once idle), so the owners planLoad finds
 		// waiting do not start beside it past the cap.
-		s.plans.Held(ses.id, true, false)
+		s.plans.Held(ses.id, true)
 		return
 	}
 	if on && again {
@@ -164,10 +175,15 @@ func (s *Service) planHeld(ses *session, on bool) {
 		// Remove after v0.27.x: a push owner (an engine with no CapPull).
 		s.bg.Go(ses.flushQueued)
 	}
-	if !on && !again && !paused {
-		again = harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))
+	if !on && len(ses.queued) == 0 {
+		// A /until run under way when its engine went is owed its next
+		// turn (OwnerNow.Owed). Read with no engine on the file.
+		until := harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))
+		ses.actMu.Lock()
+		ses.untilOwed = until
+		ses.actMu.Unlock()
 	}
-	s.plans.Held(ses.id, on, again)
+	s.plans.Held(ses.id, on)
 }
 
 // planGate is send's look at a plan owner: c is queued when the owner has
@@ -199,6 +215,7 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 	}
 	ses.actMu.Lock()
 	ses.queued = append(ses.queued, c)
+	ses.startFailed = false // new work: a start is worth trying again
 	ses.actMu.Unlock()
 	if !loaded {
 		s.plans.Wait(ses.id)
@@ -278,6 +295,9 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	o.Spawner, o.Beside = ses.spawnedBy, ses.child != nil
 	o.Paused = ses.spend.Paused != ""
 	o.Pull, o.Occupied = ses.pull && o.Loaded, len(ses.jobs) > 0 || len(ses.agents) > 0
+	work := len(ses.queued) > 0
+	pending := o.Pull && ses.next != nil && !ses.next.Mid && (work || ses.next.OwnWake)
+	o.Owed = !o.Paused && !ses.startFailed && ((!o.Loaded && (work || ses.untilOwed)) || pending)
 	o.Idle = ses.act.Idle(plansvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
 		Queued: len(ses.queued), Paused: o.Paused})
 	o.IdleFor = time.Since(ses.lastActive)
@@ -286,8 +306,11 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 
 // asked: a turn is blocked on session id's answer (OwnerNow.Asked): an
 // open ask waits on id, and its asker's engine runs, in a turn waiting
-// on ask_user. A stale ask (its step closed and not pruned yet, its asker
-// given up, stopped or not adopted) lifts no cap. Takes each asker's
+// on ask_user with that ask's id (Ask.AskID). A stale ask (its step
+// closed and not pruned yet, its asker given up, stopped, not adopted,
+// or asking something else) lifts no cap. An adopted engine re-sends its
+// turn_state at attach (the link's state replay), so asking survives a
+// restart. Takes each asker's
 // locks alone: called before the owner's.
 func (s *Service) asked(id string) bool {
 	for _, r := range s.asks.WaitingOn(id) {
@@ -296,7 +319,7 @@ func (s *Service) asked(id string) bool {
 			continue
 		}
 		a.actMu.Lock()
-		asking := a.asking
+		asking := a.asking && a.ask != nil && a.ask.AskID == r.ID // a mount question blocks on no answer of id's
 		a.actMu.Unlock()
 		if asking {
 			return true
@@ -331,15 +354,15 @@ func (h planHost) StartOwner(id string) error {
 		return nil
 	}
 	if err := ses.start(paused); errors.Is(err, errOwnerPaused) {
-		ses.pauseOwed(true)
 		return err
 	} else if err != nil {
+		ses.setStartFailed(true)
 		ses.svc.startFailed(ses.id, err) // as ensureRunning: the asks that wait on it go up the chain
 		log.Printf("dund: plan owner %s did not start: %v", ses.id, err)
 		ses.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
 		return err
 	}
-	ses.pauseOwed(false)
+	ses.setStartFailed(false)
 	if ses.pulls() {
 		h.s.answerNext(ses) // its first Next may have come already
 		return nil
@@ -348,12 +371,11 @@ func (h planHost) StartOwner(id string) error {
 	return nil
 }
 
-// pauseOwed notes (on) that a pause turned ses's work away: the queue
-// let go of it, and pullAnswerAll queues it again once the pause lifts.
-// Off: it started, or waits again.
-func (ses *session) pauseOwed(on bool) {
+// setStartFailed notes the queue's start of ses failed (on), or it
+// started or was given new work (off).
+func (ses *session) setStartFailed(on bool) {
 	ses.actMu.Lock()
-	ses.pausedOwed = on
+	ses.startFailed = on
 	ses.actMu.Unlock()
 }
 

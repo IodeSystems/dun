@@ -28,18 +28,24 @@ type fakeHost struct {
 	started []string
 	stopped map[string]string
 	fail    map[string]bool
+	// work: the owner has work queued (OwnerNow.Owed with no engine); its
+	// start takes it. failed: its last start failed.
+	work, failed map[string]bool
 }
 
 func newFakeHost() *fakeHost {
-	return &fakeHost{owners: map[string]*OwnerNow{}, stopped: map[string]string{}, fail: map[string]bool{}}
+	return &fakeHost{owners: map[string]*OwnerNow{}, stopped: map[string]string{}, fail: map[string]bool{},
+		work: map[string]bool{}, failed: map[string]bool{}}
 }
 
 func (f *fakeHost) OwnersNow() []OwnerNow {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []OwnerNow
-	for _, o := range f.owners {
-		out = append(out, *o)
+	for id, o := range f.owners {
+		c := *o
+		c.Owed = f.work[id] && !o.Loaded && !o.Paused && !f.failed[id]
+		out = append(out, c)
 	}
 	return out
 }
@@ -48,8 +54,10 @@ func (f *fakeHost) StartOwner(id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail[id] {
+		f.failed[id] = true
 		return errors.New("no engine")
 	}
+	f.work[id] = false
 	f.started = append(f.started, id)
 	f.owners[id].Loaded = true
 	return nil
@@ -65,6 +73,14 @@ func (f *fakeHost) add(id, folder string, wt bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.owners[id] = &OwnerNow{ID: id, Folder: folder, Worktree: wt}
+	f.work[id] = true
+}
+
+// give queues work for id again.
+func (f *fakeHost) give(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.work[id] = true
 }
 
 func (f *fakeHost) set(id string, fn func(o *OwnerNow)) {
@@ -125,7 +141,7 @@ func TestQueue_AdmitsOldestFirstUnderTheCapAndTheFolderLock(t *testing.T) {
 
 	// a's engine exits: e takes the folder.
 	f.set("a", func(o *OwnerNow) { o.Loaded = false })
-	q.Held("a", false, false)
+	q.Held("a", false)
 	q.Kick()
 	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "e") }) {
 		t.Fatalf("e did not start: %s", q)
@@ -139,6 +155,9 @@ func TestQueue_YieldRule(t *testing.T) {
 	q := newQueue(f, 1)
 	f.add("a", "/a", false)
 	f.add("b", "/b", false)
+	f.mu.Lock()
+	f.work["b"] = false // no work yet: it waits for nothing
+	f.mu.Unlock()
 	q.Load([]string{"a"})
 	q.Kick()
 	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 1 }) {
@@ -151,7 +170,7 @@ func TestQueue_YieldRule(t *testing.T) {
 		t.Fatal("a yielded with nobody waiting")
 	}
 	// b waits: a yields.
-	q.Wait("b")
+	f.give("b")
 	q.Kick()
 	if !testwait.Eventually(t, func() bool { return f.stoppedNow("a") == YieldQueued }) {
 		t.Fatalf("a did not yield: %q", f.stoppedNow("a"))
@@ -186,15 +205,18 @@ func TestQueue_YieldRule(t *testing.T) {
 	h.set("d", func(o *OwnerNow) { o.Idle, o.IdleFor = true, time.Minute })
 	r.Wait("e")
 	r.mu.Lock()
-	dec := r.decide(map[string]*OwnerNow{"d": h.owners["d"], "e": h.owners["e"]})
+	eo := *h.owners["e"]
+	eo.Owed = true
+	dec := r.decide(map[string]*OwnerNow{"d": h.owners["d"], "e": &eo})
 	r.mu.Unlock()
 	if len(dec.Yield) != 0 || dec.Later != time.Hour-time.Minute {
 		t.Fatalf("decision: %+v", dec)
 	}
 }
 
-// A paused owner waiting is not started; one that does not start gives
-// its slot back.
+// A paused owner is not owed a start (it waits for the pause, not a
+// slot), and starts once it lifts; one that does not start gives its slot
+// back and is not tried again until it has new work.
 func TestQueue_PausedWaitsAndAFailedStartFrees(t *testing.T) {
 	f := newFakeHost()
 	q := newQueue(f, 1)
@@ -207,12 +229,17 @@ func TestQueue_PausedWaitsAndAFailedStartFrees(t *testing.T) {
 	if !testwait.Eventually(t, func() bool {
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		return len(q.held) == 0 && !q.held["b"]
+		return len(q.held) == 0
 	}) {
 		t.Fatalf("%s", q)
 	}
-	if !q.Queued("a") || len(f.startedNow()) != 0 {
+	if q.Queued("a") || q.Queued("b") || len(f.startedNow()) != 0 {
 		t.Fatalf("%s; started %v", q, f.startedNow())
+	}
+	f.set("a", func(o *OwnerNow) { o.Paused = false })
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "a") }) {
+		t.Fatalf("a did not start once its pause lifted: %s", q)
 	}
 }
 
@@ -981,7 +1008,7 @@ func TestQueue_PerSpawnerCap(t *testing.T) {
 	}
 	// c1's engine exits: c5 starts.
 	f.set("c1", func(o *OwnerNow) { o.Loaded = false })
-	q.Held("c1", false, false)
+	q.Held("c1", false)
 	q.Kick()
 	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "c5") }) {
 		t.Fatalf("c5 did not start: %s", q)
@@ -1054,8 +1081,8 @@ func TestQueue_AskedLiftsTheCapsOnly(t *testing.T) {
 	hold = false
 	mu.Unlock()
 	q.Kick()
-	if !q.Queued("p") || len(f.startedNow()) != 0 {
-		t.Fatalf("a paused Asked owner started: %v; %s", f.startedNow(), q)
+	if q.Queued("p") || len(f.startedNow()) != 0 {
+		t.Fatalf("a paused Asked owner started or waits: %v; %s", f.startedNow(), q)
 	}
 	q.Take("x")
 	f.set("p", func(o *OwnerNow) { o.Paused = false })
@@ -1063,14 +1090,14 @@ func TestQueue_AskedLiftsTheCapsOnly(t *testing.T) {
 	if !q.Queued("p") || !strings.Contains(q.WaitNote("p", "/p"), "works in /p") {
 		t.Fatalf("an Asked owner passed the folder lock: %s", q)
 	}
-	q.Held("x", false, false)
+	q.Held("x", false)
 	q.Kick()
 	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "p") }) {
 		t.Fatalf("p did not start past the caps: %s", q)
 	}
 	f.set("p", func(o *OwnerNow) { o.Loaded, o.Asked = false, false })
-	q.Held("p", false, false)
-	q.Load([]string{"p"})
+	f.give("p")
+	q.Held("p", false)
 	q.Kick()
 	if !q.Queued("p") {
 		t.Fatalf("p, no longer asked, started past the cap: %s", q)

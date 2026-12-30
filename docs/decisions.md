@@ -15074,3 +15074,13 @@ numbers: test-times.md "The smoke's time".
   Round 8: an ask counts only while its asker's turn is blocked on it
   (loaded, asking); an owner over the cap and not Asked gives its slot
   back at its Next; only a pause's turned-away work is queued again.
+  Round 9 (the architecture review): the shared cause of rounds 7 to 9
+  is a stored set (Queue.wait, then marks: admitAsked's Take, pausedOwed,
+  extra) tracking facts that are derived (owed, Asked), so each edge (a
+  pause, a failed start, an exit, a restart) needed a hand-written
+  resync. Now who waits is derived at each kick (OwnerNow.Owed), the wait
+  times are order only, and startFailed is the one mark (safe to lose:
+  one retry). An Asked holder does not count toward the cap (the blocked
+  turn lends it its slot); past the answer, the latest come of the
+  counted holders give back. asked() matches the asker's open ask id;
+  a mount does not count.

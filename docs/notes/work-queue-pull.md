@@ -18,29 +18,41 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   Next, the slot asked for again after): each round found a new bug in
   the same place (the turn's ctx, the person's Take, a restart), so it
   went (decisions.md).
-- **A session a blocked turn waits on is Asked** (`OwnerNow.Asked`: an
-  open ask's `To` is it, and its asker's engine runs, in a turn waiting on
-  ask_user; read at each kick). A stale ask (its step closed and not
-  pruned yet, its asker given up, stopped or not adopted) lifts no cap. The queue starts it
-  past plans.running and agents.max, through StartOwner as any owner.
-  Why: the asker's turn is blocked on the answer and keeps its slot; an
-  answer the blocked turn needs never waits for one. Asked lifts the caps
-  only: a pause, the Hold (an upgrade pending) and the folder lock still
-  hold it back. Each change to the asks kicks the queue (`Asks.Changed`):
-  an ask put, readdressed, answered or withdrawn. An exit, a failed start
-  or a pause is as for any owner: the next kick decides again. Bound: one
-  over the cap per session with a question waiting on it, while it is
-  Asked; the waiting asker uses no model while it waits.
-  Over the cap and not Asked, an owner's Next gives its slot back instead
-  of being handed its next item; it waits again (answerNext). So the
-  overshoot ends at the asked session's first Next after the answer.
-  Round 7 removed a one-shot Take at the ask (admitAsked): an exit, a
-  failed start or a pause undid or leaked it.
-- **A pause's turned-away work comes back; a failed start does not
-  retry.** A pause that turns an owner's work away (the queue's start,
-  a Next not answered, its engine's exit) marks it (`pausedOwed`); the
-  pause lifted, it waits for a slot again. A start that failed is not
-  retried until new work comes.
+- **Who waits is derived** (`OwnerNow.Owed`, read at each kick): no
+  engine and work queued (or a /until run owed its next turn), or its
+  engine pulls and its Next waits with work; not paused, its last start
+  not failed. The queue's wait times are order only (oldest first):
+  losing them costs nothing, and a restart's planLoad stamps them again.
+  The one mark is `startFailed` (a failed start is not tried again until
+  new work is queued): lost at a restart, it costs one retry. So a pause,
+  a failed start, an exit or a restart needs no resync: the next kick
+  reads the owners again.
+- **A session a blocked turn waits on is Asked** (`OwnerNow.Asked`): an
+  open ask's `To` is it, and its asker's engine runs, in ask_user on that
+  ask's id (`Ask.AskID`); a mount question blocks on no ask. A stale ask
+  (its step closed and not pruned yet, its asker given up, stopped, not
+  adopted, or asking something else) lifts no cap. An adopted engine
+  re-sends its turn_state at attach (the link's state replay), so asking
+  survives a restart. Each change to the asks kicks the queue
+  (`Asks.Changed`), and so does a session's `asking` flipping.
+- **An Asked owner is lent the blocked turn's slot.** It starts past
+  plans.running and agents.max, and held it does not count toward them.
+  Asked lifts the caps only: a pause, the Hold (an upgrade pending) and
+  the folder lock still hold it back. Once the answer goes it counts
+  again. Bound: the slots held never exceed the cap plus the Asked
+  holders, each lent by a blocked turn in its own subtree; the waiting
+  asker uses no model.
+- **The overshoot ends at the owner that made it.** At a Next, with the
+  counted slots over the cap, the latest come of them (by since: when it
+  began to wait) give theirs back instead of being handed the next item
+  (answerNext, givesBack): the Asked owner past its answer, or the
+  person's Take, not an owner counted inside the cap before. One giving
+  back keeps its since, so it is not sent to the back. Two giving back at
+  once leave the box one under the cap until the next kick fills it.
+- Rounds 7 to 9 hit one cause: a stored set (`Queue.wait`, then marks:
+  admitAsked's Take, pausedOwed, extra) tracked facts that are derived
+  (owed, Asked), so each edge (a pause, a failed start, an exit, a
+  restart) needed a hand-written resync (decisions.md).
 - **The answer**: one item (`work_item`) with a slot; the grant (control
   `grant`) for `own_wake`; or later, when the queue admits the owner. A
   session outside the queue (a root, a discussion) is answered at once.

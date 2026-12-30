@@ -2190,15 +2190,17 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   the commit hands it again, and one after hands it never. An engine
   without the cap is pushed, as before. A session paused (its budget,
   Stop all), a discussion too, gets no answer until the person starts it
-  again. A turn waiting on a question keeps its slot. A session an open
-  ask waits on, its asker in a turn waiting on ask_user (Asked), starts
-  past plans.running and agents.max: the
-  asker's turn is blocked on the answer, and an answer a blocked turn
-  needs never waits for a slot. Asked lifts the caps only: a pause, the
-  Hold (an upgrade pending) and the folder lock still apply. At most one
-  over the cap per session with a question waiting on it, while it is
-  Asked: over the cap and not Asked, its next Next gives the slot back;
-  the asker uses no model while it waits.
+  again. Who waits for a slot is derived at each kick (OwnerNow.Owed: no
+  engine and work queued, or a pull Next waiting with work; not paused,
+  its last start not failed), so a pause lifted or a restart needs no
+  resync. A turn waiting on a question keeps its slot. A session an open
+  ask waits on, its asker in ask_user on that ask (Asked), is lent the
+  blocked turn's slot: it starts past plans.running and agents.max, and
+  held it does not count toward them. Asked lifts the caps only: a pause,
+  the Hold (an upgrade pending) and the folder lock still apply. The
+  slots held never exceed the cap plus the Asked holders; once the answer
+  goes, the latest come of the counted holders give theirs back at their
+  next Next. The asker uses no model while it waits.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn
   ended waiting on another session holds none.

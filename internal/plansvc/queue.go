@@ -2,6 +2,7 @@ package plansvc
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -64,14 +65,17 @@ type OwnerNow struct {
 	// Occupied: a job or an agent of its runs: the folder lock holds it
 	// with no slot (a turn waiting on another session does not).
 	Occupied bool
-	// Asked: a session waits on its answer (an ask addressed to it). It
-	// starts past plans.running and agents.max: the asker's turn keeps
-	// its slot and is blocked on the answer, and an answer a blocked turn
-	// needs never waits for a slot. Asked lifts the caps only: a pause,
-	// the Hold (an upgrade pending) and the folder lock still hold it.
-	// Read at each kick, so an exit, a failed start or a pause is as for
-	// any owner.
+	// Asked: a turn is blocked on its answer (an ask addressed to it whose
+	// asker waits in ask_user on it). It starts past plans.running and
+	// agents.max, and held it does not count toward them: the blocked
+	// turn's slot is lent to it. Asked lifts the caps only: a pause, the
+	// Hold (an upgrade pending) and the folder lock still hold it.
 	Asked bool
+	// Owed: it is owed a start or a slot: no engine and work queued (or a
+	// /until run owed its next turn), or its engine pulls and its Next
+	// waits with work; not paused, its last start not failed. Who waits is
+	// this, read at each kick: the queue's wait times are order only.
+	Owed bool
 }
 
 // Queue is the running slots and the owners waiting for one.
@@ -96,8 +100,8 @@ type Queue struct {
 	Log func(line string)
 
 	mu       sync.Mutex
-	held     map[string]bool      // owner ids whose agent runs or starts
-	wait     map[string]time.Time // owner ids waiting for a slot, since
+	held     map[string]time.Time // owner ids whose agent runs or starts: since they waited
+	wait     map[string]time.Time // owner ids waiting for a slot, since: the last kick's Owed ones (and stamps since), for the order
 	why      map[string]string    // a waiting owner's reason, as the last kick found it
 	yielding map[string]bool      // held owners being stopped to give their slot back
 	poke     chan struct{}
@@ -112,7 +116,7 @@ type Queue struct {
 
 func (q *Queue) init() {
 	if q.held == nil {
-		q.held, q.wait, q.yielding, q.why = map[string]bool{}, map[string]time.Time{}, map[string]bool{}, map[string]string{}
+		q.held, q.wait, q.yielding, q.why = map[string]time.Time{}, map[string]time.Time{}, map[string]bool{}, map[string]string{}
 		q.poke = make(chan struct{}, 1)
 		q.passed = sync.NewCond(&q.mu)
 	}
@@ -179,7 +183,27 @@ func (q *Queue) Sync() {
 func (q *Queue) Holds(id string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.held[id]
+	_, ok := q.held[id]
+	return ok
+}
+
+// HeldSince is the owners holding a slot, each with its since (when it
+// began to wait): the latest come are the first to give one back.
+func (q *Queue) HeldSince() map[string]time.Time {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return maps.Clone(q.held)
+}
+
+// Cap is plans.running now.
+func (q *Queue) Cap() int { return q.running() }
+
+// since is id's wait time, now when it waits not (q.mu held).
+func (q *Queue) since(id string) time.Time {
+	if at, ok := q.wait[id]; ok {
+		return at
+	}
+	return time.Now()
 }
 
 // Over: more slots are held than plans.running (the person's Take, an
@@ -195,7 +219,9 @@ func (q *Queue) Over() bool {
 func (q *Queue) Take(id string) {
 	q.mu.Lock()
 	q.init()
-	q.held[id] = true
+	if _, ok := q.held[id]; !ok {
+		q.held[id] = q.since(id)
+	}
 	delete(q.wait, id)
 	delete(q.why, id)
 	q.mu.Unlock()
@@ -206,50 +232,66 @@ func (q *Queue) Take(id string) {
 // behind its back.
 func (q *Queue) Stop() { q.starts.Close() }
 
-// Load marks the owners a restart found waiting, in order (oldest first);
-// not one that holds a slot (an engine adopted mid-turn).
+// Load stamps the wait order of the owners a restart found owed, oldest
+// first; not one that holds a slot (an engine adopted mid-turn). Who
+// waits is OwnerNow.Owed.
 func (q *Queue) Load(ids []string) {
 	now := time.Now()
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.init()
 	for i, id := range ids {
-		if !q.held[id] {
+		if _, held := q.held[id]; !held {
 			q.wait[id] = now.Add(time.Duration(i))
 		}
 	}
 }
 
-// Wait marks owner id waiting for a slot, unless it holds one or waits.
+// Wait stamps owner id's wait time, unless it holds a slot or has one:
+// the order only. Whether it waits is OwnerNow.Owed, at the next kick.
 func (q *Queue) Wait(id string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.init()
-	if _, ok := q.wait[id]; !ok && !q.held[id] {
+	_, held := q.held[id]
+	if _, ok := q.wait[id]; !ok && !held {
 		q.wait[id] = time.Now()
 	}
 }
 
 // Held notes that owner id's agent started (it holds a slot) or is gone
-// (it gives it back); gone with work still owed (again), it waits again.
-func (q *Queue) Held(id string, on, again bool) {
+// (it gives it back). Whether it waits again is OwnerNow.Owed.
+func (q *Queue) Held(id string, on bool) {
 	q.mu.Lock()
 	q.init()
 	if on {
-		q.held[id] = true
+		if _, ok := q.held[id]; !ok {
+			q.held[id] = q.since(id)
+		}
 		delete(q.wait, id)
 		delete(q.why, id)
 	} else {
 		delete(q.held, id)
 		delete(q.yielding, id)
-		if _, ok := q.wait[id]; again && !ok {
-			q.wait[id] = time.Now()
-		}
 	}
 	q.mu.Unlock()
 	if !on {
 		q.Poke()
 	}
+}
+
+// GiveBack is owner id's slot given back with work owed, past the cap: it
+// keeps its since, so it is not sent to the back.
+func (q *Queue) GiveBack(id string) {
+	q.mu.Lock()
+	q.init()
+	if at, ok := q.held[id]; ok {
+		delete(q.held, id)
+		delete(q.yielding, id)
+		q.wait[id] = at
+	}
+	q.mu.Unlock()
+	q.Poke()
 }
 
 // Forget drops owner id (its session is gone).
@@ -307,7 +349,20 @@ func (q *Queue) perSpawner() int {
 func (q *Queue) spawnerHeld(spawner string, owners map[string]*OwnerNow) int {
 	n := 0
 	for id := range q.held {
-		if o := owners[id]; o != nil && o.Spawner == spawner {
+		if o := owners[id]; o != nil && o.Spawner == spawner && !o.Asked {
+			n++
+		}
+	}
+	return n
+}
+
+// counted is how many held slots count toward plans.running: an Asked
+// owner's does not (its slot is lent by the turn blocked on it). q.mu
+// held.
+func (q *Queue) counted(owners map[string]*OwnerNow) int {
+	n := 0
+	for id := range q.held {
+		if o := owners[id]; o == nil || !o.Asked {
 			n++
 		}
 	}
@@ -372,9 +427,22 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 		id    string
 		since time.Time
 	}
-	// An id not among the owners is left as it is: a spawn registered it
-	// since the feed was read (a session forgotten gives its slot back as
-	// its agent exits).
+	// Who waits is derived: each Owed owner with no slot, at its stamped
+	// time (or now). One not Owed waits no more. An id not among the
+	// owners is left as it is: a spawn registered it since the feed was
+	// read (a session forgotten gives its slot back as its agent exits).
+	now := time.Now()
+	for id, o := range owners {
+		_, held := q.held[id]
+		_, waits := q.wait[id]
+		switch {
+		case o.Owed && !held && !waits:
+			q.wait[id] = now
+		case (!o.Owed || held) && waits:
+			delete(q.wait, id)
+			delete(q.why, id)
+		}
+	}
 	var queue []waiter
 	for id, at := range q.wait {
 		if owners[id] != nil {
@@ -394,7 +462,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 			return false
 		}
 		for _, h := range owners {
-			if h != o && (q.held[h.ID] || h.Occupied) && !h.Worktree && !h.Beside && filepath.Clean(h.Folder) == filepath.Clean(o.Folder) {
+			if _, held := q.held[h.ID]; h != o && (held || h.Occupied) && !h.Worktree && !h.Beside && filepath.Clean(h.Folder) == filepath.Clean(o.Folder) {
 				return true
 			}
 		}
@@ -416,8 +484,8 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 			q.why[w.id] = folderWhy(o.Folder)
 		case o.Asked:
 			q.why[w.id] = "" // past the caps (OwnerNow.Asked)
-		case len(q.held) >= running:
-			q.why[w.id] = capWhy(len(q.held), running)
+		case q.counted(owners) >= running:
+			q.why[w.id] = capWhy(q.counted(owners), running)
 		case q.spawnerFull(o, owners):
 			q.why[w.id] = spawnerWhy(q.spawnerHeld(o.Spawner, owners), q.perSpawner())
 		case busyIn(o):
@@ -429,7 +497,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 			q.Log("queue: " + w.id + " queued: " + why)
 		}
 		if q.why[w.id] != "" {
-			if len(q.held) < running && q.spawnerFull(o, owners) {
+			if q.counted(owners) < running && q.spawnerFull(o, owners) {
 				spawnerBlocked[o.Spawner] = true
 			} else {
 				blocked = true
@@ -437,7 +505,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 			continue
 		}
 		delete(q.why, w.id)
-		q.held[w.id] = true
+		q.held[w.id] = w.since
 		delete(q.wait, w.id)
 		d.Start = append(d.Start, w.id)
 	}

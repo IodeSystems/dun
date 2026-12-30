@@ -110,7 +110,10 @@ type gwOwner struct {
 	// In memory: it has a running slot (started by the queue); a prompt was
 	// sent and its turn's end is awaited; when its last turn ended.
 	running, turning bool
-	idleSince        time.Time
+	// startFailed: the queue's last start of it failed; it is not owed a
+	// start again until new work is queued (memory only: lost, one retry).
+	startFailed bool
+	idleSince   time.Time
 }
 
 type ownersFile struct {
@@ -775,6 +778,7 @@ func (h *taskHub) OwnersNow() []plansvc.OwnerNow {
 			a.mu.Unlock()
 		}
 		n.Loaded = o.running && (live || o.SID == "")
+		n.Owed = !o.running && o.Paused == "" && !o.startFailed && (len(o.Queued) > 0 || o.UntilOn)
 		n.Idle = !busy && !o.turning && len(o.Queued) == 0 && (!o.UntilOn || n.Paused)
 		if !o.idleSince.IsZero() {
 			n.IdleFor = time.Since(o.idleSince)
@@ -798,7 +802,7 @@ func (h *taskHub) StartOwner(id string) error {
 	}
 	var texts []string
 	h.update(id, func(x *gwOwner) {
-		x.running, x.turning = true, true // it is sent its queue, or the turn bound's word
+		x.running, x.turning, x.startFailed = true, true, false // it is sent its queue, or the turn bound's word
 		texts, x.Queued = x.Queued, nil
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), initTimeout+time.Minute)
@@ -811,7 +815,9 @@ func (h *taskHub) StartOwner(id string) error {
 			h.update(id, func(x *gwOwner) { x.SID = sid })
 		})
 		if err != nil {
-			h.update(id, func(x *gwOwner) { x.running, x.turning, x.Queued = false, false, append(texts, x.Queued...) })
+			h.update(id, func(x *gwOwner) {
+				x.running, x.turning, x.Queued, x.startFailed = false, false, append(texts, x.Queued...), true
+			})
 			return err
 		}
 		h.flush(id)
@@ -821,7 +827,9 @@ func (h *taskHub) StartOwner(id string) error {
 		texts = []string{h.continueText(id)}
 	}
 	if err := h.prompt(ctx, o.Agent, o.SID, texts); err != nil {
-		h.update(id, func(x *gwOwner) { x.running, x.turning, x.Queued = false, false, append(texts, x.Queued...) })
+		h.update(id, func(x *gwOwner) {
+			x.running, x.turning, x.Queued, x.startFailed = false, false, append(texts, x.Queued...), true
+		})
 		return err
 	}
 	return nil
@@ -862,18 +870,17 @@ func (h *taskHub) stopped(agent, sid string) {
 	}
 }
 
-// released gives owner id's slot back; it waits again when work is owed.
+// released gives owner id's slot back; it waits again when work is owed
+// (OwnerNow.Owed).
 func (h *taskHub) released(id string) {
-	again := false
 	h.update(id, func(o *gwOwner) {
 		if !o.running {
 			return
 		}
 		o.running, o.turning = false, false
 		o.Budget.Released()
-		again = o.Paused == "" && (len(o.Queued) > 0 || o.UntilOn)
 	})
-	h.q.Held(id, false, again)
+	h.q.Held(id, false)
 }
 
 // ── delivery: the Writer and the Waker ────────────────────────────────
@@ -997,7 +1004,7 @@ func (h *taskHub) deliver(ctx context.Context, id string, texts []string) error 
 		return h.prompt(ctx, agent, sid, texts)
 	}
 	if !o.running || o.Paused != "" || o.SID == "" {
-		h.update(id, func(x *gwOwner) { x.Queued = append(x.Queued, texts...) })
+		h.update(id, func(x *gwOwner) { x.Queued, x.startFailed = append(x.Queued, texts...), false })
 		if !o.running {
 			h.q.Wait(id)
 		}
