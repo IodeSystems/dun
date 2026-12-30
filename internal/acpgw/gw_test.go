@@ -111,7 +111,9 @@ func TestMain(m *testing.M) {
 // transcript (logs_test.go) is answered "transcript:<it>" first.
 // "slow N" streams "tick i. " four times a second for N seconds (ended
 // early, cancelled, by session/cancel); "slow steered" streams until it
-// took a steering message, and ends at the tick after; `_session/steering` is answered
+// took a steering message, and ends at the tick after; "slow held" as
+// "slow steered", but takes no steering message until one reads
+// "release"; `_session/steering` is answered
 // {"status":"queued"} and its text comes back at the turn's next tick as
 // "steered: TEXT. ", with dun's _dun/steering notifications
 // (fakeslow_test.go); with $ACPGW_FAKE_NOSTEER it is -32601, as is any
@@ -275,8 +277,11 @@ func fakeAgent() {
 			}
 			if f := strings.Fields(text); len(f) == 2 && f[0] == "slow" {
 				secs, _ := strconv.Atoi(f[1])
-				if f[1] == "steered" {
+				switch f[1] {
+				case "steered":
 					secs = -1 // until a steering message is taken (fakeslow_test.go)
+				case "held":
+					secs = -2 // as steered, taking nothing until "release"
 				}
 				slow.start(m.ID, p.SessionID, secs)
 				break

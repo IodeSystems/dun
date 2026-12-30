@@ -37,6 +37,10 @@ type slowTurn struct {
 	// after it took a steering message (steered set), so a test's steer
 	// always lands in it, however loaded the box.
 	untilSteered, steered bool
+	// held: "slow held": an untilSteered turn that takes no steering
+	// message until one reads "release" (that one it takes), so a test
+	// can steer and unsteer with nothing taken between.
+	held bool
 }
 
 func fakeSteerNotes() bool {
@@ -65,9 +69,9 @@ func (f *fakeSlow) note(sid string, m steerMsg, state string, extra map[string]a
 	f.send(map[string]any{"method": "_dun/steering", "params": p})
 }
 
-// start runs a "slow N" turn; secs < 0: "slow steered".
+// start runs a "slow N" turn; secs -1: "slow steered", -2: "slow held".
 func (f *fakeSlow) start(id json.RawMessage, sid string, secs int) {
-	t := &slowTurn{cancel: make(chan struct{}, 1), untilSteered: secs < 0}
+	t := &slowTurn{cancel: make(chan struct{}, 1), untilSteered: secs < 0, held: secs == -2}
 	f.mu.Lock()
 	f.turns[sid] = t
 	f.mu.Unlock()
@@ -85,9 +89,11 @@ func (f *fakeSlow) start(id json.RawMessage, sid string, secs int) {
 			case <-tick.C:
 				f.mu.Lock()
 				over := t.untilSteered && t.steered // taken before this tick: it ends now
-				took := t.pending
+				var took []steerMsg
+				if !t.held {
+					took, t.pending = t.pending, nil
+				}
 				t.steered = t.steered || len(took) > 0
-				t.pending = nil
 				t.delivered = append(t.delivered, took...)
 				f.mu.Unlock()
 				for _, m := range took {
@@ -175,6 +181,9 @@ func (f *fakeSlow) steer(mid json.RawMessage, params json.RawMessage) {
 	t := f.turns[p.SessionID]
 	if t != nil {
 		t.pending = append(t.pending, m)
+		if m.text == "release" {
+			t.held = false // "slow held": its next tick takes it
+		}
 	}
 	f.mu.Unlock()
 	if t == nil { // no turn runs: it starts one

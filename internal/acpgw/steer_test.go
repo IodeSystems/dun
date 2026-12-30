@@ -175,14 +175,22 @@ func TestUnsteer(t *testing.T) {
 	d2.init()
 	sid := d1.newSession()
 	d2.load(sid, "/tmp")
-	pid := d1.request("session/prompt", prompt(sid, "slow 1"))
+	// The held turn takes nothing until "release": the unsteer always
+	// comes before the turn could take "oops". Its first tick says it
+	// runs (a steer with no turn starts one of its own).
+	pid := d1.request("session/prompt", prompt(sid, "slow held"))
+	d1.until("a tick", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tick") })
 	d1.request(methodSteering, steerParams(sid, "q9", "oops"))
 	d1.request("_session/unsteer", map[string]any{"sessionId": sid})
 	w, _ := d2.until("withdrawn", isMethod(noteSteering))
 	if !strings.Contains(string(w.Params), `"withdrawn"`) || !strings.Contains(string(w.Params), `"q9"`) {
 		t.Fatalf("%s", w.Params)
 	}
+	d1.request(methodSteering, steerParams(sid, "q10", "release"))
 	_, seen := d1.until("the prompt's answer", isResponse(pid))
+	if s := summary(seen); !strings.Contains(s, "steered 0/q10 user_message_chunk:release") {
+		t.Fatalf("the release was not taken: %s", s)
+	}
 	d3 := dial(t, h.hs)
 	d3.init()
 	_, replay := d3.load(sid, "/tmp")
