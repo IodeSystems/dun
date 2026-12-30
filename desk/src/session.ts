@@ -9,7 +9,7 @@ import { blockImage, refName, type ImageRef } from "./images/ref";
 
 export type Item =
   // images: the message's image blocks (images/ref.ts), shown after its text
-  | { kind: "user"; text: string; steered?: boolean; qid?: string; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean; queue?: QueueMark; startError?: string } // startError: the engine did not start for it, why (_dun/start_failed): it waits, saved; steered: sent while a turn ran (queue.ts); qid: the queued message it was (queue.ts), its row's key, so delivering it moves no row; from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag); queue: a message dun queued while a turn ran (applyNotes's _dun/queue)
+  | { kind: "user"; text: string; steered?: boolean; qid?: string; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean; queue?: QueueMark } // steered: sent while a turn ran (queue.ts); qid: the queued message it was (queue.ts), its row's key, so delivering it moves no row; from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag); queue: a message dun queued while a turn ran (applyNotes's _dun/queue)
   // started, ended: a thought seen live, its first and last chunk's times (ms)
   // nudge: said in the turn of the gateway's rename nudge (names.go), the agent's own business: not drawn
   // mid: the agent's messageId for its message (internal/acp agentText: one a turn); a chunk of another starts a message of its own
@@ -361,6 +361,8 @@ export interface Session {
   commands: Command[];
   working: boolean;
   turnEnded?: boolean; // the last prompt finished: the next chunk is a new message
+  /** The engine did not start, why, and whether what waits first is the person's message (_dun/start_failed): said under their last message, else at the end of the chat (startFailedAt). A replay says it again; an engine started since clears it. */
+  startFailed?: { reason: string; person: boolean };
   nudging?: boolean; // the gateway's rename nudge's turn runs: what it says is marked nudge, and not drawn
   connected: boolean;
   ended?: string;
@@ -977,26 +979,12 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         break;
       }
       case "_dun/start_failed": {
-        // The engine did not start (docs/dun-acp.md "A failed start"): the
-        // person's last message is saved and waits; its row says why. An
-        // empty reason is an engine started since: the line goes, and the
-        // reply lands under the message as any.
+        // The engine did not start (docs/dun-acp.md "A failed start"): what
+        // waits is saved. Session state, not an item's: a replay says it
+        // again, and an empty reason (an engine started since) clears it;
+        // the reply lands as any.
         const reason = typeof n.params?.reason === "string" ? n.params.reason.trim() : "";
-        const items = d.items();
-        if (!reason) {
-          for (let i = 0; i < items.length; i++) {
-            const x = items[i];
-            if (x.kind === "user" && x.startError) items[i] = { ...x, startError: undefined };
-          }
-          break;
-        }
-        for (let i = items.length - 1; i >= 0; i--) {
-          const x = items[i];
-          if (x.kind === "user" && !x.auto && !x.instr) {
-            items[i] = { ...x, startError: reason };
-            break;
-          }
-        }
+        d.s.startFailed = reason ? { reason, person: n.params?.person === true } : undefined;
         break;
       }
     }
@@ -1004,8 +992,21 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
   return d.s;
 }
 
-/** The line under a message whose engine did not start (startError): the
- *  same words as the TUI's (internal/tui startFailedLine). */
+/** Where the start failure's line goes (Session.startFailed): the index of
+ *  the person's last message when what waits first is theirs, -1 at the
+ *  end of the chat (what waits is not theirs), undefined for none. */
+export function startFailedAt(s: Pick<Session, "items" | "startFailed">): number | undefined {
+  if (!s.startFailed) return undefined;
+  if (!s.startFailed.person) return -1;
+  for (let i = s.items.length - 1; i >= 0; i--) {
+    const x = s.items[i];
+    if (x.kind === "user" && !x.auto && !x.instr) return i;
+  }
+  return -1;
+}
+
+/** The line for a start that failed (Session.startFailed): the same words
+ *  as the TUI's (internal/tui startFailedLine). */
 export function startFailedLine(reason: string): string {
   return `The engine did not start: ${reason.trim().replace(/[.\s]+$/, "")}. Your message waits.`;
 }

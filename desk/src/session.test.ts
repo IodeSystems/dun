@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, loopTip, newSession, phasesStatus, queuedMeta, startFailedLine, STARTUP_STALE_MS, status } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, loopTip, newSession, phasesStatus, queuedMeta, startFailedAt, startFailedLine, STARTUP_STALE_MS, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
@@ -342,17 +342,27 @@ describe("dun's /clear", () => {
 });
 
 describe("a start that failed (docs/dun-acp.md \"A failed start\")", () => {
-  const failed = (reason: string) => ({ method: "_dun/start_failed", params: { sessionId: "s1", reason } });
+  const failed = (reason: string, person = true) => ({ method: "_dun/start_failed", params: { sessionId: "s1", reason, person } });
   const said = (t: string) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "user_message_chunk", content: text(t) } } });
-  const user = (s: { items: any[] }) => s.items.filter((i) => i.kind === "user");
+  const agent = { method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: text("ok") } } };
 
-  it("marks the person's last message with why, and the line goes once an engine starts", () => {
+  it("is the session's state: under the person's last message when theirs waits first, else at the end; an engine started clears it", () => {
     let s = newSession("s1", "dun", "/w");
-    s = applyNotes(s, [said("one"), { method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: text("ok") } } }, said("two")]);
+    s = applyNotes(s, [said("one"), agent, said("two")]);
+    expect(startFailedAt(s)).toBeUndefined();
     s = applyNotes(s, [failed("no such binary")]);
-    expect(user(s).map((i) => i.startError)).toEqual([undefined, "no such binary"]);
+    expect(s.startFailed).toEqual({ reason: "no such binary", person: true });
+    expect(s.items[startFailedAt(s)!]).toMatchObject({ kind: "user", text: "two" });
+    s = applyNotes(s, [failed("no such binary", false)]);
+    expect(startFailedAt(s)).toBe(-1); // not the person's: one line at the end of the chat
     expect(startFailedLine("no such binary.")).toBe("The engine did not start: no such binary. Your message waits.");
     s = applyNotes(s, [failed("")]);
-    expect(user(s).map((i) => i.startError)).toEqual([undefined, undefined]);
+    expect(s.startFailed).toBeUndefined();
+    expect(startFailedAt(s)).toBeUndefined();
+  });
+
+  it("comes back with a replay (a reload), which says the last engine state again", () => {
+    const fresh = applyNotes(newSession("s1", "dun", "/w"), [said("one"), failed("no such binary")]);
+    expect(fresh.startFailed?.reason).toBe("no such binary");
   });
 });

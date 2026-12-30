@@ -1659,12 +1659,15 @@ does not fail.
 - dund says `engine{start_failed, reason}` (docs/sessions-and-dund.md "A
   start that fails"). The bridge fails no prompt for it (a `gave_up`
   still fails them: "keeps crashing") and sends `_dun/start_failed`
-  `{sessionId, reason}`; once an engine starts it sends the same with
-  `reason` "".
-- The desk draws one plain line under the person's last message: "The
-  engine did not start: <reason>. Your message waits." The `reason` ""
-  removes it. The turn stays open; when a later start delivers the
-  message, the reply lands under it as any.
+  `{sessionId, reason, person}`; once an engine starts it sends the same
+  with `reason` "". A snapshot carries the last engine state, so a
+  reload or a reconnect says it again, and a start in the gap clears it.
+- The desk keeps it in the session's state (`startFailed`), not on an
+  item. It draws one plain line, "The engine did not start: <reason>.
+  Your message waits.": under the person's last message when `person`
+  (their item waits first), else as one muted line at the end of the
+  chat. The `reason` "" removes it. The turn stays open; when a later
+  start delivers the message, the reply lands as any.
 - The TUI says the same words in the conversation, not as a fatal error.
 
 ### Long sessions

@@ -74,6 +74,10 @@ type OwnerNow struct {
 	// discussion): the queue starts it, with no cap, no folder lock and no
 	// slot; it never yields.
 	Root bool
+	// Barred: the host's mayStart refuses it now (paused, forgotten,
+	// given up, its start failed). One that holds a slot with no engine
+	// (a crash's, in its restart delay) gives it back.
+	Barred bool
 	// Person: the person's own item is at the head of its queue: it
 	// starts past plans.running and past a pause (it takes a slot past the
 	// cap, given back at its next Next).
@@ -407,12 +411,21 @@ func (q *Queue) decide(owners map[string]*OwnerNow, hold bool) Decision {
 			d.Start = append(d.Start, id)
 		}
 	}
-	// An owner that holds its slot with no engine, owed one: a crash's
-	// restart (a restart keeps the slot: the same run).
+	// An owner that holds its slot with no engine: owed one, a crash's
+	// restart (a restart keeps the slot: the same run); barred since (a
+	// budget's pause in the restart delay), it gives the slot back.
 	for id := range q.held {
-		if o := owners[id]; o != nil && !o.Root && o.Owed && !o.Loaded && !q.starting[id] {
+		o := owners[id]
+		if o == nil || o.Root || o.Loaded || q.starting[id] {
+			continue
+		}
+		switch {
+		case o.Owed:
 			q.starting[id] = true
 			d.Start = append(d.Start, id)
+		case o.Barred:
+			delete(q.held, id)
+			delete(q.yielding, id)
 		}
 	}
 	type waiter struct {

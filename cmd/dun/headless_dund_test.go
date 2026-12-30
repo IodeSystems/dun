@@ -517,3 +517,13 @@ func TestResumeHint(t *testing.T) {
 		t.Errorf("plain: %q", got)
 	}
 }
+
+// A run whose engine did not start says why, that the message is saved,
+// and the command that resumes it.
+func TestHeadlessStartFailedSaysHowToResume(t *testing.T) {
+	got := startFailedWhy("no such binary.", "20261230-090000")
+	want := "the engine did not start: no such binary. The message is saved; `dun --resume 20261230-090000` resumes it."
+	if got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}

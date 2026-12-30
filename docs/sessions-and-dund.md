@@ -91,10 +91,11 @@ these, never from what they themselves sent.
   restart or the person's send. dund closing is no failure: nothing is
   said. dun-acp fails no prompt for it and tells the client
   (`_dun/start_failed`, docs/dun-acp.md "A failed start"); the desk and
-  the TUI say under the message "The engine did not start: <reason>.
-  Your message waits." When a later start delivers it, the reply lands
-  as any. A `dun -p` run ends with it (exit 1): it waits on no later
-  start.
+  the TUI say "The engine did not start: <reason>. Your message waits."
+  When a later start delivers it, the reply lands as any. The event
+  says whether the person's item waits first (`person`). A `dun -p` run
+  ends with it, exit 1: "the engine did not start: <reason>. The message
+  is saved; `dun --resume <id>` resumes it."
 - **The plans loop starts every engine dund starts for work**, roots
   too (increment 2): an offer, an engine's exit after a stop, a crash's
   restart timer and dund's notes after a restart only kick it. One rule,
@@ -103,8 +104,15 @@ these, never from what they themselves sent.
   person's own item is at the head. A root has no cap and no slot; the
   person's item at an owner's head takes a slot past the cap and a
   pause. A viewer (Poll, Stream, subscribe) starts no session mayStart
-  refuses. Person verbs that name a start start directly: Restart, a
-  config switch.
+  refuses. Direct starts left, each named: Restart, a config switch and
+  moveEngine (person verbs and an engine move: adopt.go); a viewer
+  (through mayStart); planGate's start for a control (its failure its
+  sender's); sendNow for an engine on push and a client's engine (Remove
+  after v0.27.x for push). A crashed owner keeps its slot for its
+  restart; barred since (mayStart: a budget's pause in the restart
+  delay), it gives the slot back (OwnerNow.Barred). Under an upgrade's
+  hold a root whose items are all automatic starts nothing (owedNow,
+  upgradeHeld).
 - Idle engines stop after 30 minutes with no subscriber, turn, ask, job or
   agent, and restart on the next command or subscribe. The same conversation
   resumes, so nothing is lost.

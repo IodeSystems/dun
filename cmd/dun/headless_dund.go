@@ -356,9 +356,11 @@ func runHeadlessDund(r dundRun) (int, error) {
 			case x.State == "started":
 				moving = false
 			case moving && x.State == "stopped": // the moved engine's exit
-			case x.State == "gave_up" || x.State == "start_failed":
+			case x.State == "start_failed":
 				// A run waits on no later start: it ends; dund keeps the
-				// message queued for the next one.
+				// message queued for the next one, which a resume makes.
+				finish(1, startFailedWhy(x.Reason, id))
+			case x.State == "gave_up":
 				finish(1, "the engine did not start: "+x.Reason)
 			case cutWhy() == "" && !pr.over() && (x.State == "restarting" || x.State == "stopped" || x.State == "stopping"):
 				// Before its first turn ended: a crash, or a stop, is the
@@ -450,4 +452,11 @@ func headlessDundFailed(id, ws string, worktree bool, why string) int {
 	fmt.Fprint(os.Stderr, "\n"+resumeHint(ws, "--resume "+id, worktree))
 	fmt.Fprintf(os.Stderr, "dun: %s\n", why)
 	return 1
+}
+
+// startFailedWhy is a run's end on a start that failed: dund saved the
+// message, and a resume of the session delivers it.
+func startFailedWhy(reason, id string) string {
+	return "the engine did not start: " + strings.TrimRight(strings.TrimSpace(reason), ". \t\n") +
+		". The message is saved; `dun --resume " + id + "` resumes it."
 }

@@ -729,9 +729,13 @@ type ConfigReload struct {
 // start_failed (a start did not go: Reason says why; what waits for it
 // stays queued, and the next start delivers it), or stopped on request.
 type EngineState struct {
-	State    string `json:"state"`
-	Reason   string `json:"reason,omitempty"`
-	Restarts int    `json:"restarts,omitempty"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+	// Person, on start_failed: the item at the head of the queue, the one
+	// that waits for the start, is the person's own message or answer (a
+	// client says why under it; else at the end of the conversation).
+	Person   bool `json:"person,omitempty"`
+	Restarts int  `json:"restarts,omitempty"`
 	// Move: a stopping that moves the session to a new engine (dund's
 	// moveEngine): a start follows; the engine's stopped after it is the
 	// move's, not an exit.

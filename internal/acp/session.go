@@ -723,14 +723,14 @@ func (s *session) handle(ev proto.Event) {
 		s.onUpgrade(p) // said in the editor (pending.go)
 	case *proto.EngineState:
 		if p.State == "started" {
-			go s.sendOffer()      // a new engine has none
-			s.startFailedNote("") // started since: the line under the message goes
+			go s.sendOffer()             // a new engine has none
+			s.startFailedNote("", false) // started since: the line goes
 		}
 		if p.State == "start_failed" {
 			// No prompt fails: dund saved the message, and it waits for the
 			// next start (docs/dun-acp.md "A failed start"). The client says
 			// why under it.
-			s.startFailedNote(p.Reason)
+			s.startFailedNote(p.Reason, p.Person)
 		}
 		if p.State == "stopped" || p.State == "restarting" || p.State == "gave_up" {
 			s.clearJobs() // the engine is gone, its jobs with it (jobs.go)
@@ -742,21 +742,24 @@ func (s *session) handle(ev proto.Event) {
 }
 
 // noteStartFailed says to the client that the session's engine did not
-// start, and why (reason; "" once one started since): its last message is
-// saved and waits (docs/dun-acp.md "A failed start"). An extension
-// notification: a client that does not know it shows the turn waiting.
+// start, and why (reason; "" once one started since), and whether what
+// waits first is the person's message (person): it is saved and waits
+// (docs/dun-acp.md "A failed start"). An extension notification: a client
+// that does not know it shows the turn waiting. A snapshot's state
+// carries the last engine state, so a reload says it again, and a start
+// in a gap clears it.
 const noteStartFailed = "_dun/start_failed"
 
 // startFailedNote sends noteStartFailed; an empty reason only after one
 // was said.
-func (s *session) startFailedNote(reason string) {
+func (s *session) startFailedNote(reason string, person bool) {
 	if reason == "" && !s.startFailSaid.Swap(false) {
 		return
 	}
 	if reason != "" {
 		s.startFailSaid.Store(true)
 	}
-	if err := s.peer.NotifyExtension(s.ctx, noteStartFailed, map[string]any{"sessionId": s.id, "reason": reason}); err != nil {
+	if err := s.peer.NotifyExtension(s.ctx, noteStartFailed, map[string]any{"sessionId": s.id, "reason": reason, "person": person}); err != nil {
 		s.log.Debug("acp: "+noteStartFailed, "session", s.id, "err", err)
 	}
 }
@@ -852,6 +855,14 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 		childJobs = []proto.JobInfo{}
 	}
 	s.onJobs(ownJobs, childJobs) // jobs.go
+	// The last engine state says a failed start again (a reload, a
+	// reconnect), or clears one said before a start made in the gap.
+	switch {
+	case engine != nil && engine.State == "start_failed":
+		s.startFailedNote(engine.Reason, engine.Person)
+	case engine != nil && engine.State == "started":
+		s.startFailedNote("", false)
+	}
 	if first {
 		close(s.ready)
 		if turn != nil {

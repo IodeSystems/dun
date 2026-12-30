@@ -176,6 +176,9 @@ func (h *headBack) put(rank int, c proto.Command, late bool) {
 		}
 	}
 	h.ranks = append(h.ranks, rank)
+	// What was put back before may have left the queue since (a forget's
+	// drop, the next engine's pull): at most the head of what is there.
+	at = min(at, len(s.queued))
 	s.queued = slices.Insert(slices.Clone(s.queued), at, c)
 	s.actMu.Unlock()
 	if late {

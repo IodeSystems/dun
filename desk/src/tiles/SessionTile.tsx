@@ -10,7 +10,7 @@ import { ResOpenContext } from "../refs/adder";
 import { baseName } from "../artifact/res";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
-import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, startFailedLine, startWords, STARTUP_STALE_MS, startupLive, type Phases, type Item, type ToolCall } from "../session";
+import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, startFailedAt, startFailedLine, startWords, STARTUP_STALE_MS, startupLive, type Phases, type Item, type ToolCall } from "../session";
 import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
@@ -59,7 +59,7 @@ const changesPlans = (t: Parameters<typeof changesPlansOf>[0]) => askSafe("chat:
 const callOutcomes = (items: Item[], tools: Record<string, ToolCall>) => askSafe("chat: the calls' outcomes", () => callOutcomesOf(items, tools), new Map<string, string>());
 const resolvedAsks = (items: Item[]) => askSafe("chat: the answered asks", () => resolvedAsksOf(items), new Map<string, string>());
 
-type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void; /** A `dunctl ask` or `dunctl propose` call: its line, drawn in place of the call (callToPerson). */ askLine?: CallAsk; /** A sub-agent's first message, its brief from its parent (named): folded, it is not the person's. */ briefFrom?: string };
+type RowProps = { it: Item; t?: ToolCall; cwd: string; host: string; at: number; skey: string; live?: boolean; active?: boolean; q?: QRow; /** The person's question this form line is, open now: its "open" (Waiting on you at it). */ asking?: () => void; /** A `dunctl ask` or `dunctl propose` call: its line, drawn in place of the call (callToPerson). */ askLine?: CallAsk; /** A sub-agent's first message, its brief from its parent (named): folded, it is not the person's. */ briefFrom?: string; /** The engine did not start, why: said under this message, the person's that waits (session.ts startFailedAt). */ startFailed?: string };
 /** A `dunctl ask` call's line: what it asked, and "open" or how it ended. */
 type CallAsk = { text: string; outcome?: string; onOpen?: () => void };
 /** A queued message's row (queue.ts): its state and what can be done to it. */
@@ -72,7 +72,7 @@ const Row = memo(function Row(p: RowProps) {
   return imgs && imgs.length > 0 ? <ImageSet.Provider value={imgs}>{row}</ImageSet.Provider> : row;
 });
 
-function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine, briefFrom }: RowProps) {
+function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine, briefFrom, startFailed }: RowProps) {
   if ("nudge" in it && it.nudge) return null; // the rename nudge's turn (session.ts)
   switch (it.kind) {
     case "user":
@@ -132,7 +132,7 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine,
               queued
             </span>
           )}
-          {it.startError && <span className="steerMark startFailed">{startFailedLine(it.startError)}</span>}
+          {startFailed && <span className="steerMark startFailed">{startFailedLine(startFailed)}</span>}
 
           {q && (
             <span className="steerMark qMark" title={(q.starting ? startLabel : q.waiting && q.state === "queued" ? waitLabel : queuedLabel[q.state])[1]}>
@@ -761,10 +761,14 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             const sysBrief = s.items.some((x) => x.kind === "user" && x.instr?.kind === "brief");
             const briefAt = hostedBy && !sysBrief ? s.items.findIndex((x) => x.kind === "user" && !x.auto && !x.instr) : -1;
             const briefFrom = hostedBy ? (store.get().sessions[sessionKey(s.host, s.agent, hostedBy)] ? sessionName(store.get().sessions[sessionKey(s.host, s.agent, hostedBy)]!) : folderName(s.cwd) || "its parent") : undefined;
+            // A start that failed (session.ts startFailed): under the person's
+            // message that waits, else one quiet line at the end of the chat.
+            const failAt = startFailedAt(s);
+            const failLine = failAt === -1 && s.startFailed ? [<div key="startFailed" className="msg note startFailed">{startFailedLine(s.startFailed.reason)}</div>] : [];
             const row = (at: number) => {
               const it = s.items[at];
               const t = it.kind === "tool" ? s.tools[it.id] : undefined;
-              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={t} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} asking={at === liveFormAt && !discussion ? openQuestion : undefined} askLine={callAsk(t)} briefFrom={at === briefAt ? briefFrom : undefined} />;
+              return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={t} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} asking={at === liveFormAt && !discussion ? openQuestion : undefined} askLine={callAsk(t)} briefFrom={at === briefAt ? briefFrom : undefined} startFailed={at === failAt ? s.startFailed?.reason : undefined} />;
             };
             // Each kept ask's and sub-agent's line before the log row it
             // came before (rows: [its first item, the row], in order).
@@ -807,7 +811,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             });
             qrows.reverse();
             if (cut) qrows.length = 0; // the newest let go: what is queued comes back with them
-            if (view === "expanded" || !grouping.current.g) return [...qrows, ...withLines(s.items.slice(from, end).map((_, i): [number, ReactElement] => [from + i, row(from + i)])).reverse()];
+            if (view === "expanded" || !grouping.current.g) return [...failLine, ...qrows, ...withLines(s.items.slice(from, end).map((_, i): [number, ReactElement] => [from + i, row(from + i)])).reverse()];
             // A run that begins above the window is drawn whole.
             const bs = grouping.current.g.blocks;
             const askId = s.ask?.method === "session/request_permission" ? s.ask.params?.toolCall?.toolCallId : undefined;
@@ -842,7 +846,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               }
               flush(b.end);
             }
-            return [...qrows, ...withLines(out).reverse()];
+            return [...failLine, ...qrows, ...withLines(out).reverse()];
           })()}
           {(from > 0 || s.hasOlder) && (
             <div ref={top} className="earlier">

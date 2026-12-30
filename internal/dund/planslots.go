@@ -330,7 +330,11 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	ses.actMu.Lock()
 	defer ses.actMu.Unlock()
 	may := ses.mayStartLocked(gaveUp)
-	work := ses.queuedWakes() // a quiet notice waits for the next work, owed nothing
+	o.Barred = !may
+	// Work owed now (owedNow: not paused but the person's, nor an
+	// automatic item an upgrade holds) that needs a turn: a quiet notice
+	// waits for the next work, owed nothing.
+	work := ses.owedNow() && ses.queuedWakes()
 	o.Paused = ses.spend.Paused != ""
 	o.Person = ses.personHead()
 	if !ses.inQueue() {
@@ -433,10 +437,13 @@ func (s *session) startFailedNow(err error) {
 	if errors.Is(err, errDeleted) || errors.Is(err, errNoStart) || err.Error() == proto.ErrServiceClosing {
 		return
 	}
-	s.setStartFailed(true)
+	s.actMu.Lock()
+	s.startFailed = true
+	person := s.personHead()
+	s.actMu.Unlock()
 	s.svc.startFailed(s.id, err) // the asks that wait on it go up the chain (askup.go)
 	log.Printf("dund: session %s: the engine did not start: %v", s.id, err)
-	s.log.Append(proto.NewEvent(&proto.EngineState{State: "start_failed", Reason: err.Error()}))
+	s.log.Append(proto.NewEvent(&proto.EngineState{State: "start_failed", Reason: err.Error(), Person: person}))
 }
 
 // startForViewer starts s's engine for a client that views it (Poll,

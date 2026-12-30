@@ -36,3 +36,26 @@ func TestStartFailedFailsNoPrompt(t *testing.T) {
 	r.d.emit(&proto.UserEcho{ID: "m1", Content: "go"}, &proto.Turn{Kind: "user"}, &proto.Token{Text: "hi"}, &proto.Done{})
 	endedTurn(t, ch)
 }
+
+// A snapshot carries the last engine state: a failed start in it is said
+// again (a reconnect, a reload), and a start made while the bridge was
+// away clears what was said.
+func TestStartFailedRidesTheSnapshot(t *testing.T) {
+	r, _, ch := restartRig(t)
+	r.ed.takeExt()
+	r.d.restart("e2", nil, &proto.EngineState{State: "start_failed", Reason: "no such binary", Person: true})
+	resubscribed(t, r)
+	if x := r.ed.takeExt(); !slices.ContainsFunc(x, func(s string) bool {
+		return strings.HasPrefix(s, noteStartFailed+" ") && strings.Contains(s, `"reason":"no such binary"`) && strings.Contains(s, `"person":true`)
+	}) {
+		t.Fatalf("the snapshot's failed start was not said: %q", x)
+	}
+	r.d.restart("e3", nil, &proto.EngineState{State: "started"})
+	resubscribed(t, r)
+	if x := r.ed.takeExt(); !slices.ContainsFunc(x, func(s string) bool {
+		return strings.HasPrefix(s, noteStartFailed+" ") && strings.Contains(s, `"reason":""`)
+	}) {
+		t.Fatalf("a start in the gap did not clear it: %q", x)
+	}
+	_ = ch
+}

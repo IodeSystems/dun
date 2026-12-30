@@ -112,3 +112,61 @@ func TestStartFailed_IsItsOwnEventAndGivesNothingUp(t *testing.T) {
 }
 
 var errFakeSpawn = errors.New("no such binary")
+
+// A crashed owner keeps its slot for its restart; paused at its budget in
+// the restart delay, it is barred (mayStart) and gives the slot back.
+func TestRestart_ACrashedOwnerPausedInTheDelayGivesItsSlotBack(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	a := idle(t, svc, sp, root, "one")[0]
+	svc.plans.Held(a.id, true) // its run's slot
+	a.actMu.Lock()
+	a.spend.Paused = plansvc.PausedBudget
+	a.actMu.Unlock()
+	a.mu.Lock()
+	eng := a.eng
+	a.mu.Unlock()
+	eng.Kill() // a crash: the slot stays for the restart
+	testwait.Until(t, "the engine gone", 0, func() bool { return !a.loaded() })
+	svc.plans.Sync()
+	svc.plans.Sync()
+	if svc.plans.Holds(a.id) {
+		t.Fatal("a barred owner with no engine holds its slot")
+	}
+}
+
+// Under an upgrade hold a stopped root whose only items are automatic
+// starts no engine (owedNow, upgradeHeld); the upgrade failing starts it.
+func TestUpgrade_ARootWithOnlyAutomaticItemsStartsNoEngine(t *testing.T) {
+	fastUpgrade(t)
+	svc, sp, _ := pullSvc(t, 1, 0)
+	root := stoppedRoot(t, svc)
+	busy := working(t, svc, false)
+	svc.SetUpgradeInstall(func(string, string) error { return errors.New("no room on disk") })
+	_ = svc.RequestUpgrade("/x/dun", "v2")
+	if held, err := svc.queueIfUpgrading(root, proto.NewCommand("", &proto.User{Content: "later", Auto: true})); !held || err != nil {
+		t.Fatalf("held %v, %v", held, err)
+	}
+	svc.plans.Sync()
+	testwait.Never(t, "a start for an automatic item", 100*time.Millisecond, root.loaded)
+	endUpgrade(t, svc, sp, busy)
+	waitRecord(t, sp, "user "+root.id+": later")
+}
+
+// A put-back whose earlier put-backs left the queue since (a forget's
+// drop, a pull) goes to the head of what is there: no index past its end
+// (headBack.put panicked: slice bounds out of range).
+func TestHeadBack_APutBackAfterTheQueueShrankGoesToItsHead(t *testing.T) {
+	svc, _, _ := pullSvc(t, 1, 0)
+	root := stoppedRoot(t, svc)
+	h := &headBack{ses: root}
+	h.put(0, proto.NewCommand("", &proto.User{Content: "zero"}), false)
+	root.actMu.Lock()
+	root.queued = nil // taken since
+	root.actMu.Unlock()
+	h.put(1, proto.NewCommand("", &proto.User{Content: "one"}), false)
+	root.actMu.Lock()
+	defer root.actMu.Unlock()
+	if len(root.queued) != 1 || root.queued[0].Payload.(*proto.User).Content != "one" {
+		t.Fatalf("queued %+v", root.queued)
+	}
+}
