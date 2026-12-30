@@ -2,7 +2,9 @@ package dund
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -221,4 +223,32 @@ func hasAsk(asks []proto.StepAsk, id, to string) bool {
 		}
 	}
 	return false
+}
+
+// From inside a session, no ask that waits on the person is answered, a
+// plain question too: the answer would be recorded as the person's. The
+// person's own client answers it; a parent still answers the ask that
+// waits on it, over ask_answer.
+func TestPlanAnswerFrom_InsideASessionAnswersNoneOfThePersons(t *testing.T) {
+	svc, _, coord, ws, owner := ownerOf(t)
+	inSessionProc(t) // pid 100 runs for a session; 300 does not
+	_ = os.MkdirAll(filepath.Join(procRoot, "300"), 0o755)
+	_ = os.WriteFile(filepath.Join(procRoot, "300", "environ"), []byte("PATH=/bin\x00"), 0o600)
+	_ = os.WriteFile(filepath.Join(procRoot, "300", "stat"), []byte("300 (dun) S 1 0"), 0o600)
+
+	// The coordinator's own plain question, to the person.
+	writePlan(t, ws, coord.id, "blocked")
+	mine := askOn(t, svc, coord, answerAsk)
+	if _, err := svc.PlanAnswerFrom(alice, 100, proto.PlanAnswer{ID: mine, Choice: "B"}); !errors.Is(err, errInSession) {
+		t.Fatalf("a plain question answered from inside a session: %v", err)
+	}
+	if _, err := svc.PlanAnswerFrom(alice, 300, proto.PlanAnswer{ID: mine, Choice: "B"}); err != nil {
+		t.Fatalf("the person's client: %v", err)
+	}
+
+	// The owner's ask waits on its spawner, which answers it.
+	up := svc.peerOp(owner, nil, proto.PeerRequest{Op: "plan_ask", Ask: &dbAsk}).ID
+	if r := svc.peerOp(coord, nil, proto.PeerRequest{Op: "ask_answer", Answer: &proto.PlanAnswer{ID: up, Choice: "SQLite"}}); r.Error != "" || !strings.Contains(r.Sent, `chose "SQLite"`) {
+		t.Fatalf("the parent's answer: %+v", r)
+	}
 }

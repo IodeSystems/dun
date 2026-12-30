@@ -291,10 +291,12 @@ func (s *Service) scheduledIdle(id string) bool {
 // ── the answer ─────────────────────────────────────────────────────────
 
 // PlanAnswerFrom is PlanAnswer for a client whose process is pid: an
-// answer to a proposal or a model approval from inside a session is
-// refused (insession.go).
+// answer from inside a session to any ask that waits on the person is
+// refused (insession.go): only the person answers it, and a session's
+// answer would be recorded as theirs. An ask that waits on a session is
+// that session's to answer, over the peer op ask_answer (askup.go).
 func (s *Service) PlanAnswerFrom(principal string, pid int, p proto.PlanAnswer) (proto.PlanAnswered, error) {
-	if r, ok := s.asks.Get(principal, p.ID); ok && (len(r.Artifacts) > 0 || r.Kind == proto.AskApprove || r.Kind == proto.AskModel) && pid > 0 && s.inSession(pid) {
+	if r, ok := s.asks.Get(principal, p.ID); ok && r.To == "" && pid > 0 && s.inSession(pid) {
 		return proto.PlanAnswered{}, errInSession
 	}
 	return s.PlanAnswer(principal, p)

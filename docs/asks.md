@@ -270,7 +270,14 @@ asks the parent". docs/notes/coordinators-and-asks.md, increment 4.
   id.
 - **Only the person approves an irreversible act.** dund refuses a
   session's approval of a proposal: it forwards it, or rejects it with
-  what to change. A chat's reading of the person's words (`interpret`) is
+  what to change.
+- **Only the person answers an ask that waits on them** (decided
+  2026-12-30, Carl may veto). dund refuses an answer from a client inside
+  a session to any ask with no `To`, a plain question too
+  (`PlanAnswerFrom`, insession.go): the answer would be recorded as the
+  person's. An agent that decides for the person closes the step with an
+  account (decided for the person, F13). A session answers or forwards
+  an ask that waits on it over `ask_answer` (owner first), as before. A chat's reading of the person's words (`interpret`) is
   refused while the ask waits on a session.
 - **A hop is passed over on events only:** forgotten (`Forget`), paused at
   its budget (`budgetTrip`), its engine did not start (`ensureRunning`).
