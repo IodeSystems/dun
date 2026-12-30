@@ -85,7 +85,7 @@ export interface PlanStep {
   critic?: string;
 }
 
-/** Done when's check as it last ran (proto.StepCheck): its command, its exit, and whether it passed. */
+/** Done when's check as it last ran (proto.StepCheck): its command, its exit, and whether it passed; command "": done when names none, no check ran. */
 export interface StepCheck {
   command: string;
   exit: number;
@@ -522,7 +522,7 @@ function toStep(r: any): PlanStep | undefined {
   if (!r || typeof r !== "object" || !str(r.id)) return undefined;
   const s: PlanStep = { id: r.id, title: str(r.title) ?? "", status: STATUSES.includes(r.status) ? r.status : "todo", needs: strs(r.needs), files: strs(r.files) };
   for (const k of ["blockedBy", "readyWhen", "reason", "owner", "doneWhen", "body", "result", "summary", "started", "boxAt", "critic"] as const) if (str(r[k])) s[k] = r[k];
-  if (r.check && str(r.check.command) && typeof r.check.exit === "number") s.check = { command: r.check.command, exit: r.check.exit, ok: r.check.ok === true };
+  if (r.check && typeof r.check.command === "string") s.check = { command: r.check.command, exit: typeof r.check.exit === "number" ? r.check.exit : 0, ok: r.check.ok === true };
   if (KINDS.includes(r.ask)) s.ask = r.ask;
   const xs = (Array.isArray(r.xneeds) ? r.xneeds : [])
     .filter((x: any) => x && str(x.plan) && str(x.step))

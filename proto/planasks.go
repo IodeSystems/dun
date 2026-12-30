@@ -611,7 +611,8 @@ type StepOutcome struct {
 
 // StepCheck is done when's check as it last ran: its command, its exit,
 // and whether the join or the close found no problem (a passing exit and
-// a conforming change).
+// a conforming change). Command "": done when names no command, so no
+// check ran ("No check." on the desk).
 type StepCheck struct {
 	Command string `json:"command"`
 	Exit    int    `json:"exit"`

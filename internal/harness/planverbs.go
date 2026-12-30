@@ -110,6 +110,7 @@ func (e *engineHost) Ended(id string, to taskgraph.Status) string {
 	}
 	if to == taskgraph.Done {
 		e.h.markStepClosed(id)
+		e.h.noteClosed(id) // its outcome: the account's line and its check, for the listing
 	}
 	return released
 }

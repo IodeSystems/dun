@@ -17,7 +17,7 @@ func TestListing_StepOutcome(t *testing.T) {
 	if err := os.WriteFile(rep, []byte("Fixed the lookup.\n\nlong text\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteOutcome(rep, proto.StepOutcome{Summary: "Fixed the lookup.", Check: &proto.StepCheck{Command: "go test ./x", Exit: 0, OK: true}}); err != nil {
+	if err := WriteOutcome(dir, "1", proto.StepOutcome{Summary: "Fixed the lookup.", Check: &proto.StepCheck{Command: "go test ./x", Exit: 0, OK: true}}); err != nil {
 		t.Fatal(err)
 	}
 	g, probs := planfile.Parse("# Plan: x\n\n## 1 [>] Fix\ndone when: `go test ./x`\n\n## 2 [ ] Test\ndone when: x\n")
@@ -25,13 +25,15 @@ func TestListing_StepOutcome(t *testing.T) {
 		t.Fatal(probs)
 	}
 	g.Get("1").Result = rep
-	l := Listing(fakeListing{plans: []ListedPlan{{Graph: *g, Session: "s1"}}})
-	s := l.Plans[0].Steps
-	if s[0].Summary != "Fixed the lookup." || s[0].Check == nil || s[0].Check.Command != "go test ./x" || !s[0].Check.OK {
-		t.Fatalf("step 1: %+v", s[0])
-	}
-	if s[1].Summary != "" || s[1].Check != nil {
-		t.Fatalf("step 2 has no report: %+v", s[1])
+	// Found by the plan's folder, else by the report's.
+	for _, lp := range []ListedPlan{{Graph: *g, Session: "s1", PlanDir: dir}, {Graph: *g, Session: "s1"}} {
+		s := Listing(fakeListing{plans: []ListedPlan{lp}}).Plans[0].Steps
+		if s[0].Summary != "Fixed the lookup." || s[0].Check == nil || s[0].Check.Command != "go test ./x" || !s[0].Check.OK {
+			t.Fatalf("step 1: %+v", s[0])
+		}
+		if s[1].Summary != "" || s[1].Check != nil {
+			t.Fatalf("step 2 has no outcome: %+v", s[1])
+		}
 	}
 }
 
@@ -45,7 +47,7 @@ func TestReportSummary(t *testing.T) {
 			t.Errorf("ReportSummary(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if OutcomePath("/a/notes.md") != "" || OutcomePath("/a/2.report.md") != "/a/2.outcome.json" {
-		t.Error("OutcomePath")
+	if OutcomeFile("", "2") != "" || OutcomeFile("/a", "2") != "/a/2.outcome.json" {
+		t.Error("OutcomeFile")
 	}
 }

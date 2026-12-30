@@ -656,17 +656,20 @@ adds the files the sub-agent wrote with `write` to `files_changed`, and
 each file in a step's `files` that a bash call changed (stamped before and
 after the call); another bash edit it knows only from the block.
 
-Beside the report, `<step>.outcome.json` keeps its outcome
-(`proto.StepOutcome`): `summary`, the report's first line, written with
-the report; `check` (`command`, `exit`, `ok`), done when's last check, at
-the join and at a close's check. A new report starts it over. The plan
-listing carries both on the step (`OpenPlanStep` `summary`, `check`),
-never the report's text.
+In the plan's folder, beside the reports, `<step>.outcome.json` keeps a
+step's outcome (`proto.StepOutcome`): `summary`, the report's first line,
+written with the report; `check` (`command`, `exit`, `ok`), done when's
+last check, at the join and at a close's check, `command` "" when done
+when names no command ("no check"). A new report starts it over. A step
+the main session closes with no report gets the close's account's first
+line, and its close's check. The plan listing carries both on the step
+(`OpenPlanStep` `summary`, `check`), never the report's text.
 
 The desk never shows the block raw. A report leads with one line from
 them: "Done: <summary>. Check `<command>` passed.", "Done: <summary>.
 Check `<command>` failed (exit N).", or "Not done: <why>" for a step not
-done (its reason, else the summary); no check known, no check clause
+done (its reason, else the summary); "Done: <summary>. No check." when
+done when names no command; no check known, no check clause
 (desk/src/plans/reportlead.ts). The side bar's tree tip says it too.
 Under it, with the report's text, "Changed: N files", folded to the
 list, and "Deviations:", one per line (desk/src/plans/ReportView.tsx). A

@@ -43,6 +43,7 @@ describe("the lead line", () => {
     expect(reportLead({ status: "done", summary: "Fixed the lookup", check: pass })).toBe("Done: Fixed the lookup. Check `go test ./x` passed.");
     expect(reportLead({ status: "done", summary: "Done: fixed it.", check: { command: "go test ./x", exit: 2, ok: false } })).toBe("Done: fixed it. Check `go test ./x` failed (exit 2).");
     expect(reportLead({ status: "done", summary: "Fixed the lookup" })).toBe("Done: Fixed the lookup."); // no check known: no clause
+    expect(reportLead({ status: "done", summary: "Fixed the lookup", check: { command: "", exit: 0, ok: false } })).toBe("Done: Fixed the lookup. No check."); // done when names no command
     expect(reportLead({ status: "done" }, "From the report")).toBe("Done: From the report.");
     expect(reportLead({ status: "blocked", reason: "the API is down", summary: "Fixed half" })).toBe("Not done: the API is down.");
     expect(reportLead({ status: "doing" })).toBe("Not done: its step is doing.");

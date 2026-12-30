@@ -1,6 +1,7 @@
 package plansvc
 
 import (
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -37,6 +38,21 @@ type ListedPlan struct {
 	// Dir is its session directory, where its watches' retargets are
 	// kept (retarget.go; "" none).
 	Dir string
+	// PlanDir is its plan's folder, where its reports and its steps'
+	// outcomes are (outcome.go; "" not known: a step's report's folder).
+	PlanDir string
+}
+
+// outcomeDir is where n's outcome is: its plan's folder, else its
+// report's.
+func outcomeDir(p ListedPlan, n *taskgraph.Node) string {
+	if p.PlanDir != "" {
+		return p.PlanDir
+	}
+	if n.Result != "" {
+		return filepath.Dir(n.Result)
+	}
+	return ""
 }
 
 // ListingSource is the host's side of a listing.
@@ -107,7 +123,7 @@ func Listing(src ListingSource) proto.PlanListing {
 			st := proto.OpenPlanStep{ID: n.ID, Title: n.Title, Status: StepStatus(n.Status), Needs: slices.Clone(n.Needs),
 				Ask: byStep[p.Session][n.ID], DoneWhen: n.DoneWhen, Body: n.Details, Files: planfile.Files(n), Result: n.Result,
 				XNeeds: OpenXNeeds(n), Delegate: planfile.Delegate(n)}
-			if o, ok := ReadOutcome(n.Result); ok { // its report's line and check, not its text
+			if o, ok := ReadOutcome(outcomeDir(p, n), n.ID); ok { // its report's line and check, not its text
 				st.Summary, st.Check = o.Summary, o.Check
 			}
 			if planfile.IsAskStep(n) {

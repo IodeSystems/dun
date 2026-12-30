@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -577,7 +576,7 @@ func (r *Harness) saveStepReport(step, report string) string {
 		return ""
 	}
 	// Its outcome beside it, a new report's: its line; its check comes at the join (noteCheck).
-	_ = plansvc.WriteOutcome(abs, proto.StepOutcome{Summary: plansvc.ReportSummary(report)})
+	_ = plansvc.WriteOutcome(r.planDir(), step, proto.StepOutcome{Summary: plansvc.ReportSummary(report)})
 	_ = r.planEdit(func(p *taskgraph.Graph) error {
 		if n := p.Get(step); n != nil {
 			n.Result = abs
@@ -587,20 +586,45 @@ func (r *Harness) saveStepReport(step, report string) string {
 	return abs
 }
 
-// noteCheck keeps done when's check c in the outcome beside step's report
-// (plansvc.WriteOutcome), for the listing; a step with no report, or a
-// check that ran no command, changes nothing.
+// noteCheck keeps done when's check c in step's outcome
+// (plansvc.WriteOutcome), for the listing: a command's exit, or "no
+// check" (Command "") when done when names none. A command that did not
+// run (no exit) changes nothing.
 func (r *Harness) noteCheck(step string, c stepCheck) {
-	abs := r.reportPath(step)
-	if c.Command == "" || c.Exit == nil {
+	if c.Command != "" && c.Exit == nil {
 		return
 	}
-	if _, err := os.Stat(abs); err != nil {
-		return
+	pc := &proto.StepCheck{Command: c.Command, OK: c.OK}
+	if c.Exit != nil {
+		pc.Exit = *c.Exit
 	}
-	o, _ := plansvc.ReadOutcome(abs)
-	o.Check = &proto.StepCheck{Command: c.Command, Exit: *c.Exit, OK: c.OK}
-	_ = plansvc.WriteOutcome(abs, o)
+	o, _ := plansvc.ReadOutcome(r.planDir(), step)
+	o.Check = pc
+	_ = plansvc.WriteOutcome(r.planDir(), step, o)
+}
+
+// noteClosed completes step's outcome at its close: a step with no
+// report's line is the close's account; with no check recorded, its
+// last check (a close's, a join's), else "no check" when done when names
+// no command. A step every check of which ran elsewhere keeps what it has.
+func (r *Harness) noteClosed(step string) {
+	o, _ := plansvc.ReadOutcome(r.planDir(), step)
+	n := r.currentPlan().Get(step)
+	if o.Summary == "" && n != nil {
+		o.Summary = plansvc.ReportSummary(n.Account)
+	}
+	if o.Check == nil {
+		r.control.mu.Lock()
+		c := r.stat(step).check
+		r.control.mu.Unlock()
+		switch {
+		case c != nil && c.Exit != nil:
+			o.Check = &proto.StepCheck{Command: c.Command, Exit: *c.Exit, OK: c.OK}
+		case c != nil && c.Command == "", c == nil && n != nil && planfile.CheckCommand(n.DoneWhen) == "":
+			o.Check = &proto.StepCheck{} // done when names no command: no check
+		}
+	}
+	_ = plansvc.WriteOutcome(r.planDir(), step, o)
 }
 
 // stepReportBody is a step's child's report as the model reads it: its

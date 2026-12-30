@@ -37,7 +37,7 @@ import (
 func (h *Harness) planDir() string {
 	r := h
 	if f := r.cfg.SessionFile; f != "" {
-		base := strings.TrimSuffix(f, ".jsonl") + ".plan"
+		base := PlanDirOf(f)
 		if s := plansvc.ConversationSuffix(r.ConversationID()); s != "" {
 			return base + "." + s
 		}
@@ -55,6 +55,11 @@ func (h *Harness) planDir() string {
 	}
 	return filepath.Join(root, id)
 }
+
+// PlanDirOf is the plan folder of the session in sessionFile, the first
+// conversation's (as PlanOf reads its plan): its reports and its steps'
+// outcomes (plansvc.ReadOutcome).
+func PlanDirOf(sessionFile string) string { return strings.TrimSuffix(sessionFile, ".jsonl") + ".plan" }
 
 // planPath is the plan file's path: plan.md in the session's directory
 // (dun-<id>); an in-memory session's, in its plan dir. Beside it, the

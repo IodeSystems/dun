@@ -6,12 +6,13 @@
 //
 //   Done: <summary>. Check `<command>` passed.
 //   Done: <summary>. Check `<command>` failed (exit N).
+//   Done: <summary>. No check.            (done when names no command)
 //   Not done: <why>.
 //
 // The summary and the check are the listing's (PlanStep summary, check:
 // the outcome dun keeps beside the report, proto.StepOutcome); the
 // report's text, when the caller has it, adds its words and its lists.
-// No check known (no command, or a dun from before): no check clause.
+// No check known (a dun from before): no check clause.
 
 import { Markdown } from "../markdown/Markdown";
 import { ReportBlock, splitReport } from "../markdown/ReportBlock";

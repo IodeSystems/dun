@@ -13,13 +13,13 @@ export function summaryOf(report: string): string {
   return first.replace(/^#+\s*/, "");
 }
 
-/** The report's lead line, from the step's status, the report's summary and the check. */
+/** The report's lead line, from the step's status, the report's summary and the check: "No check." when done when names no command. */
 export function reportLead(step: Pick<PlanStep, "status" | "reason" | "summary" | "check">, said = step.summary ?? ""): string {
   const summary = said.replace(/^(not )?done\s*[:.-]\s*/i, ""); // its own "Done:" is the lead's
   if (step.status !== "done") return "Not done: " + stop(step.reason || summary || "its step is " + step.status);
   let out = "Done" + (summary ? ": " + stop(summary) : ".");
   const c = step.check;
-  if (c) out += " Check `" + c.command + "` " + (c.ok ? "passed." : "failed (exit " + c.exit + ").");
+  if (c) out += c.command ? " Check `" + c.command + "` " + (c.ok ? "passed." : "failed (exit " + c.exit + ").") : " No check.";
   return out;
 }
 

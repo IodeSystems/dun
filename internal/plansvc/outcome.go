@@ -3,36 +3,34 @@ package plansvc
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/proto"
 )
 
-// A step's report's outcome (proto.StepOutcome) is kept beside its report:
-// <step>.report.md's <step>.outcome.json, written by the harness when it
-// saves the report and at each check of done when; read by the listing
-// (OpenPlanStep Summary, Check), so the listing carries a line, not the
-// report.
+// A step's outcome (proto.StepOutcome) is kept in its plan's folder, the
+// one its reports are in: <step>.outcome.json beside <step>.report.md.
+// The harness writes it when it saves a report, at each check of done
+// when, and when a step closes (the close's account, for a step with no
+// report). The listing reads it (OpenPlanStep Summary, Check), so the
+// listing carries a line, not the report.
 
-const (
-	reportSuffix  = ".report.md"
-	outcomeSuffix = ".outcome.json"
-)
+const outcomeSuffix = ".outcome.json"
 
-// OutcomePath is the outcome file beside report ("" when report is not a
-// step's report).
-func OutcomePath(report string) string {
-	if !strings.HasSuffix(report, reportSuffix) {
+// OutcomeFile is step's outcome file in plan folder dir ("" no dir).
+func OutcomeFile(dir, step string) string {
+	if dir == "" || step == "" {
 		return ""
 	}
-	return strings.TrimSuffix(report, reportSuffix) + outcomeSuffix
+	return filepath.Join(dir, strings.ReplaceAll(step, "/", "_")+outcomeSuffix)
 }
 
-// ReadOutcome is the outcome kept beside report (false: none).
-func ReadOutcome(report string) (proto.StepOutcome, bool) {
+// ReadOutcome is step's outcome in dir (false: none).
+func ReadOutcome(dir, step string) (proto.StepOutcome, bool) {
 	var o proto.StepOutcome
-	p := OutcomePath(report)
+	p := OutcomeFile(dir, step)
 	if p == "" {
 		return o, false
 	}
@@ -43,9 +41,9 @@ func ReadOutcome(report string) (proto.StepOutcome, bool) {
 	return o, true
 }
 
-// WriteOutcome keeps o beside report.
-func WriteOutcome(report string, o proto.StepOutcome) error {
-	p := OutcomePath(report)
+// WriteOutcome keeps o as step's outcome in dir.
+func WriteOutcome(dir, step string, o proto.StepOutcome) error {
+	p := OutcomeFile(dir, step)
 	if p == "" {
 		return nil
 	}
@@ -53,11 +51,15 @@ func WriteOutcome(report string, o proto.StepOutcome) error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
 	return fsutil.WriteAtomic(p, b, 0o644)
 }
 
 // ReportSummary is a report's resolution line: its first line that is not
-// blank, a heading's marks off; "" when it starts with its closing block.
+// blank, a heading's marks off, cut to 200 runes; "" when it starts
+// with its closing block.
 func ReportSummary(report string) string {
 	for _, l := range strings.Split(report, "\n") {
 		l = strings.TrimSpace(l)

@@ -233,7 +233,7 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 		by, spend := ses.spawnedBy, ses.spend
 		ses.actMu.Unlock()
 		lp := plansvc.ListedPlan{Session: ses.id, Name: names[ses.id], Workspace: ses.workspace, Graph: p.g, At: p.at, SpawnedBy: by,
-			Dir: plansvc.DunSessionDir("", ses.id)}
+			Dir: plansvc.DunSessionDir("", ses.id), PlanDir: harness.PlanDirOf(harness.SessionFile(ses.workspace, ses.id))}
 		if by != "" && by != proto.PlanOwnerOf {
 			lp.SpawnedByName = names[by]
 			if o := plans[by]; o != nil {
