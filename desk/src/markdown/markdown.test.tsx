@@ -27,6 +27,17 @@ describe("linkTarget", () => {
 });
 
 describe("Markdown", () => {
+  it("folded: a list item shows its first line, its brief behind \"brief\"; an item of one line has none", () => {
+    const text = "- [x] f1: the job runs twice | fix: drop a line | measure: `grep -c x f`\n\n  Fix f1 of ask:ya3.\n\n  Done when: `grep -c x f` passes.\n\n- [ ] f2: no test | fix: a test | measure: `true`\n";
+    const h = renderToStaticMarkup(<Markdown text={text} cwd="/w/p" host="h" fold />);
+    expect(h).toContain("f1: the job runs twice");
+    expect(h).toContain('aria-expanded="false">brief</button>');
+    expect(h).not.toContain("Done when:");
+    expect(h.match(/>brief</g)).toHaveLength(1);
+    const plain = md(text);
+    expect(plain).toContain("Done when:");
+    expect(plain).not.toContain(">brief<");
+  });
   it("renders headings, lists, emphasis, code and tables", () => {
     const h = md("# Title\n\n- **bold** and *it* and `x()`\n- [ ] todo\n\n1. one\n\n```go\nfunc A() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n~~gone~~");
     expect(h).toContain("<h1>Title</h1>");

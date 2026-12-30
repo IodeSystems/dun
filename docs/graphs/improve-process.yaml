@@ -156,10 +156,12 @@ nodes:
     status: changed
     group: "Desk"
     title: "Your asks: an investigation's findings"
-    summary: "Each finding a plain line (f1: claim), its fix and measure, and its act as dund recorded it: the fix: done · `<measure>` passed, not done · its progress, or unknown, see whether it started (a link to the fix's ask); a lesson found before."
+    summary: "Each finding a plain line (f1: claim), its fix and measure, and its act as dund recorded it: the fix: done · `<measure>` passed, not done · its progress (a link to the act's ask), or starting, unknown: why, refused: why; a lesson's or intake line's act not started, a line of its own; a lesson found before. The approved text in the document pane folds each line's brief behind \"brief\"."
     source:
       - {file: desk/src/yourasks/AskItemView.tsx, text: "it.findings.map((f) => {"}
       - {file: desk/src/yourasks/yourasks.ts, symbol: fixWords}
+      - {file: desk/src/yourasks/yourasks.ts, symbol: actWords}
+      - {file: desk/src/markdown/Markdown.tsx, symbol: FoldItem}
     artifacts:
       - {type: doc, target: "docs/notes/improve-process.md#did-the-fix-work-increment-3", title: "Did the fix work (the walk: ux/walks/desk-findings.json)",
          relevance: "the person reads whether each fix passed its check", implies: "plain lines, no chips"}

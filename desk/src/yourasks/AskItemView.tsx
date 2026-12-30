@@ -41,7 +41,7 @@ import { baseName } from "../artifact/diff";
 import { openFile } from "../editor/open";
 import { openAsker } from "../plans/AskCard";
 import { ItemDiscussion, toItem, useAway } from "../plans/Discussion";
-import { actOn, ago, clock, fixWords, keyOf, met, lessonWords, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
+import { actOn, actWords, ago, clock, fixWords, keyOf, met, lessonWords, saidIn, sessionLabel, stateAt, useYours, workOn, type YourAsk } from "./yourasks";
 import "./yourasks.css";
 
 type Edit = "" | "reword" | "split" | "merge" | "drop" | "doneWhen";
@@ -232,8 +232,10 @@ export function AskItemView({ host, id, back }: { host: string; id: string; back
       )}
       {it.refused && <p className="yaMeta">{"refused: " + it.refused}</p>}
       {it.findings.map((f) => {
-        const fix = all.find((y) => y.host === host && y.from === it.id && y.fixes === f.id);
+        const act = it.acts.findLast((a) => a.kind === "fix" && a.line === f.id);
+        const fix = all.find((y) => y.host === host && (act?.ask ? y.id === act.ask : y.from === it.id && y.fixes === f.id));
         const w = fix && fixWords(fix);
+        const aw = act && actWords(act);
         return (
           <div key={f.id} className="yaFinding">
             <p className="yaRel">{f.id + ": " + f.claim}</p>
@@ -246,10 +248,18 @@ export function AskItemView({ host, id, back }: { host: string; id: string; back
                 {w.result && " · " + w.result}
               </p>
             )}
+            {aw && <p className="yaMeta">{"the fix: " + aw}</p>}
             {f.seen && <p className="yaMeta">{"lesson " + f.lesson + ", found before: " + f.seen.claim + " (" + f.seen.item + " " + f.seen.finding + "); " + lessonWords(it.lessons.find((l) => l.finding === f.id))}</p>}
           </div>
         );
       })}
+      {it.acts
+        .filter((a) => a.line && a.kind !== "fix" && actWords(a)) // a refusal of the whole text is it.refused
+        .map((a) => (
+          <p key={a.approval + "/" + a.line} className="yaMeta">
+            {(a.kind === "rule" ? "rule " + a.line : a.line + ". " + (a.text.split(" | ")[0] || a.kind)) + ": " + actWords(a)}
+          </p>
+        ))}
       {it.items.map((addr) => {
         const x = all.find((y) => y.host === host && "ask:" + y.id === addr);
         return (

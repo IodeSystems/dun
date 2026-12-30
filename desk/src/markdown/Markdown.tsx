@@ -12,6 +12,11 @@
 // Markdown's tags (<form>, <input>, <state>, …) is drawn by flowdown
 // (WidgetMarkdown.tsx) with this file's links, code and tables. Both load
 // only when a message holds them.
+//
+// Folded items (fold, a document the person approves line by line:
+// artifact/DocumentPane): a list item with blocks under its first line
+// (an act's brief, indented under its line: docs/notes/improve-process.md
+// "What is trusted") shows the line, and "brief" opens the rest.
 
 import { lazy, memo, Suspense, useEffect, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
@@ -188,8 +193,29 @@ export function Table({ children }: { children?: ReactNode }) {
   );
 }
 
-function components(host: string, cwd: string, whole: string): Components {
+/** A list item shown by its first block; "brief" opens the blocks under it. */
+function FoldItem({ children, ...rest }: { children?: ReactNode } & Record<string, unknown>) {
+  const [open, setOpen] = useState(false);
+  const kids = (Array.isArray(children) ? children : [children]).filter((c) => !(typeof c === "string" && c.trim() === ""));
+  const at = kids.findIndex((c) => typeof c === "object" && c !== null && (c as { type?: unknown }).type === "p");
+  if (at < 0 || at === kids.length - 1) return <li {...rest}>{children}</li>;
+  return (
+    <li {...rest}>
+      {kids.slice(0, at)}
+      <div className="mdFoldHead">
+        {kids[at]}
+        <button type="button" className="mdFold" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "hide brief" : "brief"}
+        </button>
+      </div>
+      {open && <div className="mdFoldBody">{kids.slice(at + 1)}</div>}
+    </li>
+  );
+}
+
+function components(host: string, cwd: string, whole: string, fold = false): Components {
   return {
+    ...(fold ? { li: ({ children, node: _node, ...rest }) => <FoldItem {...rest}>{children}</FoldItem> } : {}),
     a: ({ href, children, ...rest }) => {
       // An ask or a step refs/remark.ts marked: a link that opens it.
       const addr = (rest as Record<string, unknown>)["data-addr"];
@@ -231,15 +257,15 @@ function components(host: string, cwd: string, whole: string): Components {
   };
 }
 
-export const Markdown = memo(function Markdown({ text, cwd, host }: { text: string; cwd: string; host: string }) {
+export const Markdown = memo(function Markdown({ text, cwd, host, fold }: { text: string; cwd: string; host: string; fold?: boolean }) {
   const plain = (
     <div className="md">
-      <ReactMarkdown remarkPlugins={plugins} components={components(host, cwd, text)} urlTransform={urlTransform} skipHtml={false}>
+      <ReactMarkdown remarkPlugins={plugins} components={components(host, cwd, text, fold)} urlTransform={urlTransform} skipHtml={false}>
         {text}
       </ReactMarkdown>
     </div>
   );
-  if (!hasWidgets(text)) return plain;
+  if (fold || !hasWidgets(text)) return plain;
   // Generative Markdown: flowdown draws the message once its module is here.
   return (
     <Suspense fallback={plain}>

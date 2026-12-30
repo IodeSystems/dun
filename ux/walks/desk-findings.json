@@ -13,7 +13,7 @@
     "390x844",
     "1440x900"
   ],
-  "about": "Improve the process (F20, docs/notes/improve-process.md): an investigation's item lists its findings, each with its fix, its measure and its fix's ask, done or not with the check's result; a fix's ask opens from its finding. An investigation whose start dun refused shows why.",
+  "about": "Improve the process (F20, docs/notes/improve-process.md): an investigation's item lists its findings, each with its fix, its measure and the fix's ask dund started from the approval, done or not with the check's result; a fix's ask opens from its finding. An investigation whose approved text dund could not read shows why.",
   "steps": [
     {
       "id": "list",
@@ -96,7 +96,7 @@
     },
     {
       "id": "refused",
-      "promise": "An investigation whose approved picks dun refused to start says so, with the reason.",
+      "promise": "An investigation whose approved picks dund could not read says it started nothing, and why.",
       "actions": [
         {
           "click": {
@@ -110,7 +110,7 @@
           "say": "opened the second investigation"
         },
         {
-          "wait_for": "refused: nothing started: not approved: the approval is for ask:ya1, not ask:ya4"
+          "wait_for": "refused: nothing started: the text approved does not name ask:ya4"
         }
       ]
     }

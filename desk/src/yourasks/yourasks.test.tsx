@@ -403,6 +403,29 @@ describe("one item", () => {
     act(() => button("the fix: done")!.click());
     expect((store.get().wins[store.PLANS_WIN] as any).view.yourAsk).toBe("ya11");
   });
+  it("dund's acts: a fix's ask by its act, an act not started says so, a lesson's rule refused (F20)", () => {
+    const inv = row("ya10", {
+      kind: "investigation", words: "Why refunds doubled", state: "done", report: "/w/billing/refunds.md",
+      findings: [
+        { id: "f1", claim: "the job runs twice", evidence: ["crontab.txt"], fix: "drop a line", measure: "grep -c refund crontab.txt" },
+        { id: "f2", claim: "no test", evidence: ["refund/"], fix: "a test", measure: "test -f t_test.go" },
+      ],
+      acts: [
+        { approval: "pa3", line: "f1", kind: "fix", ask: "ya11", state: "started" },
+        { approval: "pa3", line: "f2", kind: "fix", state: "unknown", why: "its spawner is gone: see whether it started" },
+        { approval: "pa4", line: "dup-cron", kind: "rule", state: "refused", why: "the rule line has a backtick" },
+      ],
+    });
+    const fix = row("ya11", { kind: "request", words: "f1: drop a line", state: "working", from: "ya10", progress: "half" });
+    setYoursForTest("hz", [inv, fix]);
+    act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya10" }} />));
+    const fs = [...host.querySelectorAll(".yaFinding")].map((f) => [...f.querySelectorAll("p")].map((p) => p.textContent));
+    expect(fs).toEqual([
+      ["f1: the job runs twice", "fix: drop a line · measure: grep -c refund crontab.txt", "the fix: not done · half"],
+      ["f2: no test", "fix: a test · measure: test -f t_test.go", "the fix: unknown: its spawner is gone: see whether it started"],
+    ]);
+    expect(host.textContent).toContain("rule dup-cron: refused: the rule line has a backtick");
+  });
   it("a refused start says why, on the investigation and on the meeting (F19, F20)", () => {
     const inv = row("ya10", { kind: "investigation", words: "Why refunds doubled", state: "done", report: "/w/billing/refunds.md", refused: "nothing started: dund's ask:ya10 has no step 4" });
     const meeting = row("ya9", { kind: "meeting", words: "Weekly sync", state: "heard", refused: "nothing started: dund has no approval of ask pa1 on step 2" });

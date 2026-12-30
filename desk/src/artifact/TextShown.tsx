@@ -18,7 +18,7 @@ import { textKind, type TextKind } from "./kind";
 
 const drawnWord: Record<Exclude<TextKind, "text">, string> = { html: "Page", markdown: "Page", svg: "Image" };
 
-export function TextShown({ name, text, mime, host, cwd, kind = textKind(name, mime, text), lead, trail, preClass = "obText", bodyClass = "obMd" }: {
+export function TextShown({ name, text, mime, host, cwd, kind = textKind(name, mime, text), lead, trail, preClass = "obText", bodyClass = "obMd", fold }: {
   name: string;
   text: string;
   /** Its MIME type, when the proposer gave one or its name's extension did (plansvc TextMime). */
@@ -32,6 +32,8 @@ export function TextShown({ name, text, mime, host, cwd, kind = textKind(name, m
   /** The class of the text as it is, and of rendered Markdown. */
   preClass?: string;
   bodyClass?: string;
+  /** Rendered Markdown's list items folded to their first line (Markdown fold). */
+  fold?: boolean;
 }) {
   const [source, setSource] = useState(false);
   const drawn = kind !== "text" && !source;
@@ -60,7 +62,7 @@ export function TextShown({ name, text, mime, host, cwd, kind = textKind(name, m
         <img className="obImg" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(text)} alt={name} />
       ) : (
         <div className={bodyClass} aria-label={name}>
-          <Markdown text={text} cwd={cwd} host={host} />
+          <Markdown text={text} cwd={cwd} host={host} fold={fold} />
         </div>
       )}
     </>

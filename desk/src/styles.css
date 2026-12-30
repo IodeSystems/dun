@@ -716,6 +716,12 @@ button.cUsage:hover, button.cUsage.on { background: var(--chip); color: var(--mu
 .md a:hover { text-decoration: underline; }
 .md a.mdFile { font-family: var(--font-mono); font-size: .9em; }
 .md .mdDead { color: var(--muted); }
+/* A folded list item (Markdown fold): its line, "brief" at its right, the brief under it when open. */
+.md .mdFoldHead { display: flex; align-items: baseline; gap: 8px; }
+.md .mdFoldHead > p { flex: 1; margin: 0; }
+.md .mdFold { border: 0; padding: 0; background: transparent; color: var(--accent); font: inherit; font-size: 0.9em; cursor: pointer; white-space: nowrap; }
+.md .mdFold:hover { text-decoration: underline; }
+.md .mdFoldBody { color: var(--muted); }
 .md code { font-family: var(--font-mono); font-size: .88em; padding: .1em .35em; border-radius: var(--r-1); background: var(--code-bg); color: var(--code-fg); }
 .md blockquote { padding: 0 0 0 var(--sp-3); border-left: 3px solid var(--line2); color: var(--text-2); }
 .md hr { border: 0; border-top: 1px solid var(--line2); margin: 1em 0; }

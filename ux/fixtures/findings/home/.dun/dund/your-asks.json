@@ -64,6 +64,28 @@
       ],
       "steps": [
         "2"
+      ],
+      "acts": [
+        {
+          "approval": "pa2",
+          "line": "f1",
+          "kind": "fix",
+          "text": "- [x] f1: index.html links style.css twice | fix: drop the second link | measure: `grep -c style.css index.html`",
+          "ask": "ya2",
+          "child": "20261222-184001",
+          "state": "started",
+          "at": "2026-12-22T18:40:00Z"
+        },
+        {
+          "approval": "pa2",
+          "line": "f2",
+          "kind": "fix",
+          "text": "- [x] f2: about.html has no cache header | fix: add a Cache-Control header | measure: `grep -q Cache-Control about.html`",
+          "ask": "ya3",
+          "child": "20261222-184002",
+          "state": "started",
+          "at": "2026-12-22T18:40:00Z"
+        }
       ]
     },
     {
@@ -184,7 +206,17 @@
       "steps": [
         "3"
       ],
-      "refused": "nothing started: not approved: the approval is for ask:ya1, not ask:ya4"
+      "refused": "nothing started: the text approved does not name ask:ya4 in @HOME@/homelab-horizon",
+      "acts": [
+        {
+          "approval": "pa5",
+          "line": "",
+          "kind": "fix",
+          "state": "refused",
+          "why": "the text approved does not name ask:ya4 in @HOME@/homelab-horizon",
+          "at": "2026-12-22T18:41:00Z"
+        }
+      ]
     }
   ]
 }

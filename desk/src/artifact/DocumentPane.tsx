@@ -81,7 +81,7 @@ export function DocumentPane({ doc, host, cwd, selected, onSelect }: DocumentPan
           })}
         </div>
       ) : (
-        <TextShown key={doc.name} name={doc.name || "Document"} text={doc.text} host={host} cwd={cwd} kind={doc.kind} preClass="docBody docText" bodyClass="docBody" />
+        <TextShown key={doc.name} name={doc.name || "Document"} text={doc.text} host={host} cwd={cwd} kind={doc.kind} preClass="docBody docText" bodyClass="docBody" fold />
       )}
     </div>
   );

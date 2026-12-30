@@ -134,7 +134,13 @@ with a symlink under the folder is not proposed.
 - dun runs no measure itself: no before, no after, no second runner.
 - The desk's item shows each finding: its claim, its fix and measure, and its fix's ask, `the
   fix: done` with the check's result (`\`grep -c refund crontab.txt\` passed`), or `the fix: not
-  done` with its progress; a click opens the fix's ask (ux/walks/desk-findings.json).
+  done` with its progress; a click opens the fix's ask (ux/walks/desk-findings.json). The fix's
+  ask is the one its act names. An act not started says so under its finding (`the fix:
+  starting`, `unknown: <why>`, `refused: <why>`); a lesson's or an intake line's act not started
+  is a line of its own (`rule <key>: refused: <why>`); a text dund could not read is the item's
+  `refused: …`.
+- **The approved text folds per line** (desk Markdown `fold`, in the document pane): each list
+  line shows, and "brief" at its right opens the brief under it.
 
 ## Lessons (increment 4)
 

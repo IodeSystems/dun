@@ -62,6 +62,17 @@ export interface YLesson {
   item: string;
 }
 
+/** One act dund made of the person's approval (proto.Act; docs/notes/improve-process.md "What is trusted"): its line (a finding f1, a lesson's key, an intake line's number), kind, the line as approved, the ask it made, its state (recorded, started, sent, unknown, refused) and why. */
+export interface YAct {
+  approval: string;
+  line: string;
+  kind: string;
+  text: string;
+  ask: string;
+  state: string;
+  why: string;
+}
+
 export interface YourAsk {
   host: string;
   id: string;
@@ -92,8 +103,10 @@ export interface YourAsk {
   items: string[];
   /** An investigation's report, the file's path. */
   report: string;
-  /** Why dun refused to start the work approved on it (an investigation's picks, a meeting's list): dund's record of the approval did not match; "" none. */
+  /** Why dund started nothing of the approval on it (an investigation's picks, a meeting's list): the approved text could not be read; "" none. */
   refused: string;
+  /** The acts dund made of the person's approvals on it, set by dund only. */
+  acts: YAct[];
   /** An investigation's findings, as dund read them from its report, and each lesson's rule change. */
   findings: YFinding[];
   lessons: YLesson[];
@@ -152,6 +165,7 @@ export function toYourAsk(host: string, r: any): YourAsk | undefined {
     items: strs(r.items),
     report: str(r.report),
     refused: str(r.refused),
+    acts: Array.isArray(r.acts) ? r.acts.filter((a: any) => str(a?.line) || str(a?.state)).map((a: any) => ({ approval: str(a.approval), line: str(a.line), kind: str(a.kind), text: str(a.text), ask: str(a.ask), state: str(a.state), why: str(a.why) })) : [],
     findings: Array.isArray(r.findings) ? r.findings.filter((f: any) => str(f?.id)).map((f: any) => ({ id: f.id, claim: str(f.claim), evidence: strs(f.evidence), fix: str(f.fix), measure: str(f.measure), lesson: str(f.lesson), seen: f.seen && str(f.seen.item) ? { item: f.seen.item, finding: str(f.seen.finding), claim: str(f.seen.claim) } : undefined })) : [],
     lessons: Array.isArray(r.lessons) ? r.lessons.filter((l: any) => str(l?.finding)).map((l: any) => ({ key: str(l.key), finding: l.finding, state: str(l.state), file: str(l.file), line: str(l.line), item: str(l.item) })) : [],
     history: Array.isArray(r.history) ? r.history.map((h: any) => ({ at: str(h?.at), state: str(h?.state), by: str(h?.by), what: str(h?.what) || undefined })) : [],
@@ -520,6 +534,23 @@ export function fixWords(fix: YourAsk): { state: string; result: string } {
   const done = fix.state === "done" || fix.state === "accepted";
   if (done) return { state: "the fix: done", result: fix.evidence.find((e) => e.endsWith(" passed")) || fix.evidence[0] || "" };
   return { state: "the fix: not done", result: fix.progress };
+}
+
+/** An act's state in words, when it is not its ask's: "starting", "sent to its ask's session", "unknown: <why>", "refused: <why>"; "" when started (its ask says the rest). */
+export function actWords(a: YAct): string {
+  switch (a.state) {
+    case "started":
+      return "";
+    case "recorded":
+      return "starting";
+    case "sent":
+      return "sent to its ask's session";
+    case "unknown":
+      return "unknown: " + (a.why || "see whether it started");
+    case "refused":
+      return "refused: " + (a.why || "not started");
+  }
+  return a.state;
 }
 
 /** A lesson's rule change in words: "a rule change is proposed", "its rule's fix: ask:ya9", "you rejected its rule". */
