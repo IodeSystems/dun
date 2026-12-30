@@ -45,11 +45,9 @@ type moveApprovals struct {
 	told  map[string]bool
 }
 
-// askedMove is a spawn's move waiting on dund's ask: stopped, the person
-// stopped the session since, so the answer starts no turn.
+// askedMove is a spawn's move waiting on dund's ask: its words.
 type askedMove struct {
-	m       modelperm.Move
-	stopped bool
+	m modelperm.Move
 }
 
 func (a *moveApprovals) init() {
@@ -70,30 +68,20 @@ func (a *moveApprovals) waiting(id string, m modelperm.Move) {
 }
 
 // answered takes ask id's move: its words (zero: not asked by this
-// engine), whether the person stopped since, and whether this is the
-// first answer told.
-func (a *moveApprovals) answered(id string) (m modelperm.Move, stopped, first bool) {
+// engine), and whether this is the first answer told.
+func (a *moveApprovals) answered(id string) (m modelperm.Move, first bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.init()
 	if a.told[id] {
-		return modelperm.Move{}, false, false
+		return modelperm.Move{}, false
 	}
 	a.told[id] = true
 	if q := a.asked[id]; q != nil {
-		m, stopped = q.m, q.stopped
+		m = q.m
 		delete(a.asked, id)
 	}
-	return m, stopped, true
-}
-
-// stopAsked marks every move waiting on dund's ask as stopped.
-func (a *moveApprovals) stopAsked() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, q := range a.asked {
-		q.stopped = true
-	}
+	return m, true
 }
 
 func moveKey(kind, provider, model string) string { return kind + "\x00" + provider + "\x00" + model }

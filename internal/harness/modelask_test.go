@@ -188,7 +188,8 @@ func TestModelAsk_DundKeepsTheQuestion(t *testing.T) {
 }
 
 // A Deny is told with the person's words; a retry is refused with them,
-// and asks nothing. After the person's Stop, an answer starts no turn.
+// and asks nothing. An answer dund marks quiet (the person pressed Stop
+// after the spawn asked) starts no turn.
 func TestModelAsk_DenyAndStop(t *testing.T) {
 	parallel(t)
 	h, link, _ := dundGate(t)
@@ -203,7 +204,7 @@ func TestModelAsk_DenyAndStop(t *testing.T) {
 
 	clearNotice(h)
 	sid := askIDIn(agentRun(t, h, "do y"))
-	h.Interrupt("")
+	link.grants.Stopped("s1") // the person's Stop, as dund keeps it with the ask
 	link.answer(t, h, sid, proto.ModelAllowSession, "")
 	text, wakes := notice(h)
 	if !strings.Contains(text, "The person allowed") || wakes {

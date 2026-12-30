@@ -210,3 +210,53 @@ func TestMoveAsk_ClientCannotForgeTheAnswer(t *testing.T) {
 		t.Fatalf("the first control the engine read: %q", ctl)
 	}
 }
+
+// The person's Stop after a spawn asked is kept with the ask: after a dund
+// restart, the answer is told quiet (the engine starts no turn for it).
+func TestMoveAsk_StopOutlivesARestart(t *testing.T) {
+	dir := t.TempDir()
+	svc, err := New(dir, &fakeSpawner{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	from, _ := svc.Get(alice, a1)
+	id := moveAsk(t, svc, from, bigMove).ID
+	other := bigMove
+	other.Asker = "brief:bb"
+	moveAsk(t, svc, from, other)
+	if err := svc.Send(alice, a1, proto.NewCommand("", &proto.Interrupt{})); err != nil {
+		t.Fatal(err)
+	}
+	later := bigMove
+	later.Asker = "brief:cc"
+	lid := moveAsk(t, svc, from, later).ID // asked after the Stop
+	svc.Close()
+
+	sp := &fakeSpawner{}
+	svc2, err := New(dir, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc2.Close)
+	if _, err := svc2.PlanAnswer(alice, proto.PlanAnswer{ID: id, Choice: proto.ModelAllowOnce}); err != nil {
+		t.Fatal(err)
+	}
+	if ctl := waitRecord(t, sp, "control "+a1+": model-answer"); !strings.Contains(ctl, `"ask":"`+id+`"`) || !strings.Contains(ctl, `"quiet":true`) {
+		t.Fatalf("the answer after a Stop: %q", ctl)
+	}
+	if _, err := svc2.PlanAnswer(alice, proto.PlanAnswer{ID: lid, Choice: proto.ModelAllowOnce}); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the later answer", 0, func() bool {
+		for _, r := range sp.received() {
+			if strings.Contains(r, `"ask":"`+lid+`"`) {
+				if strings.Contains(r, `"quiet"`) {
+					t.Fatalf("an ask after the Stop is quiet: %q", r)
+				}
+				return true
+			}
+		}
+		return false
+	})
+}

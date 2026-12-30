@@ -240,6 +240,9 @@ type ModelMove struct {
 	To          string `json:"to"`
 	Question    string `json:"question"`
 	Why         string `json:"why,omitempty"`
+	// Stopped is dund's, on the ask it keeps: the person pressed Stop in
+	// the session after the spawn asked, so the answer starts no turn.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // dund's verdicts on a ModelMove (PeerReply.Move).
@@ -251,7 +254,8 @@ const (
 
 // ModelAnswer is dund's control "model-answer" to the engine: the person
 // answered model ask Ask, for the move Asker From→To, with Choice (a
-// Model* option) and Note.
+// Model* option) and Note. Quiet: the person pressed Stop after the spawn
+// asked: the model is told at its next turn, and no turn starts.
 type ModelAnswer struct {
 	Ask    string `json:"ask"`
 	Asker  string `json:"asker"`
@@ -259,6 +263,7 @@ type ModelAnswer struct {
 	To     string `json:"to"`
 	Choice string `json:"choice"`
 	Note   string `json:"note,omitempty"`
+	Quiet  bool   `json:"quiet,omitempty"`
 }
 
 // McpShareReq asks dund's gateway for a shared server's endpoint: Request

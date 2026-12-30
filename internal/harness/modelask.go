@@ -77,21 +77,22 @@ func pendingAskWords(m modelperm.Move, id string) string {
 
 // ModelAnswerCmd is dund's control model-answer: the person answered a
 // model ask (proto.ModelAnswer as JSON). The model is told once per ask;
-// the answer wakes the session, unless the person stopped it since the
-// spawn asked (their Stop starts no turn).
+// the answer wakes the session, unless dund says Quiet: the person pressed
+// Stop after the spawn asked (dund keeps that with the ask, past a
+// restart), and their Stop starts no turn.
 func (h *Harness) ModelAnswerCmd(action string) string {
 	var a proto.ModelAnswer
 	if err := json.Unmarshal([]byte(action), &a); err != nil || a.Ask == "" {
 		return "model-answer: not an answer"
 	}
-	m, stopped, first := h.moves.answered(a.Ask)
+	m, first := h.moves.answered(a.Ask)
 	if !first {
 		return ""
 	}
 	if m.What == "" {
 		m = modelperm.Move{What: "a sub-agent", To: a.To}
 	}
-	wake := !stopped
+	wake := !a.Quiet
 	switch a.Choice {
 	case proto.ModelAllowOnce, proto.ModelAllowSession:
 		h.tell("The person allowed "+m.What+" on "+m.To+" ("+a.Choice+"). Run the same dunctl agent run again: it passes without asking.", wake, wake, "")

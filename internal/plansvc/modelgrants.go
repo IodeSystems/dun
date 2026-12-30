@@ -46,11 +46,14 @@ type ModelGrant struct {
 	Ask         string `json:"ask"`
 	At          string `json:"at"`
 	Told        bool   `json:"told,omitempty"`
+	// Quiet: the person pressed Stop after the spawn asked (the ask's
+	// Move.Stopped): its answer starts no turn.
+	Quiet bool `json:"quiet,omitempty"`
 }
 
 // Answer is g as the model-answer control says it.
 func (g ModelGrant) Answer() proto.ModelAnswer {
-	return proto.ModelAnswer{Ask: g.Ask, Asker: g.Asker, From: g.From, To: g.To, Choice: g.Choice, Note: g.Note}
+	return proto.ModelAnswer{Ask: g.Ask, Asker: g.Asker, From: g.From, To: g.To, Choice: g.Choice, Note: g.Note, Quiet: g.Quiet}
 }
 
 // ModelGrants are the person's answers to model asks, and the one lock a
@@ -161,20 +164,39 @@ func (g *ModelGrants) Answer(r Rec, choice, note string, at time.Time) (ModelGra
 	if err := CheckModelChoice(choice); err != nil {
 		return ModelGrant{}, err
 	}
-	m, ok := moveOf(r)
-	if !ok {
+	if _, ok := moveOf(r); !ok {
 		return ModelGrant{}, fmt.Errorf("ask:%s is no model ask", r.ID)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if _, ok := g.asks.Take(r.Owner, r.ID); !ok {
+	taken, ok := g.asks.Take(r.Owner, r.ID)
+	if !ok {
 		return ModelGrant{}, ErrNoAsk
 	}
+	m, _ := moveOf(taken) // as kept now: a Stop since r was read
 	gr := ModelGrant{Fingerprint: m.Fingerprint, Session: r.Session, Asker: m.Asker, From: m.From, To: m.To,
-		Choice: choice, Note: note, Ask: r.ID, At: at.UTC().Format(time.RFC3339)}
+		Choice: choice, Note: note, Ask: r.ID, At: at.UTC().Format(time.RFC3339), Quiet: m.Stopped}
 	g.grants = append(g.grants, gr)
 	g.saveLocked()
 	return gr, nil
+}
+
+// Stopped marks session's open model asks: the person pressed Stop, so
+// each one's answer starts no turn. Kept with the ask, past a restart of
+// the engine or the host.
+func (g *ModelGrants) Stopped(session string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, r := range g.asks.All() {
+		if r.Session != session || r.Kind != proto.AskModel || r.Move == nil || r.Move.Stopped {
+			continue
+		}
+		g.asks.Update(r.ID, func(x *Rec) {
+			mv := *x.Move
+			mv.Stopped = true
+			x.Move = &mv
+		})
+	}
 }
 
 // MarkTold records that the engine read the answer to ask id.

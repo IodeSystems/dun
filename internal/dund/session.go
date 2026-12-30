@@ -1275,6 +1275,9 @@ func commandKind(c proto.Command) string {
 // personEnded notes a client's interrupt or stop: the person ended the turn
 // dund continued, so a later stop that cuts another turn continues it again.
 func (s *session) personEnded(c proto.Command) {
+	if p, ok := c.Payload.(*proto.Interrupt); ok && p.Reason == "" {
+		s.svc.modelGrants.Stopped(s.id) // the person's Stop: a model ask's answer starts no turn (modelask.go)
+	}
 	switch c.Payload.(type) {
 	case *proto.Interrupt, *proto.Stop:
 		s.actMu.Lock()

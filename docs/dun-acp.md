@@ -7364,7 +7364,9 @@ decisions.md "Model approvals: what the issues left open".
     control `model-answer`; the engine (`ModelAnswerCmd`) wakes the model
     with it ("run the same dunctl agent run again", or "use the session's
     model"), quietly when the person pressed Stop after the spawn asked
-    (no turn starts). A control that did
+    (no turn starts). dund keeps that Stop with the ask (`Move.Stopped`,
+    set at the person's `interrupt`) and sends the answer `quiet`, so it
+    holds past an engine or dund restart. A control that did
     not reach the engine is sent when the session's engine next starts
     (its `ready`); the engine tells each ask's answer once. The grant
     itself never leaves dund: each spawn asks `move_ask`, and dund spends
