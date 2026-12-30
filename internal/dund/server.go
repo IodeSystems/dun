@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/internal/ragd"
 	"github.com/iodesystems/dun/proto"
 )
@@ -237,7 +238,7 @@ func (s *Server) Serve(ln net.Listener) error {
 			_ = c.Close()
 			continue
 		}
-		cn := &conn{srv: s, nc: c, who: who, pid: connPID(c), out: make(chan proto.Event, connBuffer),
+		cn := &conn{srv: s, nc: c, who: who, pid: ctl.ConnPID(c), out: make(chan proto.Event, connBuffer),
 			subs: map[string]*proto.Subscription{}, done: make(chan struct{})}
 		uid, ok := connUID(c)
 		cn.sameUser = ok && uid == dundUID // Create's Env and Exe (clientrun.go)

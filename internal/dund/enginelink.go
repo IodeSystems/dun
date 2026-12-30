@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iodesystems/dun/internal/ctl"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -314,7 +315,7 @@ func checkLinkPeer(c net.Conn, h proto.LinkHello) error {
 	var uid uint32
 	var perr, uerr error
 	if err := raw.Control(func(fd uintptr) {
-		pid, perr = peerPID(int(fd)) // peer_<os>.go
+		pid, perr = ctl.PeerPID(int(fd)) // ctl/peer_<os>.go
 		uid, uerr = peerUID(int(fd))
 	}); err != nil {
 		return err

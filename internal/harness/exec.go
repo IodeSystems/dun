@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -895,7 +896,65 @@ func (d DockerExec) runArgs(name, command string) []string {
 	for _, m := range d.ExtraMounts {
 		args = append(args, "-v", m.Source+":/"+m.Name+":ro")
 	}
+	args = append(args, shadowDundSockets(d)...)
 	return append(args, d.Image, "sh", shellFlags, command)
+}
+
+// shadowDundSockets are the tmpfs mounts that hide dund's sockets
+// (dund.sock, mcp.sock: ctl.HomeSocket, $DUN_MCP_SOCK) from a container
+// any of whose bind mounts contains their directory (a workspace of
+// $HOME, an extra mount of ~). A container caller reaches dund only
+// through its engine's ctl.sock ($DUN_CTL), as that session: dund's
+// inSession check never sees it (docs/security.md). A bind that is a
+// socket's directory itself is shadowed whole.
+func shadowDundSockets(d DockerExec) []string {
+	binds := [][2]string{{d.Dir, "/work"}}
+	for _, m := range d.ExtraMounts {
+		binds = append(binds, [2]string{m.Source, "/" + m.Name})
+	}
+	for _, p := range []string{d.TmpDir, d.SockDir, d.JobsDir, d.SessionDir, d.PlanDir} {
+		binds = append(binds, [2]string{p, p})
+	}
+	for _, b := range slices.Clone(binds) {
+		if r, err := filepath.EvalSymlinks(b[0]); b[0] != "" && err == nil && r != b[0] {
+			binds = append(binds, [2]string{r, b[1]})
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, dir := range dundSocketDirs() {
+		for _, b := range binds {
+			rel, err := filepath.Rel(b[0], dir)
+			if b[0] == "" || err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+				continue
+			}
+			dst := path.Join(b[1], filepath.ToSlash(rel))
+			if !seen[dst] {
+				seen[dst] = true
+				out = append(out, "--mount", "type=tmpfs,destination="+dst)
+			}
+		}
+	}
+	return out
+}
+
+// dundSocketDirs are the directories dund's sockets are bound in, each
+// as given and with its symlinks resolved.
+func dundSocketDirs() []string {
+	home := DunHome()
+	socks := []string{ctl.HomeSocket(home, "dund"), ctl.HomeSocket(home, "mcp")}
+	if p := os.Getenv("DUN_MCP_SOCK"); p != "" {
+		socks = append(socks, p)
+	}
+	var dirs []string
+	for _, s := range socks {
+		dir := filepath.Dir(s)
+		dirs = append(dirs, dir)
+		if r, err := filepath.EvalSymlinks(dir); err == nil && r != dir {
+			dirs = append(dirs, r)
+		}
+	}
+	return dirs
 }
 
 func (d DockerExec) Run(ctx context.Context, command string, w io.Writer) ExecResult {

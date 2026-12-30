@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -25,27 +24,14 @@ var errInSession = errors.New("an approval is the person's (the desk, an ACP cli
 // sessionEnvKeys mark a process run for a session.
 var sessionEnvKeys = [][]byte{[]byte("DUN_SESSION_TOKEN="), []byte("DUN_CTL=")}
 
-// connPID is c's peer's pid (0 when the kernel does not say).
-func connPID(c net.Conn) int {
-	uc, ok := c.(*net.UnixConn)
-	if !ok {
-		return 0
-	}
-	raw, err := uc.SyscallConn()
-	if err != nil {
-		return 0
-	}
-	pid := 0
-	_ = raw.Control(func(fd uintptr) { pid, _ = peerPID(int(fd)) })
-	return pid
-}
-
 // procRoot is /proc (tests point it elsewhere).
 var procRoot = "/proc"
 
 // inSession reports whether pid, or a process it descends from, runs for
 // a session: one of dund's engines, or a process with sessionEnvKeys in
-// its environment. It fails closed: a process of this uid in the ancestry
+// its environment. A session's container reaches no dund socket
+// (harness DockerExec shadows them): its calls come through its engine,
+// as that session. It fails closed: a process of this uid in the ancestry
 // whose environment cannot be read counts as in a session, with the pid
 // in dund's log. A tool can make its own environ unreadable
 // (PR_SET_DUMPABLE 0) and would otherwise read as the person. The walk

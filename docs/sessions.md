@@ -1156,7 +1156,12 @@ binary (dun itself is not on the model's PATH). Under `--docker` the binary
 and the jobs dir and the plan dir read-write at their own paths (bash in
 the container edits `$DUN_PLAN`); the isolation tmp is already mounted (read-only
 is enough to connect), and the container runs as the host's uid:gid, so the
-0600 socket is reachable (`Test_CLIThroughBash_Docker`).
+0600 socket is reachable (`Test_CLIThroughBash_Docker`). dund's own
+sockets (`dund.sock`, `mcp.sock`, `$DUN_MCP_SOCK`) are not: a mount
+whose source contains one's directory (a workspace of `$HOME`) gets a
+tmpfs on that directory in the container
+(`TestDockerExecMountsNoDundSocket`). A workspace that is such a
+directory is shadowed whole.
 
 ## Jobs
 

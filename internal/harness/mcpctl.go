@@ -91,7 +91,7 @@ func scopeAllowed(ctx context.Context, c ctl.Caller) error {
 		}
 		return mcpxErr(protocol.CodeNotAllowed, msg, nil)
 	}
-	if conn := ctl.PeerConn(ctx); conn != nil && peerInOtherMountNS(conn) {
+	if conn := ctl.PeerConn(ctx); conn != nil && ctl.OtherMountNS(ctl.ConnPID(conn)) {
 		return mcpxErr(protocol.CodeNotAllowed, "not allowed: mcp.scope from a container", nil)
 	}
 	return nil
