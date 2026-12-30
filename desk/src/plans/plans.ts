@@ -32,9 +32,14 @@ import { staleReads } from "../stale";
 import type { State } from "../store";
 
 export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
-export type AskKind = "choose" | "approve" | "clarify";
+/** model: dund's own ask, a spawn's move to a costlier or unknown-price model (docs/dun-acp.md "Model approvals (as built)"): its options are MODEL_ONCE, MODEL_SESSION, MODEL_DENY. */
+export type AskKind = "choose" | "approve" | "clarify" | "model";
 const STATUSES: readonly StepStatus[] = ["todo", "doing", "done", "blocked", "dropped"];
-const KINDS: readonly AskKind[] = ["choose", "approve", "clarify"];
+const KINDS: readonly AskKind[] = ["choose", "approve", "clarify", "model"];
+/** A model ask's options, as dund names them (proto.ModelAllowOnce, ModelAllowSession, ModelDeny). */
+export const MODEL_ONCE = "Allow once";
+export const MODEL_SESSION = "Allow for this session";
+export const MODEL_DENY = "Deny";
 
 /** A kind as a host names it: the old words (answer: options, a choose; text: words, a clarify) read as the three; anything else is undefined. */
 export function kindOf(k: unknown): AskKind | undefined {
@@ -631,7 +636,8 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
   // A review's proposal has no session until its discussion starts.
   const s = toSession(r) ?? (review && str(r.agent) ? { agent: r.agent, sessionId: "", cwd: str(r.cwd) ?? "", ...(str(r.name) ? { name: r.name } : {}) } : undefined);
   const live = r?.live && str(r.live.method) ? { method: r.live.method as string, params: r.live.params ?? {} } : undefined;
-  if (!s || !str(r.id) || !str(r.session) || (!str(r.step) && !live && !review)) return undefined;
+  // On no step: a live ask, a review's proposal, or dund's model ask.
+  if (!s || !str(r.id) || !str(r.session) || (!str(r.step) && !live && !review && r.kind !== "model")) return undefined;
   const a: PlanAsk = {
     ...s,
     host,
@@ -819,6 +825,10 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
   // another way).
   if (v.reject) return { ...b, reject: true };
   switch (a.kind) {
+    case "model":
+      if (v.choice !== MODEL_ONCE && v.choice !== MODEL_SESSION && v.choice !== MODEL_DENY) return "Allow it once, for this session, or deny it";
+      b.choice = v.choice;
+      return b;
     case "choose":
       if (picksImages(a)) {
         if (v.pick === undefined || v.pick < 0) return "Pick one";

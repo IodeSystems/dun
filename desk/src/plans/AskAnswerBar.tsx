@@ -9,6 +9,8 @@
 // - clarify, with readings: each with what it would do, and the routes: a
 //   reading or "Other…" decides it here; "Ask <the requester>" or "Ask
 //   someone else…" (a name) has it asked; with none, the answer's words;
+// - model (dund's ask: a spawn's move to a costlier model): Deny on the
+//   left; Allow for this session, and Allow once, the primary, on the right;
 // - approve (a document, a proposal): Approve; a session review's
 //   proposal approves the items ticked (items), by number; a harness
 //   review's is "Report to <the tracker>": Report a bug opens prefilled
@@ -22,7 +24,7 @@ import { MessageBox } from "../forms/MessageBox";
 import { openBug } from "../debug/BugDialog";
 import { info, type Info } from "../debug/reports";
 import { frictionReport } from "./friction";
-import { answerAsk, answerBody, AnswerError, hasReadings, isProposal, isStale, picksImages, refreshPlans, withdrawAsk, type AnswerInput, type PlanAsk } from "./plans";
+import { answerAsk, answerBody, AnswerError, hasReadings, isProposal, isStale, MODEL_DENY, MODEL_ONCE, MODEL_SESSION, picksImages, refreshPlans, withdrawAsk, type AnswerInput, type PlanAsk } from "./plans";
 
 const OTHER = "\u0000other";
 const ASK_REQ = "\u0000requester";
@@ -123,6 +125,25 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, inTab, unread 
           </button>
           <button type="button" className="primary" onClick={() => void send({ reject: true, note })} disabled={busy}>
             Reject
+          </button>
+        </div>
+      </div>
+    );
+
+  if (a.kind === "model")
+    return (
+      <div className="plBar">
+        <div className="plActs">
+          {err && <span className="plErr">{err}</span>}
+          <button type="button" onClick={() => void send({ choice: MODEL_DENY })} disabled={busy} title="The sub-agent is not started on this model">
+            {MODEL_DENY}
+          </button>
+          <span className="plGap" />
+          <button type="button" onClick={() => void send({ choice: MODEL_SESSION })} disabled={busy} title="This move, for the rest of this session">
+            {MODEL_SESSION}
+          </button>
+          <button type="button" className="primary" onClick={() => void send({ choice: MODEL_ONCE })} disabled={busy} title="This move, this once">
+            {MODEL_ONCE}
           </button>
         </div>
       </div>
