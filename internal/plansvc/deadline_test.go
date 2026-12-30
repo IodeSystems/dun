@@ -309,3 +309,58 @@ done when: the build is up
 	})
 	testwait.Until(t, "what ran kept", 0, func() bool { return strings.Contains(f.l.StepWatch("p", "1").Did, "refused; escalated") })
 }
+
+// The engine answers a deadline's switch when it does: an answer under way
+// when the host closes is finished before Close returns (its state kept,
+// nothing written after); one that comes after Close does nothing, no
+// state written and no owner told.
+func TestDeadline_SwitchAnswerAndClose(t *testing.T) {
+	const plan = `# Plan: ship it
+
+## 1 [>] wait for the release build
+deadline: 2020-01-02 17:00 · on deadline: alternate, escalate · fallback: 2
+done when: it is green
+
+## 2 [!] build it by hand
+blocked by: step 1 · reason: the fallback of step 1
+done when: the build is up
+`
+	answers := make(chan func(error), 1)
+	start := func() *deadlineFix {
+		f := newDeadlineFix(t, plan)
+		f.l.H.Alternate = func(_, _, _ string, done func(error)) { answers <- done } // the engine answers later
+		f.l.Load("p")
+		return f
+	}
+
+	// Under way at Close: Close waits for it.
+	f := start()
+	done := <-answers
+	inEscalate, release := make(chan struct{}), make(chan struct{})
+	f.l.H.Escalate = func(string, proto.StepAsk) error { close(inEscalate); <-release; return nil }
+	answered := make(chan struct{})
+	go func() { done(nil); close(answered) }()
+	<-inEscalate
+	closed := make(chan struct{})
+	go func() { f.l.Close(); close(closed) }()
+	close(release)
+	<-closed
+	if st := readState(f.dir, "deadline-1"); !strings.Contains(st.Did, "switched to step 2") {
+		t.Fatalf("Close returned before the answer under way was kept: %+v", st)
+	}
+	<-answered
+
+	// After Close: nothing.
+	g := start()
+	late := <-answers
+	before := readState(g.dir, "deadline-1")
+	told := len(g.notices())
+	g.l.Close()
+	late(nil)
+	if st := readState(g.dir, "deadline-1"); st.Did != before.Did {
+		t.Fatalf("an answer after Close wrote the state: %q, was %q", st.Did, before.Did)
+	}
+	if n := len(g.notices()); n != told {
+		t.Fatalf("an answer after Close told the owner: %d notices, was %d", n, told)
+	}
+}

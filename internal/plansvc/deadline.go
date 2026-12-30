@@ -232,9 +232,14 @@ func (l *Live) escalate(plan string, ask proto.StepAsk) (bool, string) {
 // when on deadline says so, the ask saying the switch was made; refused
 // or unanswered (err), it escalates whatever on deadline says, the reason
 // in the ask's why, and wakes the owner. What ran is kept on the
-// deadline's state.
+// deadline's state. The answer comes when the engine gives it: Close
+// waits for one under way, and one after Close does nothing.
 func (l *Live) switchDone(plan, step, fb string, due time.Time, status string, escalate bool) func(error) {
 	return func(err error) {
+		if !l.lateBegin() { // the engine answered after Close: nothing is written or told
+			return
+		}
+		defer l.late.Done()
 		g, _, ok := l.H.Plan(plan)
 		if !ok {
 			return

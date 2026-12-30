@@ -112,6 +112,11 @@ type Live struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	closed bool
+	// late counts the host's answers in flight that write under the
+	// plan's dir (an engine's answer to a deadline's switch: switchDone):
+	// Close waits for them, and one that comes after Close does nothing
+	// (lateBegin).
+	late sync.WaitGroup
 }
 
 // liveEntry is an item as the engine runs it: its trigger, and which.
@@ -231,7 +236,9 @@ func NewLive(h LiveHost) *Live {
 	return l
 }
 
-// Close stops every trigger and run, and waits for the runs to end.
+// Close stops every trigger and run, and waits for the runs to end and
+// for the host's answers in flight (late); an answer after it does
+// nothing.
 func (l *Live) Close() {
 	l.mu.Lock()
 	if l.closed {
@@ -243,6 +250,20 @@ func (l *Live) Close() {
 	l.eng.Stop()
 	l.cancel()
 	l.eng.Close(0)
+	l.late.Wait()
+}
+
+// lateBegin starts a host's answer that writes under the plan's dir:
+// false once Close began (it does nothing then). The caller ends it with
+// l.late.Done.
+func (l *Live) lateBegin() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return false
+	}
+	l.late.Add(1)
+	return true
 }
 
 // Load is plan id first known (the host's start): each item runs that
