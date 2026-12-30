@@ -833,43 +833,135 @@ Now:
   one runs runs right after it (never skipped, never two at once), so an
   older read never lands last. Every view reads the one snapshot.
 
-**Where an ask renders: off the chat (Carl 2026-12-18).** "asks and
-proposals CLOUD the originating session, they should render in the asks
-and proposals view and the chat view should have a link to the waiting on
-you proposals that filter for that chat (or their subagents)";
-docs/decisions.md "Asks and proposals render off the chat".
+**Where an ask renders: a card in the chat that asked (Carl 2026-12-30).**
+"what I sorta want is an in-conversation card that shows the ask, and
+potentially its update history. And clicking on waiting on you, navigates
+to the card in the conversation so the user can understand the context
+that spawned it. And they are allowed to discuss it, which opens a window
+to the discussion of it." "That way, these asks/proposals are nestled
+within the chat that spawned them, instead of off in different UI's." "The
+'Waiting on You' is an index page that is sorta slow and often out of date
+that spans all of the sessions." Then, the same day: "the full ask view is
+basically the conversation of that -- and the full ask view has better
+header and card collapse -- but the card should have an expanded and a
+condensed variant. the full ask view is the expanded one, with a header on
+scroll down… the 'Full Ask View' should basically be a lightly customized
+chat session view."
 
-- **In the chat, a line each** (plans/ChatAsks.tsx, tiles/SessionTile.tsx):
-  "Asked you: <question> · open", "Sub-agent 2 proposed: <title> · open",
-  "<folder> asked you: …" for a session its plans spawned. The person's
-  live question is its own log line (the gateway's `_dunacp/form`), so it
-  sits where it was asked, and keeps the answer once given ("· you picked
-  A", "· you answered: …", "· skipped"). A kept ask's or a sub-agent's
-  line is placed where this page first saw it (the log's length then: a
-  replayed log carries no times), and once it no longer waits says
-  "· answered" (answered here) or "· closed"; that memory is the page's.
-  "open" opens the queue at the item, filtered to the chat.
-- **In the window's bar, one link**: "N waiting on you", the session's own
-  items and every sub-agent's below it, hidden at 0 (on the phone at the
-  top of the chat, the header being full). It opens the queue filtered.
-  With the side bar grouped by what was asked, a chat that is an ask has
-  its ask line there instead: "Waiting on you · …" with Review or
-  Answer, or "Waiting on fix-login · idle" with Open (docs/dun-acp.md
-  "The title bar's ask line").
-- **The queue filtered** (store `openQueue(key, how, of)`, the Plans
-  view `{ queue, of }`; waitqueue.ts `scopeOf`, `inScope`): the header
-  "<chat>, and its sub-agents · Show all N · Back to the chat"; Next and
-  Later walk the filtered items; "open the chat" (in the bar) opens the
-  item's own chat when it is not the filter's. Nothing left: "Nothing of
-  this chat's waits on you", with Show all. The side bar's list is not
-  filtered: it is every host's.
-- **What stays in the chat**: a tool's permission, a form the turn needs
-  typed into (a key, /login), dun's file-access question
+This supersedes "off the chat" (Carl 2026-12-18: "asks and proposals CLOUD
+the originating session"; docs/decisions.md "Asks and proposals render off
+the chat"). What stays of it: the card in the chat is light, and a closed
+ask is one quiet line. The graph and the increments:
+docs/graphs/ask-card.yaml. Until an increment lands the desk does what the
+2026-12-18 rule says; each bullet names its increment.
+
+The case that shows the defect (Carl 2026-12-30). A chat's line read
+"Asked you: The main agent wants a sub-agent on google/gemini-4-neon on
+openrouter, which dun cannot show the move costs no more (~d… · no longer
+asked (answered elsewhere, or the turn ended)". It still offered
+"answer", and "answer" opened a second tab of the chat already open. The
+line said neither who answered nor that the turn ended.
+
+- **One card, two variants.** Condensed: the light card in the chat that
+  asked. Expanded: the Full Ask View. The condensed card expands into the
+  expanded one; there is no third view of an ask.
+- **Condensed: the light card** (increment a; plans/ChatAsks.tsx
+  `AskLine`, tiles/SessionTile.tsx). It sits where the line sits today:
+  the log's length when this page first saw the item (a replayed log
+  carries no times), the page's memory. One line: what it wants ("Asked
+  you: <question>", "Proposed: <title>"), its state, and the primary
+  action on the right (Approve a proposal, Answer the rest); Reject on the
+  left. A click on its text expands it.
+- **A closed ask's card is one quiet line** with how it ended and who
+  answered ("· you picked A", "· answered by fix-login", "· withdrawn"),
+  or "· the turn ended" when no one did; no action. A click expands it
+  to its record. Expanding never opens a second tab of a chat already
+  open: that window is focused.
+- **Expanded: the Full Ask View is the ask's conversation** (increment b).
+  A chat session view (SessionTile, ChatPane) with two changes: a header
+  that stays at the top on scroll down (the ask's head, its state, the
+  answer's actions, Reject left, primary right), and the card as the
+  conversation's first entry, collapsible. The conversation is the ask's
+  own discussion (Discussion.tsx `ItemDiscussion`, keyed by its step in
+  dund's subject map, "One discussion per item" below), or a sub-agent's
+  chat for a sub-agent's ask. Discussing the ask is typing there. Its
+  resources, links and evidence are tracked as any chat's are (the chat's
+  details: Resources, docs/dun-acp.md). It opens in a window beside the
+  chat (store `openResource`, artifact/ResourceWin.tsx); nothing is
+  written into the asking session's chat. It replaces AskFullView's one
+  column (plans/AskFullView.tsx) and the queue's item pane.
+- **Its update history** (increment f): in the expanded card, each
+  revision folded, "revised", with what changed (ProposalEdits), and how
+  it ended once closed (ProposalEdits `closedLine`).
+- **The title bar's "Waiting on you" goes to the card** (increment c;
+  ChatAsks.tsx `AskWaitLine`, `CountLink`): a click scrolls this chat to
+  its latest open card and marks it; with several, each click steps to the
+  next older one, and after the oldest back to the latest. The card's own
+  click expands it. On the phone the same, from the chat icon's menu.
+  Before (c): it opens the queue filtered to the chat.
+- **A sub-agent's ask** (increment d). Its conversation is the sub-agent's
+  chat, and that is what its Full Ask View shows. The parent's chat has
+  the light card at the place the sub-agent was started, with the
+  sub-agent's status in the side bar's words for a sub-agent's row
+  (nav/rowstate.ts `stateWords`): working, waiting on you, waiting on
+  <session>, done, dropped, stopped, idle. Expanding it opens the Full Ask
+  View on the sub-agent's chat. The ask is never copied up. Before (d):
+  the parent's line is "Sub-agent 2 proposed: … · open", the queue at it.
+- **Waiting on you stays the cross-session index, and is fast**
+  (increment e; nav/SideNav.tsx `QueueRow`, the chat's details' Needs you,
+  the switcher). It reads the same live data as the cards (the hosts'
+  models and the one `/plans` snapshot, plans.ts `usePlans`), with no full
+  listing when it opens. Each row opens its card's chat at the card and
+  expands it. The queue's one-at-a-time walk (QueueView: Next, Later) is
+  opened from the switcher only. Before (e): rows open the queue at the
+  item.
+- **What stays in the chat as it is**: a tool's permission, a form the
+  turn needs typed into (a key, /login), dun's file-access question
   (forms/form.ts `isPersonAsk` tells them from the person's question).
-  A question that holds the turn is answered from the queue: its item is
-  the request's form, and the gateway answers the turn.
-- **In a discussion** (the queue's owner chat, an ask in full) the lines
-  show without "open": the view has the item.
+  The person's live question (the gateway's `_dunacp/form`) is a card at
+  its own log line; a question that holds the turn is answered by its
+  request, from the card or the Full Ask View, and the gateway answers the
+  turn.
+- **In the Full Ask View** the card is the conversation's first entry, so
+  the chat lines under it do not repeat it.
+
+**Increments** (desk/src paths; each leaves a working desk, its tests and
+the walk desk-ask-card's step with it, docs/ux-desk.md):
+
+- **a. The condensed card.** AskLine becomes the card: Reject left,
+  Approve or Answer right, through AskAnswerBar; its text expands to
+  AskFullView until b. Closed: one quiet line. plans/ChatAsks.tsx,
+  tiles/SessionTile.tsx, plans/AskAnswerBar.tsx, plans/plans.css,
+  plans/chatasks.test.tsx. Done when, for Carl's case above:
+  - a closed ask's card has no answer action;
+  - it says how it ended and who answered ("· you answered: …", "·
+    answered by <session>"), or "· the turn ended" when no one did;
+  - expanding opens the ask's conversation in place: a window already
+    open on it is focused, the chat you are in included; opening never
+    makes a second tab of a chat.
+- **b. The Full Ask View on the chat view.** SessionTile with a sticky
+  head slot and the card as a collapsible first entry; the ask's
+  discussion or the sub-agent's chat; beside the chat by openResource.
+  AskFullView and QueueView's item pane draw it. plans/AskFullView.tsx,
+  tiles/SessionTile.tsx, artifact/ResourceWin.tsx, plans/Discussion.tsx,
+  plans/QueueView.tsx, store.ts (`openAskFull`), plans/askfull.test.tsx.
+- **c. The title bar goes to the card.** A cursor over the open cards'
+  anchors, latest first; scroll and mark. plans/ChatAsks.tsx
+  (`AskWaitLine`, `CountLink`), tiles/SessionTile.tsx, phone/Phone.tsx,
+  plans/askwait.test.tsx.
+- **d. A sub-agent's light card.** One card per sub-agent in the parent's
+  chat, its status from `stateWords`; expand opens its chat as the Full
+  Ask View. plans/ChatAsks.tsx (`useChatAsks`), plans/waitqueue.ts
+  (`chatLine`), nav/rowstate.ts, tiles/SessionTile.tsx.
+- **e. The index opens the card, fast.** Rows, the details' Needs you, a
+  review's Discuss and the empty desk open the card's chat at the card,
+  expanded; the queue is the switcher's only. The index reads
+  `usePlans` and the hosts' models, no listing on open. nav/SideNav.tsx
+  (`QueueRow`), artifact/ChatDetails.tsx, plans/AskCard.tsx,
+  EmptyDesk.tsx, store.ts (`openQueue`), plans/queue.test.tsx.
+- **f. The update history.** In the expanded card each revision folded,
+  "revised", with what changed; how it ended last. plans/ProposalEdits.tsx,
+  plans/ProposalDoc.tsx, plans/AskFullView.tsx, plans/proposaledit.test.tsx.
 
 **Carl's four points on the ask surface (2026-12-17, aw4
 i_1ma2d6vx02k9x9r6bpbja4).**

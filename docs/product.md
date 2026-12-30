@@ -195,8 +195,10 @@ person is, at any moment, of what is moving and what needs them.
      those did has a home of its own: a queue item no session row holds
      is a row in Needs you, with its pin; what the person asked, and the
      journal, are the Your asks window, opened from the side bar's foot
-     line, a chat's title bar and the switcher; the queue, one at a time, is opened from a row's
-     act, the title bar and the switcher; a plan is opened from its
+     line, a chat's title bar and the switcher; an ask is its card in the
+     chat that asked, opened from a row's act and the title bar
+     (Conversations, "An ask is a card in the chat that asked"); the
+     queue, one at a time, from the switcher; a plan is opened from its
      session's tree, the chat's details and the switcher. Overview stays
      until a node's waits (its watches, its needs on other plans) show
      on its tree. A change the person made that its host has not
@@ -483,6 +485,42 @@ box wherever it appears. The session's deadline stays the hard stop.
   with its full context and analysis. Needs you shows a short summary
   that links back there; it is answered where its context is (next
   section).
+- **An ask is a card in the chat that asked** (Carl 2026-12-30: "an
+  in-conversation card that shows the ask, and potentially its update
+  history. And clicking on waiting on you, navigates to the card in the
+  conversation so the user can understand the context that spawned it.
+  And they are allowed to discuss it, which opens a window to the
+  discussion of it."; "these asks/proposals are nestled within the chat
+  that spawned them, instead of off in different UI's"; "the full ask
+  view is the expanded one, with a header on scroll down… the 'Full Ask
+  View' should basically be a lightly customized chat session view.").
+  It supersedes the 2026-12-18 rule that asks render off the chat ("asks
+  and proposals CLOUD the originating session"): the card in the chat is
+  light, and a closed ask is one quiet line. docs/asks.md "Where an ask
+  renders" is the rule, docs/graphs/ask-card.yaml the change.
+  - The card has two variants. Condensed, in the chat, one line at the
+    place the ask was made: what it wants, its state, the primary action
+    on the right (Approve or Answer), Reject on the left. Closed, one
+    quiet line, no action: how it ended and who answered, or that the
+    turn ended. Expanded, the Full Ask View; opening it never makes a
+    second tab of a chat already open.
+  - The Full Ask View is the ask's conversation: a chat session view
+    with a header that stays on scroll and the card as its first entry,
+    collapsible; its resources, links and evidence tracked as any chat's.
+    Discussing the ask is talking there; nothing is written into the
+    asking chat. It shows the ask's revisions, each folded, and how it
+    ended.
+  - The title bar's "Waiting on you" scrolls the chat to its latest open
+    card; each further click steps to the next.
+  - A sub-agent's ask: its conversation is the sub-agent's chat. The
+    parent's chat has the light card with the sub-agent's status
+    (working, waiting on you, waiting on <session>, done, dropped,
+    stopped, idle); expanding it opens the sub-agent's chat as the Full
+    Ask View. The ask is never copied up.
+  - Waiting on you is the index across sessions (Carl: "an index page
+    that is sorta slow and often out of date that spans all of the
+    sessions"): fast, from the same live data as the cards, no full
+    listing on open; each row opens the card in its chat.
 - **Decisions made for the person** show in the chat as a quiet line
   ("decided: …"), open to the reasoning, and are listed per ask, so a
   day's decisions can be reviewed and any one reversed.

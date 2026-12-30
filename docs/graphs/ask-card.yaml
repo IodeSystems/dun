@@ -1,0 +1,331 @@
+name: ask-card
+kind: structure
+title: "An ask is a card in the chat that asked (Carl 2026-12-30)"
+summary: >-
+  Today (current, dev at 6c535f2c): an ask renders off the chat (Carl
+  2026-12-18). The chat has one quiet line where it was asked (AskLine,
+  placed by useChatAsks), whose "open" opens the queue filtered to the
+  chat; the title bar's "Waiting on you" opens the same queue; the side
+  bar's rows open the queue at the item. The queue (QueueView) draws the
+  item over its discussion or owner's chat; "Open in full" is AskFullView,
+  one column with the ask's own discussion under it (ItemDiscussion). A
+  resource tab (ResourceWin) draws an ask beside the chat with its
+  discussion. The change (Carl 2026-12-30): one card, two variants. The
+  condensed card replaces the line (a). The expanded card is the Full Ask
+  View, a chat session view of the ask's conversation with a sticky header
+  and a collapsible card, beside the chat (b); it replaces AskFullView and
+  the queue's item pane. The title bar scrolls to the card (c). A
+  sub-agent's ask: the parent has the light card with the sub-agent's
+  status, and the Full Ask View is the sub-agent's chat (d). Waiting on
+  you stays as a fast index from the live data, each row opening the card
+  (e). The ask's revisions show in the expanded card (f). Each phase is a
+  working desk. docs/asks.md "Where an ask renders".
+
+nodes:
+  # ---- today: the line in the chat
+  - id: sessionTile
+    kind: component
+    status: current
+    group: "The chat"
+    title: "SessionTile, ChatLog: the chat view"
+    summary: "The session window: the log, its lines in order, the composer. ChatLog places each ask line before the log item at its anchor. The Full Ask View (b) is this view, lightly customized."
+    source:
+      - {file: desk/src/tiles/SessionTile.tsx, symbol: SessionTile}
+      - {file: desk/src/tiles/SessionTile.tsx, symbol: ChatLog}
+    artifacts:
+      - {type: code, target: "desk/src/tiles/SessionTile.tsx#ChatLog", title: "ChatLog: the log, with the ask lines at their anchors",
+         relevance: "where the condensed card is drawn", implies: "the card takes the line's slot; the anchor stays the page's memory"}
+      - {type: doc, target: "docs/product.md#conversations", title: "docs/product.md: An ask is a card in the chat that asked",
+         relevance: "the principle, Carl's words, what it supersedes", implies: "the chat is the ask's home; no other view of an ask"}
+  - id: askLine
+    kind: component
+    status: changed
+    phase: a
+    group: "The chat"
+    title: "Change (step a): AskLine becomes the condensed card"
+    summary: "Today: one quiet line, 'Asked you: … · answer' or 'Sub-agent 2 proposed: … · open', the queue at it; closed, '· answered' or '· closed'. Carl's case: '… · no longer asked (answered elsewhere, or the turn ended)' still offered answer, which opened a second tab of the same chat. Change: one line, what it wants, its state, Reject left, Approve or Answer right; a click on its text expands it (b; until b lands, AskFullView). Closed: one quiet line, how it ended and who answered, or that the turn ended; no action. Expanding focuses a window already open on the ask's conversation; never a second tab of a chat."
+    stuck: "A closed ask's line offers answer, says neither who answered nor that the turn ended, and its answer opens a second tab of the chat already open."
+    stuck_at:
+      - {file: desk/src/forms/form.ts, text: "no longer asked (answered elsewhere, or the turn ended)"}
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: AskLine}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ChatAsks.tsx#AskLine", title: "AskLine: the line the card replaces",
+         relevance: "today's component at the anchor", implies: "the card keeps its props' shape (text, outcome) and adds the act"}
+      - {type: code, target: "desk/src/plans/AskAnswerBar.tsx#AskAnswerBar", title: "AskAnswerBar: Reject left, the primary right",
+         relevance: "the one answer path every ask view uses", implies: "the card's acts call it; no second answer path"}
+      - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: Where an ask renders",
+         relevance: "the rule, per increment", implies: "a closed ask is one quiet line: the chat is not clouded"}
+      - {type: decision, target: "docs/decisions.md#an-ask-is-a-card-in-the-chat-that-asked-carl-2026-12-30", title: "An ask is a card in the chat that asked (Carl 2026-12-30)",
+         relevance: "supersedes 2026-12-18", implies: "the light card in the chat is the condensed variant of one card"}
+      - {type: decision, target: "docs/decisions.md#asks-and-proposals-render-off-the-chat-carl-2026-12-18", title: "Asks and proposals render off the chat (Carl 2026-12-18), superseded",
+         relevance: "what the line was built for", implies: "keep its point: light in the chat, quiet once closed"}
+  - id: chatAsks
+    kind: store
+    status: current
+    group: "The chat"
+    title: "useChatAsks: each line's anchor, from the queue's items"
+    summary: "The session's and its sub-agents' items (queueOf, inScope), each placed at the log's length when this page first saw it; once gone, how it ended."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: useChatAsks}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ChatAsks.tsx#useChatAsks", title: "useChatAsks: the anchor memory",
+         relevance: "the card's place and its outcome", implies: "the jump (c) scrolls to these anchors; no new record"}
+  - id: waitLine
+    kind: component
+    status: changed
+    phase: c
+    group: "The chat"
+    title: "Change (step c): the title bar's Waiting on you goes to the card"
+    summary: "Today: 'Waiting on you · <first item>' with Review or Answer, or 'N waiting on you', opening the queue filtered to the chat. Change: a click scrolls this chat to its latest open card and marks it; each further click steps to the next older one, then back to the latest. The phone's chat icon menu the same."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: AskWaitLine}
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: WaitingLink}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ChatAsks.tsx#AskWaitLine", title: "AskWaitLine: the slot's line and act",
+         relevance: "the act that opens the queue today", implies: "its words stay; only where the act goes changes"}
+  - id: openWaiting
+    kind: service
+    status: changed
+    phase: c
+    group: "The chat"
+    title: "openWaiting: the queue filtered to a chat"
+    summary: "Today every line's 'open' and the title bar's act call it. After a (lines) and c (title bar) nothing in the chat does; it goes in e with the queue's other openers."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: openWaiting}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ChatAsks.tsx#openWaiting", title: "openWaiting",
+         relevance: "the one path from the chat to the queue", implies: "removing its callers is the measure of a and c"}
+
+  # ---- today: the queue
+  - id: openQueue
+    kind: service
+    status: changed
+    phase: e
+    group: "Waiting on you"
+    title: "Change (step e): openQueue, from the switcher only"
+    summary: "Today: opened from a side bar row, a chat's line and title bar, the chat's details, the empty desk, the switcher. Change: only the switcher's 'Waiting on you, one at a time' opens it; the rest open the card in its chat."
+    source:
+      - {file: desk/src/store.ts, symbol: openQueue}
+    artifacts:
+      - {type: code, target: "desk/src/store.ts#openQueue", title: "openQueue: the queue's window",
+         relevance: "every caller is an entry point to move", implies: "one way to an ask: its card"}
+  - id: queueRow
+    kind: component
+    status: changed
+    phase: e
+    group: "Waiting on you"
+    title: "Change (step e): the index row opens the card"
+    summary: "Today: a Needs you row opens the queue at the item. Change: it opens the asking chat at the card, expanded. The index reads the same live data as the cards (the hosts' models, the one /plans snapshot), with no full listing on open."
+    source:
+      - {file: desk/src/nav/SideNav.tsx, symbol: QueueRow}
+    artifacts:
+      - {type: code, target: "desk/src/nav/SideNav.tsx#QueueRow", title: "QueueRow",
+         relevance: "the index's row", implies: "its onOpen is the change; its words stay"}
+      - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: Waiting on you stays the index, and is fast",
+         relevance: "Carl: 'an index page that is sorta slow and often out of date'", implies: "no read on open; a row is never staler than the card"}
+  - id: plansWin
+    kind: component
+    status: current
+    group: "Waiting on you"
+    title: "PlansWin: the window the queue is drawn in"
+    summary: "A plans window with view { queue, of } draws QueueView."
+    source:
+      - {file: desk/src/plans/PlansWin.tsx, symbol: PlansWin}
+    artifacts:
+      - {type: code, target: "desk/src/plans/PlansWin.tsx#PlansWin", title: "PlansWin",
+         relevance: "the queue's host window", implies: "unchanged; it is still the switcher's"}
+  - id: queueView
+    kind: component
+    status: changed
+    phase: b
+    group: "Waiting on you"
+    title: "Change (step b): QueueView loses its item pane"
+    summary: "Today: the item (head, briefing, AskCard bare) as the first entry of its discussion or owner's chat; Next and Later walk the items. Change: the item pane is the Full Ask View; the walk (Next, Later) stays, from the switcher."
+    source:
+      - {file: desk/src/plans/QueueView.tsx, symbol: QueueView}
+    artifacts:
+      - {type: code, target: "desk/src/plans/QueueView.tsx#QueueView", title: "QueueView",
+         relevance: "the second place an ask is drawn in full today", implies: "one expanded variant: the Full Ask View"}
+  - id: usePlans
+    kind: store
+    status: current
+    group: "Waiting on you"
+    title: "usePlans: the one /plans snapshot"
+    summary: "Each host's asks, steps and closed asks, read one at a time per host (refreshPlans) and on the host model's change. The cards and the index read it alike."
+    source:
+      - {file: desk/src/plans/plans.ts, symbol: usePlans}
+    artifacts:
+      - {type: code, target: "desk/src/plans/plans.ts#usePlans", title: "usePlans",
+         relevance: "the live data the card and the index share", implies: "the index adds no listing of its own (e)"}
+
+  # ---- today: the ask in full
+  - id: askFullView
+    kind: component
+    status: removed
+    phase: b
+    group: "The ask in full"
+    title: "Removed (step b): AskFullView's one column"
+    summary: "Today: the ask's head and question, the document, the context folded, the node's discussion under it, the answer bar at the bottom; a closed ask's record. Replaced by the Full Ask View on the chat view; openAskFull opens that."
+    source:
+      - {file: desk/src/plans/AskFullView.tsx, symbol: AskFullView}
+      - {file: desk/src/store.ts, symbol: openAskFull}
+    artifacts:
+      - {type: code, target: "desk/src/plans/AskFullView.tsx#AskFullView", title: "AskFullView",
+         relevance: "its parts move into the Full Ask View's header and card", implies: "the closed record, Quote and the answer bar carry over"}
+  - id: askCard
+    kind: component
+    status: current
+    group: "The ask in full"
+    title: "AskCard: the one ask's body"
+    summary: "An ask of any kind: a live permission or form, a proposal's artifacts, a question and its answer bar. The card's expanded body."
+    source:
+      - {file: desk/src/plans/AskCard.tsx, symbol: AskCard}
+    artifacts:
+      - {type: code, target: "desk/src/plans/AskCard.tsx#AskCard", title: "AskCard",
+         relevance: "the body both variants draw", implies: "its chat prop says 'no Discuss (it is here)': the Full Ask View is where it is"}
+      - {type: decision, target: "docs/decisions.md#one-ask-four-kinds-one-store-one-answer-path-carl-2026-12-17", title: "One ask: four kinds, one store, one answer path",
+         relevance: "one component for every kind", implies: "the card is AskCard, not a copy"}
+  - id: proposalDoc
+    kind: component
+    status: current
+    group: "The ask in full"
+    title: "ProposalDoc: a proposal's artifacts, use, why"
+    summary: "Draws a proposal's document and, under it, its revisions (ProposalEdits)."
+    source:
+      - {file: desk/src/plans/ProposalDoc.tsx, symbol: ProposalDoc}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ProposalDoc.tsx#ProposalDoc", title: "ProposalDoc",
+         relevance: "the proposal's body in the card", implies: "unchanged"}
+  - id: proposalEdits
+    kind: component
+    status: changed
+    phase: f
+    group: "The ask in full"
+    title: "Change (step f): the update history, each revision folded"
+    summary: "Today: a proposal's edits listed under its document; closedLine says how it ended. Change: in the expanded card each revision is one folded line, 'revised', with what changed, opened in place; a question's revisions too; how it ended last."
+    source:
+      - {file: desk/src/plans/ProposalEdits.tsx, symbol: ProposalEdits}
+      - {file: desk/src/plans/ProposalEdits.tsx, symbol: closedLine}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ProposalEdits.tsx#ProposalEdits", title: "ProposalEdits",
+         relevance: "Carl: 'potentially its update history'", implies: "the history is plansvc's edits (revise.go); no new record"}
+
+  # ---- today: the discussion
+  - id: itemDiscussion
+    kind: component
+    status: current
+    group: "The discussion"
+    title: "ItemDiscussion: the ask's own discussion"
+    summary: "A child the asking session spawns for this item alone (_dun/discuss), keyed by its step in dund's subject map; drawn with SessionTile, the item as its first entry."
+    source:
+      - {file: desk/src/plans/Discussion.tsx, symbol: ItemDiscussion}
+    artifacts:
+      - {type: code, target: "desk/src/plans/Discussion.tsx#ItemDiscussion", title: "ItemDiscussion",
+         relevance: "the conversation the Full Ask View shows", implies: "Discuss is typing in it; nothing goes to the asking chat"}
+      - {type: doc, target: "docs/asks.md#one-discussion-per-item-carl-2026-12-18", title: "docs/asks.md: One discussion per item",
+         relevance: "one per item, found again", implies: "the Full Ask View opens the same child every time"}
+  - id: resourceWin
+    kind: component
+    status: current
+    group: "The discussion"
+    title: "ResourceWin: an ask as a tab beside the chat"
+    summary: "The resource on top, its version line, its own chat; opened by openResource beside the asking chat."
+    source:
+      - {file: desk/src/artifact/ResourceWin.tsx, symbol: ResourceWin}
+    artifacts:
+      - {type: code, target: "desk/src/artifact/ResourceWin.tsx#ResourceWin", title: "ResourceWin",
+         relevance: "already a chat view beside the chat, with the item as its first entry", implies: "the Full Ask View grows from it: one beside-the-chat window, not a second"}
+  - id: openResource
+    kind: service
+    status: current
+    group: "The discussion"
+    title: "openResource: a window beside the chat"
+    summary: "Opens or focuses a chat's resource window (besideChat), kept in the chat's opened list."
+    source:
+      - {file: desk/src/store.ts, symbol: openResource}
+    artifacts:
+      - {type: code, target: "desk/src/store.ts#openResource", title: "openResource",
+         relevance: "where the expanded card opens", implies: "on the phone it is a screen of the shell, as a resource tab is"}
+  - id: rowState
+    kind: service
+    status: current
+    group: "The discussion"
+    title: "stateWords: a session row's state in words"
+    summary: "running, asks you to approve, question, waiting on <session>, done, idle; the sub-agent row work adds dropped and stopped."
+    source:
+      - {file: desk/src/nav/rowstate.ts, symbol: stateWords}
+    artifacts:
+      - {type: code, target: "desk/src/nav/rowstate.ts#stateWords", title: "stateWords",
+         relevance: "the sub-agent card's status (d)", implies: "one set of words for a sub-agent, in the side bar and in the parent's card"}
+
+  # ---- the change
+  - id: fullAskView
+    kind: component
+    status: added
+    phase: b
+    group: "The change"
+    title: "Change (step b): the Full Ask View, the expanded card"
+    summary: "A chat session view (SessionTile) of the ask's conversation: its discussion, or the sub-agent's chat. A header that stays on scroll down (the ask's head, state, Reject left, the primary right); the card as the first entry, collapsible; resources, links and evidence tracked in the chat's details as any chat's. Opened beside the chat by openResource; replaces AskFullView and QueueView's item pane. Files: plans/AskFullView.tsx (rewritten on SessionTile), artifact/ResourceWin.tsx, tiles/SessionTile.tsx (a sticky head slot), store.ts openAskFull."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#an-ask-is-a-card-in-the-chat-that-asked-carl-2026-12-30", title: "'a lightly customized chat session view'",
+         relevance: "Carl's correction", implies: "no separate pane: a chat view with a header and a collapsible card"}
+  - id: subCard
+    kind: component
+    status: added
+    phase: d
+    group: "The change"
+    title: "Change (step d): a sub-agent's light card in the parent's chat"
+    summary: "At the place the sub-agent was started, the light card with the sub-agent's status in stateWords' words (working, waiting on you, waiting on <session>, done, dropped, stopped, idle). Expanding it opens the Full Ask View on the sub-agent's chat. Replaces 'Sub-agent 2 proposed: … · open'. Files: plans/ChatAsks.tsx (useChatAsks: a sub-agent is one card, not one line per item), tiles/SessionTile.tsx, nav/rowstate.ts."
+    artifacts:
+      - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: A sub-agent's ask",
+         relevance: "the card is in the parent, the conversation is the child's", implies: "never copied up; the child's chat is the Full Ask View"}
+  - id: cardJump
+    kind: service
+    status: added
+    phase: c
+    group: "The change"
+    title: "Change (step c): scroll to the next open card"
+    summary: "The chat's open cards by anchor, latest first; a cursor the title bar's clicks advance; scrolls the log to it and marks it. Files: plans/ChatAsks.tsx, tiles/SessionTile.tsx, phone/Phone.tsx."
+    artifacts:
+      - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: The title bar's Waiting on you goes to the card",
+         relevance: "Carl: 'navigates to the card in the conversation'", implies: "the context is the chat around the card, so the jump lands in the chat, not a view"}
+
+edges:
+  # today
+  - {from: sessionTile, to: askLine, kind: uses, status: current, label: "an ask line at its anchor"}
+  - {from: sessionTile, to: chatAsks, kind: reads, status: current, label: "the lines and anchors"}
+  - {from: sessionTile, to: openWaiting, kind: calls, status: removed, phase: a, label: "the line's open: the queue at it"}
+  - {from: chatAsks, to: usePlans, kind: reads, status: current, label: "the items"}
+  - {from: waitLine, to: openWaiting, kind: calls, status: removed, phase: c, label: "Review / Answer: the queue filtered"}
+  - {from: openWaiting, to: openQueue, kind: calls, status: current, label: "filtered to the chat"}
+  - {from: queueRow, to: openQueue, kind: calls, status: removed, phase: e, label: "a row: the queue at the item"}
+  - {from: plansWin, to: queueView, kind: uses, status: current, label: "view { queue, of }"}
+  - {from: queueView, to: askCard, kind: uses, status: current, label: "the item, bare"}
+  - {from: queueView, to: itemDiscussion, kind: uses, status: removed, phase: b, label: "the item's discussion"}
+  - {from: queueView, to: usePlans, kind: reads, status: current, label: "the items"}
+  - {from: askFullView, to: proposalDoc, kind: uses, status: removed, phase: b, label: "the document"}
+  - {from: askFullView, to: itemDiscussion, kind: uses, status: removed, phase: b, label: "Discuss: the node's discussion under it"}
+  - {from: askCard, to: proposalDoc, kind: uses, status: current, label: "a proposal's body"}
+  - {from: askCard, to: askFullView, kind: calls, status: current, label: "the header: open in full (openAskFull)"}
+  - {from: askCard, to: openQueue, kind: calls, status: removed, phase: e, label: "a review's Discuss: the queue at it"}
+  - {from: proposalDoc, to: proposalEdits, kind: uses, status: current, label: "its revisions"}
+  - {from: itemDiscussion, to: sessionTile, kind: uses, status: current, label: "the discussion's chat"}
+  - {from: resourceWin, to: itemDiscussion, kind: uses, status: current, label: "an ask's own chat"}
+  - {from: resourceWin, to: sessionTile, kind: uses, status: current, label: "ChatLog"}
+  # the change
+  - {from: askLine, to: askCard, kind: uses, status: added, phase: a, label: "the condensed card's act: AskAnswerBar"}
+  - {from: askLine, to: fullAskView, kind: calls, status: added, phase: b, label: "expand (until b: openAskFull, AskFullView)"}
+  - {from: fullAskView, to: openResource, kind: calls, status: added, phase: b, label: "beside the chat"}
+  - {from: fullAskView, to: sessionTile, kind: uses, status: added, phase: b, label: "the chat view, sticky head, collapsible card"}
+  - {from: fullAskView, to: itemDiscussion, kind: uses, status: added, phase: b, label: "the ask's conversation"}
+  - {from: fullAskView, to: askCard, kind: uses, status: added, phase: b, label: "the card, first entry"}
+  - {from: fullAskView, to: proposalEdits, kind: uses, status: added, phase: f, label: "the update history"}
+  - {from: queueView, to: fullAskView, kind: uses, status: added, phase: b, label: "the item pane"}
+  - {from: waitLine, to: cardJump, kind: calls, status: added, phase: c, label: "Waiting on you: the next open card"}
+  - {from: cardJump, to: chatAsks, kind: reads, status: added, phase: c, label: "the open cards' anchors"}
+  - {from: subCard, to: rowState, kind: reads, status: added, phase: d, label: "the sub-agent's status"}
+  - {from: subCard, to: fullAskView, kind: calls, status: added, phase: d, label: "expand: the sub-agent's chat"}
+  - {from: sessionTile, to: subCard, kind: uses, status: added, phase: d, label: "a sub-agent's card at its start"}
+  - {from: queueRow, to: cardJump, kind: calls, status: added, phase: e, label: "a row: its chat at the card, expanded"}
+  - {from: queueRow, to: usePlans, kind: reads, status: added, phase: e, label: "the live data, no listing on open"}

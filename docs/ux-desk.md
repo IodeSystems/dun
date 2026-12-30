@@ -152,6 +152,24 @@ asking session's chat on the right and the person's question went to
 that chat; the closed ask read "This ask is closed: … Its session's chat
 stays open."
 
+### desk-ask-card (planned, Carl 2026-12-30)
+
+The ask as a card in the chat that asked (docs/asks.md "Where an ask
+renders"; docs/graphs/ask-card.yaml). Same scenario as desk-asks. Built
+with increment a, a step added with each later one. The walk: a session
+in `greet`; the request; the condensed card at the place it was asked
+(what it wants, its state, Answer right, Reject left); the title bar's
+Waiting on you, which scrolls to it (c); the card expanded, the Full Ask
+View beside the chat (b): its header in view after a scroll down, the
+card collapsed and opened again, one question typed there; the main
+chat unchanged; the answer picked and sent; the card one quiet line,
+"· you picked A"; Waiting on you's row for a second ask opening its chat
+at the card (e).
+
+It replaces desk-asks' "the question waiting in Waiting on you" and
+"the question opened" steps once e lands, and desk-ask-full's once b
+does; those walks change in the same commit.
+
 ### The phone review walks (Carl 2026-12-27)
 
 Four flows of the desk as Carl uses it, phone only (390×844), for a

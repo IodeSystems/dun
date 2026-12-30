@@ -10883,6 +10883,9 @@ between the stop and the new engine's ask had no question to go to. So:
 
 ## Asks and proposals render off the chat (Carl 2026-12-18)
 
+Superseded 2026-12-30: "An ask is a card in the chat that asked" below.
+Kept: the card in the chat is light, a closed ask one quiet line.
+
 Carl: "asks and proposals CLOUD the originating session, they should
 render in the asks and proposals view and the chat view should have a link
 to the waiting on you proposals that filter for that chat (or their
@@ -15528,3 +15531,26 @@ read the text (the version check was for proposals only). Decided:
   is system security and out of dun's scope. Isolation (exec in a sandbox)
   and the trust systems close it, not dun's approval path.
 - Declined: device-signed decide ops (aw4 i_1mb365byx6y5fmfctsbzsh).
+
+## An ask is a card in the chat that asked (Carl 2026-12-30)
+
+Carl: "what I sorta want is an in-conversation card that shows the ask,
+and potentially its update history. And clicking on waiting on you,
+navigates to the card in the conversation so the user can understand the
+context that spawned it." "The 'Waiting on You' is an index page that is
+sorta slow and often out of date that spans all of the sessions." Then:
+"the full ask view is the expanded one, with a header on scroll down…
+the 'Full Ask View' should basically be a lightly customized chat session
+view."
+
+- Supersedes "Asks and proposals render off the chat" (2026-12-18).
+- One card, two variants: condensed in the asking chat, expanded the Full
+  Ask View. The Full Ask View is a chat session view (SessionTile) of the
+  ask's conversation, with a sticky header and the card collapsible at
+  its top; it replaces AskFullView's column and the queue's item pane.
+- A sub-agent's ask: the Full Ask View is the sub-agent's chat; the
+  parent has the light card with its status. No go-line, no copy up.
+- Waiting on you stays, as an index from the live data the cards read;
+  no full listing on open.
+- The rule: docs/asks.md "Where an ask renders". The change and its
+  increments: docs/graphs/ask-card.yaml.

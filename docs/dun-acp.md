@@ -1017,7 +1017,9 @@ why: docs/decisions.md "The chat's details drawer". Code:
   eight:
   - **Needs you**: the chat's questions and proposals waiting, and its
     sub-agents', the same items as Waiting on you's (not copies), Review
-    or Answer at the right; it opens Waiting on you at the item.
+    or Answer at the right; it opens Waiting on you at the item (from
+    increment e of docs/asks.md "Where an ask renders", the card in its
+    chat).
   - **Plan**: its dund plan, the row opening it in the Plans window; an
     agent's own plan (ACP), its steps.
   - **Resources**: only what the person opened from this chat: a file a
@@ -2410,6 +2412,9 @@ across hosts as it does sessions.
   word) with Open at the right, opening that node's chat. Nothing waits:
   hidden. Off, a chat that is no ask, or a throw computing (askSafe) or
   drawing it (AskLayer): today's "N waiting on you", hidden at 0.
+  From increment c of docs/asks.md "Where an ask renders" (Carl
+  2026-12-30), Review and Answer scroll the chat to its card instead of
+  opening the queue.
 - **Sub-agent rows nest** (aw4 i_1ma1psp5d814fnx3xvv34e). dund's list
   says a sub-agent's `parent`, and its brief's first line as its title.
   `dun sessions --json` passes both (sesslist.Row), and /sessions passes
