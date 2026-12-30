@@ -1732,12 +1732,24 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 		slices.SortFunc(state, func(a, b proto.Event) int { return cmp.Compare(a.Seq, b.Seq) })
 	}
 	s.actMu.Unlock()
-	replay, sub, err = s.log.Subscribe(last, subBuffer)
+	// By record seq, the replay starts after W's committed event, not at
+	// last: an entry whose event went out before its record write (a tool
+	// result, a user echo) and that the read missed is then replayed,
+	// not lost behind a W that passes it (afterW keeps of the events up to
+	// last only such entries' and their commits).
+	from := last
+	var below map[string]bool
+	if h.recOK {
+		if c, keys, ok := s.committedAt(recAfter); ok && c <= last {
+			from, below = c, keys
+		}
+	}
+	replay, sub, err = s.log.Subscribe(from, subBuffer)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	replay = afterSnapshot(h.sent, replay)
-	sn := &proto.Snapshot{After: last, Items: historyItems(h.sent), State: state}
+	replay = afterW(afterSnapshot(h.sent, replay), recAfter, last, below)
+	sn := &proto.Snapshot{After: from, Items: historyItems(h.sent), State: state}
 	if h.recOK {
 		sn.RecordAfter, sn.OpenCalls = recAfter, h.tail.Open
 		for _, d := range h.tail.Dropped {
@@ -1789,6 +1801,80 @@ func (s *session) historyAt(recAfter uint64, recMax int) (uint64, snapshotHistor
 			return last, h
 		}
 	}
+}
+
+// committedAt is the log seq of the committed event of record seq w, and
+// the entries (commitKey) the kept log says committed at or below w.
+func (s *session) committedAt(w uint64) (seq uint64, below map[string]bool, ok bool) {
+	below = map[string]bool{}
+	s.log.Each(func(ev proto.Event) {
+		c, is := ev.Payload.(*proto.Committed)
+		if !is || ev.RecordSeq == 0 || ev.RecordSeq > w {
+			return
+		}
+		if k := commitKey(c.Kind, c.ID, c.CallID); k != "" {
+			below[k] = true
+		}
+		if ev.RecordSeq == w {
+			seq, ok = ev.Seq, true
+		}
+	})
+	return seq, below, ok
+}
+
+// commitKey names a committed entry by its event's id: a user message or
+// reply by id, a tool call or result by call id; "" for one with none.
+func commitKey(kind, id, callID string) string {
+	switch kind {
+	case "user", "assistant":
+		if id != "" {
+			return kind + " " + id
+		}
+	case "tool_call", "tool_result":
+		if callID != "" {
+			return kind + " " + callID
+		}
+	}
+	return ""
+}
+
+// afterW is a replay by record seq that starts before last (at W's
+// committed event): of the events up to last it keeps only the entries'
+// (a user echo, a reply, a tool call or result) the snapshot did not
+// send (afterSnapshot dropped those) and that were not committed at or
+// below w (below, by commitKey), and the commits above w. The rest up
+// to last (deltas, state, a turn's done) the snapshot stands for:
+// replayed, an old done would end a call the tail shows running. Every
+// event after last is kept, but those of entries at or below w.
+func afterW(replay []proto.Event, w, last uint64, below map[string]bool) []proto.Event {
+	if w == 0 {
+		return replay
+	}
+	out := replay[:0:0]
+	for _, ev := range replay {
+		k := ""
+		entry := false
+		switch p := ev.Payload.(type) {
+		case *proto.Committed:
+			if ev.RecordSeq > 0 && ev.RecordSeq <= w {
+				continue
+			}
+			entry = true
+		case *proto.UserEcho:
+			k, entry = commitKey("user", p.ID, ""), true
+		case *proto.Message:
+			k, entry = commitKey("assistant", p.ID, ""), true
+		case *proto.ToolCall:
+			k, entry = commitKey("tool_call", "", p.CallID), true
+		case *proto.ToolResult:
+			k, entry = commitKey("tool_result", "", p.CallID), true
+		}
+		if (k != "" && below[k]) || (ev.Seq <= last && !entry) {
+			continue
+		}
+		out = append(out, ev)
+	}
+	return out
 }
 
 // afterSnapshot drops from the replay after a snapshot the events whose

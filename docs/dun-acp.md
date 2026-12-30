@@ -4158,6 +4158,17 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       dropped by what the snapshot sends. Before, the tail was a second
       read after that try and the replay was dropped by the whole
       history: an entry written between the two showed twice.
+    - A tool result's and a user echo's events go out before the entry's
+      record write. A snapshot by record seq in that window has the entry
+      in neither its tail nor a replay from its last seq, and the commit
+      that follows moves W past it: a call shown running for good. So
+      the replay starts after W's committed event in dund's log, and up
+      to the snapshot's last seq it keeps only the entries' events the
+      snapshot did not send and that were not committed at or below W,
+      and the commits above W; deltas, state and a turn's done up to
+      there the snapshot stands for. After it, every event goes, but
+      those of entries at or below W. With no W commit in dund's log (a
+      dund restart), the replay starts at the last seq, as before.
     - A fold's entries are left out of the tail, not emitted live. A
       recap's summary replaces entries the desk has, and the bridge sends
       no update for it, so a commit for it would move W past an entry the

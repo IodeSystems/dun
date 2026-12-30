@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,5 +151,60 @@ func TestSnapshotAfterRecordSeq_EntryWrittenDuringTheRead(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("u2 sent %d times (items %+v, replay %d events), want once", n, sn.Items, len(replay))
+	}
+}
+
+// A tool result's event goes out before its record write (the engine
+// ends the call inside Dispatch, then appends it). A snapshot by record
+// seq in that window has the result in neither its items nor a replay
+// from last; the commit and done that follow move W past it, and the
+// call showed running for good (the re-review of the fixes). The replay
+// starts at W's commit instead, so the result is in it, once, and what
+// the client has (the call, at or below W) is not.
+func TestSnapshotAfterRecordSeq_ResultBeforeItsRecordWrite(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	id, _ := svc.Create(alice, t.TempDir(), []string{"--model", "m"}, "")
+	ses, _ := svc.Get(alice, id)
+	f := harness.SessionFile(ses.workspace, id)
+	rec := strings.TrimSuffix(f, ".jsonl") + ".record.jsonl"
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := `{"ID":"u1","Kind":"user","Content":"go","CreatedAt":1}` + "\n" +
+		`{"ID":"k1","Kind":"tool_call","Content":"{\"command\":\"ls\"}","ToolName":"exec","ToolCallID":"k1","CreatedAt":2}` + "\n"
+	for _, p := range []string{f, rec} {
+		if err := os.WriteFile(p, []byte(lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(kind, callID string, seq uint64) {
+		ev := proto.NewEvent(&proto.Committed{Kind: kind, CallID: callID})
+		ev.RecordSeq = seq
+		ses.log.Append(ev)
+	}
+	ses.log.Append(proto.NewEvent(&proto.ToolCall{CallID: "k1", Tool: "exec"}))
+	commit("tool_call", "k1", 2)                                                                 // W
+	ses.log.Append(proto.NewEvent(&proto.ToolResult{CallID: "k1", Tool: "exec", Result: "a b"})) // its record write is still to come
+	snap, replay, sub, err := ses.subscribeRecord(0, "an old epoch", 2, 10)
+	if err != nil || snap == nil {
+		t.Fatalf("no snapshot: %v", err)
+	}
+	sub.Close()
+	if sn := snap.Payload.(*proto.Snapshot); sn.RecordAfter != 2 || len(sn.Items) != 0 {
+		t.Fatalf("snapshot record_after %d items %+v, want 2 and none", sn.RecordAfter, sn.Items)
+	}
+	var got []string
+	for _, ev := range replay {
+		switch p := ev.Payload.(type) {
+		case *proto.ToolResult:
+			got = append(got, "result "+p.CallID)
+		case *proto.ToolCall:
+			got = append(got, "call "+p.CallID)
+		case *proto.Committed:
+			got = append(got, fmt.Sprintf("commit %d", ev.RecordSeq))
+		}
+	}
+	if fmt.Sprint(got) != "[result k1]" {
+		t.Fatalf("replay %v, want [result k1]: the result once, not the call the client has", got)
 	}
 }

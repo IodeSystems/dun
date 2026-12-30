@@ -187,6 +187,21 @@ func (l *Log) Subscribe(after uint64, buffer int) ([]Event, *Subscription, error
 	return replay, s, nil
 }
 
+// Each calls fn with each kept event, oldest first, under the log's lock:
+// fn must not append to the log.
+func (l *Log) Each(fn func(Event)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	last := l.next - 1
+	oldest := uint64(1)
+	if last > uint64(l.cap) {
+		oldest = last - uint64(l.cap) + 1
+	}
+	for seq := oldest; seq <= last; seq++ {
+		fn(l.ring[(seq-1)%uint64(l.cap)])
+	}
+}
+
 // Close ends every subscription with ErrClosed.
 func (l *Log) Close() {
 	l.mu.Lock()
