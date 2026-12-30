@@ -1,5 +1,5 @@
 {
-  "next": 3,
+  "next": 4,
   "items": [
     {
       "id": "ya1",
@@ -150,6 +150,56 @@
       "from": "ya1",
       "fixes": "f2",
       "done_when": "`grep -q Cache-Control about.html` passes, with the fix: add a Cache-Control header"
+    },
+    {
+      "id": "ya4",
+      "owner": "unix:1000",
+      "session": "20261222-181804",
+      "name": "homelab-horizon · Launch the site",
+      "workspace": "@HOME@/homelab-horizon",
+      "kind": "investigation",
+      "words": "why is the image cache cold after a deploy?",
+      "message": {
+        "id": "m1",
+        "at": "2026-12-22T18:20:00Z",
+        "text": "why is the image cache cold after a deploy?"
+      },
+      "state": "done",
+      "history": [
+        {
+          "at": "2026-12-22T18:20:00Z",
+          "state": "heard",
+          "by": "agent"
+        },
+        {
+          "at": "2026-12-22T18:21:00Z",
+          "state": "done",
+          "by": "agent"
+        }
+      ],
+      "created": "2026-12-22T18:40:00Z",
+      "done_when": "the report is in front of the person",
+      "resolution": "the deploy clears the cache directory.",
+      "report": "@HOME@/homelab-horizon/cold-cache.md",
+      "folder": "@HOME@/homelab-horizon",
+      "evidence": [
+        "the report: @HOME@/homelab-horizon/slow-pages.md"
+      ],
+      "findings": [
+        {
+          "id": "f1",
+          "claim": "the deploy script deletes cache/",
+          "evidence": [
+            "deploy.sh line 12"
+          ],
+          "fix": "keep cache/ across deploys",
+          "measure": "test -d cache"
+        }
+      ],
+      "steps": [
+        "3"
+      ],
+      "refused": "nothing started: dund's ask:ya4 has no step 7"
     }
   ]
 }

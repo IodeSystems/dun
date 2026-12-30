@@ -13,11 +13,11 @@
     "390x844",
     "1440x900"
   ],
-  "about": "Improve the process (F20, docs/notes/improve-process.md): an investigation's item lists its findings, each with its fix, its measure and what moved; a fix's ask opens from its finding's moved line.",
+  "about": "Improve the process (F20, docs/notes/improve-process.md): an investigation's item lists its findings, each with its fix, its measure and what moved; a fix's ask opens from its finding's moved line. An investigation whose start dun refused shows why.",
   "steps": [
     {
       "id": "list",
-      "promise": "Your asks lists the investigation and its two fixes.",
+      "promise": "Your asks lists the two investigations and the two fixes.",
       "actions": [
         {
           "open": "/",
@@ -45,11 +45,11 @@
         },
         {
           "click": {
-            "name": "Your asks 3",
+            "name": "Your asks 4",
             "role": "button",
             "exact": true
           },
-          "say": "clicked Your asks 3"
+          "say": "clicked Your asks 4"
         },
         {
           "wait_for": "why do the site's pages load slowly?"
@@ -91,6 +91,26 @@
         },
         {
           "wait_for": "passes, with the fix: drop the second link"
+        }
+      ]
+    },
+    {
+      "id": "refused",
+      "promise": "An investigation whose approved picks dun refused to start says so, with the reason.",
+      "actions": [
+        {
+          "click": {
+            "name": "‹ Your asks",
+            "role": "button"
+          },
+          "say": "went back to Your asks"
+        },
+        {
+          "click": "why is the image cache cold after a deploy?",
+          "say": "opened the second investigation"
+        },
+        {
+          "wait_for": "refused: nothing started: dund's ask:ya4 has no step 7"
         }
       ]
     }

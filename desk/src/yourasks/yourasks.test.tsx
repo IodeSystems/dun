@@ -403,6 +403,15 @@ describe("one item", () => {
     act(() => button("the fix: done")!.click());
     expect((store.get().wins[store.PLANS_WIN] as any).view.yourAsk).toBe("ya11");
   });
+  it("a refused start says why, on the investigation and on the meeting (F19, F20)", () => {
+    const inv = row("ya10", { kind: "investigation", words: "Why refunds doubled", state: "done", report: "/w/billing/refunds.md", refused: "nothing started: dund's ask:ya10 has no step 4" });
+    const meeting = row("ya9", { kind: "meeting", words: "Weekly sync", state: "heard", refused: "nothing started: dund has no approval of ask pa1 on step 2" });
+    setYoursForTest("hz", [inv, meeting]);
+    act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya10" }} />));
+    expect(host.textContent).toContain("refused: nothing started: dund's ask:ya10 has no step 4");
+    act(() => root.render(<PlansWin view={{ host: "hz", yourAsk: "ya9" }} />));
+    expect(host.textContent).toContain("refused: nothing started: dund has no approval of ask pa1 on step 2");
+  });
   it("an intake list's ask, closed: the meeting's items with their states, an investigation's report (F19)", () => {
     const meeting = row("ya9", { kind: "meeting", words: "Weekly sync with ACME", state: "working", steps: ["2"], items: ["ask:ya3", "ask:ya10"] });
     const inv = row("ya10", { kind: "investigation", words: "Why refunds doubled in December", state: "done", from: "ya9", report: "/w/billing/refunds.md" });

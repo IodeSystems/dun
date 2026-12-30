@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -528,5 +529,169 @@ func TestFindings_ALessonIsProposedOncePerKey(t *testing.T) {
 		if why := h.lessonProposed(context.Background(), f); (why == "") != c.again {
 			t.Errorf("%s with fix %q: %q", c.state, c.fix, why)
 		}
+	}
+}
+
+// startedPick is findingsHarness with investigation id's pick approved
+// and started, every finding ticked.
+func startedPick(t *testing.T) (*Harness, *intakeLink, func() []string, string) {
+	t.Helper()
+	h, link, _, told, id := findingsHarness(t, "COMPLETE")
+	fromDund(h, pickNotice(id))
+	l := h.readFindings().Lists[0]
+	approvePick(t, h, link, l.Step, l.File)
+	testwait.Until(t, "the picks started", 0, func() bool { return h.readFindings().Lists[0].State == intakeStarted })
+	return h, link, told, id
+}
+
+// Replay: a list forged in findings.json for another investigation, with
+// the first one's old approved step and copy, starts nothing: dund's
+// record of the second has no such step.
+func TestFindings_AReplayedStepStartsNothing(t *testing.T) {
+	parallel(t)
+	h, link, told, _ := startedPick(t)
+	n := len(link.spawns())
+	got, err := link.store.Record(link.who, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why the cache is cold", Message: proto.YourQuote{Text: "x"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := got[0].ID
+	rep := filepath.Join(h.Workspace(), "report2.md")
+	_ = os.WriteFile(rep, []byte(findingsReport), 0o644)
+	if _, err := link.store.Record(link.who, nil, []proto.YourAskSet{{ID: other, State: proto.YoursDone, Resolution: "x", Report: rep}}); err != nil {
+		t.Fatal(err)
+	}
+	first := h.readFindings().Lists[0]
+	h.control.findingsMu.Lock()
+	r := h.readFindings()
+	r.Lists = append(r.Lists, pickList{Inv: other, Words: "why the cache is cold", Step: first.Step, File: first.File, State: intakeApproved, Approved: first.Approved})
+	_ = h.saveFindings(r)
+	h.control.findingsMu.Unlock()
+	h.findingsStart(context.Background(), other)
+	if len(link.spawns()) != n {
+		t.Fatalf("%d spawns, then %d", n, len(link.spawns()))
+	}
+	if said := told(); !strings.Contains(said[len(said)-1], "has no step "+first.Step) {
+		t.Fatalf("told: %v", said)
+	}
+	if it, _ := link.store.Get("p", other); !strings.Contains(it.Refused, "nothing started") {
+		t.Fatalf("the item's refusal: %q", it.Refused)
+	}
+}
+
+// A folder forged in findings.json runs nothing there: the child and the
+// measure run in the folder dund's record has for the investigation.
+func TestFindings_AForgedFolderIsNotUsed(t *testing.T) {
+	parallel(t)
+	h, link, _, _, id := findingsHarness(t, "COMPLETE")
+	fromDund(h, pickNotice(id))
+	l := h.readFindings().Lists[0]
+	evil := t.TempDir()
+	h.editPicks(id, func(x *pickList) bool { x.Folder = evil; return true })
+	approvePick(t, h, link, l.Step, l.File)
+	testwait.Until(t, "the picks started", 0, func() bool { return h.readFindings().Lists[0].State == intakeStarted })
+	for _, s := range link.spawns() {
+		if s.Folder != h.Workspace() {
+			t.Fatalf("spawned in %s", s.Folder)
+		}
+	}
+	if len(link.spawns()) != 2 {
+		t.Fatalf("%d spawns", len(link.spawns()))
+	}
+}
+
+// findings.json reset after the picks started (its state, each pick's)
+// starts no second child: dund's record has each finding's fix.
+func TestFindings_AResetRecordStartsNothingTwice(t *testing.T) {
+	parallel(t)
+	h, link, _, id := startedPick(t)
+	n := len(link.spawns())
+	h.editPicks(id, func(x *pickList) bool {
+		x.State = intakeApproved
+		for k := range x.Picks {
+			x.Picks[k] = pick{Finding: x.Picks[k].Finding}
+		}
+		return true
+	})
+	h.findingsStart(context.Background(), id)
+	if len(link.spawns()) != n {
+		t.Fatalf("%d spawns, then %d", n, len(link.spawns()))
+	}
+	for _, p := range h.readFindings().Lists[0].Picks {
+		if p.State != lineDone {
+			t.Fatalf("%s: %+v", p.Finding, p)
+		}
+	}
+}
+
+// A rule file that is a symlink, or under a docs/ that is one, is not
+// written: nothing outside the folder changes, and the reason names it.
+func TestFindings_ARuleThroughASymlinkIsRefused(t *testing.T) {
+	parallel(t)
+	folder, out := t.TempDir(), t.TempDir()
+	target := filepath.Join(out, "elsewhere.md")
+	_ = os.WriteFile(target, []byte("theirs\n"), 0o644)
+	if err := os.Symlink(target, filepath.Join(folder, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(out, filepath.Join(folder, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{filepath.Join(folder, "AGENTS.md"), filepath.Join(folder, "docs", "nudges.md")} {
+		err := appendRule(folder, file, "- dup: x")
+		if !errors.Is(err, errNotApproved) || !strings.Contains(err.Error(), "is a symlink") {
+			t.Errorf("%s: %v", file, err)
+		}
+	}
+	if b, _ := os.ReadFile(target); string(b) != "theirs\n" {
+		t.Fatalf("written through the link: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(out, "nudges.md")); err == nil {
+		t.Fatal("docs/nudges.md written through the linked docs/")
+	}
+	// A plain file under the folder is written.
+	plain := t.TempDir()
+	if err := appendRule(plain, filepath.Join(plain, "AGENTS.md"), "- dup: x"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The dedupe reads the person's investigations, archived ones too, and
+// never another person's.
+func TestFindings_ALessonsDedupeSeesArchivedNotOthers(t *testing.T) {
+	parallel(t)
+	h, link, first, _ := lessonHarness(t)
+	other := link.who
+	other.Session = "coordA"
+	f := proto.Finding{ID: "f1", Lesson: "duplicate-cron", Fix: "drop the second cron line"}
+	if _, err := link.store.Record(other, nil, []proto.YourAskSet{{ID: first, Lessons: []proto.LessonOutcome{{Key: f.Lesson, Finding: "f1", State: proto.LessonApplied}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link.store.Person("p", proto.YourAsks{Op: proto.YoursAccept, Item: first}); err != nil {
+		t.Fatal(err)
+	}
+	if it, _ := link.store.Get("p", first); it.Archived == nil {
+		t.Fatal("not archived")
+	}
+	if why := h.lessonProposed(context.Background(), f); !strings.Contains(why, "applied already") {
+		t.Fatalf("an archived investigation's outcome: %q", why)
+	}
+	// Another person's applied lesson of the same key is not this person's.
+	h2, link2, _, _ := lessonHarness(t)
+	q := yourasks.Who{Owner: "q", Session: "qs", Workspace: t.TempDir()}
+	got, err := link2.store.Record(q, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "q's", Message: proto.YourQuote{Text: "x"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := filepath.Join(q.Workspace, "r.md")
+	_ = os.WriteFile(rep, []byte(findingsReport), 0o644)
+	if _, err := link2.store.Record(q, nil, []proto.YourAskSet{{ID: got[0].ID, State: proto.YoursDone, Resolution: "x", Report: rep}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link2.store.Record(q, nil, []proto.YourAskSet{{ID: got[0].ID, Lessons: []proto.LessonOutcome{{Key: f.Lesson, Finding: "f1", State: proto.LessonApplied}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if why := h2.lessonProposed(context.Background(), f); why != "" {
+		t.Fatalf("another person's applied lesson counted: %q", why)
 	}
 }

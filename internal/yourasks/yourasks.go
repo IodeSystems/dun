@@ -395,8 +395,15 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			it.Resolution = res
 			what = append(what, "resolution: "+res)
 		}
-		if (len(c.Moved) > 0 || len(c.Lessons) > 0) && w.Session != it.Session {
-			return nil, fmt.Errorf("item %s: what moved and a lesson's outcome are set by the investigation's own session (%s), which runs the measures and the rule changes; not by a fix's", it.ID, it.Session)
+		if (len(c.Moved) > 0 || len(c.Lessons) > 0 || c.Refused != "") && w.Session != it.Session {
+			return nil, fmt.Errorf("item %s: what moved, a lesson's outcome and a refusal are set by the item's own session (%s), which runs the measures, the rule changes and the starts; not by a fix's", it.ID, it.Session)
+		}
+		if r := strings.TrimSpace(c.Refused); r != "" && r != it.Refused {
+			if err := checkResolution(r); err != nil {
+				return nil, fmt.Errorf("item %s: refused: %w", it.ID, err)
+			}
+			it.Refused = r
+			what = append(what, "refused: "+r)
 		}
 		for _, l := range c.Lessons {
 			l.Finding = strings.ToLower(strings.TrimSpace(l.Finding))
@@ -492,15 +499,16 @@ func (s *Store) OpenOf(w Who) []proto.YourAsk {
 	return out
 }
 
-// OpenAll is owner's open items, every session's, oldest first: what
-// intake searches for its targets (docs/notes/intake.md). Reading is open
-// (one dot); changing stays related's.
-func (s *Store) OpenAll(owner string) []proto.YourAsk {
+// OwnerItems is owner's items, every session's, oldest first: the open
+// ones (what intake searches for its targets, docs/notes/intake.md), and
+// the archived ones too when archived (F20's lessons and fixes). Reading
+// is open (one dot); changing stays related's.
+func (s *Store) OwnerItems(owner string, archived bool) []proto.YourAsk {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []proto.YourAsk
 	for i := range s.items {
-		if it := &s.items[i]; it.Archived == nil && it.Owner == owner {
+		if it := &s.items[i]; (archived || it.Archived == nil) && it.Owner == owner {
 			out = append(out, clone(*it))
 		}
 	}

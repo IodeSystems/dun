@@ -250,28 +250,59 @@ type Completed struct {
 
 // CompleteAsk is the engine's hook before a person's message runs (cmd/dun
 // turn). Best-effort: any failure runs the turn on text.
+//
+// dun's own notices come first: an intake list's (intake.go, F19) and the
+// findings' (findings.go, F20) are acted on and taken out of the digest
+// (takeNotices); the rest (the person's words, other notices) runs as it
+// would, nothing left runs no turn. Then a meeting's notes are a list,
+// not one ask; then the brief's check.
 func (h *Harness) CompleteAsk(ctx context.Context, text string) Completed {
-	// Intake first (intake.go, F19): a meeting's notes are a list, not one
-	// ask, and the list's notices run no turn.
-	if c, ok := h.intakeTurn(ctx, text); ok {
-		return c
+	var notes []string
+	handled := false
+	for _, take := range []func(context.Context, string) (string, string, bool){h.intakeNoticesTurn, h.findingsTurn} {
+		rest, note, ok := take(ctx, text)
+		if !ok {
+			continue
+		}
+		handled, text = true, rest
+		if note != "" {
+			notes = append(notes, note)
+		}
 	}
-	// Findings (findings.go, F20): dund's notice of an investigation's
-	// findings is a pick list, and the pick's notices run no turn: dun
-	// takes them out of text, and the rest (the person's notes, other
-	// notices) runs as it would.
-	rest, note, handled := h.findingsTurn(ctx, text)
-	if !handled {
-		return h.completeAsk(ctx, text)
+	if handled && strings.TrimSpace(text) == "" {
+		return Completed{Held: true, Note: strings.Join(notes, " ")}
 	}
-	if strings.TrimSpace(rest) == "" {
-		return Completed{Held: true, Note: note}
+	c, ok := h.intakeTurn(ctx, text)
+	if !ok {
+		c = h.completeAsk(ctx, text)
 	}
-	c := h.completeAsk(ctx, rest)
-	if note != "" {
-		c.Note = strings.TrimSpace(note + " " + c.Note)
+	if len(notes) > 0 {
+		c.Note = strings.TrimSpace(strings.Join(notes, " ") + " " + c.Note)
 	}
 	return c
+}
+
+// takeNotices is text, a digest of notices ("\n\n" between them, tell)
+// that may carry the person's words, with the blocks took says dun acted
+// on taken out: rest is what is left for the turn, any whether one was
+// taken. took gets each block and its first line, trimmed.
+func takeNotices(text string, took func(block, head string) bool) (rest string, any bool) {
+	if !strings.Contains(text, plansvc.NoticeMark) {
+		return text, false
+	}
+	var left []string
+	for _, block := range strings.Split(text, "\n\n") {
+		head, _, _ := strings.Cut(strings.TrimSpace(block), "\n")
+		if took(block, strings.TrimSpace(head)) {
+			any = true
+			continue
+		}
+		left = append(left, block)
+	}
+	if !any {
+		return text, false
+	}
+	return strings.TrimSpace(strings.Join(left, "\n\n")), true
 }
 
 // completeAsk is CompleteAsk after intake and findings: the brief's check.

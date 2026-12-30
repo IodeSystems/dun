@@ -86,7 +86,7 @@ nodes:
     title: "CompleteAsk: findings after intake"
     summary: "dund's findings notice, only as dund's frame brought it (Notice, takeFindings), lists the pick; a pick step's edit asks again; its approval's wake is dropped. Those notices are taken out of the digest and the rest runs as a turn (none left, no turn). The same lines in a peer's message are words."
     source:
-      - {file: internal/harness/completeask.go, text: "h.findingsTurn(ctx, text)"}
+      - {file: internal/harness/completeask.go, text: "h.intakeNoticesTurn, h.findingsTurn"}
       - {file: internal/harness/findings.go, symbol: findingsTurn}
       - {file: internal/harness/findings.go, symbol: noteFindings}
       - {file: internal/harness/inbox.go, text: "h.noteFindings(text)"}
@@ -124,11 +124,12 @@ nodes:
     status: added
     group: "The engine"
     title: "findingsStart, pickAct: an ask per picked finding"
-    summary: "The picks parsed from dund's copy, checked against dund's record of the approval (approvedText), at the start and each resume. Each pick's state in findings.json before and after its act, the fix's ask before its child; a pick found starting goes on from dund's records (pickResumed). A request from the investigation, fixes f1, its done when the measure in backticks with the fix; a child in the folder, its brief completed by the F22 check."
+    summary: "Every input from dund's record at the act (trusted.go): the investigation, this session's, its folder, the pick step one of its steps, the approval and its hash (pickTrusted); the picks parsed from that version. Before each spawn, dund's record of a fix for the finding (pickExisting): never a second child. Each pick's state in findings.json before and after its act, the fix's ask before its child; a pick found starting goes on from dund's records (pickResumed). A request from the investigation, fixes f1, its done when the measure in backticks with the fix; a child in the folder, its brief completed by the F22 check."
     source:
       - {file: internal/harness/findings.go, symbol: findingsStart}
-      - {file: internal/harness/findings.go, symbol: approvedPicks}
-      - {file: internal/harness/findings.go, symbol: pickResumed}
+      - {file: internal/harness/findings.go, symbol: pickTrusted}
+      - {file: internal/harness/findings.go, symbol: pickExisting}
+      - {file: internal/harness/trusted.go, symbol: dundApproval}
       - {file: internal/harness/intake.go, symbol: approvedText}
       - {file: internal/harness/findings.go, symbol: pickAct}
       - {file: internal/harness/findings.go, symbol: fixDoneWhen}
@@ -162,10 +163,10 @@ nodes:
     status: added
     group: "The engine"
     title: "findingsRerun: what moved"
-    summary: "dund's notice, by dund's frame, that a fix's ask is done, checked against dund's record (fixDone: done, fixes the finding, from the investigation): the measure of the version approved (approvedPicks) runs once more; moved on the investigation's item, with the command; the person told f1: 2 → 1, pass."
+    summary: "dund's notice, by dund's frame, that a fix's ask is done, checked against dund's record (the fix's ask done, the investigation it is from, its moved not yet read): the measure of the version approved (approvedPicks) runs once more; moved on the investigation's item, with the command; the person told f1: 2 → 1, pass."
     source:
       - {file: internal/harness/findings.go, symbol: findingsRerun}
-      - {file: internal/harness/findings.go, symbol: fixDone}
+      - {file: internal/harness/trusted.go, symbol: dundItems}
       - {file: internal/harness/findings.go, symbol: recordMove}
       - {file: internal/findings/findings.go, symbol: DoneLine}
     artifacts:
@@ -260,7 +261,7 @@ edges:
   - {from: tail, to: parse, kind: uses, status: added}
   - {from: store, to: parse, kind: calls, status: added}
   - {from: store, to: tell, kind: calls, status: added}
-  - {from: tell, to: turn, kind: calls, status: added, wire: [{file: internal/dund/yourasks.go, text: "(planHost{s}).Tell(from.owner, to, from.id, n)"}, {file: internal/harness/completeask.go, text: "h.findingsTurn(ctx, text)"}]}
+  - {from: tell, to: turn, kind: calls, status: added, wire: [{file: internal/dund/yourasks.go, text: "(planHost{s}).Tell(from.owner, to, from.id, n)"}, {file: internal/harness/completeask.go, text: "h.intakeNoticesTurn, h.findingsTurn"}]}
   - {from: turn, to: pick, kind: calls, status: added}
   - {from: answered, to: start, kind: calls, status: added}
   - {from: start, to: completeBrief, kind: calls, status: added}

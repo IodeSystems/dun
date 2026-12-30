@@ -128,6 +128,10 @@ type YourAsk struct {
 	// Lessons are an investigation's: each rule change proposed for a
 	// finding whose lesson was found before, and its outcome (F20 lessons).
 	Lessons []LessonOutcome `json:"lessons,omitempty"`
+	// Refused is why dun refused to start the work the person approved on
+	// it (an investigation's picks, a meeting's list): dund's record of
+	// the approval did not match the session's ("" none).
+	Refused string `json:"refused,omitempty"`
 	// Fixes is a fix's: the finding of its From (an investigation) it
 	// fixes, by id (f1).
 	Fixes    string          `json:"fixes,omitempty"`
@@ -272,6 +276,9 @@ type YourAskSet struct {
 	// Lessons, on an investigation: each lesson's outcome, merged by
 	// finding (a field left "" keeps the one kept).
 	Lessons []LessonOutcome `json:"lessons,omitempty"`
+	// Refused, by the item's own session: why dun refused to start the
+	// work approved on it.
+	Refused string `json:"refused,omitempty"`
 }
 
 // YoursRecord is the operation of peer op "your_asks": an engine's adds
@@ -285,6 +292,9 @@ type YoursRecord struct {
 	// All, with List: every open item of the principal, every session's
 	// (intake's search for its targets), not this session's alone.
 	All bool `json:"all,omitempty"`
+	// Archived, with List and All: the archived items too (F20: a lesson's
+	// outcome, a fix the person accepted, are on items they archived).
+	Archived bool `json:"archived,omitempty"`
 	// Suggest is a discussion's suggestion for its item (Agent: the
 	// discussion's sub-agent): kept on the item for the person to apply.
 	Suggest *YourAskSuggestion `json:"suggest,omitempty"`

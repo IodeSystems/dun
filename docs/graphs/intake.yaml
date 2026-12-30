@@ -53,7 +53,8 @@ nodes:
     summary: "dund's notice of the raw artifact's edit: the file read, owners set again, written back, asked again on the same step (dund keeps one ask per step). Nothing after the answer."
     source:
       - {file: internal/harness/intake.go, symbol: intakeEdited}
-      - {file: internal/harness/intake.go, symbol: intakeNotices}
+      - {file: internal/harness/intake.go, symbol: intakeNoticesTurn}
+      - {file: internal/harness/completeask.go, symbol: takeNotices}
     artifacts:
       - {type: doc, target: "docs/plan-format.md#watches-and-artifacts", title: "Raw artifacts",
          relevance: "the person edits a raw artifact in the desk; the owner is told", implies: "the in-place fix needs no new desk surface"}
@@ -74,11 +75,13 @@ nodes:
     status: added
     group: "The engine"
     title: "intakeStart: one line at a time"
-    summary: "The copy approved, compared with the file (changed: asked again), and checked against dund's record of the approval (approvedText: the ask, the step, the hash). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
+    summary: "The copy approved, compared with the file (changed: asked again), and checked against dund's record (dundApproval: the meeting, this session's, the step one of its steps, the approval and its hash); a line's ask in dund's record already starts no second child (intakeExisting). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
     source:
       - {file: internal/harness/intake.go, symbol: intakeStart}
       - {file: internal/harness/intake.go, symbol: intakeAct}
       - {file: internal/harness/intake.go, symbol: intakeResume}
+      - {file: internal/harness/trusted.go, symbol: dundApproval}
+      - {file: internal/harness/intake.go, symbol: intakeExisting}
       - {file: internal/harness/intake.go, symbol: approvedText}
     artifacts:
       - {type: doc, target: "docs/sessions.md#intake", title: "docs/sessions.md: Intake",
@@ -147,10 +150,10 @@ nodes:
     status: changed
     group: "dund"
     title: "Your asks: meeting, investigation, every session's"
-    summary: "Kinds meeting (items, fixed done when) and investigation (report, fixed done when); OpenAll, read by asks ls --all."
+    summary: "Kinds meeting (items, fixed done when) and investigation (report, fixed done when); OwnerItems, read by asks ls --all (archived too with archived)."
     source:
-      - {file: internal/yourasks/yourasks.go, symbol: OpenAll}
-      - {file: internal/dund/yourasks.go, text: "s.yours.OpenAll(from.owner)"}
+      - {file: internal/yourasks/yourasks.go, symbol: OwnerItems}
+      - {file: internal/dund/yourasks.go, text: "s.yours.OwnerItems(from.owner, r.Archived)"}
       - {file: proto/yourasks.go, text: "YoursMeeting = \"meeting\""}
     artifacts:
       - {type: doc, target: "docs/asks.md#your-questions-and-requests-the-other-direction-carl-2026-12-18", title: "Your asks",

@@ -230,6 +230,7 @@ export function AskItemView({ host, id, back }: { host: string; id: string; back
           </button>
         </p>
       )}
+      {it.refused && <p className="yaMeta">{"refused: " + it.refused}</p>}
       {it.findings.map((f) => {
         const m = it.moved.find((x) => x.finding === f.id);
         const fix = m?.fix ? all.find((y) => y.host === host && "ask:" + y.id === m.fix) : undefined;

@@ -100,6 +100,8 @@ export interface YourAsk {
   items: string[];
   /** An investigation's report, the file's path. */
   report: string;
+  /** Why dun refused to start the work approved on it (an investigation's picks, a meeting's list): dund's record of the approval did not match; "" none. */
+  refused: string;
   /** An investigation's findings, as dund read them from its report, and what moved per picked finding. */
   findings: YFinding[];
   moved: YMove[];
@@ -157,6 +159,7 @@ export function toYourAsk(host: string, r: any): YourAsk | undefined {
     into: str(r.into),
     items: strs(r.items),
     report: str(r.report),
+    refused: str(r.refused),
     findings: Array.isArray(r.findings) ? r.findings.filter((f: any) => str(f?.id)).map((f: any) => ({ id: f.id, claim: str(f.claim), evidence: strs(f.evidence), fix: str(f.fix), measure: str(f.measure), lesson: str(f.lesson), seen: f.seen && str(f.seen.item) ? { item: f.seen.item, finding: str(f.seen.finding), claim: str(f.seen.claim) } : undefined })) : [],
     moved: Array.isArray(r.moved) ? r.moved.filter((m: any) => str(m?.finding)).map((m: any) => ({ finding: m.finding, fix: str(m.fix), measure: str(m.measure), before: str(m.before), after: str(m.after), pass: m.pass === true })) : [],
     lessons: Array.isArray(r.lessons) ? r.lessons.filter((l: any) => str(l?.finding)).map((l: any) => ({ key: str(l.key), finding: l.finding, state: str(l.state), file: str(l.file), line: str(l.line) })) : [],

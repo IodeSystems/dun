@@ -400,7 +400,7 @@ func TestIntakeKinds(t *testing.T) {
 	}
 	other := Who{Owner: "carl", Session: "s2"}
 	mustRecord(t, s, other, []proto.YourAskAdd{{Kind: proto.YoursQuestion, Words: "why?", Message: msg}}, nil)
-	if n := len(s.OpenAll("carl")); n != 3 || len(s.OpenOf(w)) != 2 {
+	if n := len(s.OwnerItems("carl", false)); n != 3 || len(s.OpenOf(w)) != 2 {
 		t.Fatalf("every session's open items: %d", n)
 	}
 }
@@ -496,7 +496,7 @@ func TestRecord_Moved(t *testing.T) {
 	// A fix's child, under the investigation's session, sets no moved: the
 	// investigation's own session runs the measures.
 	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
-	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", After: "0", Pass: true}}}}); err == nil || !strings.Contains(err.Error(), "investigation's own session") {
+	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Moved: []proto.FindingMove{{Finding: "f1", After: "0", Pass: true}}}}); err == nil || !strings.Contains(err.Error(), "item's own session") {
 		t.Errorf("a child set moved: %v", err)
 	}
 }
@@ -558,5 +558,21 @@ func TestRecord_ALessonsOutcome(t *testing.T) {
 	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
 	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonRejected}}}}); err == nil {
 		t.Error("a child set a lesson's outcome")
+	}
+}
+
+// A refusal: set by the item's own session only, kept, shown.
+func TestRecord_Refused(t *testing.T) {
+	s := Open(memState{})
+	clock(s)
+	w := main1()
+	m := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursMeeting, Words: "sync", Message: msg}}, nil)[0]
+	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
+	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: m.ID, Refused: "x"}}); err == nil {
+		t.Error("a child set a refusal")
+	}
+	got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: m.ID, Refused: "nothing started: dund has no approval"}})[0]
+	if got.Refused != "nothing started: dund has no approval" {
+		t.Fatalf("refused: %q", got.Refused)
 	}
 }

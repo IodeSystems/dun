@@ -15331,3 +15331,23 @@ F20 increment 4 (docs/notes/improve-process.md). Decided:
   never again after a rejection, would bury a lesson the next fix gets
   right). The outcome is on the investigation's item in dund's record, so
   every session of the person's reads it.
+
+## What drives an act is dund's record, never the session's files (2026-12-29)
+
+The F20 verification found the same class of bug again: acts driven by
+fields in findings.json, which the session's model can write. Decided,
+for intake and findings alike (docs/notes/improve-process.md "What is
+trusted"):
+
+- **findings.json, intake.json and answers/ hold nothing trusted.** They
+  are a cache for the engine's own reading.
+- **Every field that drives an act is read from dund's record at the
+  act**: the item (this session's), its steps, the approval and its hash,
+  the folder, whether a fix or a line's ask exists (internal/harness/
+  trusted.go). A record reset or forged starts nothing twice and nothing
+  unapproved.
+- **No symlink on a rule file's path** from the folder down.
+- **A refusal is on the item**, shown in the desk; a dund too old to check
+  is named, and nothing starts until it is updated.
+- **One digest rule**: dun's notices it acted on leave the digest, intake's
+  and findings' through one helper (takeNotices), and the rest runs.

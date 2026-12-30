@@ -207,16 +207,6 @@ func (h *Harness) intakeOn(ctx context.Context) bool {
 // person's edit of a list asks again; the approval's wake is held (the
 // control started the work). ok false: not intake's.
 func (h *Harness) intakeTurn(ctx context.Context, text string) (Completed, bool) {
-	h.intakeResume()
-	if steps, edits, only := h.intakeNotices(text); len(steps) > 0 {
-		for _, s := range edits {
-			h.intakeEdited(ctx, s)
-		}
-		if only {
-			return Completed{Held: true}, true
-		}
-		return Completed{}, false
-	}
 	meeting, notes, ok := intakeWords(text)
 	if !ok || !h.intakeOn(ctx) {
 		return Completed{}, false
@@ -231,43 +221,41 @@ func (h *Harness) intakeTurn(ctx context.Context, text string) (Completed, bool)
 // noticeStep is a notice's step: "[dun] <plan> step 4: …", "[dun] step 4 (…".
 var noticeStep = regexp.MustCompile(`\bstep (\S+?)(?::| \()`)
 
-// intakeNotices reads dun's notices in text: the intake steps they name,
-// those an edit of the list's file names, and only: every notice is about
-// an intake step.
-func (h *Harness) intakeNotices(text string) (steps, edits []string, only bool) {
+// intakeNoticesTurn takes dun's notices of an intake step out of text
+// (takeNotices): an edit of the list's file asks again; its answer's wake
+// is dropped (the control acts on the answer). dun's delta to this
+// session's own ask ("[dun] intake: …") is a turn of its own.
+func (h *Harness) intakeNoticesTurn(ctx context.Context, text string) (rest, note string, handled bool) {
+	h.intakeResume()
 	if !strings.Contains(text, plansvc.NoticeMark) {
-		return nil, nil, false
+		return text, "", false
 	}
 	r := h.readIntake()
 	if len(r.Lists) == 0 {
-		return nil, nil, false
+		return text, "", false
 	}
-	only = true
-	for _, l := range strings.Split(text, "\n") {
-		l = strings.TrimSpace(l)
-		if !strings.HasPrefix(l, plansvc.NoticeMark) {
-			continue
+	var edits []string
+	rest, handled = takeNotices(text, func(_, head string) bool {
+		if !strings.HasPrefix(head, plansvc.NoticeMark) || strings.HasPrefix(head, plansvc.NoticeMark+"intake:") {
+			return false
 		}
-		var m []string
-		if !strings.HasPrefix(l, plansvc.NoticeMark+"intake:") { // dun's delta to this session's own ask: a turn of its own
-			m = noticeStep.FindStringSubmatch(l)
+		m := noticeStep.FindStringSubmatch(head)
+		if m == nil {
+			return false
 		}
-		var hit *intakeList
-		for i := range r.Lists {
-			if m != nil && r.Lists[i].Step == m[1] {
-				hit = &r.Lists[i]
-			}
+		i := slices.IndexFunc(r.Lists, func(l intakeList) bool { return l.Step == m[1] })
+		if i < 0 {
+			return false
 		}
-		if hit == nil {
-			only = false
-			continue
+		if strings.Contains(head, "artifact "+filepath.Base(r.Lists[i].File)+" edited") && !slices.Contains(edits, m[1]) {
+			edits = append(edits, m[1])
 		}
-		steps = append(steps, hit.Step)
-		if strings.Contains(l, "artifact "+filepath.Base(hit.File)+" edited") && !slices.Contains(edits, hit.Step) {
-			edits = append(edits, hit.Step)
-		}
+		return true
+	})
+	for _, s := range edits {
+		h.intakeEdited(ctx, s)
 	}
-	return steps, edits, only && len(steps) > 0
+	return rest, "", handled
 }
 
 // rootOf is the session an ask is tied to: its chain's last, else the
@@ -663,6 +651,8 @@ func (h *Harness) approvedText(ctx context.Context, step, copyOf string) (string
 	switch {
 	case err != nil:
 		return "", fmt.Errorf("dund's record of the approval was not read: %v", err)
+	case st.Status == proto.ProposalApproved && (st.Step == "" || st.Hash == ""):
+		return "", errDundOld
 	case st.Status != proto.ProposalApproved || st.Step != step:
 		return "", fmt.Errorf("%w: dund has no approval of ask %s on step %s", errNotApproved, ask, step)
 	case st.Hash == "" || st.Hash != plansvc.DocHash(string(b)):
@@ -777,14 +767,28 @@ func (h *Harness) intakeStart(ctx context.Context, n int) {
 	if l.State != intakeApproved {
 		return
 	}
-	approved, err := h.approvedText(ctx, l.Step, l.Approved) // the version the person saw, as dund recorded it, never the file now
+	// What drives the start is dund's (trusted.go): the meeting, this
+	// session's, its words and notes; the list's step one of its steps; the
+	// approval dund's, the copy's hash dund's. intake.json says only where
+	// this engine got to.
+	mt, err := h.dundItem(ctx, l.Meeting, proto.YoursMeeting)
+	var approved string
+	if err == nil {
+		approved, err = h.dundApproval(ctx, mt, l.Step, l.Approved) // the version the person saw, never the file now
+	}
 	if errors.Is(err, errNotApproved) {
 		h.editIntake(n, func(x *intakeList) bool { x.State = intakeRefused; return true })
+		h.refusedOn(ctx, mt.ID, "nothing started: "+err.Error())
 		h.notify("Intake " + l.Title + ": nothing started, " + err.Error() + ".")
 		return
 	}
 	if err != nil {
 		h.notify("Intake " + l.Title + ": nothing started yet, " + err.Error() + "; it starts at this session's next turn.")
+		return
+	}
+	l.Title, l.Notes = mt.Words, mt.Message.Text
+	if mt.State == proto.YoursWorking && len(mt.Items) > 0 { // started already, by dund's record: never twice
+		h.editIntake(n, func(x *intakeList) bool { x.State = intakeStarted; return true })
 		return
 	}
 	open, _, err := h.intakeOpen(ctx)
@@ -811,7 +815,19 @@ func (h *Harness) intakeStart(ctx context.Context, n int) {
 			continue
 		case lineSkipped, lineUnknown:
 			continue
-		case lineStarting: // the engine stopped mid-act: it may have happened
+		}
+		if ln.Kind == intakeNew || ln.Kind == intakeInvestigate {
+			// An ask from the meeting for this line in dund's record already
+			// (a restart, a record reset): never a second child.
+			if d, found := h.intakeExisting(ctx, mt.ID, ln); found {
+				h.setLine(n, k, d)
+				if d.State == lineDone {
+					items = append(items, d.Item)
+				}
+				continue
+			}
+		}
+		if l.Lines[k].State == lineStarting { // the engine stopped mid-act: it may have happened
 			h.setLine(n, k, intakeDone{State: lineUnknown, Why: "it was starting when the engine stopped: see whether it did"})
 			continue
 		}
@@ -887,6 +903,22 @@ func (h *Harness) intakeAgain(ctx context.Context, l intakeList, why string) {
 func readOr(p string) string {
 	b, _ := os.ReadFile(p)
 	return string(b)
+}
+
+// intakeExisting is the ask from meeting for a new or investigate line in
+// dund's record (its words the line's title), found or not: with its child
+// on it, done; without, unknown; dund not read, unknown.
+func (h *Harness) intakeExisting(ctx context.Context, meeting string, ln intakeLine) (intakeDone, bool) {
+	it, ok, err := h.dundFrom(ctx, meeting, func(it proto.YourAsk) bool { return it.Words == ln.Title })
+	switch {
+	case err != nil:
+		return intakeDone{State: lineUnknown, Why: "not started, " + err.Error() + ": see whether it did"}, true
+	case !ok:
+		return intakeDone{}, false
+	case len(it.Agents) > 0:
+		return intakeDone{State: lineDone, Item: proto.KindAsk + ":" + it.ID}, true
+	}
+	return intakeDone{State: lineUnknown, Item: proto.KindAsk + ":" + it.ID, Why: "its ask was recorded and its child was not: see whether it started"}, true
 }
 
 // intakeAct carries out one line: the address it made or sent to, or why

@@ -11,6 +11,28 @@ Today (before F20): an investigation closes with `--report <file>`; dun checks t
 and is not empty, and the item shows it. Its findings are the report's prose and the chat's
 text. Nothing picks one, nothing runs its measure again, nothing sees a lesson twice.
 
+## What is trusted
+
+**findings.json, intake.json and the plan dir's answers/ copies hold nothing trusted.** They are
+the session's files, and its model can write them: a cache for the engine's own reading of
+where it got to. Every field that drives an act (which investigation or meeting, which step,
+the folder, the picks and their states, approved or not, whether a fix or a line's ask exists)
+is read from dund's record at the moment of the act (internal/harness/trusted.go):
+
+- the item: this session's, of its kind, archived included (`dundItem`);
+- the step: one of the item's steps in dund's record (`dundApproval`); the approval dund's
+  decision on it, the copy's hash dund's (`approvedText`); the version approved is what runs;
+- the folder: the item's, read each time (spawns and measures);
+- whether an act happened: the asks made from the item in dund's record (`dundFrom`), checked
+  before every spawn, so a reset record never starts a second child;
+- the "after": the fix's ask done in dund's record, and the item's `moved` not yet read;
+- a lesson: the proposal approved on one of the item's steps, its key one of the item's
+  findings', its outcome on the item.
+
+A start dun refuses is told to the person and put on the item (`refused`, shown in the desk).
+A dund too old to have a step and hash on its approvals is named ("dund is too old to check
+this approval; update dund"); nothing starts until it is updated.
+
 ## The findings format (increment 1)
 
 - **In the report file**, one heading per finding, then its lines:
@@ -61,7 +83,7 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
   `answeredCopy`, `sameAsShown`). The picks are parsed from that copy, checked against dund's
   record of the approval (`approvedText`: the ask, the step, the hash), at the start and at
   each resume, never from the file now or findings.json (the model can write both). A pick set
-  approved in findings.json and not in dund's record is `refused`.
+  approved in findings.json and not in dund's record is `refused` (What is trusted).
 - A pick line is cut at ` | fix:` and at the last ` | measure:`; the measure is the first
   span in backticks, so a command with a pipe (`grep x f | wc -l`) is kept whole.
 - **Each picked finding becomes an ask**: a Your asks request `from` the investigation,
@@ -69,9 +91,9 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
   folder, its brief the finding (claim, evidence, fix, measure) through the F22 check (no
   hold, as intake's). The record is `<plan dir>/findings.json`, each pick's state written before
   and after its act, and the fix's ask written there before its child is spawned. A pick
-  found `starting` after a restart goes on from dund's records (`pickResumed`): its ask (or
-  the investigation's ask for that finding) with a child on it is done; no ask, it starts
-  again; an ask with no child is `unknown` (the spawn may have gone).
+  not done is checked in dund's record before its act (`pickExisting`): the investigation's ask
+  for that finding with a child on it is done; no ask, it starts; an ask with no child is
+  `unknown` (the spawn may have gone).
 - A fix's done when names its measure in backticks, so the existing done check runs it in the
   child's folder: done is refused until it passes.
 
@@ -82,10 +104,11 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
   measure again (the after).
 - **Only the approved command runs**: the measure is parsed from dund's copy of the version the
   person approved, checked against dund's record of the approval each time it runs
-  (`approvedPicks`); nothing in a report, findings.json or a later edit adds a command.
+  (`pickTrusted`); nothing in a report, findings.json or a later edit adds a command.
 - **The after runs only on dund's word**: dund's frame (a peer's message with the same lines
   is words), and dund's record has the fix's ask done, `fixes` that finding, `from` that
-  investigation (`fixDone`). Else the person is told it did not run, and why.
+  investigation (`findingsRerun` reads the fix's ask, then the investigation, from dund), and the
+  item's `moved` has no after yet. Else the person is told it did not run, and why.
 - **Only the investigation's own session sets `moved`** (the Your asks store refuses another,
   a fix's child included): that session runs the measures.
 - It runs on the session's check runner: its backend (the sandbox), never its shell. A host
@@ -109,7 +132,7 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
   model call drafts it: the person reads it, and revises it on the proposal card, before
   anything changes.
 - **Once per key for the person** (`lessonProposed`, from the outcomes on the person's
-  investigations in dund's record, any session's): a key proposed or applied is not proposed
+  investigations in dund's record, any session's, archived ones too; never another person's): a key proposed or applied is not proposed
   again; a key rejected is proposed again only with another fix. The pick's line says why one
   was not.
 - **Nothing is applied before approval.** The proposal's answer is dund's control (its words,
@@ -117,8 +140,9 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
   on the approval message. Approved, **dun writes the rule line itself, no child**
   (`lessonStart`): the line and the rule file are read from dund's record of the decision (the
   artifact as approved, a revision included, never findings.json or the first text). The file
-  must be AGENTS.md or docs/nudges.md under the investigation's folder (dund's record); else
-  nothing is written. A line the file has already is not written again. Rejected, nothing
+  must be AGENTS.md or docs/nudges.md under the investigation's folder (dund's record), with no
+  symlink in its path from the folder down (`noLinkUnder`, each part Lstat-checked); else
+  nothing is written, and the reason names the link. A line the file has already is not written again. Rejected, nothing
   changes. An approval found after a restart is written at the session's next turn
   (`findingsResume`).
 - **The outcome goes on the investigation's item** (`lessons`: key, finding, fix, proposal,

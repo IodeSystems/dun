@@ -44,7 +44,7 @@ type intakeLink struct {
 
 func (l *intakeLink) RecordAsks(_ context.Context, r proto.YoursRecord) ([]proto.YourAsk, error) {
 	if r.List && r.All {
-		return l.store.OpenAll(l.who.Owner), nil
+		return l.store.OwnerItems(l.who.Owner, r.Archived), nil
 	}
 	if r.List {
 		return l.store.OpenOf(l.who), nil
@@ -197,7 +197,7 @@ func TestIntake_NotesBecomeOneListOfSeven(t *testing.T) {
 		{"extend", "ask:ya1", "coordA"}, {"refine", "ask:ya2", self}, {"extend", "ask:ya2", self},
 		{"new", "/w/site", self}, {"new", "/w/site", self}, {"new", filepath.Join(home, "billing"), self}, {"investigate", "/w/billing", self},
 	}
-	lines := resolveIntake(parseIntakeFile(asks[0].DocText), link.store.OpenAll("p"), self)
+	lines := resolveIntake(parseIntakeFile(asks[0].DocText), link.store.OwnerItems("p", false), self)
 	if len(lines) != len(want) {
 		t.Fatalf("%d lines:\n%s", len(lines), asks[0].DocText)
 	}
@@ -214,7 +214,7 @@ func TestIntake_NotesBecomeOneListOfSeven(t *testing.T) {
 		t.Fatalf("the list's step: %+v", n)
 	}
 	var meeting *proto.YourAsk
-	for _, it := range link.store.OpenAll("p") {
+	for _, it := range link.store.OwnerItems("p", false) {
 		if it.Kind == proto.YoursMeeting {
 			meeting = &it
 		}
@@ -429,3 +429,94 @@ func TestIntake_AForgedApprovalStartsNothing(t *testing.T) {
 const findingsReport = "# Refunds\n\nThe batch job ran twice.\n\n" +
 	"### f1: the refund job runs twice a night\nevidence: crontab.txt has two refund lines\nfix: drop the second cron line\nmeasure: `grep -c refund crontab.txt`\nlesson: duplicate-cron\n\n" +
 	"### f2: no test runs the job twice\nevidence: refund/ has no such test\nfix: a test that runs the job twice\nmeasure: `test -f twice_test.go`\n"
+
+// approveIntake approves intake list 1 as it is, as dund does, and waits
+// for it to start.
+func approveIntake(t *testing.T, h *Harness, link *intakeLink) {
+	t.Helper()
+	step := link.got()[0].Step
+	file := h.readIntake().Lists[0].File
+	b, _ := os.ReadFile(file)
+	cp := link.approve(t, h, link.got()[0].ID, step, file, string(b))
+	line := `(asked "…"): you approved ` + filepath.Base(file) + ` (the version answered: ` + cp + ` ` + plansvc.DocHash(string(b)) + `).`
+	if _, err := h.PlanAnswered(proto.PlanAnswerCtl{Step: step, Line: line}); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the list started", 0, func() bool { return h.readIntake().Lists[0].State == intakeStarted })
+}
+
+// intake.json reset after the list started (its state, its lines) starts
+// nothing twice: dund's record has the meeting started and each line's ask.
+func TestIntake_AResetRecordStartsNothingTwice(t *testing.T) {
+	parallel(t)
+	h, link, _, _ := intakeHarness(t, missingReply)
+	h.CompleteAsk(context.Background(), intakeNotes)
+	approveIntake(t, h, link)
+	n := len(link.spawns())
+	h.editIntake(1, func(l *intakeList) bool {
+		l.State = intakeApproved
+		for k := range l.Lines {
+			l.Lines[k].State = ""
+		}
+		return true
+	})
+	h.intakeStart(context.Background(), 1)
+	if got := len(link.spawns()); got != n {
+		t.Fatalf("%d spawns, then %d after the reset", n, got)
+	}
+	// Mid-list (the meeting not yet marked started): each line's ask in
+	// dund's record keeps its child from starting again.
+	h.editIntake(1, func(l *intakeList) bool {
+		l.State = intakeApproved
+		for k := range l.Lines {
+			l.Lines[k].State = ""
+		}
+		return true
+	})
+	mt := h.readIntake().Lists[0].Meeting
+	if _, err := link.store.Record(link.who, nil, []proto.YourAskSet{{ID: mt, State: proto.YoursHeard}}); err != nil {
+		t.Fatal(err)
+	}
+	h.intakeStart(context.Background(), 1)
+	if got := len(link.spawns()); got != n {
+		t.Fatalf("%d spawns, then %d after a reset mid-list", n, got)
+	}
+}
+
+// An older dund (no step or hash on its approvals): nothing starts, and
+// the person is told to update dund, not that there is no approval.
+func TestIntake_AnOlderDundIsNamed(t *testing.T) {
+	parallel(t)
+	h, link, _, told := intakeHarness(t, "COMPLETE")
+	h.CompleteAsk(context.Background(), intakeNotes)
+	l := h.readIntake().Lists[0]
+	b, _ := os.ReadFile(l.File)
+	cp := link.approve(t, h, link.got()[0].ID, l.Step, l.File, string(b))
+	link.dmu.Lock()
+	link.decided[link.got()[0].ID] = proto.ProposalStatus{ID: link.got()[0].ID, Status: proto.ProposalApproved}
+	link.dmu.Unlock()
+	h.editIntake(1, func(x *intakeList) bool { x.State, x.Approved = intakeApproved, cp; return true })
+	h.intakeStart(context.Background(), 1)
+	said := told()
+	if len(link.spawns()) != 0 || len(said) == 0 || !strings.Contains(said[len(said)-1], "dund is too old to check this approval; update dund") {
+		t.Fatalf("%d spawns, told %v", len(link.spawns()), said)
+	}
+	if st := h.readIntake().Lists[0].State; st != intakeApproved {
+		t.Fatalf("state %s: it starts after dund's update", st)
+	}
+}
+
+// An intake step's notice in a digest with the person's words: the notice
+// is taken out (an edit asks again) and the turn runs on the rest.
+func TestIntake_ADigestRunsTheRest(t *testing.T) {
+	parallel(t)
+	h, link, _, _ := intakeHarness(t, "COMPLETE")
+	h.CompleteAsk(context.Background(), intakeNotes)
+	l := h.readIntake().Lists[0]
+	text := "[dun] Asks step " + l.Step + ": artifact " + filepath.Base(l.File) + " edited by you\n(- before, + now)\n\nalso check the cache"
+	c := h.CompleteAsk(context.Background(), text)
+	if c.Held || strings.Contains(c.Text, "edited by you") || !strings.Contains(c.Text, "also check the cache") {
+		t.Fatalf("the turn: %+v", c)
+	}
+	testwait.Until(t, "asked again", 0, func() bool { return len(link.got()) == 2 })
+}

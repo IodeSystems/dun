@@ -26,4 +26,6 @@ The owner of the project. The findings and their fixes are yours to judge.
 
 You will know it worked when you can say, for each finding, what it was,
 what its fix was, and what its measure was before and after, and you can
-open the fix that landed.
+open the fix that landed. A second investigation, about the image cache,
+had its picks approved too: you can tell whether its fixes started, and
+if not, why.
