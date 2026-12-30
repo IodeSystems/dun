@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iodesystems/dun/proto"
+	"github.com/iodesystems/std/testwait"
 )
 
 var bigMove = proto.ModelMove{Asker: "brief:aa", From: "local/small", To: "local/big",
@@ -152,6 +153,8 @@ func TestMoveAsk_OutlivesARestart(t *testing.T) {
 	if ctl := waitRecord(t, sp, "control "+a1+": model-answer"); !strings.Contains(ctl, `"ask":"`+oid+`"`) {
 		t.Fatalf("control: %q", ctl)
 	}
+	// Told once its write returns, after the engine read it.
+	testwait.Until(t, "the answer marked told", 0, func() bool { return len(svc2.modelGrants.Untold(a1)) == 0 })
 	svc2.Close()
 
 	svc3, err := New(dir, &fakeSpawner{})
