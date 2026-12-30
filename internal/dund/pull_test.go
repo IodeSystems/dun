@@ -191,8 +191,18 @@ func TestPull_ACrashAfterTheCommitHandsItOnce(t *testing.T) {
 	svc, sp, root := pullSvc(t, 1, 0)
 	a := idle(t, svc, sp, root, "one")[0]
 	sp.crashAfterCommit.Store(true)
+	// The next engine waits before its Ready (and so its first Next): dund
+	// may start it at once after the crash, and until it asks, the item
+	// must stay queued. Waited on as events: the crash, then the check.
+	hold := make(chan struct{})
+	sp.mu.Lock()
+	sp.gate = hold
+	sp.mu.Unlock()
 	reportTo(t, svc, a.id, "once")
-	testwait.Until(t, "committed, then the crash", 0, func() bool { return len(sp.items(a.id)) == 2 && !a.loaded() })
+	waitRecord(t, sp, "crash "+a.id+": after ")
+	if items := sp.items(a.id); len(items) != 2 {
+		t.Fatalf("the ledger at the crash: %v", items)
+	}
 	sp.crashAfterCommit.Store(false)
 	a.actMu.Lock()
 	left := len(a.queued)
@@ -200,6 +210,10 @@ func TestPull_ACrashAfterTheCommitHandsItOnce(t *testing.T) {
 	if left != 1 {
 		t.Fatalf("queued %d: dund dropped the item before a Next named it", left)
 	}
+	sp.mu.Lock()
+	sp.gate = nil
+	sp.mu.Unlock()
+	close(hold) // the next engine (dund's own start, or the Send's) goes on to its first Next
 	if err := svc.Send(alice, a.id, proto.NewCommand("", &proto.User{Content: "hi"})); err != nil { // the next engine
 		t.Fatal(err)
 	}

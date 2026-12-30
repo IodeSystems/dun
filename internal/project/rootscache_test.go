@@ -46,3 +46,35 @@ func TestRoots_CacheFollowsTheTree(t *testing.T) {
 		t.Fatalf("a plain dir where the worktree was: Roots = %s, %s; want itself", src, top)
 	}
 }
+
+// A removed workspace (an agent's worktree, cleaned up) and a plain
+// directory are resolved with no git run: dund's plan listing resolves
+// every session's, every read. A git init in the plain one is seen at once.
+func TestRoots_NoRepoRunsNoGit(t *testing.T) {
+	base := RealPath(t.TempDir())
+	if gitCould(base) {
+		t.Skip("the temp dir is under a repo") // environment-dependent: TMPDIR inside a checkout
+	}
+	plain := filepath.Join(base, "plain")
+	if err := os.MkdirAll(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := newRepo(t, base, "app")
+	for _, d := range []string{filepath.Join(base, "removed"), plain, filepath.Join(repo, "removed")} {
+		n := gitRuns.Load()
+		if src, top := Roots(d); src != d || top != d {
+			t.Fatalf("Roots(%s) = %s, %s; want itself", d, src, top)
+		}
+		if p := Resolve(d); p != nil {
+			t.Fatalf("Resolve(%s) = %+v; want none", d, p)
+		}
+		if n := gitRuns.Load() - n; n != 0 {
+			t.Fatalf("%s: %d git runs", d, n)
+		}
+	}
+	git(t, plain, "init", "-q")
+	n := gitRuns.Load()
+	if src, top := Roots(plain); src != plain || top != plain || gitRuns.Load() == n {
+		t.Fatalf("after git init: Roots = %s, %s, git asked: %v", src, top, gitRuns.Load() != n)
+	}
+}

@@ -412,6 +412,7 @@ func (e *fakeEngine) pullAfter(enc *json.Encoder, id string, c proto.Command, bu
 		e.sp.commit(id, c.WorkItem)
 		e.flight = ""
 		if e.sp.crashAfterCommit.Load() {
+			e.sp.record("crash " + id + ": after " + c.WorkItem)
 			return true
 		}
 	}

@@ -161,6 +161,9 @@ func (reg *registry) rootCommit(source string) string {
 	if v, ok := rootCommits.Load(source); ok {
 		return v.(string)
 	}
+	if !gitCould(source) {
+		return "" // git would fail: not asked
+	}
 	if c := reg.Roots[source]; c != "" && gitOK(source, "cat-file", "-e", c+"^{commit}") {
 		rootCommits.Store(source, c)
 		return c

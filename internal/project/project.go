@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/iodesystems/dun/internal/dunhome"
 	"github.com/iodesystems/dun/internal/fsutil"
@@ -120,6 +121,9 @@ func Roots(dir string) (source, top string) {
 		e := e.(rootsEntry)
 		return e.source, e.top
 	}
+	if !gitCould(abs) {
+		return abs, abs // git would fail: not asked (gitCould)
+	}
 	t := GitLine(abs, "rev-parse", "--show-toplevel")
 	if t == "" {
 		return abs, abs // not a repo: the directory is the project (not cached: a git init would change it)
@@ -142,6 +146,36 @@ func Roots(dir string) (source, top string) {
 		rootsCache.Store(key, rootsEntry{source: source, top: top, git: fi})
 	}
 	return source, top
+}
+
+// gitRuns counts GitLine's and gitOK's runs of git, for tests.
+var gitRuns atomic.Int64
+
+// gitCould reports whether git could find a repository from dir: dir is
+// a directory, and it or a parent has a .git, or a HEAD (a bare repo, a
+// git dir), or GIT_DIR or GIT_WORK_TREE is set. false means git would
+// fail, so Roots and rootCommit do not ask it. dund's plan listing
+// resolves every session's workspace on every read; a removed worktree
+// or a plain directory cost two forks of git each (Carl 2026-12-30: an
+// ask link slow on a busy box). The walk is a few stats, not cached, so
+// a git init is seen at once.
+func gitCould(dir string) bool {
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return false
+	}
+	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" {
+		return true
+	}
+	for d := dir; ; d = filepath.Dir(d) {
+		for _, n := range []string{".git", "HEAD"} {
+			if _, err := os.Lstat(filepath.Join(d, n)); err == nil {
+				return true
+			}
+		}
+		if filepath.Dir(d) == d {
+			return false
+		}
+	}
 }
 
 // rootsCache keeps Roots' answers for a process. An engine's start asked
@@ -600,6 +634,7 @@ func copyFile(from, to string, perm os.FileMode) error {
 
 // GitLine runs a git command in dir and returns its single-line output, or "".
 func GitLine(dir string, args ...string) string {
+	gitRuns.Add(1)
 	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
 	if err != nil {
 		return ""
@@ -609,6 +644,7 @@ func GitLine(dir string, args ...string) string {
 
 // gitOK reports whether a git command in dir succeeds.
 func gitOK(dir string, args ...string) bool {
+	gitRuns.Add(1)
 	return exec.Command("git", append([]string{"-C", dir}, args...)...).Run() == nil
 }
 
