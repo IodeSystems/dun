@@ -302,16 +302,8 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 				return nil, fmt.Errorf("ask %d: from: %w", n, err)
 			}
 		}
-		fixes := strings.ToLower(strings.TrimSpace(a.Fixes))
-		if fixes != "" {
-			inv := find(from)
-			if kind != proto.YoursRequest || inv == nil || inv.Kind != proto.YoursInvestigation ||
-				!slices.ContainsFunc(inv.Findings, func(f proto.Finding) bool { return f.ID == fixes }) {
-				return nil, fmt.Errorf("ask %d: fixes %s: a request from an investigation that has that finding", n, fixes)
-			}
-			if s.Decided != nil && !s.Decided(from) {
-				return nil, fmt.Errorf("ask %d: fixes %s: a fix starts from the person's pick of ask:%s's findings, and there is none", n, fixes, from)
-			}
+		if fixes := strings.TrimSpace(a.Fixes); fixes != "" {
+			return nil, fmt.Errorf("ask %d: fixes %s: a finding's fix is dund's, made from the person's approved pick (Acts); no session's ask fixes a finding", n, fixes)
 		}
 		dw := strings.TrimSpace(a.DoneWhen)
 		switch kind { // fixed done whens (docs/notes/intake.md)
@@ -330,7 +322,7 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 		next++
 		it := proto.YourAsk{ID: "ya" + strconv.Itoa(next), Owner: w.Owner, Session: w.Session, Chain: slices.Clone(w.Chain), Agent: w.Agent,
 			Name: w.Name, Workspace: w.Workspace, Kind: kind, Words: words, Message: a.Message, State: proto.YoursHeard, From: from, Created: now,
-			Fixes: fixes, DoneWhen: dw, DoneWhenBy: proto.YoursByAgent,
+			DoneWhen: dw, DoneWhenBy: proto.YoursByAgent,
 			History: []proto.YourAskChange{{At: now, State: proto.YoursHeard, By: proto.YoursByAgent}}}
 		items = append(items, it)
 		batch = append(batch, it.ID)
@@ -427,8 +419,10 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 			switch {
 			case it.Kind != proto.YoursInvestigation || !slices.ContainsFunc(it.Findings, func(f proto.Finding) bool { return f.ID == l.Finding && f.Lesson == l.Key }):
 				return nil, fmt.Errorf("item %s: lesson %s of %s: a finding of an investigation's, with that lesson", it.ID, l.Key, l.Finding)
-			case l.State != proto.LessonProposed && l.State != proto.LessonStarted && l.State != proto.LessonRejected:
-				return nil, fmt.Errorf("item %s: lesson %s: state %q (proposed, started or rejected)", it.ID, l.Key, l.State)
+			case l.State == proto.LessonStarted || l.State == proto.LessonRejected:
+				return nil, fmt.Errorf("item %s: lesson %s: %s is dund's, made from the person's answer to its proposal", it.ID, l.Key, l.State)
+			case l.State != proto.LessonProposed:
+				return nil, fmt.Errorf("item %s: lesson %s: state %q (proposed)", it.ID, l.Key, l.State)
 			}
 			it.Lessons = lessonInto(it.Lessons, l)
 			what = append(what, "lesson "+l.Key+": "+l.State)

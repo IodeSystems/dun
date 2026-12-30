@@ -5,59 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
+	"regexp"
 	"strings"
 
-	"github.com/iodesystems/dun/internal/acttext"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
 // What drives an act is dund's (docs/notes/improve-process.md "What is
-// trusted"). findings.json, intake.json and the plan dir's answers/
-// copies are the session's: its model can write them. They are a cache
-// for the engine's own reading and hold nothing trusted. What an approval
-// is for is its subject, on dund's decision (dundApproved): the item and
-// its folder, checked by dund at the ask; never the item's steps or the
-// session's files. Whether an act happened is the asks made from the item
-// in dund's record (dundFrom).
+// trusted"). No session op makes an act: dund makes each one from the
+// person's decision on an ask whose subject names a kind of acts
+// (internal/dund/acts.go). This engine proposes (the pick, a lesson, an
+// intake list) and shows the acts it reads from dund. findings.json is
+// gone; intake.json and the plan dir's answers/ copies are the session's
+// own: its model can write them, and nothing starts from them.
 
-// errDundOld: dund's record has no step, hash or subject on its approvals
-// (a dund before them). Nothing starts; it is tried again at the next turn, after
-// dund's update.
-var errDundOld = errors.New("dund is too old to check this approval; update dund")
-
-// errReapprove: dund's decision has its step and hash and no subject: it
-// was recorded by a dund before subjects, or one rolled back to it. The
-// person is asked again, once (approveAgain); a second time is errDundOld.
-var errReapprove = errors.New("dund was rolled back; approve again")
-
-// rollbackWhy is why an approval is asked again, once: errReapprove's
-// words, or errDundOld when it was asked again already.
-func rollbackWhy(again bool) error {
-	if again {
-		return errDundOld
-	}
-	return errReapprove
-}
-
-// dundItem is this session's item id of kind, as dund's record has it
-// now, archived included. errNotApproved when dund has none.
-func (h *Harness) dundItem(ctx context.Context, id string, kind string) (proto.YourAsk, error) {
-	all, err := h.dundItems(ctx)
-	if err != nil {
-		return proto.YourAsk{}, err
-	}
-	i := slices.IndexFunc(all, func(it proto.YourAsk) bool { return it.ID == id })
-	switch {
-	case i < 0 || id == "":
-		return proto.YourAsk{}, fmt.Errorf("%w: dund has no ask:%s", errNotApproved, id)
-	case all[i].Kind != kind:
-		return proto.YourAsk{}, fmt.Errorf("%w: ask:%s is a %s, not a %s", errNotApproved, id, all[i].Kind, kind)
-	case all[i].Session != h.SessionID():
-		return proto.YourAsk{}, fmt.Errorf("%w: ask:%s is another session's", errNotApproved, id)
-	}
-	return all[i], nil
-}
+// errNoActs: dund made no acts of an approval (a dund before acts).
+var errNoActs = errors.New("dund made no acts of your approval: update dund to start these, then approve again")
 
 // dundItems is the person's items in dund's record now, every session's,
 // archived included.
@@ -73,77 +37,61 @@ func (h *Harness) dundItems(ctx context.Context) ([]proto.YourAsk, error) {
 	return all, nil
 }
 
-// dundFrom is the ask in dund's record now made from item from that
-// matches (a fix of its finding, a line of its list): ok false when none.
-func (h *Harness) dundFrom(ctx context.Context, from string, match func(proto.YourAsk) bool) (proto.YourAsk, bool, error) {
-	all, err := h.dundItems(ctx)
-	if err != nil {
-		return proto.YourAsk{}, false, err
-	}
-	i := slices.IndexFunc(all, func(it proto.YourAsk) bool { return it.From == from && match(it) })
-	if i < 0 {
-		return proto.YourAsk{}, false, nil
-	}
-	return all[i], true, nil
-}
-
-// dundApproved is the version the person approved on step (dund's copy
-// copyOf, approvedText) and what for, by dund's decision: its subject's
-// item, this session's, of kind (dundItem), and its folder. The text names
-// both (subjectLines), so the hash the person approved covers them.
-func (h *Harness) dundApproved(ctx context.Context, step, copyOf, kind string) (string, proto.YourAsk, string, error) {
-	text, sub, err := h.approvedText(ctx, step, copyOf)
-	if err != nil {
-		return "", proto.YourAsk{}, "", err
-	}
-	it, err := h.dundItem(ctx, sub.Item, kind)
-	switch {
-	case err != nil:
-		return "", it, "", err
-	case !filepath.IsAbs(sub.Folder):
-		return "", it, "", fmt.Errorf("%w: the approval of ask:%s names no folder", errNotApproved, sub.Item)
-	case !strings.Contains(text, acttext.SubjectLines(sub)):
-		return "", it, "", fmt.Errorf("%w: the version approved does not name ask:%s in %s", errNotApproved, sub.Item, sub.Folder)
-	}
-	return text, it, sub.Folder, nil
-}
-
 // subjectOf is item it's subject: it and its folder (Folder, else its
 // session's).
 func subjectOf(it proto.YourAsk) proto.AskSubject {
 	return proto.AskSubject{Item: it.ID, Folder: nameOr(it.Folder, it.Workspace)}
 }
 
-// refusedOn puts why dun refused to start an approved act on item id in
-// dund's record (YourAsk.Refused), where the desk shows it.
-func (h *Harness) refusedOn(ctx context.Context, id, why string) {
-	if link, err := h.yourAsksLink(); err == nil && id != "" {
-		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: id, Refused: why}}})
+// The approval in dund's plan-answer control's line: the copy dund wrote
+// of an approve ask's version answered ("(the version answered:
+// <plan dir>/answers/<ask>-r0-<file> sha256:<hex>)"), or a proposal's
+// words ("you approved proposal <ask> (…").
+var (
+	versionAnswered  = regexp.MustCompile(`the version answered: (\S+?)(?: sha256:[0-9a-f]{64})?\)`)
+	proposalApproved = regexp.MustCompile(regexp.QuoteMeta(plansvc.ApprovedWords) + `proposal (\S+) \(`)
+)
+
+// approvalOf reads dund's plan-answer control: approved or not, and the
+// ask approved ("" not named), the key of dund's acts of it.
+func approvalOf(c proto.PlanAnswerCtl) (approved bool, ask string) {
+	approved = strings.Contains(c.Line, "): "+plansvc.ApprovedWords) || proposalApproved.MatchString(c.Line)
+	if ms := versionAnswered.FindAllStringSubmatch(c.Line, -1); len(ms) > 0 {
+		a, _, ok := strings.Cut(filepath.Base(ms[len(ms)-1][1]), "-r0-")
+		if ok {
+			return approved, a
+		}
 	}
+	if m := proposalApproved.FindStringSubmatch(c.Line); m != nil {
+		return approved, m[1]
+	}
+	return approved, ""
 }
 
-// showActs tells the person what dund made of approval on item id (its
-// acts, dund's record): false when dund made none (a dund before acts).
-func (h *Harness) showActs(ctx context.Context, id, approval, what string) bool {
+// showActs tells the person what dund made of approval (its acts, on the
+// item they are on, dund's record): false when dund made none (a dund
+// before acts), or its record was not read.
+func (h *Harness) showActs(ctx context.Context, approval, what string) bool {
+	if approval == "" {
+		return false
+	}
 	all, err := h.dundItems(ctx)
 	if err != nil {
 		return false
 	}
-	i := slices.IndexFunc(all, func(it proto.YourAsk) bool { return it.ID == id })
-	if i < 0 {
-		return false
-	}
-	var acts []proto.Act
-	for _, a := range all[i].Acts {
-		if a.Approval == approval {
-			acts = append(acts, a)
+	for _, it := range all {
+		var acts []proto.Act
+		for _, a := range it.Acts {
+			if a.Approval == approval {
+				acts = append(acts, a)
+			}
+		}
+		if len(acts) > 0 {
+			h.notify(actsOutcome(what, it.ID, acts))
+			return true
 		}
 	}
-	if len(acts) == 0 {
-		return false
-	}
-	h.notify(actsOutcome(what, id, acts))
-	return true
+	return false
 }
 
 // actsOutcome is the line the person sees of dund's acts on item id.

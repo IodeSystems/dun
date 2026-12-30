@@ -16,8 +16,8 @@ summary: >-
   item's session; the engine only proposes and shows the acts. A lesson
   key found in a second investigation is a proposal of a rule change,
   whose approval dund makes a fix ask checked by grep. The engine's own
-  acts (findingsStart, pickAct, lessonFix) are removed: no session op
-  can make an act.
+  acts (findingsStart, pickAct, lessonFix, findings.json) are gone: no
+  session op can make an act.
 
 nodes:
   # ---- the engine
@@ -120,31 +120,15 @@ nodes:
     status: added
     group: "The engine"
     title: "findingsAnswered: the control's approval, shown"
-    summary: "PlanAnswered on a pick step: the engine starts nothing; it shows the acts dund made of the decision (YourAsk.acts), or, from a dund that makes none, update dund to start these. A file changed since is asked again; a rejection drops the step."
+    summary: "PlanAnswered on a pick step or a lesson's proposal: the engine starts nothing; it shows the acts dund made of the approval (showActs: every item's acts with that approval), or, from a dund that makes none, update dund to start these, and the pick is asked again. A rejection drops the step."
     source:
       - {file: internal/harness/findings.go, symbol: findingsAnswered}
       - {file: internal/harness/planask.go, text: "h.findingsAnswered(c)"}
-      - {file: internal/harness/intake.go, symbol: answeredCopy}
+      - {file: internal/harness/trusted.go, symbol: approvalOf}
+      - {file: internal/harness/trusted.go, symbol: showActs}
     artifacts:
       - {type: decision, target: "docs/decisions.md#intake-the-person-says-so-the-approval-runs-what-they-saw-carl-2026-12-29", title: "Intake: the approval runs what they saw",
          relevance: "only the control starts work", implies: "the picks are read from the copy approved"}
-  - id: start
-    kind: service
-    status: removed
-    group: "The engine"
-    title: "findingsStart, pickAct: the engine's act (removed: dund acts)"
-    summary: "Every input from dund's decision (trusted.go): the version approved, its hash, and its subject, the investigation (this session's) and its folder, named in the text (pickTrusted, dundApproved); never the item's steps or findings.json. Before each spawn, dund's record of a fix for the finding (pickExisting): never a second child. Each pick's state in findings.json before and after its act, the fix's ask before its child. A request from the investigation, fixes f1, its done when <fix>; `<measure>` passes, so the existing done check is the measure; a child in the folder, its brief completed by the F22 check."
-    source:
-      - {file: internal/harness/findings.go, symbol: findingsStart}
-      - {file: internal/harness/findings.go, symbol: pickTrusted}
-      - {file: internal/harness/findings.go, symbol: pickExisting}
-      - {file: internal/harness/trusted.go, symbol: dundApproved}
-      - {file: internal/harness/intake.go, symbol: approvedText}
-      - {file: internal/harness/findings.go, symbol: pickAct}
-      - {file: internal/harness/findings.go, symbol: fixDoneWhen}
-    artifacts:
-      - {type: doc, target: "docs/sessions.md#a-complete-ask", title: "A complete ask",
-         relevance: "the F22 check on each brief", implies: "no hold: the pick was the person's judgment"}
   - id: completeBrief
     kind: service
     status: changed
@@ -217,21 +201,6 @@ nodes:
     artifacts:
       - {type: doc, target: "docs/plan-format.md#proposals", title: "Proposals",
          relevance: "the existing proposal shape", implies: "no new card kind"}
-  - id: lessonAnswered
-    kind: service
-    status: removed
-    group: "The engine"
-    title: "lessonAnswered, lessonFix: the engine's rule fix (removed: dund acts)"
-    summary: "The proposal's control (answeredCopy's words): approved, a fix ask from the investigation, its brief the line approved, its done when grep -qxF '<line>' '<file>'; the line, file and investigation from dund's decision (lessonApproved: the revision approved, its subject); the child writes the file. Rejected, nothing. Resumed after a restart; never twice (dundFrom); the outcome on the item. Its wake runs no turn."
-    source:
-      - {file: internal/harness/findings.go, symbol: lessonAnswered}
-      - {file: internal/harness/findings.go, symbol: lessonFix}
-      - {file: internal/harness/findings.go, symbol: lessonApproved}
-      - {file: internal/acttext/lesson.go, symbol: RuleDoneWhen}
-      - {file: internal/harness/findings.go, symbol: lessonStep}
-    artifacts:
-      - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F20",
-         relevance: "the person approves it", implies: "never applied without it; dun writes no file"}
   - id: subject
     kind: service
     status: added
@@ -330,20 +299,12 @@ edges:
   - {from: store, to: tell, kind: calls, status: added}
   - {from: tell, to: turn, kind: calls, status: added, wire: [{file: internal/dund/yourasks.go, text: "(planHost{s}).Tell(from.owner, to, from.id, n)"}, {file: internal/harness/completeask.go, text: "h.intakeNoticesTurn, h.findingsTurn"}]}
   - {from: turn, to: pick, kind: calls, status: added}
-  - {from: answered, to: start, kind: calls, status: removed}
-  - {from: start, to: completeBrief, kind: calls, status: removed}
-  - {from: start, to: spawn, kind: calls, status: removed}
-  - {from: start, to: store, kind: uses, status: removed}
   - {from: deskItem, to: store, kind: reads, status: added}
   - {from: store, to: seen, kind: calls, status: added}
   - {from: pick, to: lessonPropose, kind: calls, status: added}
   - {from: lessonPropose, to: propose, kind: calls, status: added}
-  - {from: answered, to: lessonAnswered, kind: calls, status: removed}
-  - {from: lessonAnswered, to: propose, kind: uses, status: removed}
-  - {from: lessonAnswered, to: store, kind: uses, status: removed}
   - {from: lessonPropose, to: store, kind: uses, status: added}
   - {from: pick, to: subject, kind: calls, status: added, wire: [{file: internal/harness/intake.go, text: "ask.Goal, ask.Subject = cur.Goal, &sub"}, {file: internal/dund/planasks.go, text: "s.askSubject(from, a.Subject)"}]}
-  - {from: start, to: subject, kind: reads, status: removed}
   - {from: subject, to: store, kind: calls, status: added}
   - {from: subject, to: decided, kind: calls, status: added}
   - {from: decided, to: approvedText, kind: calls, status: added}
@@ -356,3 +317,4 @@ edges:
   - {from: answered, to: act, kind: reads, status: added}
   - {from: deskItem, to: act, kind: reads, status: added}
   - {from: pick, to: completeBrief, kind: calls, status: added}
+  - {from: answered, to: store, kind: reads, status: added, wire: [{file: internal/harness/trusted.go, text: "link.RecordAsks(ctx, proto.YoursRecord{List: true, All: true, Archived: true})"}]}

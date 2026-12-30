@@ -440,9 +440,17 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	rep := filepath.Join(t.TempDir(), "r.md")
 	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\nlesson: dup-cron\n"), 0o644)
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
-	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonStarted}}}})
-	fix := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil)[0]
-	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) || strings.Contains(string(st[File]), `"lessons"`) {
+	var fix proto.YourAsk
+	if err := s.Acts(w.Owner, func(tx *Tx) error { // dund's: the lesson started, the fix made
+		it := tx.Find(inv.ID)
+		tx.Lesson(it, proto.LessonOutcome{Key: "dup-cron", Finding: "f1", State: proto.LessonStarted})
+		fix.ID = tx.Add(proto.YourAsk{Session: it.Session, Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"})
+		it.Acts = []proto.Act{{Approval: "pa1", Line: "f1", Kind: proto.ActFix, Ask: fix.ID, State: proto.ActStarted}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) || strings.Contains(string(st[File]), `"lessons"`) || strings.Contains(string(st[File]), `"acts"`) {
 		t.Fatalf("%s has the findings: an older dund would drop them", File)
 	}
 	// The older dund's shape: the item as it knows it, no F20 field.
@@ -596,12 +604,18 @@ func TestRecord_ALessonsOutcome(t *testing.T) {
 		}
 	}
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", Fix: "b", Proposal: "pa2", State: proto.LessonProposed}}}})
-	got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonStarted, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"}}}})[0]
+	if err := s.Acts(w.Owner, func(tx *Tx) error { // dund's, at the approval
+		tx.Lesson(tx.Find(inv.ID), proto.LessonOutcome{Key: "dup-cron", Finding: "f1", State: proto.LessonStarted, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(w.Owner, inv.ID)
 	if len(got.Lessons) != 1 || got.Lessons[0] != (proto.LessonOutcome{Key: "dup-cron", Finding: "f1", Fix: "b", Proposal: "pa2", State: proto.LessonStarted, File: "/w/api/AGENTS.md", Line: "- dup-cron: b"}) {
 		t.Fatalf("lessons: %+v", got.Lessons)
 	}
 	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
-	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonRejected}}}}); err == nil {
+	if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "dup-cron", Finding: "f1", State: proto.LessonProposed}}}}); err == nil {
 		t.Error("a child set a lesson's outcome")
 	}
 }
@@ -622,35 +636,37 @@ func TestRecord_Refused(t *testing.T) {
 	}
 }
 
-// An item's agents are set by its own session only (it spawns them): a
-// child adding itself, or another session, to a fix's ask is refused, so
-// nothing reads as started that is not. A fix of a finding starts only
-// from the person's pick (Decided).
-func TestRecord_AgentsAndFixesAreTheOwnSessions(t *testing.T) {
+// No session's ask fixes a finding, its own session's included: a fix is
+// dund's (Acts). An ask's agents are set by its own session, never by a
+// child; a lesson's started or rejected is dund's.
+func TestRecord_FixesAreDundsAgentsTheOwnSessions(t *testing.T) {
 	s := Open(memState{})
 	clock(s)
 	w := main1()
 	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
 	rep := filepath.Join(t.TempDir(), "r.md")
-	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\n"), 0o644)
+	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\nlesson: k\n"), 0o644)
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
-	decided := false
-	s.Decided = func(id string) bool { return decided && id == inv.ID }
-	if _, err := s.Record(w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil); err == nil || !strings.Contains(err.Error(), "the person's pick") {
-		t.Fatalf("a fix with no pick: %v", err)
+	s.Decided = func(id string) bool { return id == inv.ID }
+	if _, err := s.Record(w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "`true`"}}, nil); err == nil || !strings.Contains(err.Error(), "is dund's") {
+		t.Fatalf("a session's fix after the person's pick: %v", err)
 	}
-	decided = true
-	fix := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil)[0]
+	req := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "more", Message: msg, From: inv.ID, DoneWhen: "x"}}, nil)[0]
 	kid := Who{Owner: w.Owner, Session: w.Session + ".1", Chain: []string{w.Session}}
-	for _, id := range []string{fix.ID, inv.ID} {
+	for _, id := range []string{req.ID, inv.ID} {
 		if _, err := s.Record(kid, nil, []proto.YourAskSet{{ID: id, Agents: []string{kid.Session}}}); err == nil || !strings.Contains(err.Error(), "its own session") {
 			t.Errorf("a child set %s's agents: %v", id, err)
 		}
 	}
-	if got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: fix.ID, Agents: []string{kid.Session}}})[0]; len(got.Agents) != 1 {
+	if got := mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: req.ID, Agents: []string{kid.Session}}})[0]; len(got.Agents) != 1 {
 		t.Fatalf("its own session's: %+v", got.Agents)
 	}
-	mustRecord(t, s, kid, nil, []proto.YourAskSet{{ID: fix.ID, Agents: []string{kid.Session}, Progress: "half"}}) // no change: not refused
+	mustRecord(t, s, kid, nil, []proto.YourAskSet{{ID: req.ID, Agents: []string{kid.Session}, Progress: "half"}}) // no change: not refused
+	for _, st := range []string{proto.LessonStarted, proto.LessonRejected} {
+		if _, err := s.Record(w, nil, []proto.YourAskSet{{ID: inv.ID, Lessons: []proto.LessonOutcome{{Key: "k", Finding: "f1", State: st}}}}); err == nil || !strings.Contains(err.Error(), "is dund's") {
+			t.Errorf("a session set a lesson %s: %v", st, err)
+		}
+	}
 }
 
 // dund's acts: Acts records an act and its ask (its done when the

@@ -384,3 +384,38 @@ func TestActs_AnIntakeListStartsItsLines(t *testing.T) {
 		t.Errorf("the meeting: %+v", got)
 	}
 }
+
+// After the person's pick, the model's own `asks add` with a fix and the
+// done when "`true`", on the engine's pipe, is refused: no ask is made, and
+// nothing shows as started but dund's act.
+func TestActs_TheModelsOwnFixIsRefused(t *testing.T) {
+	svc, from, inv := actsSetup(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+	if err := answerActs(svc, rec, true); err != nil {
+		t.Fatal(err)
+	}
+	waitAct(t, svc, inv.ID, "f1")
+	m := proto.YourQuote{ID: "m2", At: time.Now(), Text: "fix it"}
+	for _, f := range []string{"f1", "f2"} {
+		r := proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix " + f, Message: m, From: inv.ID, Fixes: f, DoneWhen: "`true`"}}}
+		if rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "your_asks", Yours: &r}); !strings.Contains(rep.Error, "is dund's") {
+			t.Errorf("the model's fix of %s: %+v", f, rep)
+		}
+	}
+	fixes := 0
+	for _, it := range svc.yours.List(alice) {
+		if it.Fixes != "" {
+			fixes++
+		}
+	}
+	it, _ := svc.yours.Get(alice, inv.ID)
+	if fixes != 1 || len(it.Acts) != 1 {
+		t.Fatalf("%d fixes, acts %+v: only dund's", fixes, it.Acts)
+	}
+	// Nor does it put a child on dund's fix.
+	r := proto.YoursRecord{Sets: []proto.YourAskSet{{ID: it.Acts[0].Ask, Agents: []string{"s99"}}}}
+	if rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "your_asks", Yours: &r}); !strings.Contains(rep.Error, "dund made it") {
+		t.Errorf("an agent on dund's fix: %+v", rep)
+	}
+}

@@ -2027,25 +2027,20 @@ a meeting's notes. The rest of its first line names the meeting.
   No model turn.
 - **The approval** is the plan-answer control, never the wake (the wake
   runs no turn). An approve ask's answer from inside a session is refused,
-  as a proposal's is. dun runs dund's copy of the version shown (the
-  control's "the version answered: <copy> sha256:<hex>"), and only when
-  dund's record of the approval has that ask, that step and the copy's
-  hash: intake.json and the plan dir are the model's to write; a file
-  that differs from the copy is asked again and nothing starts. The lines run off the control, one at a
-  time, each line's state in `<plan dir>/intake.json` before and after
-  its act: new and investigate lines become Your asks records `from` the
-  meeting and children spawned in their folders (`PlanSpawnRequest` with
-  `Brief` and `Folder`), the brief through the F22 check with no hold or
-  refusal (MISSING: the rewrite; BLOCKING: the recommendation, written as
-  an assumption); extend and refine go to the ask's root by `dunctl msg`,
-  or, on this session's own ask, are recorded as its refinement and wake
-  it. The meeting gets each address; the step is done; the person sees
-  one line: started, sent, not started and why.
+  as a proposal's is. dund makes each line's act from the text the person
+  approved (docs/notes/intake.md "On approval, dund makes the acts"):
+  new and investigate lines become Your asks records `from` the meeting
+  and children spawned in their folders, each with the brief under its
+  line (the F22 check run before the ask); extend and refine become the
+  target ask's refinement and a notice to its root. The step is done; the
+  person sees one line: started, sent, not started and why. An approval
+  dund made no acts of (an older dund) names it: update dund, then
+  approve again.
 - **Reject** drops the step; nothing starts.
-- **Restart:** an approved list goes on at the session's next turn; a line
-  found `starting` is marked `unknown` for the person, not done again.
+- **Restart:** dund's, at its start: an act `recorded` with a child of
+  its key is `started`; one with none starts then.
 - **Cost:** one side call per list, one F22 call per new or investigate
-  line.
+  line, at the list.
 
 ## Spawned plan owners
 

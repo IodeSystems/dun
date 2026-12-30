@@ -15,7 +15,6 @@ import (
 	"github.com/iodesystems/agentkit/taskgraph"
 
 	"github.com/iodesystems/dun/internal/acttext"
-	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
@@ -53,29 +52,20 @@ title: the obligation in one line, in the notes' words. done when: a check anyon
 Keep every obligation, one line each; never merge two; add none the notes do not hold. Reply NONE when they hold none.
 `
 
-// The kinds of an intake line.
-
 // intakeDoneWhen is the list's step's done when.
 const intakeDoneWhen = "the person approves or rejects the list"
 
-// The states of a list (intakeList.State) and of a line (intakeDone.State).
+// The states of a list (intakeList.State).
 const (
 	intakeAsked    = "asked"    // the list waits on the person
-	intakeApproved = "approved" // the control recorded the approval; the lines start
-	intakeStarted  = "started"  // every line was carried out (or skipped)
+	intakeApproved = "approved" // the person approved it: dund makes its acts
 	intakeRejected = "rejected"
-	intakeRefused  = "refused" // approved in the record, not in dund's: nothing starts
-
-	lineStarting = "starting" // written before the act: found again after a restart, it may have happened
-	lineDone     = "done"
-	lineSkipped  = "skipped"
-	lineUnknown  = "unknown" // was starting when the engine stopped
 )
 
 // intakeList is one list as dun keeps it (<plan dir>/intake.json): its
-// step and dund's ask on it, the file, the meeting's Your asks record,
-// the notes, its state, the copy dund made of the version approved, and
-// each line's outcome. The one record of a line's state.
+// step and dund's ask on it, the file, the meeting's Your asks record and
+// its folder, the title, the notes and its state. It is the session's own
+// record, for its asking again: what starts is dund's (acts).
 type intakeList struct {
 	N       int    `json:"n"`
 	Step    string `json:"step"`
@@ -83,22 +73,9 @@ type intakeList struct {
 	File    string `json:"file"`
 	Meeting string `json:"meeting,omitempty"`
 	Folder  string `json:"folder,omitempty"` // the meeting's, as dund had it: the ask's subject
-	// Again: asked again once, its approval having no subject (errReapprove).
-	Again    bool         `json:"again,omitempty"`
-	Title    string       `json:"title"`
-	Notes    string       `json:"notes"`
-	State    string       `json:"state"`
-	Approved string       `json:"approved,omitempty"`
-	Lines    []intakeDone `json:"lines,omitempty"`
-}
-
-// intakeDone is a line's outcome: the line as approved, its state, the
-// address it made or sent to, and why when it was skipped.
-type intakeDone struct {
-	Line  string `json:"line"`
-	State string `json:"state"`
-	Item  string `json:"item,omitempty"`
-	Why   string `json:"why,omitempty"`
+	Title   string `json:"title"`
+	Notes   string `json:"notes"`
+	State   string `json:"state"`
 }
 
 type intakeRecord struct {
@@ -216,7 +193,6 @@ var noticeStep = regexp.MustCompile(`\bstep (\S+?)(?::| \()`)
 // is dropped (the control acts on the answer). dun's delta to this
 // session's own ask ("[dun] intake: …") is a turn of its own.
 func (h *Harness) intakeNoticesTurn(ctx context.Context, text string) (rest, note string, handled bool) {
-	h.intakeResume()
 	if !strings.Contains(text, plansvc.NoticeMark) {
 		return text, "", false
 	}
@@ -396,8 +372,8 @@ func docBlock(g *taskgraph.Graph, step, question, why, file string) error {
 	return nil
 }
 
-// reopen puts step back to todo when it is done (an approval to ask
-// again: errReapprove), so docBlock blocks it on the person again.
+// reopen puts step back to todo when it is done (an approval dund made no
+// acts of: errNoActs), so docBlock blocks it on the person again.
 func reopen(g *taskgraph.Graph, step, why string) {
 	if n := g.Get(step); n != nil && n.Status == taskgraph.Done {
 		_ = planfile.SetStatus(g, step, taskgraph.Todo, why)
@@ -471,124 +447,47 @@ func (l intakeList) subject() proto.AskSubject {
 	return proto.AskSubject{Item: l.Meeting, Folder: l.Folder, Acts: proto.ActsIntake}
 }
 
-// versionAnswered is the copy dund wrote of the version the person
-// answered and the hash of the text shown, named in the control's line
-// ("(the version answered: <copy> sha256:<hex>)"; a dund before the hash:
-// the copy alone).
-var versionAnswered = regexp.MustCompile(`the version answered: (\S+?)(?: (sha256:[0-9a-f]{64}))?\)`)
-
-// answeredCopy reads dund's plan-answer control on an approve ask whose
-// doc the person edits in place: approved or not, the copy dund wrote of
-// the version answered ("" none named) and the hash of the text shown.
-func answeredCopy(c proto.PlanAnswerCtl) (approved bool, copyOf, hash string) {
-	approved = strings.Contains(c.Line, "): "+plansvc.ApprovedWords)
-	if ms := versionAnswered.FindAllStringSubmatch(c.Line, -1); len(ms) > 0 {
-		copyOf, hash = ms[len(ms)-1][1], ms[len(ms)-1][2]
-	}
-	return approved, copyOf, hash
-}
-
-// sameAsShown: dund's copy of the version answered has the control's hash
-// (when it names one) and is the file as it is now (an edit not yet asked
-// again differs).
-func sameAsShown(copyOf, hash, file string) bool {
-	shown, err := os.ReadFile(copyOf)
-	if err != nil || copyOf == "" || (hash != "" && plansvc.DocHash(string(shown)) != hash) {
-		return false
-	}
-	return string(shown) == readOr(file)
-}
-
-// approvedText is the version the person approved on step, and what for:
-// dund's copy, checked against dund's decision (read through
-// ProposalStatus): the ask the copy is of (answers/<ask>-r0-<file>),
-// approved, on step, with the copy's hash (plansvc.DocHash) and a
-// subject. The session's own records (its plan dir, intake.json,
-// findings.json) can be written by its model: none of them starts work.
-func (h *Harness) approvedText(ctx context.Context, step, copyOf string) (string, proto.AskSubject, error) {
-	ask, _, ok := strings.Cut(filepath.Base(copyOf), "-r0-")
-	if !ok || ask == "" {
-		return "", proto.AskSubject{}, fmt.Errorf("%w: %s is not dund's copy of an answer", errNotApproved, copyOf)
-	}
-	b, err := os.ReadFile(copyOf)
-	if err != nil {
-		return "", proto.AskSubject{}, fmt.Errorf("%w: the version you approved was not found (%s)", errNotApproved, copyOf)
-	}
-	st, err := h.proposalStatus(ctx, ask, nil)
-	switch {
-	case err != nil:
-		return "", proto.AskSubject{}, fmt.Errorf("dund's record of the approval was not read: %v", err)
-	case st.Status == proto.ProposalApproved && (st.Step == "" || st.Hash == ""):
-		return "", proto.AskSubject{}, errDundOld
-	case st.Status == proto.ProposalApproved && st.Subject == nil:
-		return "", proto.AskSubject{}, errReapprove
-	case st.Status != proto.ProposalApproved || st.Step != step:
-		return "", proto.AskSubject{}, fmt.Errorf("%w: dund has no approval of ask %s on step %s", errNotApproved, ask, step)
-	case st.Hash != plansvc.DocHash(string(b)):
-		return "", proto.AskSubject{}, fmt.Errorf("%w: the copy %s is not the version dund recorded as approved", errNotApproved, copyOf)
-	}
-	return string(b), *st.Subject, nil
-}
-
-// errNotApproved: dund's record has no such approval; an error without
-// it (dund not reached) is tried again at the next turn.
-var errNotApproved = errors.New("not approved")
-
-// intakeAnswered is dund's plan-answer control on a list's step. An
-// approval names dund's copy of the version shown: the same as the file,
-// the step is done and the lines start off the caller; another (an edit
-// not yet asked again) blocks the step again and asks it again. A
-// rejection drops the step. The step leaves [ ] here, in the control, so
-// nothing works it in between. False when step is no waiting list's.
+// intakeAnswered is dund's plan-answer control on a list's step:
+// approved, the step is done; rejected, dropped. The step leaves [ ] here,
+// in the control, so nothing works it in between. Off the caller, the
+// approval's acts, dund's, are shown; with none (a dund before acts), the
+// person hears to update dund, and the list is asked again. False when
+// step is no waiting list's.
 func (h *Harness) intakeAnswered(c proto.PlanAnswerCtl) bool {
-	approved, copyOf, hash := answeredCopy(c)
-	same, again := false, false
+	approved, ask := approvalOf(c)
 	l, ok := h.editIntakeStep(c.Step, func(l *intakeList) bool {
 		if l.State != intakeAsked {
 			return false
 		}
-		same = sameAsShown(copyOf, hash, l.File)
-		switch {
-		case !approved:
-			l.State = intakeRejected
-		case same:
-			l.State, l.Approved = intakeApproved, copyOf
-		default:
-			again = true // asked again, below; the record is unchanged
-			return false
-		}
+		l.State = map[bool]string{true: intakeApproved, false: intakeRejected}[approved]
 		return true
 	})
-	if !ok && !again {
+	if !ok {
 		return false
 	}
-	switch {
-	case !approved:
-		_ = h.planEdit(func(g *taskgraph.Graph) error {
+	_ = h.planEdit(func(g *taskgraph.Graph) error {
+		if !approved {
 			return planfile.SetStatus(g, l.Step, taskgraph.Dropped, "the person rejected the list: nothing of it started")
-		})
-	case same:
+		}
+		return planfile.SetStatus(g, l.Step, taskgraph.Done, "the person approved the list: dund starts its lines")
+	})
+	h.settlePlan()
+	if !approved {
+		return true
+	}
+	h.offCaller(func() {
+		ctx := context.Background()
+		if h.showActs(ctx, ask, "Intake "+l.Title) {
+			return
+		}
+		h.editIntake(l.N, func(x *intakeList) bool { x.State = intakeAsked; return true })
 		_ = h.planEdit(func(g *taskgraph.Graph) error {
-			return planfile.SetStatus(g, l.Step, taskgraph.Done, "the person approved the list: dun starts its lines")
-		})
-	default:
-		_ = h.planEdit(func(g *taskgraph.Graph) error {
+			reopen(g, l.Step, errNoActs.Error())
 			return intakeBlock(g, l.Step, len(acttext.ParseIntakeFile(readOr(l.File))), l.Title, l.File)
 		})
-	}
-	h.settlePlan()
-	switch {
-	case same:
-		h.offCaller(func() {
-			if h.showActs(context.Background(), l.Meeting, l.Ask, "Intake "+l.Title) { // dund's acts
-				h.editIntake(l.N, func(x *intakeList) bool { x.State = intakeStarted; return true })
-				return
-			}
-			h.intakeStart(context.Background(), l.N)
-		})
-	case approved:
-		h.offCaller(func() { h.intakeAgain(context.Background(), l, "the list changed after the version you approved") })
-	}
+		h.settlePlan()
+		h.intakeAgain(ctx, l, errNoActs.Error())
+	})
 	return true
 }
 
@@ -600,174 +499,6 @@ func (h *Harness) editIntakeStep(step string, f func(l *intakeList) bool) (intak
 		}
 	}
 	return intakeList{}, false
-}
-
-// intakeResume carries on each approved list not finished (an engine
-// stopped while it ran): a line found starting is not done again.
-func (h *Harness) intakeResume() {
-	for _, l := range h.readIntake().Lists {
-		if l.State == intakeApproved {
-			n := l.N
-			h.offCaller(func() { h.intakeStart(context.Background(), n) })
-		}
-	}
-}
-
-// intakeStart carries out approved list n, one line at a time, each
-// line's state written before and after its act. The version run is the
-// copy dund made of the one approved (intakeAnswered checked it was the
-// file then), never the file now.
-func (h *Harness) intakeStart(ctx context.Context, n int) {
-	h.control.mu.Lock()
-	if h.control.intakeRunning == nil {
-		h.control.intakeRunning = map[int]bool{}
-	}
-	if h.control.intakeRunning[n] {
-		h.control.mu.Unlock()
-		return
-	}
-	h.control.intakeRunning[n] = true
-	h.control.mu.Unlock()
-	defer func() {
-		h.control.mu.Lock()
-		delete(h.control.intakeRunning, n)
-		h.control.mu.Unlock()
-	}()
-	var l intakeList
-	for _, x := range h.readIntake().Lists {
-		if x.N == n {
-			l = x
-		}
-	}
-	if l.State != intakeApproved {
-		return
-	}
-	// What drives the start is dund's (trusted.go): the approval and the
-	// copy's hash, and the meeting, its subject, this session's, its words
-	// and notes. intake.json says only where this engine got to.
-	approved, mt, _, err := h.dundApproved(ctx, l.Step, l.Approved, proto.YoursMeeting) // the version the person saw, never the file now
-	if err == nil && mt.ID != l.Meeting {
-		err = fmt.Errorf("%w: the approval is for ask:%s, not ask:%s", errNotApproved, mt.ID, l.Meeting)
-	}
-	if errors.Is(err, errReapprove) && !l.Again {
-		h.editIntake(n, func(x *intakeList) bool { x.State, x.Again = intakeAsked, true; return true })
-		_ = h.planEdit(func(g *taskgraph.Graph) error {
-			reopen(g, l.Step, err.Error())
-			return intakeBlock(g, l.Step, len(acttext.ParseIntakeFile(readOr(l.File))), l.Title, l.File)
-		})
-		h.settlePlan()
-		h.intakeAgain(ctx, l, err.Error())
-		return
-	}
-	if errors.Is(err, errReapprove) {
-		err = rollbackWhy(true)
-	}
-	if errors.Is(err, errNotApproved) {
-		h.editIntake(n, func(x *intakeList) bool { x.State = intakeRefused; return true })
-		h.refusedOn(ctx, nameOr(mt.ID, l.Meeting), "nothing started: "+err.Error())
-		h.notify("Intake " + l.Title + ": nothing started, " + err.Error() + ".")
-		return
-	}
-	if err != nil {
-		h.notify("Intake " + l.Title + ": nothing started yet, " + err.Error() + "; it starts at this session's next turn.")
-		return
-	}
-	l.Title, l.Notes = mt.Words, mt.Message.Text
-	if mt.State == proto.YoursWorking && len(mt.Items) > 0 { // started already, by dund's record: never twice
-		h.editIntake(n, func(x *intakeList) bool { x.State = intakeStarted; return true })
-		return
-	}
-	open, _, err := h.intakeOpen(ctx)
-	if err != nil {
-		h.notify(fmt.Sprintf("Intake: %s did not start (%v); it starts at this session's next turn.", l.Title, err))
-		return
-	}
-	self := h.SessionID()
-	lines := acttext.Resolve(acttext.ParseIntakeFile(string(approved)), open, self)
-	if len(l.Lines) == 0 {
-		for _, ln := range lines {
-			l.Lines = append(l.Lines, intakeDone{Line: ln.Text(self)})
-		}
-		h.editIntake(n, func(x *intakeList) bool { x.Lines = l.Lines; return true })
-	}
-	var items []string
-	for k, ln := range lines {
-		if k >= len(l.Lines) {
-			break
-		}
-		switch l.Lines[k].State {
-		case lineDone:
-			items = append(items, l.Lines[k].Item)
-			continue
-		case lineSkipped, lineUnknown:
-			continue
-		}
-		if ln.Kind == proto.ActNew || ln.Kind == proto.ActInvestigate {
-			// An ask from the meeting for this line in dund's record already
-			// (a restart, a record reset): never a second child.
-			if d, found := h.intakeExisting(ctx, mt.ID, ln); found {
-				h.setLine(n, k, d)
-				if d.State == lineDone {
-					items = append(items, d.Item)
-				}
-				continue
-			}
-		}
-		if l.Lines[k].State == lineStarting { // the engine stopped mid-act: it may have happened
-			h.setLine(n, k, intakeDone{State: lineUnknown, Why: "it was starting when the engine stopped: see whether it did"})
-			continue
-		}
-		h.setLine(n, k, intakeDone{State: lineStarting})
-		item, why := h.intakeAct(ctx, l, ln)
-		if why != "" {
-			h.setLine(n, k, intakeDone{State: lineSkipped, Why: why})
-			continue
-		}
-		h.setLine(n, k, intakeDone{State: lineDone, Item: item})
-		items = append(items, item)
-	}
-	if link, err := h.yourAsksLink(); err == nil && l.Meeting != "" && len(items) > 0 {
-		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: l.Meeting, State: proto.YoursWorking, Items: items}}})
-	}
-	for _, x := range h.readIntake().Lists {
-		if x.N == n {
-			h.notify(intakeOutcome(x))
-		}
-	}
-	h.editIntake(n, func(x *intakeList) bool { x.State = intakeStarted; return true }) // last: what a waiter reads as finished
-}
-
-// setLine sets line k of list n.
-func (h *Harness) setLine(n, k int, d intakeDone) {
-	h.editIntake(n, func(x *intakeList) bool {
-		if k >= len(x.Lines) {
-			return false
-		}
-		d.Line = x.Lines[k].Line
-		x.Lines[k] = d
-		return true
-	})
-}
-
-// intakeOutcome is the line the person sees when a list has started.
-func intakeOutcome(l intakeList) string {
-	var started, sent, skipped []string
-	for k, d := range l.Lines {
-		at := strconv.Itoa(k + 1)
-		switch {
-		case d.State == lineDone && strings.HasPrefix(d.Line, proto.ActNew), d.State == lineDone && strings.HasPrefix(d.Line, proto.ActInvestigate):
-			started = append(started, at+" "+d.Item)
-		case d.State == lineDone:
-			sent = append(sent, at+" "+d.Item)
-		default:
-			skipped = append(skipped, at+" ("+d.Why+")")
-		}
-	}
-	s := "Intake " + l.Title + ": started " + orNone(strings.Join(started, ", ")) + "; sent to their owners " + orNone(strings.Join(sent, ", "))
-	if len(skipped) > 0 {
-		s += "; not started " + strings.Join(skipped, ", ")
-	}
-	return s + ". Your asks has them under " + proto.KindAsk + ":" + l.Meeting + "."
 }
 
 // notify is a line for the person (the engine's notification).
@@ -783,82 +514,12 @@ func (h *Harness) intakeAgain(ctx context.Context, l intakeList, why string) {
 	if id, err := h.docAsk(ctx, l.Step, l.subject()); err == nil {
 		h.editIntake(l.N, func(x *intakeList) bool { x.Ask = id; return true })
 	}
-	h.notify("Intake " + l.Title + ": nothing started, " + why + ": approve it again as it is now (" + l.File + ").")
+	h.notify("Intake " + l.Title + ": nothing started: " + why + " (" + l.File + ").")
 }
 
 func readOr(p string) string {
 	b, _ := os.ReadFile(p)
 	return string(b)
-}
-
-// intakeExisting is the ask from meeting for a new or investigate line in
-// dund's record (its words the line's title), found or not: with its child
-// on it, done; without, unknown; dund not read, unknown.
-func (h *Harness) intakeExisting(ctx context.Context, meeting string, ln acttext.Line) (intakeDone, bool) {
-	it, ok, err := h.dundFrom(ctx, meeting, func(it proto.YourAsk) bool { return it.Words == ln.Title })
-	switch {
-	case err != nil:
-		return intakeDone{State: lineUnknown, Why: "not started, " + err.Error() + ": see whether it did"}, true
-	case !ok:
-		return intakeDone{}, false
-	case len(it.Agents) > 0:
-		return intakeDone{State: lineDone, Item: proto.KindAsk + ":" + it.ID}, true
-	}
-	return intakeDone{State: lineUnknown, Item: proto.KindAsk + ":" + it.ID, Why: "its ask was recorded and its child was not: see whether it started"}, true
-}
-
-// intakeAct carries out one line: the address it made or sent to, or why
-// it did not start.
-func (h *Harness) intakeAct(ctx context.Context, l intakeList, ln acttext.Line) (string, string) {
-	if ln.Fix != "" {
-		return "", ln.Fix
-	}
-	link, err := h.yourAsksLink()
-	if err != nil {
-		return "", err.Error()
-	}
-	quote := proto.YourQuote{Text: l.Notes}
-	self := h.SessionID()
-	switch ln.Kind {
-	case proto.ActNew, proto.ActInvestigate:
-		spawn, _ := h.cfg.Peers.(PlanOwnerLink)
-		if spawn == nil {
-			return "", "no dund to start it"
-		}
-		kind := proto.YoursRequest
-		if ln.Kind == proto.ActInvestigate {
-			kind = proto.YoursInvestigation
-		}
-		got, err := link.RecordAsks(ctx, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: kind, Words: ln.Title, Message: quote, From: l.Meeting, DoneWhen: ln.DoneWhen}}})
-		if err != nil || len(got) == 0 {
-			return "", fmt.Sprintf("not recorded: %v", err)
-		}
-		id := got[0].ID
-		brief := h.completeBrief(ctx, acttext.IntakeBrief(l.Title, l.Notes, ln)) + acttext.Tail(id, ln.Kind == proto.ActInvestigate, findings.Format)
-		b := 0.0
-		kid, err := spawn.SpawnOwner(ctx, PlanSpawnRequest{Brief: brief + RulesNoticeIn(ln.Target), Folder: ln.Target, Budget: &b})
-		if err != nil {
-			return "", "not started: " + err.Error()
-		}
-		_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: id, State: proto.YoursWorking, Agents: []string{kid.ID}}}})
-		return proto.KindAsk + ":" + id, ""
-	case proto.ActExtend, proto.ActRefine:
-		delta := fmt.Sprintf("From the meeting %q, which the person approved as a list (%s): %s %s: %s. Done when: %s.",
-			l.Title, l.File, ln.Kind, ln.Target, ln.Title, ln.DoneWhen)
-		if ln.Owner == self { // its own ask: it changes it (one dot)
-			it := strings.TrimPrefix(ln.Target, proto.KindAsk+":")
-			if _, err := link.RecordAsks(ctx, proto.YoursRecord{Adds: []proto.YourAskAdd{{Refines: it, Words: ln.Kind + ": " + ln.Title, Message: quote}}}); err != nil {
-				return "", "not recorded: " + err.Error()
-			}
-			h.ServiceNotice(plansvc.NoticeMark + "intake: " + delta + " It is your ask: change its plan as it says.")
-			return ln.Target, ""
-		}
-		if _, err := h.sendMsg(ctx, ln.Owner, delta+" It is your ask: you decide how it changes, and the person reads it on the ask."); err != nil {
-			return "", "not sent to " + ln.Owner + ": " + err.Error()
-		}
-		return ln.Target, ""
-	}
-	return "", "the kind: extend, refine, new or investigate"
 }
 
 // completeBrief is the F22 check of a child's brief, before the person is

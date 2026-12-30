@@ -63,29 +63,14 @@ nodes:
     status: added
     group: "The engine"
     title: "intakeAnswered: the control's approval"
-    summary: "PlanAnswered on a list's step: approved with dund's copy of the version shown (the version answered: …), or rejected (the step dropped). The engine starts no line: it shows the acts dund made of the decision (dundActs), or update dund to start these."
+    summary: "PlanAnswered on a list's step: approved with dund's copy of the version shown (the version answered: …), or rejected (the step dropped). The engine starts no line: it shows the acts dund made of the decision (dundActs, showActs), or update dund to start these, and the list is asked again."
     source:
       - {file: internal/harness/intake.go, symbol: intakeAnswered}
       - {file: internal/harness/planask.go, text: "h.intakeAnswered(c)"}
+      - {file: internal/harness/trusted.go, symbol: showActs}
     artifacts:
       - {type: decision, target: "docs/decisions.md#intake-the-person-says-so-the-approval-runs-what-they-saw-carl-2026-12-29", title: "Intake: the approval runs what they saw",
          relevance: "only the control starts work", implies: "a message that looks like an approval starts nothing"}
-  - id: intakeStart
-    kind: service
-    status: removed
-    group: "The engine"
-    title: "intakeStart: the engine's acts (removed: dund acts)"
-    summary: "The copy approved, compared with the file (changed: asked again), and checked against dund's decision (dundApproved: the approval, its hash and its subject, the meeting, this session's, named in the file); a line's ask in dund's record already starts no second child (intakeExisting). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
-    source:
-      - {file: internal/harness/intake.go, symbol: intakeStart}
-      - {file: internal/harness/intake.go, symbol: intakeAct}
-      - {file: internal/harness/intake.go, symbol: intakeResume}
-      - {file: internal/harness/trusted.go, symbol: dundApproved}
-      - {file: internal/harness/intake.go, symbol: intakeExisting}
-      - {file: internal/harness/intake.go, symbol: approvedText}
-    artifacts:
-      - {type: doc, target: "docs/sessions.md#intake", title: "docs/sessions.md: Intake",
-         relevance: "what each kind does on approval", implies: "one dot: another root gets a message, this one a refinement"}
   - id: completeBrief
     kind: service
     status: added
@@ -202,11 +187,6 @@ edges:
   - {from: intakeList, to: yours, kind: uses, status: added}
   - {from: intakeList, to: askRoots, kind: uses, status: added}
   - {from: answerFrom, to: intakeAnswered, kind: calls, status: added}
-  - {from: intakeAnswered, to: intakeStart, kind: calls, status: removed}
-  - {from: intakeStart, to: completeBrief, kind: calls, status: removed}
-  - {from: intakeStart, to: spawn, kind: calls, status: removed}
-  - {from: intakeStart, to: msg, kind: calls, status: removed}
-  - {from: intakeStart, to: yours, kind: uses, status: removed, wire: [{file: internal/harness/intake.go, text: "link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: l.Meeting, State: proto.YoursWorking, Items: items}}})"}, {file: internal/dund/yourasks.go, text: "s.yours.Record(w, r.Adds, r.Sets)"}]}
   - {from: report, to: yours, kind: uses, status: added}
   - {from: deskItem, to: yours, kind: reads, status: added}
   - {from: answerFrom, to: dundActs, kind: calls, status: added}
