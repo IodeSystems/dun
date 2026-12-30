@@ -241,16 +241,7 @@ func (a *Agent) windowSnapshot(s *session) []msg {
 	var out []msg
 	// The last plan update in the log: plan entries replace the whole plan.
 	for i := len(s.log) - 1; i >= 0; i-- {
-		m := s.log[i]
-		if m.method() != "session/update" {
-			continue
-		}
-		var p struct {
-			Update struct {
-				Kind string `json:"sessionUpdate"`
-			} `json:"update"`
-		}
-		if json.Unmarshal(m.get("params"), &p) == nil && p.Update.Kind == "plan" {
+		if m := s.log[i]; m.mayBeUpdate("plan") && m.updateKind() == "plan" {
 			out = append(out, m)
 			break
 		}

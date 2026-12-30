@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -29,20 +30,13 @@ var recordSeqMark = []byte(`"` + recordSeqKey + `"`)
 // recordSeqOf is the record seq m carries, if it is the bridge's
 // session_info_update of one.
 func recordSeqOf(m msg) (uint64, bool) {
-	if !bytes.Contains(m.raw, recordSeqMark) || m.method() != "session/update" {
+	if (m.raw != nil && !bytes.Contains(m.raw, recordSeqMark)) || m.updateKind() != "session_info_update" {
 		return 0, false
 	}
-	var p struct {
-		Update struct {
-			Kind string                     `json:"sessionUpdate"`
-			Meta map[string]json.RawMessage `json:"_meta"`
-		} `json:"update"`
-	}
-	if json.Unmarshal(m.get("params"), &p) != nil || p.Update.Kind != "session_info_update" {
-		return 0, false
-	}
-	var seq uint64
-	if json.Unmarshal(p.Update.Meta[recordSeqKey], &seq) != nil || seq == 0 {
+	c := m.at != nil
+	v := objectField(objectField(objectField(m.get("params"), "update", c), "_meta", c), recordSeqKey, c)
+	seq, err := strconv.ParseUint(string(v), 10, 64)
+	if err != nil || seq == 0 {
 		return 0, false
 	}
 	return seq, true
@@ -134,16 +128,13 @@ func cutLog(path string, end int64, logf func(string, ...any)) (*logFile, error)
 	return newLogFile(path, f, logf), nil
 }
 
-// keepSaved starts s's log as the restore's saved log's first n entries,
-// their seqs kept: the replay is appended after them. The background
-// track takes them as the replay's would have (the side bar seeds from
-// the log, sideSeed).
+// keepSaved starts s's log as the restore's saved log's first n entries
+// (n-1 is W's), their seqs kept: the replay is appended after them. The
+// background track is the read's as of W (savedLog.bgAtW); the side bar
+// seeds from the log (sideSeed).
 func (s *session) keepSaved(n int) {
 	saved := s.restoring.saved
-	now := time.Now()
-	for _, m := range saved.log[:n] {
-		s.bg.apply(m, now)
-	}
+	s.bg = saved.bgAtW.clone()
 	s.log = append([]msg(nil), saved.log[:n]...)
 	s.logSizes = append([]int(nil), saved.sizes[:n]...)
 	s.logSeqs = append([]int64(nil), saved.seqs[:n]...)

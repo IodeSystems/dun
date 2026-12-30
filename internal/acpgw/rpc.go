@@ -54,6 +54,39 @@ func parseMsg(b []byte) (msg, error) {
 	return msg{raw: raw, at: at}, nil
 }
 
+// parseLogLine is parseMsg for a whole line of the gateway's own log
+// (one that ends in a newline): the gateway wrote it from a message's
+// bytes, so it is valid JSON and is not checked again; it is split only
+// when compact, with bounds checked. Any other line (the last one, torn
+// by a crash; one written by hand) is parseMsg's.
+func parseLogLine(line []byte) (msg, error) {
+	n := len(line)
+	if n < 3 || line[n-1] != '\n' {
+		return parseMsg(line)
+	}
+	raw := line[:n-1]
+	if !isCompact(raw) {
+		return parseMsg(line)
+	}
+	at, plain, ok := splitObjectSafe(raw)
+	if !ok || !plain {
+		return parseMsg(line)
+	}
+	return msg{raw: raw, at: at}, nil
+}
+
+// splitObjectSafe is splitObject on bytes not known to be valid: false
+// where it would run off their end.
+func splitObjectSafe(b []byte) (at []span, plain, ok bool) {
+	defer func() {
+		if recover() != nil { // an index past the end: not an object
+			at, plain, ok = nil, false, false
+		}
+	}()
+	at, plain, err := splitObject(b)
+	return at, plain, err == nil
+}
+
 // get is m's top-level field k, nil when it has none.
 func (m msg) get(k string) json.RawMessage {
 	v, _ := m.lookup(k)
@@ -195,10 +228,85 @@ func isCompact(b []byte) bool {
 	return true
 }
 
-func (m msg) method() string {
+func (m msg) method() string { return stringOf(m.get("method")) }
+
+// stringOf is the JSON string v, "" for anything else. One with no
+// escape is read off its bytes: a log read asks each entry's method.
+func stringOf(v json.RawMessage) string {
+	if n := len(v); n >= 2 && v[0] == '"' && v[n-1] == '"' && bytes.IndexByte(v, '\\') < 0 {
+		return string(v[1 : n-1])
+	}
 	var s string
-	_ = json.Unmarshal(m.get("method"), &s)
+	_ = json.Unmarshal(v, &s)
 	return s
+}
+
+// objectField is field k of JSON object b, nil when b is not an object
+// or has no k. compact says b is valid compact JSON (a parsed message's
+// field): its keys are walked, nothing decoded or copied. Any other b is
+// decoded. A key that repeats has its last value, as a decode gives.
+func objectField(b json.RawMessage, k string, compact bool) json.RawMessage {
+	if len(b) < 2 || b[0] != '{' {
+		return nil
+	}
+	if !compact && (!json.Valid(b) || !isCompact(b)) {
+		var f map[string]json.RawMessage
+		_ = json.Unmarshal(b, &f)
+		return f[k]
+	}
+	var v json.RawMessage
+	for i := 1; b[i] != '}'; {
+		ke := stringEnd(b, i)
+		key := b[i+1 : ke-1]
+		if bytes.IndexByte(key, '\\') >= 0 { // an escaped key: decode it all
+			var f map[string]json.RawMessage
+			_ = json.Unmarshal(b, &f)
+			return f[k]
+		}
+		ve := valueEnd(b, ke+1)
+		if string(key) == k {
+			v = b[ke+1 : ve]
+		}
+		if b[ve] == '}' {
+			break
+		}
+		i = ve + 1
+	}
+	return v
+}
+
+// mayBeUpdate says m's bytes have `"sessionUpdate":"<kind>` for one of
+// kinds (a prefix each): a search, before updateKind's walk. Built
+// messages (no bytes yet) may be any.
+func (m msg) mayBeUpdate(kinds ...string) bool {
+	if m.raw == nil {
+		return true
+	}
+	for b := m.raw; ; {
+		i := bytes.Index(b, sessionUpdateKey)
+		if i < 0 {
+			return false
+		}
+		b = b[i+len(sessionUpdateKey):]
+		for _, k := range kinds {
+			if bytes.HasPrefix(b, []byte(k)) {
+				return true
+			}
+		}
+	}
+}
+
+var sessionUpdateKey = []byte(`"sessionUpdate":"`)
+
+// updateKind is a session/update's sessionUpdate, "" for any other
+// message: what the log's readers (the tracks, the window) switch on
+// before they decode the rest.
+func (m msg) updateKind() string {
+	if m.method() != "session/update" {
+		return ""
+	}
+	c := m.at != nil // parsed: raw is compact
+	return stringOf(objectField(objectField(m.get("params"), "update", c), "sessionUpdate", c))
 }
 
 func (m msg) hasID() bool {

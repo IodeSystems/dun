@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"sync"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -138,4 +140,84 @@ func inside(s, b []byte) bool {
 	}
 	lo, hi := &b[0], &b[len(b)-1]
 	return uintptrOf(&s[0]) >= uintptrOf(lo) && uintptrOf(&s[len(s)-1]) <= uintptrOf(hi)
+}
+
+// objectField finds a field as a decode does: the last of a repeated
+// key, none in a non-object, an escaped key's by decoding; a built
+// message's field with whitespace is decoded.
+func TestObjectField(t *testing.T) {
+	for _, c := range []struct {
+		b, k, want string
+		compact    bool
+	}{
+		{`{"a":1,"b":{"c":"x,}"},"d":[1,{"e":2}]}`, "b", `{"c":"x,}"}`, true},
+		{`{"a":1,"b":2,"a":3}`, "a", `3`, true},
+		{`{"a\u0062":1}`, "ab", `1`, true},
+		{`{ "a" : 1 }`, "a", `1`, false},
+		{`{"a":`, "a", ``, false},
+		{`[1]`, "a", ``, true},
+		{`{}`, "a", ``, true},
+	} {
+		if got := string(objectField(json.RawMessage(c.b), c.k, c.compact)); got != c.want {
+			t.Errorf("objectField(%s, %q) = %q, want %q", c.b, c.k, got, c.want)
+		}
+	}
+	m, err := parseMsg([]byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"content":{"text":"\"sessionUpdate\":\"plan\""},"sessionUpdate":"agent_message_chunk"}}}`))
+	if err != nil || m.updateKind() != "agent_message_chunk" {
+		t.Fatalf("updateKind = %q (%v)", m.updateKind(), err)
+	}
+}
+
+// The read's background fold ends where applying every message ends:
+// open calls with their titles, the last jobs list, a turn's end.
+func TestBgFoldMatchesApply(t *testing.T) {
+	up := func(u map[string]any) msg {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "s", "update": u}})
+		m, err := parseMsg(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	jobs := func(n int) msg {
+		rows := []any{}
+		for i := 0; i < n; i++ {
+			rows = append(rows, map[string]any{"id": fmt.Sprint(i)})
+		}
+		return up(map[string]any{"sessionUpdate": "session_info_update", "_meta": map[string]any{"dun": map[string]any{"jobs": rows}}})
+	}
+	done, _ := parseMsg([]byte(`{"jsonrpc":"2.0","method":"` + notePromptDone + `","params":{"sessionId":"s"}}`))
+	logs := [][]msg{
+		{up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "a", "title": "A", "status": "in_progress"}),
+			up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "a", "title": "A2"}),
+			up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "b", "title": "B", "status": "in_progress"}),
+			up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "b", "status": "completed"}),
+			jobs(2), up(map[string]any{"sessionUpdate": "session_info_update", "title": "jobs"}),
+			up(map[string]any{"sessionUpdate": "session_info_update", "_meta": map[string]any{"dun": map[string]any{"jobs": nil}}}),
+			up(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": `"sessionUpdate":"tool_call"`}})},
+		{up(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "a", "status": "in_progress"}), done, jobs(1),
+			up(map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "z", "status": "completed"})},
+	}
+	now := time.Now()
+	for i, l := range logs {
+		var want bgTrack
+		var f bgFold
+		for _, m := range l {
+			want.apply(m, now)
+			f.add(m)
+		}
+		got := f.clone().track(now)
+		if g, w := bgString(got), bgString(want); g != w {
+			t.Errorf("log %d: fold %s, apply %s", i, g, w)
+		}
+	}
+}
+
+func bgString(t bgTrack) string {
+	var calls []string
+	for _, c := range t.calls {
+		calls = append(calls, fmt.Sprintf("%+v", *c))
+	}
+	sort.Strings(calls)
+	return fmt.Sprint(calls, t.jobs)
 }

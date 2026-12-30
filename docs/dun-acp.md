@@ -4141,6 +4141,19 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       the line that carries W comes after every update of the entries up
       to W: a gateway killed mid-message has the partial reply after W,
       and the load replaces it with the record's.
+    - **As built (I2d).** `logs.read` reads the file in one call and
+      folds the background track in the same pass: each open call's
+      messages and the last jobs list, found by walking the entry's keys,
+      not by a decode. The cut takes the fold as of W's line; the replay
+      applies on top. An entry's kind is a byte search, then a walk of
+      its keys (`updateKind`): a text chunk is not decoded by the tracks,
+      the window's plan search or the W scan. The side bar is still seeded
+      lazily from the newest 5000 entries. The tail read is not built:
+      the window's older pages, the transcript and the reviews read the
+      in-memory log, so a tail read needs pages from the file (out of
+      scope above). Gateway CPU for a windowed load at 8000 turns
+      (`BenchmarkSessionLoadAfterW`): 280-307 ms after I2c, 106-125 ms
+      after I2d; a held session 16-18 ms.
   - **An agent without** (or that failed) gets a **rebuild** (Carl: "We
     rebuild the session with our message log"): the desk is sent the
     logged entries, the agent gets a `session/new` in the session's

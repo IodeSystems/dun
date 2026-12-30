@@ -5,6 +5,7 @@ package acpgw
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -132,6 +133,9 @@ type savedLog struct {
 	ends []int64
 	w    uint64
 	wAt  int
+	// bgAtW is the background track as of W's entry, folded in the read
+	// (keepSaved takes it); the replay applies on top.
+	bgAtW bgTrack
 }
 
 // read reads sid's log, nil if there is none. A line that does not parse
@@ -140,16 +144,20 @@ func (l *logStore) read(sid string) (*savedLog, error) {
 	if !l.on() {
 		return nil, nil
 	}
-	f, err := os.Open(l.path(sid))
+	// One read: the entries alias the file's bytes, no copy each. The file
+	// is at most a quarter over the ring's caps (overWindow), so the bytes
+	// the ring drops and the file still keeps in memory are that quarter.
+	data, err := os.ReadFile(l.path(sid))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	br := bufio.NewReaderSize(f, 1<<20)
-	first, err := br.ReadBytes('\n')
+	first, rest := data, []byte(nil)
+	if i := bytes.IndexByte(data, '\n'); i >= 0 {
+		first, rest = data[:i+1], data[i+1:]
+	}
 	var out savedLog
 	if json.Unmarshal(first, &out.hdr) != nil || out.hdr.Version != 1 || out.hdr.SessionID != sid {
 		return nil, fmt.Errorf("%s: not a session log for %s", l.path(sid), sid)
@@ -159,17 +167,28 @@ func (l *logStore) read(sid string) (*savedLog, error) {
 	off := int64(len(first))
 	var ends []int64
 	var ws []uint64 // each entry's record seq, 0 for none
-	for err == nil {
-		var line []byte
-		line, err = br.ReadBytes('\n')
+	var bg bgFold
+	var bgAtW bgFold
+	for len(rest) > 0 {
+		line := rest
+		if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+			line, rest = rest[:i+1], rest[i+1:]
+		} else {
+			rest = nil
+		}
 		off += int64(len(line))
-		if m, perr := parseMsg(line); perr == nil {
+		if m, perr := parseLogLine(line); perr == nil {
 			s.remember(m)
 			ends = append(ends, off)
+			bg.add(m)
 			w, _ := recordSeqOf(m)
+			if w > 0 {
+				bgAtW = bg.clone()
+			}
 			ws = append(ws, w)
 		}
 	}
+	out.bgAtW = bgAtW.track(time.Now())
 	out.log, out.sizes, out.seqs, out.bytes = s.log, s.logSizes, s.logSeqs, s.logBytes
 	out.nextSeq = s.nextSeq
 	// The window is the last len(log) entries read.

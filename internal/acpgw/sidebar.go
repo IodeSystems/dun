@@ -134,6 +134,14 @@ func (t *sideTrack) apply(m msg) bool {
 	default:
 		return false
 	}
+	if !m.mayBeUpdate("usage_update", "tool_call", "plan", "user_message_chunk") {
+		return false // not decoded
+	}
+	switch m.updateKind() {
+	case "usage_update", "tool_call", "tool_call_update", "plan", "user_message_chunk":
+	default:
+		return false
+	}
 	var p struct {
 		Update struct {
 			Kind       string `json:"sessionUpdate"`

@@ -2,7 +2,10 @@ package acpgw
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -73,4 +76,107 @@ func liveHeap() uint64 {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	return ms.HeapAlloc
+}
+
+// BenchmarkSessionLoadAfterW is BenchmarkSessionLoadLong for a dun
+// session whose saved log has its record seqs (docs/dun-acp.md "The
+// incremental load"): the agent replays only what came after W, here
+// nothing, so the load is the gateway's read of its own log and the
+// desk's window. The fake's record (fakerecord_test.go) has N turns,
+// replayed in full once to write the log.
+//
+//	go test ./internal/acpgw/ -run XXX -bench SessionLoadAfterW
+func BenchmarkSessionLoadAfterW(b *testing.B) {
+	check := rawCheck
+	rawCheck = nil // rawdiff_test.go's encode is not the gateway's
+	b.Cleanup(func() { rawCheck = check })
+	for _, turns := range []int{2000, 8000} {
+		b.Run(fmt.Sprint(turns), func(b *testing.B) {
+			home, cwd := b.TempDir(), b.TempDir()
+			record := filepath.Join(b.TempDir(), "record")
+			var ids strings.Builder
+			for i := 0; i < turns; i++ {
+				fmt.Fprintf(&ids, "c%d\n", i)
+			}
+			if err := os.WriteFile(record, []byte(ids.String()), 0o600); err != nil {
+				b.Fatal(err)
+			}
+			env := map[string]string{fakeLoadEnv: "1", fakeRecordEnv: record}
+			g := newHomeServer(b, home, env)
+			d := dial(b, g.hs)
+			d.init()
+			sid := d.newSessionIn(cwd)
+			g.stop()
+			load := func() {
+				g := newHomeServer(b, home, env)
+				d := dial(b, g.hs)
+				d.init()
+				id := d.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}}, map[string]any{windowMetaKey: 400})
+				for !isResponse(id)(d.next()) {
+				}
+				g.stop()
+			}
+			load() // the full replay: the log now has every turn and W
+			var cpu time.Duration
+			var heap uint64
+			b.ResetTimer()
+			for b.Loop() {
+				b.StopTimer()
+				h0 := liveHeap()
+				g := newHomeServer(b, home, env)
+				d := dial(b, g.hs)
+				d.init()
+				b.StartTimer()
+				c0 := cpuNow()
+				id := d.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}}, map[string]any{windowMetaKey: 400})
+				for !isResponse(id)(d.next()) {
+				}
+				cpu += cpuNow() - c0
+				b.StopTimer()
+				if h := liveHeap(); h > h0 {
+					heap = max(heap, h-h0)
+				}
+				g.stop()
+				b.StartTimer()
+			}
+			b.ReportMetric(float64(cpu.Milliseconds())/float64(b.N), "gw-cpu-ms/op")
+			b.ReportMetric(float64(heap)/(1<<20), "heap-MiB/session")
+		})
+		// The reference: the same load of a session the gateway holds (a
+		// desk had it open), answered from memory.
+		b.Run(fmt.Sprintf("held-%d", turns), func(b *testing.B) {
+			home, cwd := b.TempDir(), b.TempDir()
+			record := filepath.Join(b.TempDir(), "record")
+			var ids strings.Builder
+			for i := 0; i < turns; i++ {
+				fmt.Fprintf(&ids, "c%d\n", i)
+			}
+			if err := os.WriteFile(record, []byte(ids.String()), 0o600); err != nil {
+				b.Fatal(err)
+			}
+			env := map[string]string{fakeLoadEnv: "1", fakeRecordEnv: record}
+			g := newHomeServer(b, home, env)
+			d := dial(b, g.hs)
+			d.init()
+			sid := d.newSessionIn(cwd)
+			g.stop()
+			g = newHomeServer(b, home, env)
+			load := func() {
+				d := dial(b, g.hs)
+				d.init()
+				id := d.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}}, map[string]any{windowMetaKey: 400})
+				for !isResponse(id)(d.next()) {
+				}
+			}
+			load() // the full replay: the gateway holds the session now
+			var cpu time.Duration
+			b.ResetTimer()
+			for b.Loop() {
+				c0 := cpuNow()
+				load()
+				cpu += cpuNow() - c0
+			}
+			b.ReportMetric(float64(cpu.Milliseconds())/float64(b.N), "gw-cpu-ms/op")
+		})
+	}
 }

@@ -430,10 +430,25 @@ nodes:
       per entry, and the replay applies on top. Never in the header:
       rewriting the first line rewrites the file. logs.read reads only the
       file's tail: the window plus W. Target: BenchmarkSessionLoadLong at
-      8000 turns near the 66 ms held case.
+      8000 turns near the 66 ms held case. As built: logs.read folds the
+      background track (bgFold: each open call's messages, the last jobs
+      list, walked, not decoded) and keepSaved takes it as of W's line. An
+      entry's kind is found by a byte search and a walk of its keys
+      (mayBeUpdate, updateKind), so a text chunk is not decoded by the
+      tracks, the window's plan search, or recordSeqOf. The side bar
+      stays seeded lazily from the newest 5000 entries (sideSeed). Not
+      built: the tail read. Every user of s.log (the window's pages, the
+      transcript, reviews) takes the in-memory log as everything below the
+      cap; a tail read needs pages read from the file, which the ruling
+      put out of scope. Gateway CPU, AfterW at 8000 turns: 280-307 ms
+      (I2c), 106-125 ms; held 16-18 ms.
+    source:
+      - {file: internal/acpgw/bgtrack.go, symbol: bgFold}
+      - {file: internal/acpgw/rpc.go, symbol: updateKind}
+      - {file: internal/acpgw/logs.go, symbol: read}
     artifacts:
-      - {type: code, target: "internal/acpgw/loadlong_test.go#BenchmarkSessionLoadLong", title: "BenchmarkSessionLoadLong",
-         relevance: "the load this increment is for", implies: "the proof is the 8000-turn number against the held case"}
+      - {type: code, target: "internal/acpgw/loadlong_test.go#BenchmarkSessionLoadAfterW", title: "BenchmarkSessionLoadAfterW",
+         relevance: "the load this increment is for", implies: "the proof is the 8000-turn number against the held case (held-8000)"}
 
   # ---- the desk
   - id: deskPages
