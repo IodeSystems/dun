@@ -35,6 +35,9 @@ type sockWatch struct {
 	stop chan struct{}
 	once sync.Once
 	logf func(string, ...any)
+	// run is the watch's goroutine (loop, or poll until it hands over):
+	// close waits for it, so nothing is logged after close returns.
+	run sync.WaitGroup
 }
 
 // newSockWatch watches path. When fsnotify cannot (no inotify instance or
@@ -42,6 +45,7 @@ type sockWatch struct {
 // instead, trying for the watch again each time, until it has one.
 func newSockWatch(path string, logf func(string, ...any)) *sockWatch {
 	sw := &sockWatch{path: filepath.Clean(path), c: make(chan struct{}, 1), stop: make(chan struct{}), logf: logf}
+	sw.run.Add(1)
 	if err := sw.start(); err != nil {
 		logf("dun-acp: cannot watch dund's socket %s (%v): looking for it every %s until it can", path, err, noWatchLook)
 		go sw.poll()
@@ -86,14 +90,15 @@ func (sw *sockWatch) poll() {
 	for {
 		select {
 		case <-sw.stop:
+			sw.run.Done()
 			return
 		case <-time.After(noWatchLook):
 		}
 		sw.wakeUp()
 		if sw.start() == nil {
 			sw.logf("dun-acp: watching dund's socket %s now", sw.path)
-			sw.wakeUp() // a change made while it was being armed
-			go sw.loop()
+			sw.wakeUp()  // a change made while it was being armed
+			go sw.loop() // it takes over poll's count in run
 			return
 		}
 	}
@@ -130,11 +135,28 @@ func (sw *sockWatch) close() {
 	sw.once.Do(func() {
 		close(sw.stop)
 		sw.mu.Lock()
-		defer sw.mu.Unlock()
-		if sw.w != nil {
-			sw.w.Close()
+		w := sw.w
+		sw.mu.Unlock()
+		if w != nil {
+			// Not under mu: the watch's close waits for an event the loop
+			// takes, and the loop's arm takes mu.
+			w.Close()
 		}
+		// The loop ends as the closed watch's events end: one handling an
+		// event then saw the watch closed under it, and logged after its
+		// owner (a test) was gone.
+		sw.run.Wait()
 	})
+}
+
+// stopping: close has begun.
+func (sw *sockWatch) stopping() bool {
+	select {
+	case <-sw.stop:
+		return true
+	default:
+		return false
+	}
 }
 
 // arm watches the nearest existing directory on the socket's path. It
@@ -184,6 +206,7 @@ func (sw *sockWatch) onPath(name string) bool {
 }
 
 func (sw *sockWatch) loop() {
+	defer sw.run.Done()
 	sw.mu.Lock()
 	w := sw.w
 	sw.mu.Unlock()
@@ -201,7 +224,7 @@ func (sw *sockWatch) loop() {
 				// A directory on the way came or went: watch from the
 				// nearest one there now. The wake below is after it, so a
 				// socket made at once in a new directory is looked for.
-				if err := sw.arm(); err != nil && err.Error() != said {
+				if err := sw.arm(); err != nil && err.Error() != said && !sw.stopping() {
 					said = err.Error()
 					sw.logf("dun-acp: watching dund's socket %s: %v", sw.path, err)
 				}
@@ -211,8 +234,8 @@ func (sw *sockWatch) loop() {
 			if !ok {
 				return
 			}
-			sw.wakeUp()              // an overflow drops events: look
-			if err.Error() != said { // once per new error
+			sw.wakeUp()                                // an overflow drops events: look
+			if err.Error() != said && !sw.stopping() { // once per new error
 				said = err.Error()
 				sw.logf("dun-acp: watching dund's socket %s: %v", sw.path, err)
 			}
