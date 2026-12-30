@@ -92,6 +92,15 @@ func openPlan(svc *Service, id string) (proto.OpenPlan, bool) {
 func TestPlanSlots_SixteenOwnersRunThreeAtOnce(t *testing.T) {
 	planCaps(t, 3, 0)
 	svc, sp, from := planSvc(t)
+	// The engines wait at their ready until the first three slots are
+	// seen: the queue starts its owners side by side, so the order their
+	// kickoffs arrive in is no start order, and an owner done early gives
+	// its slot to the fourth before the third's kickoff is read
+	// (i_1mb4827796fd8grkdwh50d).
+	gate := make(chan struct{})
+	sp.mu.Lock()
+	sp.gate = gate
+	sp.mu.Unlock()
 	var ids []string
 	// No wall-clock budget on the spawns (one failed CI at 16 s on a loaded
 	// runner, 1 s here): a spawn that waited for a slot would hold the next
@@ -99,6 +108,21 @@ func TestPlanSlots_SixteenOwnersRunThreeAtOnce(t *testing.T) {
 	for range 16 {
 		ids = append(ids, spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).ID)
 	}
+	// Oldest first: the first three spawned hold the three slots.
+	var started []string
+	testwait.Until(t, "three owners started", 0, func() bool {
+		started = nil
+		for _, a := range sp.spawnArgs() {
+			if i := slices.Index(a, "--resume"); i >= 0 && slices.Contains(ids, a[i+1]) {
+				started = append(started, a[i+1])
+			}
+		}
+		return len(started) >= 3
+	})
+	if !slices.Equal(slices.Sorted(slices.Values(started)), slices.Sorted(slices.Values(ids[:3]))) {
+		t.Fatalf("started first: %q; the first three spawned were %q", started, ids[:3])
+	}
+	close(gate)
 	if !testwait.Eventually(t, func() bool {
 		for _, id := range ids {
 			if !kickedOff(sp, id) {
@@ -119,20 +143,6 @@ func TestPlanSlots_SixteenOwnersRunThreeAtOnce(t *testing.T) {
 	}
 	if m := sp.most.Load(); m > 3 || m < 1 {
 		t.Fatalf("owner engines at once: %d, want at most 3", m)
-	}
-	// Oldest first: the first three spawned were the first three started.
-	var order []string
-	for _, r := range sp.received() {
-		for _, id := range ids {
-			if strings.HasPrefix(r, "user "+id+": [dun] your plan: yours") {
-				order = append(order, id)
-			}
-		}
-	}
-	for _, id := range ids[:3] {
-		if i := slices.Index(order, id); i < 0 || i > 2 {
-			t.Fatalf("started in the order %q; the first three spawned were %q", order, ids[:3])
-		}
 	}
 }
 
