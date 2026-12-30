@@ -18,7 +18,7 @@
 
 import { useSyncExternalStore } from "react";
 import * as store from "../store";
-import { refreshPlans, stepAskOf } from "../plans/plans";
+import { openStepAsk } from "../plans/stepask";
 import { StatusIcon } from "./SessRows";
 import { boxOf, useBoxNow } from "./box";
 import { agentWord, isDone, moveWord, splitTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
@@ -58,6 +58,8 @@ export function useTreeOpen(key: string): boolean {
 }
 
 /** Opens a tree item: the chat of whoever works it, else its step's place in its plan. */
+export { openStepAsk };
+
 export function openItem(it: TreeItem, how: "new" | "tab" | "right" | "down" = "new") {
   const go = treeOpens(it);
   if (!go) return;
@@ -67,18 +69,6 @@ export function openItem(it: TreeItem, how: "new" | "tab" | "right" | "down" = "
   else store.openPlans({ host: it.host, session: go.plan, step: go.step }, how);
 }
 
-/**
- * Opens what a step that needs the person needs: its ask (plans.ts
- * stepAskOf), at once, its head from the listing and the rest by its id
- * (openAskFull); none listed, its place in the plan, which says why, and
- * the host's asks are read again.
- */
-export function openStepAsk(host: string, plan: string, step: string, how: "new" | "tab" | "right" | "down" = "new") {
-  const a = stepAskOf({ host, session: plan }, { id: step });
-  if (a) return store.openAskFull(host, a.id);
-  void refreshPlans(host, true);
-  store.openPlans({ host, session: plan, step }, how);
-}
 
 /** The count on a row with tracked work: what is inside, a button that opens and shuts its tree. */
 export function TreeToggle({ tkey, items, name }: { tkey: string; items: TreeItem[]; name: string }) {

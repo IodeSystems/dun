@@ -2443,10 +2443,20 @@ across hosts as it does sessions.
   works in another than its parent's, else its title, then its state
   word) with Open at the right, opening that node's chat. Nothing waits:
   hidden. Off, a chat that is no ask, or a throw computing (askSafe) or
-  drawing it (AskLayer): today's "N waiting on you", hidden at 0.
-  From increment c of docs/asks.md "Where an ask renders" (Carl
-  2026-12-30), Review and Answer scroll the chat to its card instead of
-  opening the queue.
+  drawing it (AskLayer): today's "N waiting on you", hidden when nothing
+  waits. Every "waiting on you" there opens what waits (Carl 2026-12-30:
+  "it's unclickable, so I'm unsure of what 'waiting on me' wants";
+  plans/stepask.ts `waitGo`): one item, that ask in full (`openAskFull`);
+  several, the queue filtered to the chat; the chat's own open request
+  (a permission, a question), counted as one, its ask; a step the ask's
+  model says needs the person, its ask by `stepAskOf`, else "Waiting on
+  you: <host> is reading" (while it reads) opening the step in its plan.
+  Its tip says what it wants: "Approve or reject: <title>", "Answer:
+  <question>". The count and the words come from the one lookup. A
+  session row's "waiting on you" (the session list, the host window, the
+  phone's cards) opens the chat, where its request is. From increment c
+  of docs/asks.md "Where an ask renders" (Carl 2026-12-30), a click
+  scrolls the chat to its card instead.
 - **Sub-agent rows nest** (aw4 i_1ma1psp5d814fnx3xvv34e). dund's list
   says a sub-agent's `parent`, and its brief's first line as its title.
   `dun sessions --json` passes both (sesslist.Row), and /sessions passes

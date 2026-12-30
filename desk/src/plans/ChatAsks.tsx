@@ -30,6 +30,8 @@ import type { Item, ToolCall } from "../session";
 import { callToPerson, outcomeOf, resolutionOf } from "./askcall";
 export { answerNotice, askOfCall, autoTrace, callToPerson, changesPlans, proposeOfCall, resolutionOf } from "./askcall";
 import { openCount, useYours } from "../yourasks/yourasks";
+import { waitGo, type WaitGo } from "./stepask";
+import { stepNeedOf } from "../nav/askrows";
 
 /** A line of the chat for one of its items: where it goes (before log item anchor), what it says, and how it ended once it is no longer waiting. */
 export interface ChatAskLine {
@@ -129,8 +131,9 @@ export function WaitingLink({ skey }: { skey: string }) {
 }
 
 /** What chat skey's ask waits on, read from its host's model: undefined when it is no ask (or a throw), and the slot is today's. */
-function useAskWait(skey: string): AskWait | undefined {
+function useAskWait(skey: string): (AskWait & { go?: WaitGo }) | undefined {
   const hosts = store.useStore((s) => s.hosts);
+  const sess = store.useStore((s) => s.sessions[skey]);
   const st = usePlans({ hosts });
   const host = skey.slice(0, skey.indexOf("/"));
   const id = skey.slice(skey.lastIndexOf("/") + 1);
@@ -140,7 +143,10 @@ function useAskWait(skey: string): AskWait | undefined {
     "title bar: what the ask waits on",
     () => {
       const a = byChat?.get(host + "\n" + id);
-      return a ? askWait(a, itemsOf(skey, st).map((x) => x.it), byChat) : undefined;
+      if (!a) return undefined;
+      const items = itemsOf(skey, st).map((x) => x.it);
+      const w = askWait(a, items, byChat);
+      return w.on === "you" ? { ...w, go: waitGo(skey, items, sess, stepNeedOf(a)) } : w; // a node's wait as read: its parts are read as it draws
     },
     undefined,
   );
@@ -158,15 +164,17 @@ export function AskWaitLine({ skey }: { skey: string }) {
   if (w.on === "none") return null;
   if (w.on === "you") {
     const act = w.act;
+    const go = w.go ?? { n: 0, tip: "Open Waiting on you: this chat's asks and proposals, and its sub-agents'", open: () => openWaiting(skey) }; // its model says it needs you, nothing listed: the chat's own list
     return (
       <span className="waitLine you">
         <span className="waitDot" aria-hidden="true" />
-        <span className="waitWhat" title={w.what}>
-          <span className="waitName">{"Waiting on you" + (w.what ? " · " + w.what : "")}</span>
+        {/* Every "waiting on you" opens what waits (stepask.ts waitGo; Carl 2026-12-30: it was unclickable). */}
+        <button type="button" className="waitWhat" title={go.tip} onClick={go.open}>
+          <span className="waitName">{(go.words && !w.what ? go.words.replace(/^w/, "W") : "Waiting on you") + (w.what ? " · " + w.what : "")}</span>
           {w.more > 0 && <span className="waitQuiet">{" +" + w.more}</span>}
-        </span>
+        </button>
         {act && (
-          <button type="button" className="waitAct" onClick={() => openWaiting(skey, act.key)} aria-label={`${act.label} ${w.what}`.trim()}>
+          <button type="button" className="waitAct" onClick={() => openWaiting(skey, act.key)} aria-label={`${act.label} ${w.what}`.trim()} title={go.tip}>
             {act.label}
           </button>
         )}
@@ -193,14 +201,22 @@ function openNode(n: AskNode) {
   else store.openAgent(n.host, n.id);
 }
 
-/** Today's slot: a dot and "N waiting on you", hidden at 0; it opens Waiting on you filtered to this chat and its sub-agents. */
+/**
+ * Today's slot: a dot and "N waiting on you", hidden when nothing waits;
+ * it opens what waits (stepask.ts waitGo): one item, that ask; several,
+ * Waiting on you filtered to this chat and its sub-agents. The chat's own
+ * open request counts, so the count and the chat's "waiting" agree.
+ */
 function CountLink({ skey }: { skey: string }) {
-  const n = useWaitingCount(skey);
-  if (n === 0) return null;
+  const hosts = store.useStore((s) => s.hosts);
+  const sess = store.useStore((s) => s.sessions[skey]);
+  const st = usePlans({ hosts });
+  const go = askSafe("title bar: what waits", () => waitGo(skey, itemsOf(skey, st).map((x) => x.it), sess), undefined);
+  if (!go) return null;
   return (
-    <button type="button" className="waitLink" onClick={() => openWaiting(skey)} title="Open Waiting on you: this chat's asks and proposals, and its sub-agents'">
+    <button type="button" className="waitLink" onClick={go.open} title={go.tip}>
       <span className="waitDot" aria-hidden="true" />
-      {n} waiting on you
+      {go.words ?? `${go.n} waiting on you`}
     </button>
   );
 }

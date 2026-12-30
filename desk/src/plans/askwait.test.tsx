@@ -31,7 +31,7 @@ const { newSession } = await import("../session");
 const store = await import("../store");
 const wm = await import("../wm");
 const { applyTo, resetModels } = await import("../model/store");
-const { chatRec } = await import("../model/testrecs");
+const { chatRec, planRec } = await import("../model/testrecs");
 const { resetPlansForTest, setPlansForTest } = await import("./plans");
 const { WaitingLink, resetChatAsksForTest } = await import("./ChatAsks");
 const { rec } = await import("../debug/recorder");
@@ -174,5 +174,67 @@ describe("the title bar's ask line", () => {
     setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge")] as any });
     draw();
     expect(el.textContent).toBe("1 waiting on you");
+  });
+});
+
+// Carl 2026-12-30: "even in the title bar, I see 'Waiting on you' and it's
+// unclickable, so I'm unsure of what 'waiting on me' wants and how I can oblige."
+describe("every waiting on you opens what waits", () => {
+  const pane = () => store.get().wins[store.PLANS_WIN] as any;
+  const words = () => el.querySelector<HTMLButtonElement>("button.waitWhat, button.waitLink")!;
+  /** s1 needing the person for its plan's step 4, a proposal its queue does not have. */
+  const stepModel = () =>
+    applyTo(H, {
+      epoch: "e1",
+      seq: 1,
+      snapshot: true,
+      records: [
+        chatRec("s1", "/w/api", { title: "Fix the login bug in api", plan: "plan:s1", ask: { state: "needs", tree: ["s1"] } }),
+        planRec("s1", "/w/api", [{ id: "4", title: "Proposal: Push branch", status: "blocked", blocked_by: "you", ask: "approve" }]),
+      ],
+    });
+
+  it("one item: its ask in full; the tip says what it wants", () => {
+    model({ state: "needs", tree: ["s1"] });
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge")] as any });
+    draw();
+    expect(words().getAttribute("title")).toBe("Approve or reject: Approve PR #41 for merge");
+    act(() => words().click());
+    expect(pane()).toMatchObject({ view: { host: H, ask: "p1" } });
+  });
+
+  it("several: Waiting on you, filtered to this chat", () => {
+    model({ state: "needs", tree: ["s1"] });
+    setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge"), proposal("p2", "Approve PR #42 for merge")] as any });
+    draw();
+    act(() => words().click());
+    expect(pane()).toMatchObject({ view: { queue: "", of: ask.key } });
+  });
+
+  it("a step's ask waiting on a session (not in the queue): found by its step, opened in full", () => {
+    stepModel();
+    setPlansForTest(H, { asks: [{ ...proposal("pa4", "Push the branch?"), step: "4", to: "s7", toName: "site:0912" }] as any });
+    draw();
+    expect(words().textContent).toBe("Waiting on you");
+    expect(words().getAttribute("title")).toBe("Approve or reject: Push the branch?");
+    act(() => words().click());
+    expect(pane()).toMatchObject({ view: { host: H, ask: "pa4" } });
+  });
+
+  it("none listed: says the host is reading, and opens the plan's step", () => {
+    stepModel();
+    draw(); // nothing read yet: the host reads
+    expect(words().textContent).toBe("Waiting on you: hz is reading");
+    act(() => words().click());
+    expect(pane()).toMatchObject({ view: { host: H, session: "s1", step: "4" } });
+  });
+
+  it("a chat that is no ask, its own request open: counted, and opened; the count and the word agree", () => {
+    store.set({ sessions: { ...store.get().sessions, [ask.key]: { ...ask, connected: true, ask: { method: "session/request_permission", params: { toolCall: { title: "Run rm -rf build" } }, answer: () => {} } } } });
+    draw();
+    expect(words().textContent).toBe("1 waiting on you");
+    expect(words().getAttribute("title")).toBe("Approve or reject: Run rm -rf build");
+    act(() => words().click());
+    expect(pane()).toMatchObject({ view: { queue: "", of: ask.key } });
   });
 });

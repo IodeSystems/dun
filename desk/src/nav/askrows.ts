@@ -60,6 +60,18 @@ export function ageText(updated: number, now: number): string {
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : "";
 }
 
+/**
+ * The step ask a says needs the person, when that is a step (its ask not
+ * in the queue: waiting on a session, a child's, not listed yet): the ask
+ * layer's step need, else the plan's first open step marked "you".
+ */
+export function stepNeedOf(a: Ask): { host: string; plan: string; step: string } | undefined {
+  const sn = a.needs.find((x) => x.kind === "step");
+  if (sn?.kind === "step" && sn.node.plan) return { host: a.host, plan: sn.node.plan.session, step: sn.step.id };
+  const own = a.root.plan ? a.steps.find((x) => x.mark === "you" && x.step.status !== "done" && x.step.status !== "dropped") : undefined;
+  return own && a.root.plan ? { host: a.host, plan: a.root.plan.session, step: own.step.id } : undefined;
+}
+
 const actLabel = (a: PlanAsk) => (a.kind === "approve" ? "Review" : "Answer");
 
 /** Row n's ask parts: from its ask (the host's AskView), and the queue's items for it (Waiting on you's). */
@@ -79,12 +91,8 @@ export function rowAsk(n: Pick<NavSession, "key" | "titled" | "folder">, a: Ask 
     if (a.pending) out.pending = { text: pendingLine(a.pending), failed: !!a.pending.error, ...(a.pending.retry ? { retry: a.pending.retry } : {}) };
   } else if (needs) out.mark = "waiting";
   if (needs && !act && a) {
-    // What needs the person is a step (its ask not in the queue: waiting on a session, a child's, not listed yet): that step.
-    const sn = a.needs.find((x) => x.kind === "step");
-    const st = sn?.kind === "step" && sn.node.plan ? { plan: sn.node.plan.session, step: sn.step.id } : undefined;
-    const own = a.root.plan ? a.steps.find((x) => x.mark === "you" && x.step.status !== "done" && x.step.status !== "dropped") : undefined;
-    const step = st ?? (own && a.root.plan ? { plan: a.root.plan.session, step: own.step.id } : undefined);
-    if (step) out.step = step;
+    const step = stepNeedOf(a);
+    if (step) out.step = { plan: step.plan, step: step.step };
   }
   if (needs) out.meta = "needs you";
   else if (a && (a.state === "working" || a.state === "planning")) out.meta = ageText(a.updated, now);

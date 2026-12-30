@@ -226,7 +226,8 @@ div.obTextArt { display: block; }
 .waitLine { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; font-size: var(--fs-sm); color: var(--muted); padding: 3px 8px; }
 .waitLine.you { color: var(--wait); }
 .waitLine .waitDot { flex: none; }
-.waitWhat { display: inline-flex; min-width: 0; white-space: pre; }
+.waitWhat { display: inline-flex; min-width: 0; white-space: pre; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+button.waitWhat:hover .waitName { text-decoration: underline; }
 .waitName { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* a narrow tile cuts the name, never the state word or the count */
 .waitQuiet { flex: none; opacity: .75; }
 .waitAct { flex: none; border: 0; background: none; padding: 0 2px; color: var(--accent); font: inherit; cursor: pointer; }
