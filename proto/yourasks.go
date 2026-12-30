@@ -188,6 +188,9 @@ type YourAskAdd struct {
 	// DoneWhen is what makes it done (a request's: required; a question's
 	// is "answered").
 	DoneWhen string `json:"done_when,omitempty"`
+	// Fixes, on a request From an investigation: the finding it fixes
+	// (F20, a picked finding's ask).
+	Fixes string `json:"fixes,omitempty"`
 }
 
 // YourAskSet is the agent's change of an item: its state, resolution,

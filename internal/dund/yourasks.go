@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/findings"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/internal/yourasks"
 	"github.com/iodesystems/dun/proto"
@@ -73,7 +74,35 @@ func (s *Service) yoursRecord(from *session, r *proto.YoursRecord) ([]proto.Your
 		return s.yoursShown(from.owner, got), err
 	}
 	got, err := s.yours.Record(w, r.Adds, r.Sets)
+	if err == nil {
+		s.findingsTell(from, r.Sets, got)
+	}
 	return s.yoursShown(from.owner, got), err
+}
+
+// findingsTell tells an investigation's session (the item's) when sets
+// moved it to done with findings: its session lists them for the person
+// to pick (F20, docs/notes/improve-process.md). A waking notice; the
+// engine takes it before a turn and runs none.
+func (s *Service) findingsTell(from *session, sets []proto.YourAskSet, got []proto.YourAsk) {
+	done := map[string]bool{}
+	for _, c := range sets {
+		if strings.EqualFold(strings.TrimSpace(c.State), proto.YoursDone) {
+			done[strings.TrimSpace(c.ID)] = true
+		}
+	}
+	by := map[string][]string{}
+	for _, it := range got {
+		if done[it.ID] && it.Kind == proto.YoursInvestigation && len(it.Findings) > 0 {
+			by[it.Session] = append(by[it.Session], findings.PickLine(it.ID, len(it.Findings)))
+		}
+	}
+	for to, body := range by {
+		n := plansvc.Notice{Event: findings.NoticeEvent, By: "dun", Body: body, Wake: true}
+		if err := (planHost{s}).Tell(from.owner, to, from.id, n); err != nil {
+			log.Printf("dund: findings: telling %s: %v", to, err)
+		}
+	}
 }
 
 // yoursShown is items as listed: each session's name as it is now, and

@@ -134,3 +134,32 @@ func Command(v string) string {
 	}
 	return strings.TrimSpace(cmd)
 }
+
+// NoticeEvent is the event of dund's notice to an investigation's session
+// ("[dun] findings by dun"): its body is PickLine and DoneLine lines.
+const NoticeEvent = "findings"
+
+// PickLine is the notice's line for investigation id, set done with n
+// findings: its session lists them for the person to pick.
+func PickLine(id string, n int) string {
+	return fmt.Sprintf("ask:%s has %d findings: dun lists them for the person to pick.", id, n)
+}
+
+// pickRe reads a PickLine.
+var pickRe = regexp.MustCompile(`^ask:(\S+) has \d+ findings: `)
+
+// Picks are the investigations a notice's text names in its PickLines.
+func Picks(text string) []string {
+	var out []string
+	for _, l := range strings.Split(text, "\n") {
+		if m := pickRe.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// IsNotice is whether line is the head of dund's findings notice.
+func IsNotice(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "[dun] "+NoticeEvent+" by ")
+}

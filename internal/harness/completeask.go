@@ -256,6 +256,26 @@ func (h *Harness) CompleteAsk(ctx context.Context, text string) Completed {
 	if c, ok := h.intakeTurn(ctx, text); ok {
 		return c
 	}
+	// Findings (findings.go, F20): dund's notice of an investigation's
+	// findings is a pick list, and the pick's notices run no turn: dun
+	// takes them out of text, and the rest (the person's notes, other
+	// notices) runs as it would.
+	rest, note, handled := h.findingsTurn(ctx, text)
+	if !handled {
+		return h.completeAsk(ctx, text)
+	}
+	if strings.TrimSpace(rest) == "" {
+		return Completed{Held: true, Note: note}
+	}
+	c := h.completeAsk(ctx, rest)
+	if note != "" {
+		c.Note = strings.TrimSpace(note + " " + c.Note)
+	}
+	return c
+}
+
+// completeAsk is CompleteAsk after intake and findings: the brief's check.
+func (h *Harness) completeAsk(ctx context.Context, text string) Completed {
 	// The record's read and write are one step against askRewriteAnswered:
 	// dund's plan-answer runs off the input reader, so its wake can reach
 	// the turn before the control's record does, or after.

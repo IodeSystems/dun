@@ -521,7 +521,7 @@ func (h *Harness) intakeList(ctx context.Context, meeting, notes, text string) (
 	}
 	h.settlePlan()
 	l.Step = step
-	if l.Ask, err = h.intakeAsk(ctx, step); err != nil {
+	if l.Ask, err = h.docAsk(ctx, step); err != nil {
 		return "", err
 	}
 	_, _ = link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: l.Meeting, Steps: []string{step}}}})
@@ -532,25 +532,32 @@ func (h *Harness) intakeList(ctx context.Context, meeting, notes, text string) (
 	return fmt.Sprintf("Intake: %d obligations from %s, listed for you to fix and approve (%s).", len(lines), meeting, file), nil
 }
 
-// intakeBlock makes step the list's approve ask: [!] blocked by you, the
-// file its doc and its raw artifact.
+// intakeBlock makes step the list's approve ask (docBlock).
 func intakeBlock(g *taskgraph.Graph, step string, n int, meeting, file string) error {
-	if err := planfile.SetStatus(g, step, taskgraph.Blocked, "waiting on the person's approval of the list"); err != nil {
+	return docBlock(g, step, fmt.Sprintf("Start these %d obligations from %s?", n, meeting),
+		"fix a line in place first (its words, its target, or delete it); approve starts the list as it is", file)
+}
+
+// docBlock makes step an approve ask on a file the person edits in place
+// (intake's list, a findings pick): [!] blocked by you, the file its doc
+// and its raw artifact.
+func docBlock(g *taskgraph.Graph, step, question, why, file string) error {
+	if err := planfile.SetStatus(g, step, taskgraph.Blocked, "waiting on the person's approval of "+filepath.Base(file)); err != nil {
 		return err
 	}
 	nd := g.Get(step)
 	planfile.SetMeta(nd, planfile.MetaBlockedBy, proto.PlanOwnerOf)
 	planfile.SetMeta(nd, planfile.MetaReadyWhen, plansvc.AskReadyWhen)
-	planfile.SetMeta(nd, planfile.MetaAsk, fmt.Sprintf("Start these %d obligations from %s?", n, meeting))
+	planfile.SetMeta(nd, planfile.MetaAsk, question)
 	planfile.SetMeta(nd, planfile.MetaDoc, file)
-	planfile.SetMeta(nd, planfile.MetaWhy, "fix a line in place first (its words, its target, or delete it); approve starts the list as it is")
+	planfile.SetMeta(nd, planfile.MetaWhy, why)
 	planfile.SetMeta(nd, planfile.MetaArtifact, filepath.Base(file))
 	return nil
 }
 
-// intakeAsk asks the person on step as its fields hold it (the file read
+// docAsk asks the person on step as its fields hold it (the file read
 // now): dund keeps one ask per step, so a second replaces the first.
-func (h *Harness) intakeAsk(ctx context.Context, step string) (string, error) {
+func (h *Harness) docAsk(ctx context.Context, step string) (string, error) {
 	cur := h.currentPlan()
 	nd := cur.Get(step)
 	if nd == nil {
@@ -604,7 +611,7 @@ func (h *Harness) intakeEdited(ctx context.Context, step string) {
 		return nil
 	})
 	h.settlePlan()
-	if id, err := h.intakeAsk(ctx, step); err == nil {
+	if id, err := h.docAsk(ctx, step); err == nil {
 		h.editIntake(l.N, func(x *intakeList) bool { x.Ask = id; return x.State == intakeAsked })
 	}
 }
@@ -871,7 +878,7 @@ func (h *Harness) notify(s string) {
 // intakeAgain asks the person again on list l's step (blocked again by
 // the control), with why: nothing of it started.
 func (h *Harness) intakeAgain(ctx context.Context, l intakeList, why string) {
-	if id, err := h.intakeAsk(ctx, l.Step); err == nil {
+	if id, err := h.docAsk(ctx, l.Step); err == nil {
 		h.editIntake(l.N, func(x *intakeList) bool { x.Ask = id; return true })
 	}
 	h.notify("Intake " + l.Title + ": nothing started, " + why + ": approve it again as it is now (" + l.File + ").")

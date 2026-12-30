@@ -245,3 +245,27 @@ func TestYourAsks_ToldOnConfirmAndCorrection(t *testing.T) {
 		t.Fatalf("a correction with its session gone: %+v %v", rw, err)
 	}
 }
+
+// An investigation set done with findings: dund tells its session, a
+// waking notice that names it, so the session lists them for the person
+// (F20, docs/notes/improve-process.md).
+func TestYourAsks_FindingsTellTheSession(t *testing.T) {
+	sp := &fakeSpawner{}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	ws := t.TempDir()
+	a1, _ := svc.Create(alice, ws, nil, "")
+	from, _ := svc.Get(alice, a1)
+	m := proto.YourQuote{ID: "m1", At: time.Now(), Text: "why did refunds double?"}
+	inv := yoursOn(t, svc, from, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why did refunds double?", Message: m}}})[0]
+	rep := filepath.Join(ws, "report.md")
+	_ = os.WriteFile(rep, []byte("### f1: the job runs twice\nevidence: crontab.txt\nfix: drop a line\nmeasure: `grep -c refund crontab.txt`\n"), 0o644)
+	yoursOn(t, svc, from, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "twice", Report: rep}}})
+	n := waitRecord(t, sp, "waking notice "+a1+": ")
+	if !strings.Contains(n, "[dun] findings by dun") || !strings.Contains(n, "ask:"+inv.ID+" has 1 findings") {
+		t.Fatalf("the notice: %q", n)
+	}
+}

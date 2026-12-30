@@ -5,7 +5,7 @@ docs/product.md F20. Builds on F19's `investigation` (docs/notes/intake.md). Gra
 docs/graphs/improve-process.yaml. Code: internal/findings, internal/yourasks,
 internal/harness/findings.go.
 
-Built: increment 1. Increments 2 to 4 are the design, not yet built.
+Built: increments 1 and 2. Increments 3 and 4 are the design, not yet built.
 
 Today (before F20): an investigation closes with `--report <file>`; dun checks the file exists
 and is not empty, and the item shows it. Its findings are the report's prose and the chat's
@@ -43,20 +43,35 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
 
 - dund tells the investigation's session (the item's) when it is set done with findings: a
   waking notice, `[dun] findings by dun`, one line per item. dun takes it before a turn
-  (`findingsTurn`, beside intake's hook) and runs no model turn.
+  (`findingsTurn`, beside intake's hook) and runs no model turn for it.
+- **Only dund's frame is trusted.** dun acts on a findings notice only as dund's service-notice
+  frame brought it (`Notice` keeps it; `takeFindings` matches the turn's paragraph to it, once).
+  The same lines in a peer's message (`dunctl msg` from a child) are the peer's words: they
+  stay in the turn and start nothing.
+- **A digest runs the rest.** The turn's text is notices joined by a blank line, and may carry
+  the person's words. dun takes out the notices it acted on (dund's findings notice, a pick
+  step's edit and wake) and runs the turn on what is left; nothing left, no turn.
 - **The pick list is one approve ask**, as intake's list: a step `Pick fixes: <words>`,
   `[!]` blocked by you, its doc `<session dir>/findings-<item>.md`, the step's raw artifact.
   One line per finding, `- [x] f1: <claim> | fix: <fix> | measure: \`<command>\``, every box
   ticked. The person unticks what they leave out (multi-select by edit), or edits a fix or a
   measure, and approves. An edit is asked again, as intake's.
-- **The approval is dund's control**, with dund's copy of the version shown; a file changed
-  since is asked again and nothing starts (the same check as intake's, `approvedCopy`). The
-  picks are read from that copy, never the file now.
+- **The approval is dund's control**, with dund's copy of the version shown and the hash of
+  the text shown; a file changed since is asked again and nothing starts (intake's check,
+  `answeredCopy`, `sameAsShown`). The picks are parsed from that copy, checked against dund's
+  record of the approval (`approvedText`: the ask, the step, the hash), at the start and at
+  each resume, never from the file now or findings.json (the model can write both). A pick set
+  approved in findings.json and not in dund's record is `refused`.
+- A pick line is cut at ` | fix:` and at the last ` | measure:`; the measure is the first
+  span in backticks, so a command with a pipe (`grep x f | wc -l`) is kept whole.
 - **Each picked finding becomes an ask**: a Your asks request `from` the investigation,
   `fixes` its finding, its done when `<fix>; \`<measure>\` passes`, a child spawned in the
   folder, its brief the finding (claim, evidence, fix, measure) through the F22 check (no
   hold, as intake's). The record is `<plan dir>/findings.json`, each pick's state written before
-  and after its act; a pick found `starting` after a restart is marked `unknown`.
+  and after its act, and the fix's ask written there before its child is spawned. A pick
+  found `starting` after a restart goes on from dund's records (`pickResumed`): its ask (or
+  the investigation's ask for that finding) with a child on it is done; no ask, it starts
+  again; an ask with no child is `unknown` (the spawn may have gone).
 - A fix's done when names its measure in backticks, so the existing done check runs it in the
   child's folder: done is refused until it passes.
 

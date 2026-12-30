@@ -296,6 +296,14 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 				return nil, fmt.Errorf("ask %d: from: %w", n, err)
 			}
 		}
+		fixes := strings.ToLower(strings.TrimSpace(a.Fixes))
+		if fixes != "" {
+			inv := find(from)
+			if kind != proto.YoursRequest || inv == nil || inv.Kind != proto.YoursInvestigation ||
+				!slices.ContainsFunc(inv.Findings, func(f proto.Finding) bool { return f.ID == fixes }) {
+				return nil, fmt.Errorf("ask %d: fixes %s: a request from an investigation that has that finding", n, fixes)
+			}
+		}
 		dw := strings.TrimSpace(a.DoneWhen)
 		switch kind { // fixed done whens (docs/notes/intake.md)
 		case proto.YoursQuestion:
@@ -313,7 +321,7 @@ func (s *Store) record(w Who, r recording) ([]proto.YourAsk, error) {
 		next++
 		it := proto.YourAsk{ID: "ya" + strconv.Itoa(next), Owner: w.Owner, Session: w.Session, Chain: slices.Clone(w.Chain), Agent: w.Agent,
 			Name: w.Name, Workspace: w.Workspace, Kind: kind, Words: words, Message: a.Message, State: proto.YoursHeard, From: from, Created: now,
-			DoneWhen: dw, DoneWhenBy: proto.YoursByAgent,
+			Fixes: fixes, DoneWhen: dw, DoneWhenBy: proto.YoursByAgent,
 			History: []proto.YourAskChange{{At: now, State: proto.YoursHeard, By: proto.YoursByAgent}}}
 		items = append(items, it)
 		batch = append(batch, it.ID)

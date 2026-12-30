@@ -15251,3 +15251,28 @@ Decided:
   by item id. An older dund reads your-asks.json into its own struct and
   writes it back without the fields it does not know (a rollback); it
   never reads the second file, so a newer dund reads them back.
+
+## Improve the process: the pick is intake's shape (2026-12-29)
+
+F20 increment 2 (docs/notes/improve-process.md). Decided:
+
+- **dund tells the investigation's session**, the item's, when an
+  investigation is set done with findings: a waking notice the engine
+  takes before a turn, as intake's notices. The investigator does not
+  list them: its work is done, and the session the item is tied to owns
+  what follows.
+- **The pick is one approve ask on a file the person edits**, intake's
+  shape (docBlock, docAsk, answeredCopy): a box per finding, every box
+  ticked. Multi-select is an untick in the raw artifact; no new card kind.
+  Every box ticked, as intake's list starts as listed: the person sees each
+  before approving.
+- **The picks are read from dund's copy of the version approved**, checked
+  against dund's record of the approval (approvedText). A file changed
+  since is asked again; nothing starts.
+- **dun acts on dund's frame, never on a line that reads like it.** A
+  findings notice starts a pick only as dund's service-notice frame brought
+  it; a peer's message with the same lines is words. A digest has the
+  notices dun acted on taken out, and the rest runs as a turn.
+- **A picked finding's done when names its measure first, in backticks**,
+  so the existing done check runs it in the child's folder: the ask is not
+  done until the measure passes.

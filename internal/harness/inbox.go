@@ -150,7 +150,10 @@ func (h *Harness) PeerMessageAs(fromID, fromName, text string, wake, human bool,
 func (h *Harness) ServiceNotice(text string) { h.Notice(text, true, "") }
 
 // Notice is dund's notice, waking or not, as work item item ("" none).
-func (h *Harness) Notice(text string, wake bool, item string) { h.tell(text, wake, false, item) }
+func (h *Harness) Notice(text string, wake bool, item string) {
+	h.noteFindings(text)
+	h.tell(text, wake, false, item)
+}
 
 // ServiceNoticeQuiet is ServiceNotice that wakes no idle session: while an
 // upgrade is pending an idle session must not start a turn, and a plan's

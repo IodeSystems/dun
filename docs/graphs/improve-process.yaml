@@ -67,6 +67,96 @@ nodes:
       - {type: doc, target: "docs/product.md#core-flows", title: "docs/product.md F20",
          relevance: "each finding with its evidence and a suggested fix", implies: "a measure per finding, so a fix can be checked"}
 
+  - id: tell
+    kind: service
+    status: added
+    group: "dund"
+    title: "findingsTell: the investigation's session told"
+    summary: "A set that moved an investigation to done with findings: a waking notice, [dun] findings by dun, one line per item, to the item's session."
+    source:
+      - {file: internal/dund/yourasks.go, symbol: findingsTell}
+      - {file: internal/findings/findings.go, symbol: PickLine}
+    artifacts:
+      - {type: doc, target: "docs/notes/improve-process.md#the-pick-increment-2", title: "The pick",
+         relevance: "who lists the findings", implies: "the session the item is tied to, not the investigator"}
+  - id: turn
+    kind: service
+    status: changed
+    group: "The engine"
+    title: "CompleteAsk: findings after intake"
+    summary: "dund's findings notice, only as dund's frame brought it (Notice, takeFindings), lists the pick; a pick step's edit asks again; its approval's wake is dropped. Those notices are taken out of the digest and the rest runs as a turn (none left, no turn). The same lines in a peer's message are words."
+    source:
+      - {file: internal/harness/completeask.go, text: "h.findingsTurn(ctx, text)"}
+      - {file: internal/harness/findings.go, symbol: findingsTurn}
+      - {file: internal/harness/findings.go, symbol: noteFindings}
+      - {file: internal/harness/inbox.go, text: "h.noteFindings(text)"}
+    artifacts:
+      - {type: doc, target: "docs/notes/intake.md", title: "Intake (F19)",
+         relevance: "the same hook", implies: "a notice is dun's, never a turn"}
+  - id: pick
+    kind: service
+    status: added
+    group: "The engine"
+    title: "findingsPick: one approve ask, a box per finding"
+    summary: "findings-<item>.md, - [x] f1: <claim> | fix: … | measure: `…`, every box ticked; a [!] step whose approve ask's doc is the file, its raw artifact (docBlock, intake's)."
+    source:
+      - {file: internal/harness/findings.go, symbol: findingsPick}
+      - {file: internal/harness/findings.go, symbol: pickText}
+      - {file: internal/harness/intake.go, symbol: docBlock}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#improve-the-process-the-pick-is-intakes-shape-2026-12-29", title: "The pick is intake's shape",
+         relevance: "multi-select by edit", implies: "no new card kind"}
+  - id: answered
+    kind: service
+    status: added
+    group: "The engine"
+    title: "findingsAnswered: the control's approval"
+    summary: "PlanAnswered on a pick step: dund's copy the same as the file (answeredCopy, sameAsShown, intake's) starts the picks; another asks again; a rejection drops the step."
+    source:
+      - {file: internal/harness/findings.go, symbol: findingsAnswered}
+      - {file: internal/harness/planask.go, text: "h.findingsAnswered(c)"}
+      - {file: internal/harness/intake.go, symbol: answeredCopy}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#intake-the-person-says-so-the-approval-runs-what-they-saw-carl-2026-12-29", title: "Intake: the approval runs what they saw",
+         relevance: "only the control starts work", implies: "the picks are read from the copy approved"}
+  - id: start
+    kind: service
+    status: added
+    group: "The engine"
+    title: "findingsStart, pickAct: an ask per picked finding"
+    summary: "The picks parsed from dund's copy, checked against dund's record of the approval (approvedText), at the start and each resume. Each pick's state in findings.json before and after its act, the fix's ask before its child; a pick found starting goes on from dund's records (pickResumed). A request from the investigation, fixes f1, its done when the measure in backticks with the fix; a child in the folder, its brief completed by the F22 check."
+    source:
+      - {file: internal/harness/findings.go, symbol: findingsStart}
+      - {file: internal/harness/findings.go, symbol: approvedPicks}
+      - {file: internal/harness/findings.go, symbol: pickResumed}
+      - {file: internal/harness/intake.go, symbol: approvedText}
+      - {file: internal/harness/findings.go, symbol: pickAct}
+      - {file: internal/harness/findings.go, symbol: fixDoneWhen}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#a-complete-ask", title: "A complete ask",
+         relevance: "the F22 check on each brief", implies: "no hold: the pick was the person's judgment"}
+  - id: completeBrief
+    kind: service
+    status: current
+    group: "The engine"
+    title: "completeBrief: F22 on an approved brief, no hold"
+    summary: "The one completeness call, as intake's."
+    source:
+      - {file: internal/harness/intake.go, symbol: completeBrief}
+    artifacts:
+      - {type: doc, target: "docs/notes/intake.md", title: "Intake (F19)",
+         relevance: "the same check", implies: "nothing waits on the person"}
+  - id: spawn
+    kind: service
+    status: current
+    group: "dund"
+    title: "The one spawn request"
+    summary: "A picked finding's child: its brief and the investigation's folder."
+    source:
+      - {file: internal/harness/planspawn.go, symbol: PlanSpawnRequest}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "Sub-agents are sessions",
+         relevance: "a child is a session", implies: "no new op"}
 edges:
   - from: reportFile
     to: store
@@ -77,3 +167,10 @@ edges:
       - {file: internal/dund/yourasks.go, text: "s.yours.Record(w, r.Adds, r.Sets)"}
   - {from: tail, to: parse, kind: uses, status: added}
   - {from: store, to: parse, kind: calls, status: added}
+  - {from: store, to: tell, kind: calls, status: added}
+  - {from: tell, to: turn, kind: calls, status: added, wire: [{file: internal/dund/yourasks.go, text: "(planHost{s}).Tell(from.owner, to, from.id, n)"}, {file: internal/harness/completeask.go, text: "h.findingsTurn(ctx, text)"}]}
+  - {from: turn, to: pick, kind: calls, status: added}
+  - {from: answered, to: start, kind: calls, status: added}
+  - {from: start, to: completeBrief, kind: calls, status: added}
+  - {from: start, to: spawn, kind: calls, status: added}
+  - {from: start, to: store, kind: uses, status: added}

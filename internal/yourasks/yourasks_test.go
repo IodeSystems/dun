@@ -440,7 +440,8 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	rep := filepath.Join(t.TempDir(), "r.md")
 	_ = os.WriteFile(rep, []byte("### f1: x\nevidence: a\nfix: b\nmeasure: `true`\n"), 0o644)
 	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "x", Report: rep}})
-	if strings.Contains(string(st[File]), `"findings"`) {
+	fix := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "fix f1", Message: msg, From: inv.ID, Fixes: "f1", DoneWhen: "x"}}, nil)[0]
+	if strings.Contains(string(st[File]), `"findings"`) || strings.Contains(string(st[File]), `"fixes"`) {
 		t.Fatalf("%s has the findings: an older dund would drop them", File)
 	}
 	// The older dund's shape: the item as it knows it, no F20 field.
@@ -464,5 +465,8 @@ func TestStore_ARollbackKeepsTheFindings(t *testing.T) {
 	got, ok := Open(st).Get("carl", inv.ID)
 	if !ok || got.Words != "why, as the older dund left it" || len(got.Findings) != 1 || got.Findings[0].Measure != "true" || got.Folder != w.Workspace {
 		t.Fatalf("after the rollback: %+v", got)
+	}
+	if f, _ := Open(st).Get("carl", fix.ID); f.Fixes != "f1" {
+		t.Fatalf("the fix after the rollback: %+v", f)
 	}
 }

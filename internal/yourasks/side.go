@@ -18,14 +18,15 @@ const SideFile = "your-asks-findings.json"
 type sideItem struct {
 	Findings []proto.Finding `json:"findings,omitempty"`
 	Folder   string          `json:"folder,omitempty"`
+	Fixes    string          `json:"fixes,omitempty"`
 }
 
 // sideOf takes it's SideFile fields off it: what they were, and whether
 // it has any.
 func sideOf(it *proto.YourAsk) (sideItem, bool) {
-	x := sideItem{Findings: it.Findings, Folder: it.Folder}
-	it.Findings, it.Folder = nil, ""
-	return x, len(x.Findings) > 0 || x.Folder != ""
+	x := sideItem{Findings: it.Findings, Folder: it.Folder, Fixes: it.Fixes}
+	it.Findings, it.Folder, it.Fixes = nil, "", ""
+	return x, len(x.Findings) > 0 || x.Folder != "" || x.Fixes != ""
 }
 
 // into puts x's fields on it; a field x leaves empty keeps it's (File
@@ -36,6 +37,9 @@ func (x sideItem) into(it *proto.YourAsk) {
 	}
 	if x.Folder != "" {
 		it.Folder = x.Folder
+	}
+	if x.Fixes != "" {
+		it.Fixes = x.Fixes
 	}
 }
 

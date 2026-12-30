@@ -116,6 +116,15 @@ type controlState struct {
 	// (intake.go); intakeRunning are the lists being carried out now.
 	intakeMu      sync.Mutex
 	intakeRunning map[int]bool
+	// findingsMu makes the findings record's read and write one step
+	// (findings.go); findingsRunning are the picks being started now, by
+	// investigation.
+	findingsMu      sync.Mutex
+	findingsRunning map[string]bool
+	// dundFindings are dund's findings notices as its frame brought them
+	// (Notice), not yet read by a turn: the only ones findingsTurn acts on.
+	// A line in a peer's message that reads the same is the peer's words.
+	dundFindings []string
 	// critics are the critics reviewing a step's change, by the critic's
 	// session id (critic.go).
 	critics   map[string]*criticRun
