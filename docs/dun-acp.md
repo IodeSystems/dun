@@ -4147,6 +4147,13 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       dropped by what the snapshot sends. Before, the tail was a second
       read after that try and the replay was dropped by the whole
       history: an entry written between the two showed twice.
+    - A fold's entries are left out of the tail, not emitted live. A
+      recap's summary replaces entries the desk has, and the bridge sends
+      no update for it, so a commit for it would move W past an entry the
+      desk never got, and the tail would show it at the bottom. The desk
+      keeps the originals, as it showed them live; a full load (a rebuild,
+      over the cap) shows the summary in their place. A compaction's
+      marker is no history item.
     - A call at or below W with no result in the record is running as
       far as the desk knows, and the items after W do not start it. dund's
       snapshot says such calls (`open_calls`); the bridge notes them as

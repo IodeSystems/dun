@@ -197,3 +197,36 @@ func TestHistoryAfter_OpenCalls(t *testing.T) {
 		t.Errorf("items %v, want only k2's result, named ask_user", got)
 	}
 }
+
+// A recap after W is not new conversation: its summary replaces entries
+// the client already has, and the bridge sends no live update for it, so
+// the load by record seq leaves it out (the client keeps the originals,
+// as the live desk showed them). Before, it came at the bottom.
+func TestHistoryAfter_RecapIsNotNew(t *testing.T) {
+	parallel(t)
+	path := testSessionFile(t, t.TempDir())
+	ctx := context.Background()
+	s := engineStore(t, path)
+	s.Append(ctx, "x", agent.Entry{ID: "u1", Kind: agent.KindUser, Content: "go", CreatedAt: 1})
+	s.Append(ctx, "x", agent.Entry{ID: "a1", Kind: agent.KindAssistant, Content: "long work", CreatedAt: 2})
+	var w uint64
+	for _, l := range readRecord(path).Lines {
+		if l.Entry != nil && l.Entry.ID == "a1" {
+			w = l.Seq
+		}
+	}
+	s.recap([]agent.Entry{{ID: "a1"}}, agent.Entry{ID: "r1", Kind: agent.KindAssistant, Content: "summary", CreatedAt: 3},
+		agent.Entry{ID: "c1", Kind: kindRecap, Content: "recap: 1 entries", CreatedAt: 4})
+	s.Append(ctx, "x", agent.Entry{ID: "a2", Kind: agent.KindAssistant, Content: "after", CreatedAt: 5})
+	tail, ok := HistoryAfter(path, w, 10)
+	if !ok {
+		t.Fatal("not ok")
+	}
+	var got []string
+	for _, it := range tail.Items {
+		got = append(got, it.ID)
+	}
+	if fmt.Sprint(got) != "[a2]" {
+		t.Fatalf("items %v, want [a2]: the recap's summary is not new", got)
+	}
+}

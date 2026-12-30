@@ -206,13 +206,18 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 	if broken || !seen {
 		return RecordTail{}, false
 	}
-	kept := entries[:0]
+	// A recap's summary is the entry the store writes just before the
+	// recap's citation (sessionStore.recap). It is left out: it replaces
+	// entries the client has, no live update said it, and its commit is
+	// not sent, so the client keeps the originals as it showed them.
+	kept := entries[:0:0]
 	answered := map[string]bool{} // calls with a result after after
-	for _, e := range entries {
+	for i, e := range entries {
 		if e.Kind == agent.KindToolResult {
 			answered[e.ToolCallID] = true
 		}
-		if e.Kind == kindRecap || e.Kind == kindTurnError || (e.ID != "" && gone[e.ID]) {
+		summary := i+1 < len(entries) && entries[i+1].Kind == kindRecap
+		if summary || e.Kind == kindRecap || e.Kind == kindTurnError || (e.ID != "" && gone[e.ID]) {
 			continue
 		}
 		kept = append(kept, e)
