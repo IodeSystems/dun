@@ -170,11 +170,10 @@ func readPlan(ses *session) planRead {
 func (s *Service) planList(principal string, read func(*session) planRead) proto.PlanListing {
 	names := s.sessionNames(principal)
 	type planOf struct {
-		ses    *session
-		g      taskgraph.Graph
-		ok     bool
-		at     time.Time
-		paused string
+		ses *session
+		g   taskgraph.Graph
+		ok  bool
+		at  time.Time
 	}
 	plans := map[string]*planOf{}
 	var mine []*session
@@ -188,9 +187,6 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 		if !p.ok { // an owner queued before its plan reached it
 			p.g, p.ok = ses.queuedPlan()
 		}
-		ses.actMu.Lock()
-		p.paused = ses.spend.Paused
-		ses.actMu.Unlock()
 		plans[ses.id] = p
 	}
 	all := map[string]bool{}
@@ -200,7 +196,14 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 	s.asks.Prune(func(r plansvc.Rec) plansvc.PlanView {
 		v := plansvc.PlanView{Known: all[r.Session]}
 		if p := plans[r.Session]; p != nil {
-			v.Mine, v.Paused = true, p.paused
+			// Paused read now, not from the listing's read above: a budget
+			// trip between the two sets Paused and puts its ask, and the
+			// older read would drop that ask as closed (Over sets Paused
+			// before budgetTrip asks).
+			p.ses.actMu.Lock()
+			paused := p.ses.spend.Paused
+			p.ses.actMu.Unlock()
+			v.Mine, v.Paused = true, paused
 			if p.ok {
 				v.Graph = &p.g
 			}
