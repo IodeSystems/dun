@@ -37,8 +37,17 @@ var fakePids atomic.Int64
 func newLinkSpawner(t *testing.T, dir string) *linkSpawner {
 	t.Helper()
 	ls := &linkSpawner{fakeSpawner: &fakeSpawner{}, dir: dir, links: map[int]*fakeLink{}}
-	old, oldEnd, oldAlive := adoptProc, endEngine, pidAliveFn
+	old, oldEnd, oldAlive, oldPeer := adoptProc, endEngine, pidAliveFn, linkPeerPid
 	adoptProc = func(pid int) proc { return fakeProcOf(pid) }
+	// A fake engine is served by this process: its socket's peer is us.
+	linkPeerPid = func(pid int) int {
+		fakeProcsMu.Lock()
+		defer fakeProcsMu.Unlock()
+		if fakeProcs[pid] != nil {
+			return os.Getpid()
+		}
+		return pid
+	}
 	// Ending a fake engine: provable unless the test says it is not
 	// (unprovable), as endEngine's /proc check would.
 	endEngine = func(dir string, info proto.EngineInfo, why string) bool {
@@ -63,7 +72,7 @@ func newLinkSpawner(t *testing.T, dir string) *linkSpawner {
 		l := fakeProcs[pid]
 		return l != nil && !l.ended()
 	}
-	t.Cleanup(func() { adoptProc, endEngine, pidAliveFn = old, oldEnd, oldAlive })
+	t.Cleanup(func() { adoptProc, endEngine, pidAliveFn, linkPeerPid = old, oldEnd, oldAlive, oldPeer })
 	return ls
 }
 

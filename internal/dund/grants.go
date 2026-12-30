@@ -112,7 +112,7 @@ const maxPersonTickets = 16
 // session's shell running a client) c goes on as is. Only the engine's
 // /plan spawn handler reads the ticket; the model never sees it.
 func (ses *session) personTicket(pid int, c proto.Command) proto.Command {
-	if !isPersonSpawn(c) || pid > 0 && inSession(pid) {
+	if !isPersonSpawn(c) || pid > 0 && ses.svc.inSession(pid) {
 		return c
 	}
 	t := rand.Text()
@@ -173,7 +173,7 @@ var errWidenInSession = errors.New("a session's sandbox is widened by the person
 // comes from inside a session (pid; inSession): only the person widens.
 // A narrowing goes from anyone.
 func (s *Service) widenFromSession(pid int, ses *session, ref string) error {
-	if pid <= 0 || !inSession(pid) {
+	if pid <= 0 || !s.inSession(pid) {
 		return nil
 	}
 	from, _ := sandbox.Lookup(s.grantOf(ses).Sandbox)

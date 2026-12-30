@@ -338,6 +338,12 @@ func main() {
 	// the session (a bad flag) must reach it as an event, not die on stderr.
 	var link *engineLink
 	if *prog {
+		// Non-dumpable first, before the link and any tool: a tool of the
+		// same uid could otherwise write dund's lines into /proc/<pid>/fd/1
+		// (nodump_linux.go).
+		if err := setNonDumpable(); err != nil {
+			fmt.Fprintln(os.Stderr, "dun: engine: could not set non-dumpable:", err)
+		}
 		// The managed folder this engine runs from stays while it runs
 		// (managedrun): the updater keeps a held one.
 		if exe, err := os.Executable(); err == nil {

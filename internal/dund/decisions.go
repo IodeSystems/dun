@@ -96,7 +96,7 @@ var errReverseInSession = errors.New("a reversal is the person's (the desk, an A
 // the claim is given back when the message does not go, and nothing is
 // marked.
 func (s *Service) DecisionReverseFrom(principal string, pid int, p proto.DecisionReverse) (proto.PlanAnswered, error) {
-	if pid > 0 && (inSession(pid) || s.callerSession(pid) != nil) {
+	if pid > 0 && (s.inSession(pid) || s.callerSession(pid) != nil) {
 		return proto.PlanAnswered{}, errReverseInSession
 	}
 	words := strings.TrimSpace(p.Words)

@@ -120,7 +120,7 @@ func (s *Service) yoursShown(principal string, items []proto.YourAsk) []proto.Yo
 // person's operations from inside a session are refused (insession.go),
 // so a model that reaches dund's socket cannot accept for them.
 func (s *Service) YourAsksFrom(principal string, pid int, q proto.YourAsks) (proto.YourAsksDone, error) {
-	if q.Op != proto.YoursList && pid > 0 && inSession(pid) {
+	if q.Op != proto.YoursList && pid > 0 && s.inSession(pid) {
 		return proto.YourAsksDone{}, errYoursInSession
 	}
 	return s.YourAsks(principal, q)

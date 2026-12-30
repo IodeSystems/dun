@@ -243,7 +243,7 @@ func (s *Service) scheduledIdle(id string) bool {
 // PlanAnswerFrom is PlanAnswer for a client whose process is pid: an
 // answer to a proposal from inside a session is refused (insession.go).
 func (s *Service) PlanAnswerFrom(principal string, pid int, p proto.PlanAnswer) (proto.PlanAnswered, error) {
-	if r, ok := s.asks.Get(principal, p.ID); ok && (len(r.Artifacts) > 0 || r.Kind == proto.AskApprove) && pid > 0 && inSession(pid) {
+	if r, ok := s.asks.Get(principal, p.ID); ok && (len(r.Artifacts) > 0 || r.Kind == proto.AskApprove) && pid > 0 && s.inSession(pid) {
 		return proto.PlanAnswered{}, errInSession
 	}
 	return s.PlanAnswer(principal, p)
@@ -292,7 +292,7 @@ func (s *Service) ProposalWithdrawFrom(principal string, pid int, p proto.Propos
 	if !ok {
 		return proto.PlanAnswered{}, errNoAsk
 	}
-	if pid > 0 && inSession(pid) {
+	if pid > 0 && s.inSession(pid) {
 		return proto.PlanAnswered{}, errInSession
 	}
 	if _, err := s.Get(principal, r.Session); err != nil {

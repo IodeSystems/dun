@@ -3,6 +3,8 @@ package dund
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"log"
 	"net"
 	"os"
 	"strconv"
@@ -42,24 +44,80 @@ func connPID(c net.Conn) int {
 var procRoot = "/proc"
 
 // inSession reports whether pid, or a process it descends from, runs for
-// a session (sessionEnvKeys in its environment). Where /proc does not
-// tell (another OS), it reports false.
-func inSession(pid int) bool {
+// a session: one of dund's engines, or a process with sessionEnvKeys in
+// its environment. It fails closed: a process of this uid in the ancestry
+// whose environment cannot be read counts as in a session, with the pid
+// in dund's log. A tool can make its own environ unreadable
+// (PR_SET_DUMPABLE 0) and would otherwise read as the person. The walk
+// ends, not in a session, at another uid's process (a login, sshd: a
+// tool cannot become another uid), at pid 1, and where /proc is absent
+// (another OS).
+func (s *Service) inSession(pid int) bool {
+	engines := map[int]bool{}
+	for _, x := range s.all() {
+		x.mu.Lock()
+		eng := x.eng
+		x.mu.Unlock()
+		if p, ok := eng.(pider); ok && p.PID() > 0 {
+			engines[p.PID()] = true
+		}
+	}
+	in, why := inSessionWalk(pid, engines)
+	if why != "" {
+		log.Printf("dund: caller pid %d: %s: taken as inside a session", pid, why)
+	}
+	return in
+}
+
+// inSessionWalk is inSession's walk from pid; why is set when it failed
+// closed.
+func inSessionWalk(pid int, engines map[int]bool) (in bool, why string) {
+	if _, err := os.Stat(procRoot); err != nil {
+		return false, "" // no /proc here: it cannot tell
+	}
+	uid := os.Getuid()
 	for i := 0; pid > 1 && i < 64; i++ {
+		if engines[pid] {
+			return true, ""
+		}
+		if u, ok := procUID(pid); ok && u != uid {
+			return false, "" // another user's process: no session runs as it
+		}
 		env, err := os.ReadFile(procRoot + "/" + strconv.Itoa(pid) + "/environ")
 		if err != nil {
-			return false
+			return true, fmt.Sprintf("the environment of pid %d, in its ancestry, cannot be read (%v)", pid, err)
 		}
 		for _, kv := range bytes.Split(env, []byte{0}) {
 			for _, k := range sessionEnvKeys {
 				if bytes.HasPrefix(kv, k) && len(kv) > len(k) {
-					return true
+					return true, ""
 				}
 			}
 		}
 		pid = parentPID(pid)
 	}
-	return false
+	return false, ""
+}
+
+// procUID is pid's real uid, from /proc/<pid>/status (readable whoever
+// owns the process, and whether or not it is dumpable); ok false when it
+// does not read.
+func procUID(pid int) (uid int, ok bool) {
+	b, err := os.ReadFile(procRoot + "/" + strconv.Itoa(pid) + "/status")
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, found := strings.CutPrefix(line, "Uid:"); found {
+			f := strings.Fields(rest)
+			if len(f) == 0 {
+				return 0, false
+			}
+			u, err := strconv.Atoi(f[0])
+			return u, err == nil
+		}
+	}
+	return 0, false
 }
 
 // parentPID is pid's parent, from /proc/<pid>/stat (0 when it does not

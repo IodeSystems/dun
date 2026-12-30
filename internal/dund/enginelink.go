@@ -291,7 +291,50 @@ func (e *linkEngine) finishDetach() {
 	_ = e.conn.Close()
 }
 
-// dialLink dials an engine's socket and reads its hello.
+// linkPeerPid is the pid a hello's socket peer must have for the pid the
+// hello names: itself. A variable: the tests' fake engines are served by
+// the test process.
+var linkPeerPid = func(helloPid int) int { return helloPid }
+
+// checkLinkPeer refuses a link whose socket peer (the kernel's peer
+// credentials, SO_PEERCRED; macOS LOCAL_PEERCRED/LOCAL_PEERPID) is not the
+// process its hello names, of this dund's uid. A tool the engine runs (same
+// uid) can bind a <pid>.sock of its own; without this, the hello's pid is
+// its word alone, and dund would adopt it on a restart.
+func checkLinkPeer(c net.Conn, h proto.LinkHello) error {
+	uc, ok := c.(*net.UnixConn)
+	if !ok {
+		return errors.New("not a unix socket")
+	}
+	raw, err := uc.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var pid int
+	var uid uint32
+	var perr, uerr error
+	if err := raw.Control(func(fd uintptr) {
+		pid, perr = peerPID(int(fd)) // peer_<os>.go
+		uid, uerr = peerUID(int(fd))
+	}); err != nil {
+		return err
+	}
+	switch {
+	case perr != nil:
+		return fmt.Errorf("its socket's peer: %w", perr)
+	case uerr != nil:
+		return fmt.Errorf("its socket's peer: %w", uerr)
+	case uid != uint32(os.Getuid()):
+		return fmt.Errorf("its socket's peer is uid %d, not %d", uid, os.Getuid())
+	case pid != linkPeerPid(h.Pid):
+		return fmt.Errorf("its hello says pid %d, its socket's peer is pid %d", h.Pid, pid)
+	}
+	return nil
+}
+
+// dialLink dials an engine's socket and reads its hello; a hello whose
+// socket peer is not the pid it names, of this uid, is refused
+// (checkLinkPeer).
 func dialLink(sock string, timeout time.Duration) (net.Conn, *bufio.Scanner, proto.LinkHello, error) {
 	c, err := net.DialTimeout("unix", sock, timeout)
 	if err != nil {
@@ -315,6 +358,11 @@ func dialLink(sock string, timeout time.Duration) (net.Conn, *bufio.Scanner, pro
 	if err := json.Unmarshal(sc.Bytes(), &h); err != nil || h.Type != proto.LinkHelloType {
 		c.Close()
 		return nil, nil, proto.LinkHello{}, fmt.Errorf("not a hello: %.80q", sc.Text())
+	}
+	if err := checkLinkPeer(c, h); err != nil {
+		c.Close()
+		log.Printf("dund: engine link %s refused: %v", sock, err)
+		return nil, nil, proto.LinkHello{}, fmt.Errorf("refused: %w", err)
 	}
 	return c, sc, h, nil
 }

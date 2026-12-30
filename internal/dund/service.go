@@ -1173,7 +1173,7 @@ func (s *Service) SwitchSandbox(principal string, pid int, id, ref string) error
 	if err := s.widenFromSession(pid, ses, ref); err != nil {
 		return err
 	}
-	s.setGrantSandbox(ses, ref, pid <= 0 || !inSession(pid))
+	s.setGrantSandbox(ses, ref, pid <= 0 || !s.inSession(pid))
 	ses.mu.Lock()
 	args := setFlag(ses.args, "--sandbox", ref)
 	ses.mu.Unlock()
