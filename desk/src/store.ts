@@ -1177,7 +1177,12 @@ interface LoadMeta {
 // session/loads waiting for a place (ATTACH_AT_ONCE).
 async function load(host: string, agent: string, sessionId: string, cwd: string, again = false, workspace = host, meta?: LoadMeta, first = !!meta): Promise<string | undefined> {
   const key = sessionKey(host, agent, sessionId);
-  if (loading.has(key)) return;
+  const shown = () => set((st) => ({ sessions: { ...st.sessions, [key]: withKept({ ...newSession(sessionId, agent, cwd, host, workspace), connected: false }) } }));
+  if (loading.has(key)) {
+    // Closed while its load waits on its host, and opened again: shown again; the load in flight fills it.
+    if (!again && !state.sessions[key]) shown();
+    return;
+  }
   loading.add(key);
   let release = () => {};
   try {
@@ -1185,7 +1190,7 @@ async function load(host: string, agent: string, sessionId: string, cwd: string,
     if (!again) {
       // Shown at once, as disconnected until its host answers (a host
       // that is down may take a while).
-      set((st) => ({ sessions: { ...st.sessions, [key]: withKept({ ...newSession(sessionId, agent, cwd, host, workspace), connected: false }) } }));
+      shown();
     } else {
       setSession(key, (v) => (v.detached ? { ...v, detached: undefined } : v));
     }
