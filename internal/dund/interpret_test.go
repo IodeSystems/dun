@@ -9,7 +9,7 @@ import (
 
 // A proposal's chat's reading of the person's words is kept only when the
 // words are the person's: sent from their own client to the session (the
-// chat, or a tell to its sub-agent), never an agent's or a program's.
+// chat), never an agent's or a program's.
 // Approved is then their answer: the plan-answer control, and the
 // decision cites the message.
 func TestProposalInterpret_OnlyThePersonsOwnWords(t *testing.T) {
@@ -47,7 +47,7 @@ func TestProposalInterpret_OnlyThePersonsOwnWords(t *testing.T) {
 	if !svc.heard.Said(a1, "ship the draft") {
 		t.Fatal("a discussion's first message is not in the heard record")
 	}
-	if err := svc.Send(alice, a1, proto.NewCommand("", &proto.AgentCmd{ID: "1", Action: "tell", Content: "Looks right. Go, post it."})); err != nil {
+	if err := svc.Send(alice, a1, proto.NewCommand("", &proto.User{Content: "Looks right. Go, post it."})); err != nil {
 		t.Fatal(err)
 	}
 	rep := req("go, post it")

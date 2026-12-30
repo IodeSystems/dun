@@ -876,9 +876,11 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   would go after it and be lost. It is refused ("the engine is stopping:
   not sent; send again"); the scheduler's act retries an error, so a
   firing that races a stop goes again `schedRetry` later. An answer then
-  is held for the next engine (`heldAnswers`). Other commands (a notice,
-  a peer report, a tell) are still lost then: docs/notes/work-queue-pull.md
-  is the design that ends this.
+  dund stores it for the next engine (`heldAnswers`). On pull, a notice and a
+  peer report are items (The queue), saved before the send returns; on
+  push they are still lost then. docs/notes/work-queue-pull.md is the
+  design that ends this. An AgentCmd tell is refused ("tell is gone"):
+  no engine runs an in-process child since 6e.
   An upgrade's Detach first closes every adoptable session's input: a
   send from then on is refused ("dund is restarting: the command was not
   sent"), never shown sent and lost with the engine handed on (the next
@@ -1267,9 +1269,11 @@ boundaries but keep their own labels (`[background]`, `[session]`, `[plan]`
 …): they are the session's own machinery, not a sender's word.
 
 Who may message whom is dund's (Messages, below); the inbox only
-receives. A session whose engine is not running has dun's notices kept by
-dund until it runs (`plansvc.Inbox`, one service notice then); a message
-starts it. A session the gateway runs for another ACP agent has them on
+receives. On pull, each of dun's notices is an item when it is posted,
+saved in the registry: a waking one starts the engine, a quiet one rides
+the next work and starts nothing. On push (an engine without CapPull), a
+session whose engine is not running has dun's notices stored in dund's
+memory until it runs (`plansvc.Inbox`, one service notice then); a message starts it. A session the gateway runs for another ACP agent has them on
 its next prompt.
 
 ### Messages
@@ -2251,7 +2255,7 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   back, and the asked session waits for a slot as any owner. Only an ask
   step's owner blocks, and it asks the person. Past the cap (the person's Take), the latest come
   of the holders give their slots back at their next Next.
-- **On pull, the person's message is an item** (a `p` work id), kept in
+- **On pull, the person's message is an item** (a `p` work id), saved in
   the registry before the send returns, ahead of every item but the
   person's own earlier ones. It is handed at the next Next past the cap
   (Take) and past a pause, as their word written straight in was; mid-turn
@@ -2267,6 +2271,17 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   of a session's queue: on pull its Next takes it; an engine without
   CapPull is pushed by flushQueued, which its Ready runs too. Two senders
   sent a loop's firing twice.
+- **On pull, a notice is an item when it is posted.** A quiet one (a
+  quiet ServiceNotice, a peer message with no wake) starts no engine and
+  makes no owner owed a slot; it is handed with the next work, or at once
+  to an engine in its Next, which commits it with no turn. dund's own
+  quiet note after a restart (a cut turn not continued, a restored
+  question dismissed) starts the engine that ran before, to read it.
+- **A session with items waiting is not dropped.** An engine's stop does
+  not remove it (dropIfEmpty), and DeleteEmpty refuses. A forget, or a
+  `dun -p` run's end, goes on: each peer message's sender outside the
+  tree gets a waking notice that it was not read; the session's own
+  items are dropped with it, in dund's log.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn
   ended waiting on another session holds none.

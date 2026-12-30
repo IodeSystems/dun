@@ -57,6 +57,23 @@ func newItemID(prefix string) string {
 	return prefix + hex.EncodeToString(b[:])
 }
 
+// wakes reports whether c, an item, needs a turn: not a quiet notice, not
+// a peer message that wakes nothing. A quiet one starts no engine and
+// makes no owner owed a slot; it is handed with the next work, or at once
+// to an engine in its Next, which commits it with no turn.
+func wakes(c proto.Command) bool {
+	switch p := c.Payload.(type) {
+	case *proto.ServiceNotice:
+		return !p.Quiet
+	case *proto.PeerMsg:
+		return p.Wake
+	}
+	return true
+}
+
+// queuedWakes reports whether an item queued for s needs a turn (the caller locks actMu).
+func (s *session) queuedWakes() bool { return slices.ContainsFunc(s.queued, wakes) }
+
 // personItem reports whether c is the person's own message, an item.
 func personItem(c proto.Command) bool { return strings.HasPrefix(c.WorkItem, personItemPrefix) }
 
@@ -114,8 +131,10 @@ func (s *Service) pullGate(ses *session, c proto.Command) error {
 	c.WorkItem = newWorkItem()
 	ses.actMu.Lock()
 	ses.queued = append(ses.queued, c)
-	ses.startFailed = false                              // new work: a start is worth trying again
-	startNow := !ses.inQueue() && ses.spend.Paused == "" // paused (Stop all): it waits for the person
+	ses.startFailed = false // new work: a start is worth trying again
+	// Paused (Stop all): it waits for the person. Quiet: it rides the next
+	// work, and starts nothing.
+	startNow := !ses.inQueue() && ses.spend.Paused == "" && wakes(c)
 	ses.actMu.Unlock()
 	drop := func() {
 		ses.actMu.Lock()
@@ -145,7 +164,8 @@ func (s *Service) pullGate(ses *session, c proto.Command) error {
 func (s *Service) pullOffer(ses *session) {
 	if !ses.loaded() {
 		ses.actMu.Lock()
-		inQ, owed, person := ses.inQueue(), ses.owedNow(), ses.personHead()
+		// May go (owedNow) and needs a turn: a quiet notice alone starts nothing.
+		inQ, owed, person := ses.inQueue(), ses.owedNow() && ses.queuedWakes(), ses.personHead()
 		ses.actMu.Unlock()
 		switch {
 		case !owed:

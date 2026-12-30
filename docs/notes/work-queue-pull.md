@@ -98,13 +98,23 @@ more. Graph: docs/graphs/work-queue.yaml.
   discussion is; one with no engine is started by the send (a failed
   start is the sender's error, the item not kept), unless paused.
 - **Every must-deliver kind is an item.** A user message, an answer, a
-  loop firing, a notice, a peer report, a tell: queued in ses.queued
-  with a work id and saved before the send returns. Controls (an
+  loop firing, a notice, a peer report: queued in ses.queued
+  with a work id and saved before the send returns. A tell is no kind of
+  its own: `/plan tell` goes as a peer message. AgentCmd tell is gone
+  (built: increment 2): no engine runs an in-process child since 6e, and
+  every engine since answers it only "no agent #n". dund refuses it
+  ("tell is gone: a child is a session of its own; use /plan tell"). Only
+  a dun-acp or TUI from before 6f sends it (v0.26.0-rc.2 and older: the
+  desk's child tile, `_dun/agent/tell`). Controls (an
   interrupt, a stop, a hold, a link ack) stay on engWriter: they are for
   the engine that is running, and are lost with it.
-- **A notice is an item when it is posted.** Today a ServiceNotice is
-  written, or queued for an owner only. A quiet one commits when the
-  engine queues it, as a quiet item does today.
+- **A notice is an item when it is posted** (built: increment 2). Tell
+  sends a pull session's notice at once, through send, so it becomes an
+  item in the registry. A quiet one (ServiceNotice.Quiet, a PeerMsg with
+  Wake false) starts no engine and makes no owner owed a slot: pullGate,
+  pullOffer and ownerNow count only waking items (pull.go `wakes`). It
+  rides the next work; an engine in its Next is handed it at once and
+  commits it with no turn. plansvc.Inbox stays for a push session.
 - **The person's message is an item that takes its slot at once**
   (built: increment 1). Its work id has the prefix `p`, so it is known
   in the registry too. It goes in ahead of every item but the person's
@@ -119,11 +129,15 @@ more. Graph: docs/graphs/work-queue.yaml.
   to its sender ("this session has N items waiting: not sent; send
   again"), never queued and dropped later. No silent cap.
 - **forget and DeleteEmpty refuse while items wait, or tell each
-  sender.** dropIfEmpty, a `dun -p` run's end and DeleteEmpty drop a
-  session only when ses.queued is empty. A forget the person asks for
-  goes on, and each item's sender is told it was not delivered (a
-  session's peer report, a schedule entry put back: the sender recorded
-  on the item).
+  sender** (built: increment 2). dropIfEmpty and DeleteEmpty drop a
+  session only when ses.queued is empty (DeleteEmpty: "a message waits
+  to be asked in it"). A forget the person asks for goes on, and so does
+  a `dun -p` run's end. Each peer message's sender is told, by a waking
+  notice, that it was not read (`undelivered`), unless the sender goes
+  with it (forgotten or stopped in the same tree). Every other item is
+  the session's own (the person's message, a notice, a loop firing): it
+  is dropped with the session and logged. A forget drops the session's
+  schedule entries anyway (sched.dropSession).
 - **Close keeps them.** ses.queued is in the registry; the next dund's
   engine pulls them.
 - **An older engine (no CapPull) is pushed from ses.queued, with

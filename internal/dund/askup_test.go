@@ -180,7 +180,7 @@ func TestAskUp_GoneHopPassedOverSlowOneKept(t *testing.T) {
 
 	// The spawner alone gone (forgetOne: Forget cascades to its children
 	// since 6c, so this is a spawner an older dund's registry lost).
-	if err := svc.forgetOne(alice, coord.id); err != nil {
+	if err := svc.forgetOne(alice, coord.id, nil); err != nil {
 		t.Fatal(err)
 	}
 	l := svc.PlanList(alice)

@@ -1003,12 +1003,36 @@ func (s *Service) Forget(principal, id string) error {
 	if _, err := s.Get(principal, id); err != nil {
 		return err
 	}
-	for _, c := range s.descendants(id) {
-		if err := s.forgetOne(principal, c.id); err != nil {
+	gone := map[string]bool{id: true}
+	cs := s.descendants(id)
+	for _, c := range cs {
+		gone[c.id] = true
+	}
+	for _, c := range cs {
+		if err := s.forgetOne(principal, c.id, gone); err != nil {
 			return fmt.Errorf("forget %s's child %s: %w", id, c.id, err)
 		}
 	}
-	return s.forgetOne(principal, id)
+	return s.forgetOne(principal, id, gone)
+}
+
+// undelivered tells the sender of each peer message in items, those of a
+// session forgotten or ended (a `dun -p` run's), that it was not read; a
+// sender in gone (forgotten or stopped with it) is not told. Every other item is the session's own (the person's message, a
+// notice, a loop's firing) and goes with it, in dund's log.
+func (s *Service) undelivered(principal, name string, items []proto.Command, gone map[string]bool) {
+	for _, c := range items {
+		m, ok := c.Payload.(*proto.PeerMsg)
+		if !ok || m.Human || m.From == "" || gone[m.From] {
+			log.Printf("dund: forget %s: item %s (%s) dropped unread", name, c.WorkItem, c.Type)
+			continue
+		}
+		n := plansvc.Notice{Plan: name, Event: "not delivered", By: "dun", Wake: true,
+			Body: []string{"Your message to " + name + " was not read: that session is gone.", "It began: " + firstLine(m.Text)}}
+		if err := (planHost{s}).Tell(principal, m.From, "", n); err != nil {
+			log.Printf("dund: forget %s: tell %s its message was not read: %v", name, m.From, err)
+		}
+	}
 }
 
 // Descendants are the sessions under id by SpawnedBy, deepest first: what
@@ -1025,7 +1049,7 @@ func (s *Service) Descendants(principal, id string) ([]string, error) {
 	return out, nil
 }
 
-func (s *Service) forgetOne(principal, id string) error {
+func (s *Service) forgetOne(principal, id string, gone map[string]bool) error {
 	ses, err := s.Get(principal, id)
 	if err != nil {
 		return err
@@ -1033,7 +1057,12 @@ func (s *Service) forgetOne(principal, id string) error {
 	name := nameOr(s.sessionNames(principal)[id], id)
 	ses.actMu.Lock()
 	up := ses.spawnedBy
+	// Out of the queue before the stop: the engine's end must not start
+	// another for them (planHeld, owedNow).
+	items := ses.queued
+	ses.queued = nil
 	ses.actMu.Unlock()
+	defer s.undelivered(principal, name, items, gone)
 	ses.stop()
 	ses.log.Close()
 	s.mu.Lock()
@@ -1296,7 +1325,10 @@ func (s *Service) Leave(principal, id string) error {
 // One with a message scheduled into it is kept: that message is what will be
 // asked in it.
 func (s *Service) dropIfEmpty(ses *session) {
-	if ses.persists() || ses.hasMessages() || s.sched.has(ses.id) {
+	ses.actMu.Lock()
+	items := len(ses.queued) > 0 // sent, not yet read: the session stays until it is
+	ses.actMu.Unlock()
+	if items || ses.persists() || ses.hasMessages() || s.sched.has(ses.id) {
 		return
 	}
 	ses.log.Close()

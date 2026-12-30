@@ -356,7 +356,16 @@ func (s *Service) endClientOwned(principal, id string, keepJobs bool) {
 	}
 	ses.personEnded(proto.NewCommand("", &proto.Stop{}))
 	ses.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: "its client left (a client-owned session)"}))
+	ses.actMu.Lock()
+	items := ses.queued // out of the queue before the stop, as forget's
+	ses.queued = nil
+	ses.actMu.Unlock()
 	ses.stop()
+	gone := map[string]bool{id: true} // its tree, stopped above: not woken to hear it
+	for _, c := range s.descendants(id) {
+		gone[c.id] = true
+	}
+	s.undelivered(principal, nameOr(s.sessionNames(principal)[id], id), items, gone)
 	s.plans.Forget(id)
 	s.unwatchSettled(ses)
 	s.mu.Lock()

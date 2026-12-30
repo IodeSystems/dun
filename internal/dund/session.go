@@ -1286,6 +1286,10 @@ func (s *session) send(c proto.Command) error {
 	return s.sendNow(c)
 }
 
+// errTellGone refuses an AgentCmd tell: no engine runs an in-process child
+// since 6e. Only a dun-acp or TUI before 6f (v0.26.0-rc.2 and older) sends it.
+var errTellGone = errors.New("tell is gone: a child is a session of its own; use /plan tell")
+
 // sendPerson is send for a client's command: the person's word reaches a
 // plan owner at once, past plans.running (they are there, and asked).
 func (s *session) sendPerson(c proto.Command) error {
@@ -1300,7 +1304,7 @@ func (s *session) sendPerson(c proto.Command) error {
 		}
 	case *proto.AgentCmd:
 		if p.Action == "tell" {
-			s.svc.heard.Add(s.id, p.Content)
+			return errTellGone
 		}
 	case *proto.ControlCmd:
 		if p.ID == "discuss" { // a discussion's first message, the person's (harness startDiscussion)

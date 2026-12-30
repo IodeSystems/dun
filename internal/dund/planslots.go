@@ -294,7 +294,7 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 	o.Spawner, o.Beside = ses.spawnedBy, ses.child != nil
 	o.Paused = ses.spend.Paused != ""
 	o.Pull, o.Occupied = ses.pull && o.Loaded, len(ses.jobs) > 0 || len(ses.agents) > 0
-	work := len(ses.queued) > 0
+	work := ses.queuedWakes() // a quiet notice waits for the next work, owed nothing
 	pending := o.Pull && ses.next != nil && !ses.next.Mid && (work || ses.next.OwnWake)
 	o.Owed = !o.Paused && !ses.startFailed && ((!o.Loaded && (work || ses.untilOwed)) || pending)
 	o.Idle = ses.act.Idle(plansvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
@@ -401,6 +401,12 @@ func (h planHost) Tell(principal, to, from string, n plansvc.Notice) error {
 		if nm := names[n.Plan]; nm != "" {
 			n.Plan = nm // a session's plan, by its name
 		}
+	}
+	if ses.pulls() {
+		// An item when it is posted, saved in the registry by send; a
+		// quiet one starts nothing and rides the next work (pull.go wakes).
+		s.notices.Put(to, n) // joined to any the inbox stored while its engine was on push
+		return s.sendNotices(ses)
 	}
 	if !n.Wake && !ses.loaded() {
 		s.notices.Put(to, n)
