@@ -92,4 +92,32 @@ describe("a sub-agent's card in its parent's chat", () => {
     draw();
     expect(lines()).toEqual(["Sub-agent 2 proposed: Approve PR #41 for mergeReview"]);
   });
+
+  it("is drawn under the call that started it, not where the chat first saw it", () => {
+    const upd = (u: object) => ({ method: "session/update", params: { sessionId: "s1", update: u } });
+    const said = (text: string, id: string) => upd({ sessionUpdate: "agent_message_chunk", messageId: id, content: { type: "text", text } });
+    const s = applyNotes(
+      newSession("s1", "dun", "/w/api", H),
+      [
+        said("Before it.", "m.1"),
+        upd({ sessionUpdate: "tool_call", toolCallId: "t1", title: "dunctl agent run", kind: "execute", status: "pending", rawInput: { command: "dunctl agent run --step 2" } }),
+        upd({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: [{ type: "content", content: { type: "text", text: "Started child tests (s1.2) on step 2: a session of its own." } }], rawOutput: { exitCode: 0 } }),
+        said("After it.", "m.2"),
+        said("Later still.", "m.3"),
+      ],
+      0,
+    );
+    store.set((st) => ({ sessions: { ...st.sessions, [s.key]: s } }));
+    model({ run: "working" });
+    draw();
+    const kids = [...el.querySelector(".log")!.children];
+    const at = (f: (c: Element) => boolean) => kids.findIndex(f);
+    const card = at((c) => c.textContent!.startsWith("Sub-agent 2"));
+    const before = at((c) => c.textContent === "Before it.");
+    const after = at((c) => c.textContent === "After it.");
+    expect(card).toBeGreaterThan(-1);
+    expect(after).toBeLessThan(card); // column-reverse: the newer first
+    expect(card).toBeLessThan(before);
+  });
 });
+

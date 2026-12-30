@@ -942,8 +942,10 @@ line said neither who answered nor that the turn ended.
   chat the parent started in the host's model, "Sub-agent 2: Write the
   tests · waiting on you", Open at the right, its own chat; its state is
   the side bar's (nav/asktree.ts `chatState`, nav/tree.ts `agentWord`);
-  a card waiting on you is a stop of the title bar's jump. Its anchor is
-  where the parent's chat first saw it, as an ask line's. A host with no
+  a card waiting on you is a stop of the title bar's jump. It is drawn
+  under the `dunctl agent run` call that started it (askcall.ts
+  `spawnOfCall`: dun's "Started child <name> (<id>)"), the context that
+  made it; with no such call in the log, where the chat first saw it. A host with no
   model: "Sub-agent 2 proposed: …" as before, opening it in full.
 - **Waiting on you stays the cross-session index, and is fast**
   (increment e; nav/SideNav.tsx `QueueRow`, the chat's details' Needs you,

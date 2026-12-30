@@ -219,12 +219,22 @@ func (h *Harness) stepStart(id string, d stepDispatch) (string, error) {
 		note = " " + got.Note
 	}
 	if h.conductOn() {
-		return fmt.Sprintf("Started child %s (%s) on step %s%s (attempt %d): a session of its own. Its report and dun's check of it arrive as a notice.%s",
-			got.Name, got.ID, id, eff, d.attempt, note), nil
+		return fmt.Sprintf("%s on step %s%s (attempt %d): a session of its own. Its report and dun's check of it arrive as a notice.%s",
+			startedChild(got.Name, got.ID), id, eff, d.attempt, note), nil
 	}
-	return fmt.Sprintf("Started child %s (%s) on step %s%s: a session of its own. Its report arrives as a notice; then check it and close the step "+
+	return fmt.Sprintf("%s on step %s%s: a session of its own. Its report arrives as a notice; then check it and close the step "+
 		"([x] with account: on step %s in $DUN_PLAN). Reach it with dunctl msg %s. Meanwhile do other work, or end your turn: its report wakes you.%s",
-		got.Name, got.ID, id, eff, id, got.ID, note), nil
+		startedChild(got.Name, got.ID), id, eff, id, got.ID, note), nil
+}
+
+// startedChild is how `dunctl agent run` says it started a child: "Started
+// child <name> (<id>)", first in its answer, on a step or a brief. A
+// contract: the desk reads the id from it (desk/src/plans/askcall.ts
+// spawnOfCall) to draw the child's card under this call. Change it with
+// that parser and both tests (startedchild_test.go, desk subcards.test.tsx).
+// The id as data on the call: aw4 i_1mb4an9vkfyg0mar59f3bs.
+func startedChild(name, id string) string {
+	return fmt.Sprintf("Started child %s (%s)", name, id)
 }
 
 // planFiles are the files: entries of pl's steps, each once, in plan order.

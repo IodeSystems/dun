@@ -78,8 +78,8 @@ func (h *Harness) agentRunBrief(briefText string, d stepDispatch) (string, error
 	if err != nil {
 		return "", fmt.Errorf("agent run --brief: %w", err)
 	}
-	out := fmt.Sprintf("Started child %s (%s) on a brief: a session of its own. Its report arrives as a message from it (\"%s finished: …\"); check it when it comes. "+
-		"Reach it with dunctl msg %s; dunctl q %s?depth=1 lists your children.", got.Name, got.ID, got.Name, got.ID, h.SessionID())
+	out := fmt.Sprintf("%s on a brief: a session of its own. Its report arrives as a message from it (\"%s finished: …\"); check it when it comes. "+
+		"Reach it with dunctl msg %s; dunctl q %s?depth=1 lists your children.", startedChild(got.Name, got.ID), got.Name, got.ID, h.SessionID())
 	if len(skills) > 0 {
 		out += " It wears the skill " + strings.Join(skills, ", ") + "."
 		if h.cfg.OnSkillNote != nil {

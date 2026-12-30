@@ -38,6 +38,7 @@ import { AskCard, PermissionCard } from "../plans/AskCard";
 import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
 import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, SubLine as SubLineOf, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
+import { spawnOfCall } from "../plans/askcall";
 import { isPersonAsk } from "../forms/form";
 import { FailedOnFolder } from "../MissingFolder";
 import { noFolder } from "../folders";
@@ -346,7 +347,16 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   const handOff = !!pending && !store.get().sessions[skey];
   // Its kept asks and proposals, and its sub-agents' items: a line each
   // where it was made; the cards are in Waiting on you (plans/ChatAsks.tsx).
-  const askLines = useChatAsks(skey, s?.items.length ?? 0);
+  // Where each sub-agent was started: the index of its `dunctl agent run` call, by its session id (its card goes under it).
+  const spawnAt = useMemo(() => {
+    const m = new Map<string, number>();
+    s?.items.forEach((it, i) => {
+      const id = it.kind === "tool" ? askSafe("chat: a spawn call", () => spawnOfCall(s.tools[it.id]), undefined) : undefined;
+      if (id) m.set(id, i);
+    });
+    return m;
+  }, [s?.items, s?.tools]);
+  const askLines = useChatAsks(skey, s?.items.length ?? 0, spawnAt);
   // The person's live question answered in place (docs/asks.md increment c, Carl: nothing in a chat sends him to the index): the request (rid) whose card shows its form.
   const [qOpen, setQOpen] = useState<string | undefined>();
   // A `dunctl ask` that just ran made a step on its host: read the plans

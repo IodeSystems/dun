@@ -84,7 +84,7 @@ export function useWaitingCount(skey: string): number {
  * first seen; those no longer waiting with how they ended. Not its own
  * live requests: its question is a log line, a permission its card.
  */
-export function useChatAsks(skey: string, len: number): ChatAskLine[] {
+export function useChatAsks(skey: string, len: number, spawnAt?: ReadonlyMap<string, number>): ChatAskLine[] {
   const hosts = store.useStore((s) => s.hosts);
   const st = usePlans({ hosts });
   const host = skey.slice(0, skey.indexOf("/"));
@@ -98,7 +98,12 @@ export function useChatAsks(skey: string, len: number): ChatAskLine[] {
     const carded = new Set(subs.map((c) => c.who));
     const now = itemsOf(skey, st).filter(({ it, who }) => !(who === "" && it.kind === "ask" && it.a.live) && !carded.has(who));
     if (!mine) seen.set(skey, (mine = new Map()));
-    for (const c of subs) if (!mine.has(c.key)) mine.set(c.key, { anchor: len > 0 ? len : -1, text: c.text });
+    // At the call that started it, once the log has it (askcall.ts spawnOfCall), else where the chat first saw it.
+    for (const c of subs) {
+      const at = spawnAt?.get(c.node.id) ?? spawnAt?.get(c.node.open.sessionId);
+      if (at !== undefined) mine.set(c.key, { anchor: at + 1, text: c.text });
+      else if (!mine.has(c.key)) mine.set(c.key, { anchor: len > 0 ? len : -1, text: c.text });
+    }
     const subOfKey = new Map(subs.map((c) => [c.key, c]));
     const open = new Set<string>();
     for (const { it, who } of now) {
