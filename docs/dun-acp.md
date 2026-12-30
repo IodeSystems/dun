@@ -4104,8 +4104,14 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
     - **One numbering.** The gateway's seq is the only number the desk's
       window uses. The record seq is a watermark W kept in the saved log
       (its entries' newest `dun/recordSeq`). The bridge says in
-      `initialize` that it loads by record seq only after a snapshot with
-      seqs; `session/load` then takes `afterSeq` and `max` in `_meta`. On
+      `initialize` that it can load by record seq; `session/load` then
+      takes `afterSeq` and `max` in `_meta`. The gateway takes the load as
+      incremental only when the answer says `afterSeq` back, which the
+      bridge does only after dund's snapshot said `record_after` (a
+      snapshot with seqs). So the capability is declared always: the
+      ruling's "only after a snapshot with seqs" is the echo's rule. An
+      old dund, or a rolled back one, sends no echo, and the gateway takes
+      today's path (`TestRecordSeq_IncrementalLoadMatrix`). On
       a load the gateway cuts its saved entries after W (an uncommitted
       tail), asks for `afterSeq`=W, and appends the replay with its seqs
       continuing: no splice, no renumbering from 1, no rewrite. A gap over
