@@ -822,11 +822,17 @@ func (s *session) onSnapshot(ev proto.Event, sn *proto.Snapshot) {
 		s.seq, s.epoch = sn.After, ev.Epoch
 	}
 	replay := first && s.replay
-	if first && s.loadAfter.Seq > 0 && sn.RecordAfter == s.loadAfter.Seq {
+	after := first && s.loadAfter.Seq > 0 && sn.RecordAfter == s.loadAfter.Seq
+	if after {
 		s.loadedAfter, s.loadDropped = sn.RecordAfter, sn.Dropped // the items are only the record's after it
 	}
 	s.mu.Unlock()
 	s.noteHistoryCalls(sn.Items) // orphans.go
+	if after {
+		for _, id := range sn.OpenCalls { // started at or below W: not in the items
+			s.callStarted(id)
+		}
+	}
 	if replay {
 		for _, u := range replayItems(sn.Items, s.cwd) {
 			s.update(u)

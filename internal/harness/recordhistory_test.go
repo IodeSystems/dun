@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -121,7 +122,8 @@ func TestHistoryAfter(t *testing.T) {
 		Marker: agent.Entry{ID: "m1", Kind: agent.KindCompaction, Content: "fold", CreatedAt: 5}}); err != nil {
 		t.Fatal(err)
 	}
-	items, dropped, ok := HistoryAfter(path, w, 10)
+	tail, ok := HistoryAfter(path, w, 10)
+	items, dropped := tail.Items, tail.Dropped
 	if !ok {
 		t.Fatal("not ok")
 	}
@@ -136,19 +138,62 @@ func TestHistoryAfter(t *testing.T) {
 	if len(dropped) != 1 || dropped[0] != seq["u1"] {
 		t.Fatalf("dropped %v, want [%d]", dropped, seq["u1"])
 	}
-	if _, _, ok := HistoryAfter(path, w, 1); ok {
+	if _, ok := HistoryAfter(path, w, 1); ok {
 		t.Error("ok with more entries after it than max")
 	}
-	if _, _, ok := HistoryAfter(path, 999, 10); ok {
+	if _, ok := HistoryAfter(path, 999, 10); ok {
 		t.Error("ok for a seq the record does not have")
 	}
-	if _, _, ok := HistoryAfter(testSessionFile(t, t.TempDir()), 1, 10); ok {
+	if _, ok := HistoryAfter(testSessionFile(t, t.TempDir()), 1, 10); ok {
 		t.Error("ok with no record")
 	}
 	s.mu.Lock()
 	s.markLocked(recordMark{Mark: markGap, Entry: "m9"})
 	s.mu.Unlock()
-	if _, _, ok := HistoryAfter(path, w, 10); ok {
+	if _, ok := HistoryAfter(path, w, 10); ok {
 		t.Error("ok with a fold the record did not see after it")
+	}
+}
+
+// A call at or below W with no result is open: the client has it as
+// running and its bridge ends it (Carl 2026-12-18). One whose result came
+// after W is not, and its result is named as its call was (ask_user).
+func TestHistoryAfter_OpenCalls(t *testing.T) {
+	parallel(t)
+	path := testSessionFile(t, t.TempDir())
+	ctx := context.Background()
+	s := engineStore(t, path)
+	ask := orphanAsk // orphanend_test.go
+	for i, e := range []agent.Entry{
+		{ID: "u1", Kind: agent.KindUser, Content: "go"},
+		{ID: "k1", Kind: agent.KindToolCall, ToolCallID: "k1", ToolName: "exec", Content: `{"command":"sleep 9"}`, Reasoning: "wait"},
+		{ID: "k2", Kind: agent.KindToolCall, ToolCallID: "k2", ToolName: "bash", Content: ask},
+		{ID: "k3", Kind: agent.KindToolCall, ToolCallID: "k3", ToolName: "exec", Content: `{"command":"ls"}`},
+		{ID: "r3", Kind: agent.KindToolResult, ToolCallID: "k3", ToolName: "exec", Content: "a b"},
+		{ID: "a1", Kind: agent.KindAssistant, Content: "waiting"},
+		{ID: "r2", Kind: agent.KindToolResult, ToolCallID: "k2", ToolName: "bash", Content: "yes"},
+	} {
+		e.CreatedAt = int64(i + 1)
+		s.Append(ctx, "x", e)
+	}
+	var w uint64
+	for _, l := range readRecord(path).Lines {
+		if l.Entry != nil && l.Entry.ID == "a1" {
+			w = l.Seq
+		}
+	}
+	tail, ok := HistoryAfter(path, w, 10)
+	if !ok {
+		t.Fatal("not ok")
+	}
+	if fmt.Sprint(tail.Open) != "[k1]" {
+		t.Errorf("open %v, want [k1]", tail.Open)
+	}
+	var got []string
+	for _, it := range tail.Items {
+		got = append(got, it.Kind+":"+it.Tool+":"+it.CallID)
+	}
+	if fmt.Sprint(got) != "[tool_result:ask_user:k2]" {
+		t.Errorf("items %v, want only k2's result, named ask_user", got)
 	}
 }

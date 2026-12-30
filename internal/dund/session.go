@@ -1721,11 +1721,12 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 	// is what the snapshot sends.
 	sent := items
 	var dropped []uint64
+	var open []string
 	recOK := false
 	if recAfter > 0 {
-		var tail []harness.HistoryItem
-		if tail, dropped, recOK = harness.HistoryAfter(harness.SessionFile(s.workspace, s.id), recAfter, recMax); recOK {
-			sent = tail
+		var tail harness.RecordTail
+		if tail, recOK = harness.HistoryAfter(harness.SessionFile(s.workspace, s.id), recAfter, recMax); recOK {
+			sent, dropped, open = tail.Items, tail.Dropped, tail.Open
 		}
 	}
 	// Last before State: a state event newer than last is sent twice (once
@@ -1751,7 +1752,7 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 	replay = afterSnapshot(items, replay)
 	sn := &proto.Snapshot{After: last, Items: historyItems(sent), State: state}
 	if recOK {
-		sn.RecordAfter, sn.Dropped = recAfter, dropped
+		sn.RecordAfter, sn.Dropped, sn.OpenCalls = recAfter, dropped, open
 	}
 	snap := proto.NewEvent(sn)
 	snap.Session, snap.Epoch, snap.TS = s.id, s.log.Epoch(), time.Now()

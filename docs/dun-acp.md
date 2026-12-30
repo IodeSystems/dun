@@ -4141,6 +4141,14 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       the line that carries W comes after every update of the entries up
       to W: a gateway killed mid-message has the partial reply after W,
       and the load replaces it with the record's.
+    - A call at or below W with no result in the record is running as
+      far as the desk knows, and the items after W do not start it. dund's
+      snapshot says such calls (`open_calls`); the bridge notes them as
+      it notes a full history's calls, and ends them when no turn runs
+      (orphans.go, the 2026-12-18 bug). Its end lands after W's line, so
+      the next load's cut drops it and that load ends the call again. A
+      result after W of a call at or below W is named as its call was
+      (`ask_user`).
     - **As built (I2d).** `logs.read` reads the file in one call and
       folds the background track in the same pass: each open call's
       messages and the last jobs list, found by walking the entry's keys,

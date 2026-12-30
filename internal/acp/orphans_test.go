@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -122,6 +123,22 @@ func TestOrphanFromHistory(t *testing.T) {
 			t.Fatal("a call whose question is open was ended")
 		}
 	})
+}
+
+// A load by record seq: the snapshot's items are only the record's after
+// W, so a call started at or below W and never answered is not in them.
+// dund says it as an open call, and the bridge ends it as it does one in
+// a full history's (the 2026-12-18 bug: such a call ran for good).
+func TestOrphanAtOrBelowW(t *testing.T) {
+	r := newRig(t)
+	r.d.items = []proto.HistoryItem{{Kind: "assistant", Content: "after W", RecordSeq: 9}}
+	r.d.openCalls = []string{"c1"}
+	r.d.state = []any{&proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{}}}
+	if _, err := r.cc.LoadSession(context.Background(), sdk.LoadSessionRequest{SessionId: "s1", Cwd: r.cwd, McpServers: []sdk.McpServer{},
+		Meta: sdk.Meta{afterSeqKey: json.RawMessage(`7`), afterMaxKey: json.RawMessage(`100`)}}); err != nil {
+		t.Fatal(err)
+	}
+	waitOrphanEnded(t, r, "c1")
 }
 
 // Stop with no turn to end (the engine idle) ends a call left running.

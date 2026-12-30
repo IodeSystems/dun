@@ -31,10 +31,13 @@ type fakeDund struct {
 	cmds    chan proto.Command
 	creates chan proto.Create
 	items   []proto.HistoryItem // the snapshot's history
-	state   []any               // the snapshot's state events
-	missing bool                // subscribe answers "no such session" until a create
-	models  *proto.Models       // control "models" answers with it (none: an empty list)
-	epoch   string              // the log's epoch, on every event (restart sets a new one)
+	// openCalls: a subscribe with record_after gets a snapshot that says
+	// it back, with these as its open calls (dund's HistoryAfter).
+	openCalls []string
+	state     []any         // the snapshot's state events
+	missing   bool          // subscribe answers "no such session" until a create
+	models    *proto.Models // control "models" answers with it (none: an empty list)
+	epoch     string        // the log's epoch, on every event (restart sets a new one)
 	// subscribes gets each subscribe the bridge sends, when set.
 	subscribes chan proto.Subscribe
 	// editor gets the bridge's control "editor" commands (offer.go): not
@@ -239,6 +242,9 @@ func (f *fakeDund) serve(c net.Conn) {
 			}
 			f.write(c, ack)
 			sn := &proto.Snapshot{After: f.seq, Items: f.items}
+			if p.RecordAfter > 0 {
+				sn.RecordAfter, sn.OpenCalls = p.RecordAfter, f.openCalls
+			}
 			for _, st := range f.state {
 				sn.State = append(sn.State, proto.NewEvent(st))
 			}

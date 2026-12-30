@@ -131,23 +131,37 @@ func (st *sessionStore) resolved(content string) string {
 	return "[dun: session blob missing]"
 }
 
-// HistoryAfter is the history items of the record's entries after record
-// seq after, in the record's order, each with its seq: what entered the
+// RecordTail is the record after a record seq (HistoryAfter).
+type RecordTail struct {
+	// Items are the history items of the record's entries after the seq,
+	// in the record's order, each with its seq.
+	Items []HistoryItem
+	// Dropped are the seqs, at or below it, of entries dropped since (a
+	// drop mark): the client removes them.
+	Dropped []uint64
+	// Open are the tool calls at or below it with no result in the
+	// record: running as far as a client that has them knows. Its bridge
+	// ends them when no turn runs (internal/acp orphans.go), as it does
+	// for a full history's (Carl 2026-12-18: a call left running).
+	Open []string
+}
+
+// HistoryAfter is the record after record seq after: what entered the
 // session since a client that has everything up to after (docs/dun-acp.md
 // "The incremental load", I2c). An entry a fold or a drop took from the
 // transcript since is here too, as it entered; a rehead's stub is its
-// original. dropped are the seqs, at or below after, of entries dropped
-// since (a drop mark): the client removes them. ok is false when the
-// record cannot say what came after after: no record; after is not one
-// of its seqs (the cap removed it, or another record); a gap or cleared
-// mark after it (a fold it did not see, a /clear); or more than max
-// entries after it. The caller then loads in full. Only the lines up
-// to after are read for their keys, not decoded whole.
-func HistoryAfter(sessionFile string, after uint64, max int) (items []HistoryItem, dropped []uint64, ok bool) {
+// original. ok is false when the record cannot say what came after
+// after: no record; after is not one of its seqs (the cap removed it, or
+// another record); a gap or cleared mark after it (a fold it did not
+// see, a /clear); or more than max entries after it. The caller then
+// loads in full. Only the lines up to after are read for their keys (a
+// tool call's or result's for its call id), not decoded whole.
+func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, ok bool) {
 	st := &sessionStore{path: sessionFile, onDisk: -1} // its blob and media readers
 	var entries []agent.Entry
 	seqs := map[string]uint64{}
-	gone := map[string]bool{} // ids dropped after after
+	gone := map[string]bool{}        // ids dropped after after
+	openBelow := map[string][]byte{} // call id: the line of a call at or below after with no result yet
 	broken, seen := false, false
 	scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
 		if broken {
@@ -167,6 +181,14 @@ func HistoryAfter(sessionFile string, after uint64, max int) (items []HistoryIte
 			if k, kok := lineKey(line); kok {
 				seqs[k] = seq
 			}
+			if kind, call := callOf(line); call != "" {
+				switch kind {
+				case agent.KindToolCall:
+					openBelow[call] = slices.Clone(line)
+				case agent.KindToolResult:
+					delete(openBelow, call)
+				}
+			}
 			return
 		}
 		if len(entries) >= max {
@@ -182,10 +204,14 @@ func HistoryAfter(sessionFile string, after uint64, max int) (items []HistoryIte
 		seqs[recordKey(e.ID, string(e.Kind), e.CreatedAt)] = seq
 	})
 	if broken || !seen {
-		return nil, nil, false
+		return RecordTail{}, false
 	}
 	kept := entries[:0]
+	answered := map[string]bool{} // calls with a result after after
 	for _, e := range entries {
+		if e.Kind == agent.KindToolResult {
+			answered[e.ToolCallID] = true
+		}
 		if e.Kind == kindRecap || e.Kind == kindTurnError || (e.ID != "" && gone[e.ID]) {
 			continue
 		}
@@ -193,11 +219,46 @@ func HistoryAfter(sessionFile string, after uint64, max int) (items []HistoryIte
 	}
 	for id := range gone {
 		if s, have := seqs[id]; have && s <= after {
-			dropped = append(dropped, s)
+			tail.Dropped = append(tail.Dropped, s)
 		}
 	}
-	slices.Sort(dropped)
+	slices.Sort(tail.Dropped)
+	// The calls open at after go through the items too, so a result after
+	// after is named as its call was (ask_user: clientNames), and are then
+	// left out: the client has them.
+	below := map[string]bool{}
+	var calls []agent.Entry
+	for id, line := range openBelow {
+		var e agent.Entry
+		if json.Unmarshal(line, &e) == nil {
+			e.Content, e.Reasoning = st.resolved(e.Content), "" // its reasoning item would stay
+			calls = append(calls, e)
+			below[id] = true
+			if !answered[id] {
+				tail.Open = append(tail.Open, id)
+			}
+		}
+	}
+	slices.Sort(tail.Open)
 	names := newClientNames(planFileOf(sessionFile))
-	items = attachEdits(withSpawns(historyItemsSeq(kept, names, seqs), agentSpawns(sessionFile)), st.edits())
-	return items, dropped, true
+	items := historyItemsSeq(append(calls, kept...), names, seqs)
+	items = slices.DeleteFunc(items, func(it HistoryItem) bool { return it.Kind == "tool_call" && below[it.CallID] })
+	tail.Items = attachEdits(withSpawns(items, agentSpawns(sessionFile)), st.edits())
+	return tail, true
+}
+
+// callOf is a record line's kind and tool call id when it is a tool call
+// or result, decoded only then.
+func callOf(line []byte) (agent.EntryKind, string) {
+	if !bytes.Contains(line, []byte(`"Kind":"tool_`)) {
+		return "", ""
+	}
+	var e struct {
+		Kind       agent.EntryKind
+		ToolCallID string
+	}
+	if json.Unmarshal(line, &e) != nil || (e.Kind != agent.KindToolCall && e.Kind != agent.KindToolResult) {
+		return "", ""
+	}
+	return e.Kind, e.ToolCallID
 }
