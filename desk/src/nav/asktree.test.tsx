@@ -368,7 +368,7 @@ describe("what needs you opens its ask", () => {
     expect(words.textContent).toBe("needs you");
     act(() => words.click());
     expect(fullAsks(store.get())).toEqual([H + "\npa4"]);
-    expect(store.get().wins[Object.keys(store.get().wins).find((k) => store.get().wins[k].kind === "session") ?? ""]).toBeUndefined(); // not the chat
+    expect(Object.values(store.get().wins).some((w: any) => w.kind === "session" && w.sessionId === "s1")).toBe(true); // its chat too, the card in it (ChatAsks.tsx openAsk)
     expect(rowItem().querySelector(".navRowAct button")!.textContent).toBe("Open");
   });
 
@@ -387,6 +387,7 @@ describe("what needs you opens its ask", () => {
     expect(shown()).toEqual(["Proposal: Push branch fix-login", "Proposal: Push branch docs"]);
     act(() => treeRow("Proposal: Push branch fix-login").click());
     expect(fullAsks(store.get())).toEqual([H + "\npa4"]);
+    expect(Object.values(store.get().wins).some((w: any) => w.kind === "session" && w.sessionId === "s1.2")).toBe(true); // the asking chat too, the card in it: as Needs you's Answer does (ChatAsks.tsx openAsk)
     expect(treeRow("Proposal: Push branch fix-login").getAttribute("aria-label")).toMatch(/opens its ask$/);
   });
 

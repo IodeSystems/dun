@@ -11,6 +11,7 @@
 import { Fragment, useEffect, useRef } from "react";
 import { folderName } from "../hosts";
 import * as store from "../store";
+import { openAsk } from "./ChatAsks";
 import { AskCard, openAsker } from "./AskCard";
 import { QueueView } from "./QueueView";
 import { AskFullView } from "./AskFullView";
@@ -203,9 +204,9 @@ export function stepOpens(
   const how = () => (store.get().phone ? "tab" : "new");
   const you = markOf(s as PlanStep) === "you"; // markOf reads status, ask, blockedBy and owner only
   const ask = s.id ? stepAskOf(p, s, asks, you ? undefined : []) : undefined;
-  if (ask && !ask.status) return { open: () => store.openAskFull(p.host, ask.id), tip: ask.to ? `waits on ${ask.toName || ask.to}: open it` : "waits on you: open it to answer" };
+  if (ask && !ask.status) return { open: () => openAsk(p.host, ask.id, how(), ask), tip: ask.to ? `waits on ${ask.toName || ask.to}: open it` : "waits on you: open it to answer" };
   if (you) {
-    if (ask) return { open: () => store.openAskFull(p.host, ask.id), tip: "you were asked: open it to see the answer" };
+    if (ask) return { open: () => openAsk(p.host, ask.id, how(), ask), tip: "you were asked: open it to see the answer" };
     return {
       open: () => {
         void refreshPlans(p.host, true);
@@ -217,7 +218,7 @@ export function stepOpens(
   const w = stepWorker(p, s, subs);
   // A step whose ask closed, worked by no one else: that ask, its answer and what happened after (docs/asks.md "Closed asks").
   const was = s.id && s.status !== "doing" ? plansNow().closed.findLast((a) => a.host === p.host && a.session === p.session && a.step === s.id) : undefined;
-  if (was && w === p.session) return { open: () => store.openAskFull(p.host, was.id), tip: "you were asked: open it to see the answer" };
+  if (was && w === p.session) return { open: () => openAsk(p.host, was.id, how(), was), tip: "you were asked: open it to see the answer" };
   const ran = s.status === "doing" || s.status === "done" || s.status === "dropped";
   if (w !== p.session && ran) {
     const n = w.startsWith(p.session + ".") ? w.slice(p.session.length + 1) : "";

@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from "react";
 import * as store from "../store";
+import { openAsk } from "../plans/ChatAsks";
 import { listLiving, POLL_MS, type LiveItem } from "../plans/living";
 import { usePlans, type Plan } from "../plans/plans";
 import { checkingItems, livingKey, ownedItems, type CheckingItem, type OwnedItem } from "./overview";
@@ -20,7 +21,7 @@ function openItem(it: OwnedItem) {
   if (it.ask.live) {
     openAsker(it.host, it.ask, "tab");
   } else {
-    store.openAskFull(it.host, it.id);
+    openAsk(it.host, it.id, "new", it.ask);
   }
 }
 

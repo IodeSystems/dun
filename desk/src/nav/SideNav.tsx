@@ -68,7 +68,7 @@ import { stepsWord, type StepWait } from "./waitsteps";
 import { askOfRow, type RowAsk } from "./askrows";
 import { stateWords } from "./rowstate";
 import { askName } from "../artifact/res";
-import { openCard } from "../plans/ChatAsks";
+import { openAsk, openCard } from "../plans/ChatAsks";
 import { sessionKey } from "../hosts";
 import * as hostless from "../relay/app";
 import { SystemNav } from "../relay/ui";
@@ -192,7 +192,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
     if (ws) return { mark: "waiting", line: ws[0].title, name: a?.name, state: stepsWord(ws), ctx: ctxs.get(n.key), act: retryOf(a) ?? (a?.pending ? undefined : stepAct(ws)), on: false, dim, pending };
     // What needs the person, opened by its state words too ("needs you": Carl 2026-12-30, the line did nothing): its act's ask, else its step's.
     const st = need && !a?.act && a?.step ? a.step : undefined;
-    const stateOpen = need && a?.act ? done(() => store.openAskFull(a.act!.ask.host, a.act!.ask.id)) : st ? done(() => openStepAsk(n.s.host, st.plan, st.step, how)) : undefined;
+    const stateOpen = need && a?.act ? done(() => openAsk(a.act!.ask.host, a.act!.ask.id, how, a.act!.ask)) : st ? done(() => openStepAsk(n.s.host, st.plan, st.step, how)) : undefined;
     const act = retryOf(a) ?? (need && !a?.pending ? (actOf(a) ?? (st && stepAskAct(n.s.host, st))) : undefined);
     return { mark: a?.mark, line: a?.line, name: a?.name, state: stateWords(n, a, need ? undefined : waitWord.get(n.key), need, now), stateOpen, ctx: ctxs.get(n.key), act, on: need && n.key === handKey, dim, pending };
   };

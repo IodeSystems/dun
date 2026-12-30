@@ -361,6 +361,18 @@ export function openCard(key: string, how: wm.How = "new", known?: PlanAsk) {
 }
 
 /**
+ * Opens ask id on host from anywhere but its own card: open, its card in
+ * its chat (openCard); closed, or not listed, its Full Ask View alone
+ * (openAskFull), its record: the chat marks only a card that waits.
+ */
+export function openAsk(host: string, id: string, how: wm.How = "new", known?: PlanAsk) {
+  const st = plansNow();
+  const a = known ?? [...st.asks, ...st.elsewhere].find((x) => x.host === host && x.id === id);
+  if (a && !a.status) return openCard(askKey(a), how, a);
+  store.openAskFull(host, id, known);
+}
+
+/**
  * A sub-agent's light card (docs/asks.md increment d): its name and title,
  * its state in the side bar's words, and Open at the right, its chat (the
  * Full Ask View of a sub-agent's ask is its own chat). Marked waiting, for

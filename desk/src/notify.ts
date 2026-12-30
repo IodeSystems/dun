@@ -30,6 +30,7 @@ import { onPlans, plansLoaded, plansNow, refreshPlans, type PlanAsk } from "./pl
 import { loggedNow, onLogged, refreshLogged, type Logged } from "./recent";
 import { askTitle, status, type Session } from "./session";
 import * as store from "./store";
+import { openAsk } from "./plans/ChatAsks";
 import { followModel } from "./model/store";
 
 /** The kinds of item that wait on the person, in the order a summary names them. */
@@ -441,7 +442,7 @@ async function check() {
 /** Opens what a notification is about: an ask full screen, a waiting session's window. */
 export function openItem(host: string, open: string) {
   if (open.startsWith("ask:")) {
-    store.openAskFull(host, open.slice(4));
+    openAsk(host, open.slice(4));
     return;
   }
   if (open.startsWith("wait:")) {

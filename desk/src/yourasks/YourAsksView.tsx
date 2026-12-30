@@ -17,6 +17,7 @@
 import { useState } from "react";
 import { folderName } from "../hosts";
 import * as store from "../store";
+import { openAsk } from "../plans/ChatAsks";
 import { answeredByRoot, decisionsByRoot, reverseDecision, usePlans, type Decision, type PlanAsk } from "../plans/plans";
 import { whenText } from "../plans/AskFullView";
 import { openAsker } from "../plans/AskCard";
@@ -254,7 +255,7 @@ function DecisionReasoning({ d }: { d: Decision }) {
       <p className="yaRel">{[d.name || folderName(d.cwd) || "the agent", sourceWords[d.source]].join(": ")}</p>
       <p className="yaRel">
         {d.source === "ask" && d.ask ? (
-          <button type="button" className="yaLink" onClick={() => store.openAskFull(d.host, d.ask)}>
+          <button type="button" className="yaLink" onClick={() => openAsk(d.host, d.ask)}>
             Open the question
           </button>
         ) : (
@@ -292,7 +293,7 @@ function AnsweredFold({ asks }: { asks: PlanAsk[] }) {
         <ul className="yaRows" aria-label="Answered">
           {asks.map((a) => (
             <li key={a.host + "\n" + a.id}>
-              <button type="button" className="yaRow was" onClick={() => store.openAskFull(a.host, a.id)}>
+              <button type="button" className="yaRow was" onClick={() => openAsk(a.host, a.id, "new", a)}>
                 <span className="yaDot" aria-hidden />
                 <span>
                   <span className="yaWords">{a.question || a.use}</span>

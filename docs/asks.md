@@ -978,7 +978,14 @@ line said neither who answered nor that the turn ended.
   A step item opens its line there: its ask, else its place in its plan
   (stepask.ts `openStepAsk`). An item no listing has: the queue at it.
   The index passes the ask it read (the host's model's) so one /plans
-  does not list yet opens all the same.
+  does not list yet opens all the same. Every other place that opens an
+  ask by its id goes the same way (ChatAsks.tsx `openAsk`): the side
+  bar's tracked-work rows, a "waiting on you" (stepask.ts `waitGo`), a
+  plan's step, the Overview, Your asks, a notification. An open ask
+  opens its card in its chat; a closed or unlisted one, its Full Ask
+  View alone (`openAskFull`), since the chat marks only a card that
+  waits. The card's own expand and the plan card's head open the Full
+  Ask View directly.
 - **What stays in the chat as it is**: a tool's permission, a form the
   turn needs typed into (a key, /login), dun's file-access question
   (forms/form.ts `isPersonAsk` tells them from the person's question).

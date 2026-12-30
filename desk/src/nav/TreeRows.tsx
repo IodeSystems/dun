@@ -19,6 +19,7 @@
 import { useSyncExternalStore } from "react";
 import * as store from "../store";
 import { openStepAsk } from "../plans/stepask";
+import { openAsk } from "../plans/ChatAsks";
 import { StatusIcon } from "./SessRows";
 import { boxOf, useBoxNow } from "./box";
 import { agentWord, isDone, moveWord, splitTree, stepActivity, treeCount, treeOpens, type TreeItem } from "./tree";
@@ -63,7 +64,7 @@ export { openStepAsk };
 export function openItem(it: TreeItem, how: "new" | "tab" | "right" | "down" = "new") {
   const go = treeOpens(it);
   if (!go) return;
-  if ("ask" in go) store.openAskFull(it.host, go.ask);
+  if ("ask" in go) openAsk(it.host, go.ask, how);
   else if ("agent" in go) store.openAgent(it.host, go.agent, how);
   else if (it.move === "you") openStepAsk(it.host, go.plan, go.step, how);
   else store.openPlans({ host: it.host, session: go.plan, step: go.step }, how);

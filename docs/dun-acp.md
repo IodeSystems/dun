@@ -2456,7 +2456,7 @@ across hosts as it does sessions.
   drawing it (AskLayer): today's "N waiting on you", hidden when nothing
   waits. Every "waiting on you" there opens what waits (Carl 2026-12-30:
   "it's unclickable, so I'm unsure of what 'waiting on me' wants";
-  plans/stepask.ts `waitGo`): one item, that ask in full (`openAskFull`);
+  plans/stepask.ts `waitGo`): one item, its card in its chat (ChatAsks.tsx `openAsk`);
   several, the queue filtered to the chat; the chat's own open request
   (a permission, a question), counted as one, its ask; a step the ask's
   model says needs the person, its ask by `stepAskOf`, else "Waiting on
@@ -2507,8 +2507,9 @@ across hosts as it does sessions.
   click; PlansWin `stepAskOf`): its ask, found by the step across the
   open asks (the person's and those waiting on a session) and the closed
   ones, the plan's own session first, then its tree (a sub-agent
-  "<plan>.<n>", a session it spawned), opened with `openAskFull` (the
-  head at once, the rest from `GET /plans/ask`); with none listed, the
+  "<plan>.<n>", a session it spawned), opened with `openAsk`: its card in
+  its chat, its Full Ask View beside (the head at once, the rest from
+  `GET /plans/ask`); with none listed, the
   step's place in the plan, under it one line: "Its ask is not listed
   yet: <host> is reading", or "…: no ask names this step". An ask waiting
   on a session reads "waiting on <session>", not "waiting on you".
@@ -5941,8 +5942,8 @@ worker `desk/public/sw.js`, the gateway's `internal/acpgw/push.go` and
   the item no longer waits (its host's data read), so it is news if it
   waits again; and after 30 days. Pop-outs show none. While on, the
   hosts' asks and rows are read every 30 s even with no list showing.
-- **A click** focuses the desk and opens the item: an ask in the item
-  pane (`openAskFull`; the phone, full screen), a waiting session's window.
+- **A click** focuses the desk and opens the item: an ask's card in its
+  chat (`openAsk`), a waiting session's window.
 - Turning on marks what waits already as seen: no burst.
 
 ### Level 2, Web Push
