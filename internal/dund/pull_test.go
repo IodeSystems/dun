@@ -213,7 +213,7 @@ func TestPull_ACrashAfterTheCommitHandsItOnce(t *testing.T) {
 	sp.mu.Lock()
 	sp.gate = nil
 	sp.mu.Unlock()
-	close(hold) // the next engine (dund's own start, or the Send's) goes on to its first Next
+	close(hold)                                                                                     // the next engine (dund's own start, or the Send's) goes on to its first Next
 	if err := svc.Send(alice, a.id, proto.NewCommand("", &proto.User{Content: "hi"})); err != nil { // the next engine
 		t.Fatal(err)
 	}
