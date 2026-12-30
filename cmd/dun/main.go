@@ -627,7 +627,7 @@ func main() {
 	// Main with no model of its own runs on its effort's tier's model
 	// (USER 2026-12-01; dun/tiers.go). Here, after the TUI: the TUI's
 	// engine resolves it in its own start, as `-p` through dund's does.
-	clientModel, clientURL := *model, *url
+	clientModel, clientURL, clientKey := *model, *url, effKey
 	if r, ok := mainTierModel(fc, mainRole, enginecmd.EffortLevel); ok {
 		mainRole = r
 		*url, *model, effKey = r.URL, r.Model, r.Key
@@ -651,7 +651,7 @@ func main() {
 		if cut := headlessDundCut(set); cut != "" {
 			fmt.Fprintf(os.Stderr, "dun: DUN_P_DUND: not with %s yet; this run is standalone\n", cut)
 		} else {
-			code, err := runHeadlessDund(dundRun{task: firstTask, answer: answerMode, key: effKey, noTools: *noTools, timeout: *timeout,
+			code, err := runHeadlessDund(dundRun{task: firstTask, answer: answerMode, key: clientKey, noTools: *noTools, timeout: *timeout,
 				opts: tui.TuiOpts{Workspace: absWS, Model: clientModel, Url: clientURL, Suggest: suggestEnabled, Rag: ragFlag.String(), Rephrase: *rephrase,
 					NoDir: *noDir, NoTools: *noTools, Profile: tuiProfile(*profileFlag), Outbox: tuiOutbox(*outboxFlag),
 					Sandbox: sandboxWanted(*sandboxFlag, *profileFlag), Plan: *planFlag, Conduct: *conductFlag}})
@@ -1042,7 +1042,7 @@ func main() {
 		NoTools:           *noTools,
 		NoExec:            *noExec,
 		NonInteractive:    *nonInteractive && *prog,
-		AsksInTurn:        *prog && os.Getenv(pClientEnv) == "1", // a `dun -p` run through dund (headless_dund.go)
+		AsksInTurn:        *prog && os.Getenv(proto.ClientRunEnv) == "1", // a `dun -p` run through dund (headless_dund.go)
 		NoSpawn:           *noSpawn,
 		MCPServers:        grant.Servers(*mcpServers, flagGiven("mcp-servers")),
 		Worker:            *workerFlag && *prog,

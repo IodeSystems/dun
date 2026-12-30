@@ -38,3 +38,21 @@ func TestKeyOnTheDundEnv(t *testing.T) {
 		t.Fatalf("dund env DUN_LLM_KEY = %q, want the passed key (empty env value is absent)", v)
 	}
 }
+
+// A dund the client starts carries none of the client's run: its session
+// markers and `dun -p`'s routing stay the client's (runEnv).
+func TestDundServeEnvDropsTheRun(t *testing.T) {
+	for _, k := range runEnv {
+		t.Setenv(k, "x")
+	}
+	t.Setenv("DUN_HOME", "/h")
+	env := dundServeEnv("")
+	for _, k := range runEnv {
+		if v := envValue(k, env); v != "" {
+			t.Errorf("%s=%q reached dund", k, v)
+		}
+	}
+	if envValue("DUN_HOME", env) != "/h" || envValue("DUN_CHILD", env) != "1" {
+		t.Fatalf("env: %v", env)
+	}
+}

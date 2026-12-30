@@ -18,7 +18,7 @@ import (
 )
 
 // fakeEnvEngineEnv makes the test binary an engine that names its session
-// and says DUND_TEST_VAR and DUN_SESSION_TOKEN from its environment, then
+// and says DUND_TEST_VAR, DUN_SESSION_TOKEN and proto.ClientRunEnv from its environment, then
 // reads its input until a stop (TestMain).
 const fakeEnvEngineEnv = "DUND_FAKE_ENV_ENGINE"
 
@@ -28,7 +28,7 @@ func fakeEnvEngine() {
 	emit(&proto.Session{ID: "env-" + strconv.Itoa(os.Getpid())})
 	emit(&proto.Ready{})
 	emit(&proto.Message{Role: "assistant", Content: "DUND_TEST_VAR=" + os.Getenv("DUND_TEST_VAR") +
-		" DUN_SESSION_TOKEN=" + os.Getenv("DUN_SESSION_TOKEN")})
+		" DUN_SESSION_TOKEN=" + os.Getenv("DUN_SESSION_TOKEN") + " " + proto.ClientRunEnv + "=" + os.Getenv(proto.ClientRunEnv)})
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
 		if strings.Contains(sc.Text(), `"type":"stop"`) {
@@ -62,7 +62,7 @@ func TestClientRun_EngineGetsTheClientsEnvAndExe(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.Close)
-	env := append(os.Environ(), fakeEnvEngineEnv+"=1", "DUND_TEST_VAR=from-the-client", "DUN_SESSION_TOKEN=the-clients-own")
+	env := append(os.Environ(), fakeEnvEngineEnv+"=1", "DUND_TEST_VAR=from-the-client", "DUN_SESSION_TOKEN=the-clients-own", proto.ClientRunEnv+"=0")
 	id, _, err := svc.CreateClient(alice, caller{sameUser: true}, proto.Create{Workspace: t.TempDir(), Env: env, Exe: exe, ClientOwned: true})
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestClientRun_EngineGetsTheClientsEnvAndExe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "DUND_TEST_VAR=from-the-client DUN_SESSION_TOKEN="
+	want := "DUND_TEST_VAR=from-the-client DUN_SESSION_TOKEN= " + proto.ClientRunEnv + "=1" // dund's, from ClientOwned
 	testwait.Until(t, "the engine's word on its env", 0, func() bool {
 		return slices.ContainsFunc(logEvents(t, ses), func(ev proto.Event) bool {
 			m, ok := ev.Payload.(*proto.Message)
@@ -154,8 +154,8 @@ func TestClientRun_ConnectionDropStopsTheTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := sp.clientEngines(); len(got) != 1 || got[0].Exe != "" || got[0].Env != nil {
-		t.Fatalf("client engines: %+v", got)
+	if got := sp.clientEngines(); len(got) != 1 || got[0].Exe != "" || !slices.Equal(got[0].Env, append(os.Environ(), proto.ClientRunEnv+"=1")) {
+		t.Fatalf("client engines: %d, not one with dund's env plus %s=1", len(got), proto.ClientRunEnv) // no env values in the log
 	}
 	run := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "slow"})
 	testwait.Until(t, "the first child's turn", 0, func() bool { return briefStarted(sp, run.ID, "slow") })

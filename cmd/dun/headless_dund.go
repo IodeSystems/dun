@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"slices"
@@ -26,25 +28,24 @@ import (
 // read by the follower dun mcp reads with (sessionFollow), to the same
 // printer a standalone run uses (headless.go). It ends at the first
 // tree_settled after its first turn: no turn, question, job or child of
-// the tree left. Closing the connection ends the session and its tree
-// (dund's Stop all). Increment 4 makes it the default and moves --media,
-// --worktree's diff report and --docker onto it; until then a run with
-// one of them, or a flag dund does not take, stays standalone.
-
-// pClientEnv marks the engine of a run through dund, in Create's Env: its
-// main agent's questions are asked in the turn (harness AsksInTurn), as a
-// standalone run's, and the printer reads their answers on stdin. In the
-// Env, not a flag: the engine is this build (Exe), whatever dund's is.
-const pClientEnv = "DUN_P_CLIENT"
+// the tree left; its leave ends the session and its tree (dund's Stop
+// all), and dund's ack of it is the run's last word. Increment 4 makes it
+// the default and moves --media, --worktree's diff report, --docker and
+// --timeout onto it; until then a run with one of them, or a flag dund
+// does not take, stays standalone. A long-lived background job holds the
+// tree (no bareQuietJobEnd here): docs/sessions-and-dund.md.
 
 // headlessDundWanted: DUN_P_DUND=1 asks for it.
 func headlessDundWanted() bool { return os.Getenv("DUN_P_DUND") == "1" }
 
 // headlessDundFlags are the flags a run through dund carries: the TUI's
-// engine flags (tui.EngineArgs), the key dund is started with, the task's
-// and the run's own. Another set flag keeps the run standalone.
+// engine flags (tui.EngineArgs), the key dund is started with, and the
+// task's. Another set flag keeps the run standalone. --timeout is not
+// carried: standalone it is a clock that pauses for a question and gives
+// a wrap-up grace (turnclock.go), and an engine dund runs takes it as a
+// turn's bound, not the run's.
 var headlessDundFlags = []string{"p", "workspace", "model", "url", "key", "rag", "no-rag", "no-dir",
-	"no-tools", "profile", "outbox", "sandbox", "plan", "conduct", "rephrase", "suggest", "no-suggest", "timeout"}
+	"no-tools", "profile", "outbox", "sandbox", "plan", "conduct", "rephrase", "suggest", "no-suggest"}
 
 // headlessDundCut is why a run stays standalone: the flags set that the
 // feed does not carry yet, by name; "" when it carries them all.
@@ -68,7 +69,9 @@ type dundRun struct {
 	key     string
 	opts    tui.TuiOpts // its engine flags, as the TUI's (Workspace is the run's)
 	noTools bool
-	timeout time.Duration // the whole run's (--timeout)
+	// timeout bounds the whole run, the dial and the create too: --timeout's
+	// default, a wall clock here (a set --timeout runs standalone).
+	timeout time.Duration
 }
 
 // errDundFallback is a run that cannot go through dund (none starts, or
@@ -80,15 +83,75 @@ func (e errDundFallback) Error() string { return e.why }
 // runHeadlessDund runs r through dund and returns its exit code; an
 // errDundFallback before anything is sent.
 func runHeadlessDund(r dundRun) (int, error) {
-	conn, err := dundcli.Dial(r.key)
-	if err != nil {
-		return 0, errDundFallback{"dund did not start: " + err.Error()}
+	// --timeout and ctrl-c end the run: the dial and the create too. Once
+	// the session is up they end it, and the connection after its ack.
+	var cut atomic.Value
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cutC := ctx.Done()
+	end := func(why string) {
+		if cut.CompareAndSwap(nil, why) {
+			cancel()
+		}
+	}
+	tm := time.AfterFunc(r.timeout, func() { end(fmt.Sprintf("--timeout %s: the run was cut", r.timeout)) })
+	defer tm.Stop()
+	// The first ctrl-c ends the run (the session's end is waited for);
+	// a second closes the connection.
+	var conns atomic.Pointer[dundConn]
+	sig := make(chan os.Signal, 2)
+	signal.Notify(sig, os.Interrupt)
+	defer signal.Stop(sig)
+	go func() {
+		for n := 0; ; n++ {
+			if _, ok := <-sig; !ok {
+				return
+			}
+			if n == 0 {
+				end(harness.ErrInterrupted.Error())
+			} else if c := conns.Load(); c != nil {
+				c.Close()
+			}
+		}
+	}()
+	cutWhy := func() string { why, _ := cut.Load().(string); return why }
+
+	type dialed struct {
+		conn net.Conn
+		err  error
+	}
+	dc := make(chan dialed, 1)
+	go func() {
+		conn, err := dundcli.Dial(r.key)
+		dc <- dialed{conn, err}
+	}()
+	var conn net.Conn
+	select {
+	case d := <-dc:
+		if d.err != nil {
+			return 0, errDundFallback{"dund did not start: " + d.err.Error()}
+		}
+		conn = d.conn
+	case <-cutC:
+		go func() { // a dial that lands after the cut is closed
+			if d := <-dc; d.conn != nil {
+				d.conn.Close()
+			}
+		}()
+		fmt.Fprintf(os.Stderr, "dun: %s (dialing dund)\n", cutWhy())
+		return 1, nil
 	}
 	c := &dundConn{Conn: conn, enc: json.NewEncoder(conn), dec: json.NewDecoder(conn)}
-	defer c.Close() // the session ends with this connection (client-owned)
+	conns.Store(c)
+	defer c.Close()                                            // the session ends with this connection (client-owned), if it did not already
+	stopBefore := context.AfterFunc(ctx, func() { c.Close() }) // the hello and the create
 	ev, err := c.roundTrip(proto.NewCommand("p-hello", &proto.Hello{Version: buildinfo.Version}))
 	if err == nil {
 		err = proto.CheckVersion(ev)
+	}
+	if why := cutWhy(); why != "" {
+		fmt.Fprintf(os.Stderr, "dun: %s (dund's hello)\n", why)
+		return 1, nil
 	}
 	if err != nil {
 		return 0, errDundFallback{"dund's hello: " + err.Error()}
@@ -101,14 +164,19 @@ func runHeadlessDund(r dundRun) (int, error) {
 		return 0, errDundFallback{err.Error()}
 	}
 	ev, err = c.roundTrip(proto.NewCommand("p-create", &proto.Create{Workspace: r.opts.Workspace,
-		Args: tui.EngineArgs(r.opts), Env: append(os.Environ(), pClientEnv+"=1"), Exe: exe, ClientOwned: true}))
+		Args: tui.EngineArgs(r.opts), Env: os.Environ(), Exe: exe, ClientOwned: true}))
+	if why := cutWhy(); why != "" {
+		fmt.Fprintf(os.Stderr, "dun: %s (creating the session)\n", why)
+		return 1, nil
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dun: dund did not create the session: %v\n", err)
 		return 1, nil
 	}
+	stopBefore()
 	id := ev.Session
 	fmt.Fprintf(os.Stderr, "dun: session %s (through dund)\n", id)
-	var wmu sync.Mutex // the answers, the interrupt: off the read loop
+	var wmu sync.Mutex // the answers, the leave: off the read loop
 	send := func(cmd proto.Command) {
 		cmd.Session = id
 		wmu.Lock()
@@ -126,25 +194,23 @@ func runHeadlessDund(r dundRun) (int, error) {
 		return 1, nil
 	}
 	pr := newHeadlessPrinter(r.answer, func(a proto.Answer) { send(proto.NewCommand("", &a)) })
+	failed := func(why string) int { return headlessDundFailed(id, r.opts.Workspace, why) }
 
-	// --timeout and ctrl-c end the connection: dund stops the tree.
-	var cut atomic.Value
-	end := func(why string) {
-		if cut.CompareAndSwap(nil, why) {
-			c.Close()
+	// The session's end: a leave, which dund acks once it has ended it, so
+	// a resume right after finds it closed. Bounded by the connection: a
+	// second ctrl-c closes it.
+	leaving := atomic.Bool{}
+	leave := func() {
+		if leaving.CompareAndSwap(false, true) {
+			send(proto.NewCommand(leaveCID, &proto.Leave{}))
 		}
 	}
-	tm := time.AfterFunc(r.timeout, func() { end(fmt.Sprintf("--timeout %s: the run was cut", r.timeout)) })
-	defer tm.Stop()
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt)
-	defer signal.Stop(sig)
 	go func() {
-		if _, ok := <-sig; ok {
-			end(harness.ErrInterrupted.Error())
-		}
+		<-cutC
+		leave() // dund stops the tree, then acks
 	}()
 
+	code, outcome := -1, ""
 	started := false
 	start := func(rd *proto.Ready) {
 		if started {
@@ -156,20 +222,38 @@ func runHeadlessDund(r dundRun) (int, error) {
 		}
 		fmt.Fprintf(os.Stderr, "\ntask: %s\n\n", r.task)
 	}
+	finish := func(c int, why string) {
+		if code < 0 {
+			code, outcome = c, why
+			leave()
+		}
+	}
 	for {
 		ev, ack, err := f.next()
 		if err != nil {
-			why, _ := cut.Load().(string)
+			if code >= 0 { // the connection after the end: as decided
+				return endedCode(code, outcome, failed), nil
+			}
+			why := cutWhy()
 			if why == "" {
 				why = "dund closed the connection: " + err.Error()
 			}
-			return headlessDundFailed(id, why), nil
+			return failed(why), nil
 		}
 		if ack {
 			if a, ok := ev.Payload.(*proto.Ack); ok && a.Error != "" {
-				return headlessDundFailed(id, "dund refused the task: "+a.Error), nil
+				finish(1, "dund refused the task: "+a.Error)
 			}
 			continue
+		}
+		if ev.Re == leaveCID {
+			if code < 0 { // a cut: dund ended the session
+				code, outcome = 1, cutWhy()
+			}
+			return endedCode(code, outcome, failed), nil
+		}
+		if code >= 0 {
+			continue // ending: the leave's ack is the last word
 		}
 		switch x := ev.Payload.(type) {
 		case *proto.Ready:
@@ -177,25 +261,57 @@ func runHeadlessDund(r dundRun) (int, error) {
 		case *proto.Turn:
 			start(nil)
 		case *proto.EngineState:
-			if x.State == "gave_up" {
-				return headlessDundFailed(id, "the engine did not start: "+x.Reason), nil
+			switch {
+			case x.State == "gave_up":
+				finish(1, "the engine did not start: "+x.Reason)
+			case cutWhy() == "" && !pr.over() && (x.State == "restarting" || x.State == "stopped" || x.State == "stopping"):
+				// Before its first turn ended: a crash, or a stop, is the
+				// run's end, as a standalone engine's exit is.
+				why := x.Reason
+				if why == "" {
+					why = x.State
+				}
+				finish(1, "the engine exited: "+why)
 			}
 		case *proto.TreeSettled:
 			if pr.over() {
 				if why := pr.finish(); why != "" {
-					return headlessDundFailed(id, why), nil
+					finish(1, why)
+				} else {
+					finish(0, "")
 				}
-				return 0, nil
 			}
 		}
-		pr.see(ev)
+		if code < 0 {
+			pr.see(ev)
+		}
 	}
+}
+
+// leaveCID is the run's leave: its ack is the session's end.
+const leaveCID = "p-leave"
+
+// endedCode is the run's code once its session ended: 0, or the failure
+// said.
+func endedCode(code int, why string, failed func(string) int) int {
+	if code == 0 {
+		return 0
+	}
+	return failed(why)
+}
+
+// shellQuote is s as one shell word.
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-+:@%") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // headlessDundFailed says why the run failed and how to go on, as a
 // standalone run does (the conversation is on disk), and is its code.
-func headlessDundFailed(id, why string) int {
-	fmt.Fprintf(os.Stderr, "\ndun: resume with: dun --resume %s -p \"<what to do next>\"\n", id)
+func headlessDundFailed(id, ws, why string) int {
+	fmt.Fprintf(os.Stderr, "\ndun: resume with: dun --workspace %s --resume %s -p \"<what to do next>\"\n", shellQuote(ws), id)
 	fmt.Fprintf(os.Stderr, "dun: %s\n", why)
 	return 1
 }

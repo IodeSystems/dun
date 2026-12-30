@@ -16,6 +16,7 @@ import (
 
 	"github.com/iodesystems/dun/internal/dunconfig"
 	"github.com/iodesystems/dun/internal/dund"
+	"github.com/iodesystems/dun/proto"
 )
 
 // The one starter (docs/sessions-and-dund.md "Starting dund"): every
@@ -327,32 +328,35 @@ func readSelfCgroup() string {
 // terminal's tmux can carry it from the session that started it.
 func serviceCgroup(text string) bool { return ServiceCgroupUnit(text) != "" }
 
-// dundServeEnv is the environment a self-started dund runs in: this process's,
-// with the provider key as DUN_LLM_KEY when it is not already carried: a key
-// in the environment wins over one passed on the CLI, and a present-but-empty
-// value is not a key, so the passed one fills it. The engine dund spawns
-// inherits it, which is how the key reaches the engine off its argv.
+// runEnv are the variables of the starting client's run, not dund's: the
+// session markers of a client inside a session (its control, not dund's)
+// and `dun -p`'s routing (DUN_P_DUND; proto.ClientRunEnv, which dund sets
+// per session). A dund that kept them would hand them to every engine it
+// starts later.
+var runEnv = []string{"DUN_SESSION_TOKEN", "DUN_CTL", "DUN_SESSION", "DUN_SESSION_ID", "DUN_DUND", "DUN_P_DUND", proto.ClientRunEnv}
+
+// dundServeEnv is the environment a self-started dund runs in: this
+// process's less runEnv, with the provider key as DUN_LLM_KEY when it is
+// not already carried: a key in the environment wins over one passed on
+// the CLI, and a present-but-empty value is not a key, so the passed one
+// fills it. The engine dund spawns inherits it, which is how the key
+// reaches the engine off its argv.
 func dundServeEnv(key string) []string {
-	if key != "" && envValue("DUN_LLM_KEY", os.Environ()) == "" {
-		// Replace an existing empty entry rather than appending a second
-		// DUN_LLM_KEY that would read as the empty one; when the env has
-		// none at all, append it.
-		env := make([]string, 0, len(os.Environ())+1)
-		set := false
-		for _, kv := range os.Environ() {
-			if k, _, ok := strings.Cut(kv, "="); ok && k == "DUN_LLM_KEY" {
-				env = append(env, "DUN_LLM_KEY="+key)
-				set = true
-				continue
-			}
+	have := envValue("DUN_LLM_KEY", os.Environ()) != ""
+	env := make([]string, 0, len(os.Environ())+2)
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		switch {
+		case slices.Contains(runEnv, k), k == "DUN_CHILD":
+		case k == "DUN_LLM_KEY" && !have:
+		default:
 			env = append(env, kv)
 		}
-		if !set {
-			env = append(env, "DUN_LLM_KEY="+key)
-		}
-		return append(env, "DUN_CHILD=1")
 	}
-	return append(os.Environ(), "DUN_CHILD=1")
+	if key != "" && !have {
+		env = append(env, "DUN_LLM_KEY="+key)
+	}
+	return append(env, "DUN_CHILD=1")
 }
 
 // envValue reads name from env ("K=V" pairs), the empty string when absent.

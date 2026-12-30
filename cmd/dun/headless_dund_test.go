@@ -92,10 +92,10 @@ func TestHeadlessThroughDundCut(t *testing.T) {
 }
 
 func TestHeadlessDundCut(t *testing.T) {
-	if cut := headlessDundCut([]string{"p", "workspace", "model", "timeout"}); cut != "" {
+	if cut := headlessDundCut([]string{"p", "workspace", "model"}); cut != "" {
 		t.Fatalf("carried flags cut: %q", cut)
 	}
-	if cut := headlessDundCut([]string{"p", "worktree", "media"}); cut != "--worktree, --media" {
+	if cut := headlessDundCut([]string{"p", "worktree", "media", "timeout"}); cut != "--worktree, --media, --timeout" {
 		t.Fatalf("cut = %q", cut)
 	}
 }
@@ -119,4 +119,90 @@ func shortDir(t *testing.T) string {
 	}
 	t.Cleanup(func() { os.RemoveAll(d) })
 	return d
+}
+
+// dundEnvOf is the environment of home's dund, by its pidfile (Linux).
+func dundEnvOf(t *testing.T, home string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(home, "dund.pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join("/proc", strings.TrimSpace(string(b)), "environ"))
+	if err != nil {
+		t.Skipf("no /proc environ: %v", err)
+	}
+	return strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00")
+}
+
+func envOf(env []string, k string) (string, bool) {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, k+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// A run whose model is its effort's tier's (main has none) starts dund
+// with its own key, not the tier provider's: the tier is the engine's
+// choice, and dund hands its key to every session. dund carries none of
+// the run's routing (DUN_P_DUND).
+func TestHeadlessThroughDundStartsDundWithThePreTierKey(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dun and its dund on a fake model")
+	}
+	t.Parallel()
+	llm := newGoldenLLM(t)
+	home, ws := shortDir(t), t.TempDir()
+	t.Cleanup(func() { stopDundOf(t, home) })
+	cfg := `{"url":"` + llm.srv.URL + `/v1","facets":{"main":{"model":"","effort":"3.5"}},` +
+		`"providers":[{"name":"gw","url":"` + llm.srv.URL + `/v1","key":"tier-key"}],"tiers":{"high":{"provider":"gw","model":"m"}}}`
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var env []string
+	for _, kv := range headlessEnv(home, llm.srv.URL) {
+		if !strings.HasPrefix(kv, "DUN_MODEL=") && !strings.HasPrefix(kv, "DUN_LLM_KEY=") && !strings.HasPrefix(kv, "DUN_URL=") {
+			env = append(env, kv)
+		}
+	}
+	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "--key", "pre-key", "-p", "plain: say the answer")
+	cmd.Dir, cmd.Env = ws, append(env, "DUN_P_DUND=1")
+	var out, errb syncBuf
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	_ = cmd.Run()
+	if cmd.ProcessState.ExitCode() != 0 || !strings.Contains(errb.String(), "(through dund)") {
+		t.Fatalf("exit %d, stdout %q, stderr:\n%s", cmd.ProcessState.ExitCode(), out.String(), errb.String())
+	}
+	denv := dundEnvOf(t, home)
+	if k, _ := envOf(denv, "DUN_LLM_KEY"); k != "pre-key" {
+		t.Fatalf("dund's DUN_LLM_KEY = %q, want the run's own (pre-key)", k)
+	}
+	if _, ok := envOf(denv, "DUN_P_DUND"); ok {
+		t.Fatal("dund carries DUN_P_DUND")
+	}
+}
+
+// The engine's exit before the first turn ends is the run's failure, as a
+// standalone engine's exit is: exit 1, the reason said, the resume hint
+// with the workspace; dund's restart of it does not keep the run going.
+func TestHeadlessThroughDundEngineExitFails(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs dun and its dund on a fake model")
+	}
+	t.Parallel()
+	llm := newGoldenLLM(t)
+	home, ws := shortDir(t), t.TempDir()
+	t.Cleanup(func() { stopDundOf(t, home) })
+	cmd := exec.Command(testDun(t), "--workspace", ws, "--no-suggest", "-p", "crash: the engine dies")
+	cmd.Dir, cmd.Env = ws, append(headlessEnv(home, llm.srv.URL), "DUN_P_DUND=1")
+	var out, errb syncBuf
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	_ = cmd.Run()
+	stderr := errb.String()
+	if cmd.ProcessState.ExitCode() != 1 || !strings.Contains(stderr, "dun: the engine exited: ") ||
+		!strings.Contains(stderr, "resume with: dun --workspace "+shellQuote(ws)+" --resume ") {
+		t.Fatalf("exit %d, stdout %q, stderr:\n%s", cmd.ProcessState.ExitCode(), out.String(), stderr)
+	}
 }

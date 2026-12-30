@@ -235,6 +235,12 @@ type Create struct {
 // a Create from inside a session's process tree that session's spawn.
 const CapClientRun = "client_run"
 
+// ClientRunEnv marks the engine of a client-owned session (`dun -p`
+// through dund) in its environment: its main agent's questions are asked
+// in the turn (harness AsksInTurn). dund sets it from Create.ClientOwned
+// alone; a client's Env never carries it.
+const ClientRunEnv = "DUN_P_CLIENT"
+
 // ErrSessionTaken is the text dund refuses a Create whose ID is taken
 // with; a client matches it (the bridge's -32053, the desk's "taken").
 const ErrSessionTaken = "session id is taken"

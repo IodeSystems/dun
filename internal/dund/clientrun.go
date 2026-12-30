@@ -80,12 +80,26 @@ var errClientEnded = errors.New("this session ended with its client (a client-ow
 // droppedEnv are the variables dund takes out of a client's environment:
 // the session markers of a client run inside a session (insession.go)
 // name that session's control, not this engine's.
-var droppedEnv = []string{"DUN_SESSION_TOKEN", "DUN_CTL", "DUN_SESSION", "DUN_SESSION_ID", "DUN_CHILD", "DUN_DUND"}
+// proto.ClientRunEnv is dund's to set (clientEngine), from ClientOwned.
+var droppedEnv = []string{"DUN_SESSION_TOKEN", "DUN_CTL", "DUN_SESSION", "DUN_SESSION_ID", "DUN_CHILD", "DUN_DUND", proto.ClientRunEnv}
 
 // clientEngine checks a Create's Env and Exe and makes them the engine's
 // start; nil when neither is given and the session is not client-owned.
-// A client-owned session always gets one: its engine is on stdio.
+// A client-owned session always gets one: its engine is on stdio, with
+// proto.ClientRunEnv set.
 func clientEngine(from caller, p proto.Create) (*ClientEngine, error) {
+	ce, err := clientEngineOf(from, p)
+	if err != nil || ce == nil || !p.ClientOwned {
+		return ce, err
+	}
+	if ce.Env == nil {
+		ce.Env = os.Environ()
+	}
+	ce.Env = append(slices.DeleteFunc(ce.Env, func(kv string) bool { return strings.HasPrefix(kv, proto.ClientRunEnv+"=") }), proto.ClientRunEnv+"=1")
+	return ce, nil
+}
+
+func clientEngineOf(from caller, p proto.Create) (*ClientEngine, error) {
 	if p.Env == nil && p.Exe == "" {
 		if p.ClientOwned {
 			return &ClientEngine{}, nil

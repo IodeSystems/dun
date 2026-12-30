@@ -196,7 +196,7 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 				c = string(m.Content)
 			}
 			if m.Role == "user" && task == "" {
-				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:"} {
+				for _, k := range []string{"plain:", "edit:", "ask:", "fail:", "hang:", "crash:"} {
 					if strings.Contains(c, k) {
 						task = k
 					}
@@ -241,6 +241,8 @@ func newGoldenLLM(t *testing.T) *goldenLLM {
 			default:
 			}
 			<-r.Context().Done()
+		case task == "crash:": // the engine's exit mid-turn: its bash kills the engine, bash's parent
+			call(`kill -9 $PPID`)
 		case task == "edit:" && result == "":
 			call(`printf 'hello\n' > hello.txt`)
 		case task == "edit:":

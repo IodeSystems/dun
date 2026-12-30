@@ -110,32 +110,57 @@ client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
 `cmd/dun/headless_dund.go`).
 
 - **The client's run.** Hello (no `client_run`: the run is standalone, and
-  says why on stderr); Create with its Env (plus `DUN_P_CLIENT=1`), its
-  own binary as Exe, the TUI's engine flags (`tui.EngineArgs`) and
-  `client_owned`; the task as a user message; the session's events read
-  by dun mcp's follower and fed to the standalone run's printer. It ends
-  at the first `tree_settled` after its first turn; `--timeout` and
-  ctrl-c close the connection (dund's Stop all on the tree), exit 1.
-  `DUN_P_CLIENT=1` makes the engine ask the main agent's questions in
-  the turn (harness `AsksInTurn`), as a standalone `-p` does, not as plan
-  nodes: the printer reads the answer on stdin. In the Env, not a flag:
-  the engine is the client's build, whatever dund's is.
+  says why on stderr); Create with its Env, its own binary as Exe, the
+  TUI's engine flags (`tui.EngineArgs`) and `client_owned`; the task as a
+  user message; the session's events read by dun mcp's follower and fed
+  to the standalone run's printer. It ends at the first `tree_settled`
+  after its first turn. A dund it starts gets the run's key from before
+  the main tier's (`--key` or DUN_LLM_KEY), never the tier's provider key.
+- **Its end.** The run's leave (`Leave` from the owning connection) ends
+  the session and its tree; dund acks it after, and the run exits after
+  the ack, so a resume right after finds the session closed. ctrl-c sends
+  the leave and exits 1; a second ctrl-c closes the connection. The
+  engine's exit before the first turn ends (a crash: `restarting`;
+  `stopped`, `stopping`) or a start given up is exit 1, "the engine
+  exited: <reason>", as a standalone engine's exit is. A failure says
+  `resume with: dun --workspace <ws> --resume <id> -p ...`.
+- **--timeout.** A set `--timeout` runs standalone: there it is a clock
+  that pauses for a question and grants a wrap-up (turnclock.go), and an
+  engine dund runs takes `--timeout` as one turn's bound. Unset, its
+  default (30m) is a wall clock on the whole run: the dial, the create and
+  the session.
+- **`DUN_P_CLIENT=1`** (proto.ClientRunEnv) makes the engine ask the main
+  agent's questions in the turn (harness `AsksInTurn`), as a standalone
+  `-p` does, not as plan nodes: the printer reads the answer on stdin.
+  dund sets it from `client_owned`, and drops a client's own; never a
+  flag: the engine is the client's build, whatever dund's is.
 - **Not yet through dund** (increment 4): a run with a flag the feed does
   not carry (`--media`, `--worktree`, `--docker`, `--continue`,
-  `--resume`, an engine-only flag) or a dund that does not start; it runs
-  standalone and says so.
+  `--resume`, `--timeout`, an engine-only flag) or a dund that does not
+  start; it runs standalone and says so.
+- **A long-lived background job differs** (increment 4 must close it
+  before this is the default). Standalone, a run ends once every job left
+  printed nothing for 30s (`bareQuietJobEnd`). Through dund a job holds
+  the tree, so the run ends when the job ends or at the wall clock. A run
+  that leaves a server running stays standalone: unset DUN_P_DUND.
 - **stderr differs, stdout and the exit code do not** (the golden cases
   plain, stdin-task, ask, fatal, interrupted): the engine's own start
   lines (`spawning tool servers`) go to dund's log; the tools and servers
-  come from its ready; the resume hint names `--resume <id>`.
+  come from its ready.
+- **dund's environment** (dundcli `dundServeEnv`, the one starter for the
+  TUI and `-p`): the starter's, less the session markers, `DUN_P_DUND`,
+  `DUN_P_CLIENT` and `DUN_CHILD`, plus the key. A drop list, not an
+  allowlist: the TUI's engines inherit dund's `DUN_*` knobs
+  (`DUN_AGENTS_MAX`, `DUN_PLANS_RUNNING`, ...).
 
 - **Capability.** Hello's reply lists `client_run` in `caps`. A client checks
   it, not the version: an older dund lists none, and ignores the fields below.
 - **The client's engine.** `Create{env, exe}`: dund starts the session's engine
   as `exe` (an absolute, executable, regular file of dund's user or root) in
-  `env`, plus `DUN_CHILD=1` and `DUN_DUND=1`. dund drops the client's own
-  session markers from `env` (`DUN_SESSION_TOKEN`, `DUN_CTL`, `DUN_SESSION`,
-  `DUN_SESSION_ID`). Taken only from a local peer of dund's own uid, by the
+  `env`, plus `DUN_CHILD=1` and `DUN_DUND=1`, and `DUN_P_CLIENT=1` when
+  client-owned. dund drops the client's own session markers from `env`
+  (`DUN_SESSION_TOKEN`, `DUN_CTL`, `DUN_SESSION`, `DUN_SESSION_ID`,
+  `DUN_P_CLIENT`). Taken only from a local peer of dund's own uid, by the
   socket's peer credentials; from any other the Create is refused, and the
   refusal names no value. `env` and `exe` stay in dund's memory: never in the
   registry, never logged. The engine runs on stdio, not the engine link.

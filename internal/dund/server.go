@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -312,6 +313,19 @@ func (c *conn) own(id string) {
 		svc := c.srv.svc
 		svc.bg.Go(func() { svc.endClientOwned(c.who, id) })
 	}
+}
+
+// disown takes client-owned session id off this connection: true when it
+// owned it (its caller ends it).
+func (c *conn) disown(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.Index(c.owned, id)
+	if i < 0 {
+		return false
+	}
+	c.owned = slices.Delete(c.owned, i, i+1)
+	return true
 }
 
 // helloBuild is the build the client said in its hello; "" for none.
@@ -778,6 +792,16 @@ func (c *conn) handle(cmd proto.Command) {
 	case *proto.RagSearch, *proto.RagIngest, *proto.RagJobs, *proto.RagReembed, *proto.RagForget, *proto.RagSync, *proto.RagTag, *proto.RagIndex, *proto.RagGC, *proto.RagDrop:
 		c.handleRag(cmd)
 	case *proto.Leave:
+		// A client-owned session's own client leaving ends it now, and the
+		// ack says it ended: a resume right after finds it closed (`dun -p`
+		// through dund waits for it).
+		if c.disown(cmd.Session) {
+			go func() {
+				svc.endClientOwned(c.who, cmd.Session)
+				c.ack(cmd, cmd.Session, nil)
+			}()
+			return
+		}
 		// This connection's subscription goes first, so the service counts the
 		// clients still attached without it.
 		c.mu.Lock()
