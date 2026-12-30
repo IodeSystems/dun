@@ -191,6 +191,11 @@ type session struct {
 	// untilOwed: no engine, and its /until run was under way when the
 	// last one went (read from disk at its exit and at a restart).
 	untilOwed bool
+	// engineOwed: no engine, and one is owed with no waking item: a crash's
+	// restart (exited's timer), dund's own quiet note to read after a
+	// restart, a question to ask again (wakeToStart). The plans loop
+	// starts it (mayStart); the next engine's attach clears it.
+	engineOwed bool
 	// waitingOther: the last turn ended on the model's signal that it waits
 	// on something else (proto.PhaseWaitingOther). No turn runs, so it is
 	// not inTurn (not busy: a message to it wakes it, and lists say it is
@@ -1057,8 +1062,9 @@ func (s *session) exited(eng Engine, err error) {
 		s.svc.planHeld(s, false)
 		if !s.svc.isClosing() {
 			// What was sent during the stop (an item: the person's answer
-			// or message, a notice) starts the next engine (startOwed).
-			s.svc.bg.Go(func() { s.svc.startOwed(s) }) // off mu: it may start the engine
+			// or message, a notice) starts the next engine: the plans loop
+			// does, if mayStart (kick).
+			s.svc.kick(s)
 		}
 		return
 	}
@@ -1075,20 +1081,21 @@ func (s *session) exited(eng Engine, err error) {
 	// A restart keeps a plan owner's slot: it is the same run.
 	s.restarts++
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "restarting", Reason: reason, Restarts: s.restarts}))
+	// The timer starts nothing: it owes the session an engine, and the
+	// plans loop starts it if mayStart (not paused, forgotten or given up
+	// since). A start that fails is start_failed (startFailedNow).
+	// A stop since (the person's) owes none: stop clears it, under mu.
 	time.AfterFunc(restartDelay, func() {
 		s.mu.Lock()
 		stopped := s.stopping
-		s.mu.Unlock()
-		if stopped {
-			return
+		if !stopped {
+			s.actMu.Lock()
+			s.engineOwed = true
+			s.actMu.Unlock()
 		}
-		if err := s.ensureRunning(); err != nil {
-			s.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
-			s.mu.Lock()
-			s.gaveUp = true
-			s.sayGaveUp()
-			s.mu.Unlock()
-			s.svc.planHeld(s, false)
+		s.mu.Unlock()
+		if !stopped {
+			s.svc.kick(s)
 		}
 	})
 }
@@ -1164,6 +1171,9 @@ func (s *session) start(gate func() error) error {
 		return err
 	}
 	s.attach(eng, newScanner(eng.Stdout()), seen)
+	s.actMu.Lock()
+	s.engineOwed = false // this engine is the one owed
+	s.actMu.Unlock()
 	return nil
 }
 
@@ -1309,7 +1319,10 @@ func (s *session) sendPerson(c proto.Command) error {
 	case *proto.User:
 		if !p.Auto {
 			s.svc.heard.Add(s.id, p.Content)
+			s.personRetry() // their message is the retry (sayGaveUp)
 		}
+	case *proto.Answer:
+		s.personRetry()
 	case *proto.AgentCmd:
 		if p.Action == "tell" {
 			return errTellGone
@@ -1363,7 +1376,7 @@ func (s *session) sendNow(c proto.Command) error {
 		// Gone: refused there. The stop line is put (or the engine just
 		// ended): a line now goes after it, and the engine that reads the
 		// stop never reads it. Saved for the next engine instead, which
-		// the exit starts (exited, startOwed): an answer goes to the
+		// the exit kicks the plans loop for (exited, kick): an answer goes to the
 		// question it asks again.
 		s.mu.Unlock()
 		return s.svc.enqueue(s, c, personFront(c))
@@ -1508,6 +1521,18 @@ func (s *session) sayGaveUp() {
 		Text: fmt.Sprintf("The engine gave up after %d restarts; %d items wait. Send a message or restart to retry.", s.restarts, n)}))
 }
 
+// personRetry is the person's message, answer or restart: a session that
+// gave up (its restarts ran out) or whose start failed may start again
+// (mayStart), its restart count from zero.
+func (s *session) personRetry() {
+	s.mu.Lock()
+	if s.gaveUp {
+		s.gaveUp, s.restarts = false, 0
+	}
+	s.mu.Unlock()
+	s.setStartFailed(false)
+}
+
 // stuckText is the session's line for work that waits on an engine its
 // stop could not end (sayStuck).
 const stuckText = "The engine did not stop; your message waits until it ends."
@@ -1538,6 +1563,9 @@ func (s *session) stop() {
 	s.mu.Lock()
 	eng, done := s.eng, s.engDone
 	s.stopping = true
+	s.actMu.Lock()
+	s.engineOwed = false // a crash's restart owed is not made after a stop
+	s.actMu.Unlock()
 	if eng != nil {
 		// Put, never written here: an engine not reading its input would
 		// block the stop before its timer (enginewriter.go). A full queue

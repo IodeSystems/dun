@@ -878,7 +878,7 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   firing, a peer's message or dund's notice would go after it and be
   lost. It is saved instead (`enqueue`): an item in the queue, in the
   registry before the send returns, the person's ahead. The engine's
-  exit starts the next one for it (exited, startOwed), which pulls it,
+  exit kicks the plans loop to start the next one for it (exited), which pulls it,
   or is pushed it at its Ready; an answer goes to the question it asks
   again. A control is the running engine's alone and is not saved. An
   AgentCmd tell is refused ("tell is gone"): no engine runs an
@@ -2260,10 +2260,10 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
 - **On pull, the person's message is an item** (a `p` work id), saved in
   the registry before the send returns, ahead of every item but the
   person's own earlier ones. It is handed at the next Next past the cap
-  (Take) and past a pause, as their word written straight in was; mid-turn
+  (the plans loop gives it a slot: OwnerNow.Person) and past a pause, as their word written straight in was; mid-turn
   it rides the turn (`next-due`). A failed save is the person's error,
   nothing kept; a failed start is not: the item stays queued, and the log
-  shows the start's error (enqueue, then startOwed). A root with no engine
+  shows the start's error (`start_failed`; the plans loop starts it). A root with no engine
   is started for the send, as before; a root paused (Stop all) is started only by the
   person's message. One rule decides whether the head item may go now
   (`owedNow`): the person's own, or any with no pause. The engine's end,
@@ -2306,7 +2306,7 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   quiet note after a restart (a cut turn not continued, a restored
   question dismissed) starts a root to read it; an owner goes by the
   queue's wait, so one owed nothing else reads it with its next work; a
-  paused session is not started (startToRead).
+  paused session is not started (wakeToRead, mayStart).
 - **A notice not sent goes back.** sendNotices puts the notices it took
   back in the inbox, ahead of any posted since, when the send fails (its
   engine did not start): they go with the next.

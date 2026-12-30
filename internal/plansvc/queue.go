@@ -67,9 +67,17 @@ type OwnerNow struct {
 	Occupied bool
 	// Owed: it is owed a start or a slot: no engine and work queued (or a
 	// /until run owed its next turn), or its engine pulls and its Next
-	// waits with work; not paused, its last start not failed. Who waits is
+	// waits with work; the host's mayStart says it may start. Who waits is
 	// this, read at each kick: the queue's wait times are order only.
 	Owed bool
+	// Root: a session no one spawned into the queue (a root, a
+	// discussion): the queue starts it, with no cap, no folder lock and no
+	// slot; it never yields.
+	Root bool
+	// Person: the person's own item is at the head of its queue: it
+	// starts past plans.running and past a pause (it takes a slot past the
+	// cap, given back at its next Next).
+	Person bool
 }
 
 // Queue is the running slots and the owners waiting for one.
@@ -94,6 +102,7 @@ type Queue struct {
 	Log func(line string)
 
 	mu       sync.Mutex
+	starting map[string]bool      // ids whose start (StartOwner) is under way: never two at once
 	held     map[string]time.Time // owner ids whose agent runs or starts: since they waited
 	wait     map[string]time.Time // owner ids waiting for a slot, since: the last kick's Owed ones (and stamps since), for the order
 	why      map[string]string    // a waiting owner's reason, as the last kick found it
@@ -111,6 +120,7 @@ type Queue struct {
 func (q *Queue) init() {
 	if q.held == nil {
 		q.held, q.wait, q.yielding, q.why = map[string]time.Time{}, map[string]time.Time{}, map[string]bool{}, map[string]string{}
+		q.starting = map[string]bool{}
 		q.poke = make(chan struct{}, 1)
 		q.passed = sync.NewCond(&q.mu)
 	}
@@ -198,19 +208,6 @@ func (q *Queue) since(id string) time.Time {
 		return at
 	}
 	return time.Now()
-}
-
-// Take gives owner id a slot past plans.running: the person's own word
-// to it runs now (a pull owner; its next Next gives it back).
-func (q *Queue) Take(id string) {
-	q.mu.Lock()
-	q.init()
-	if _, ok := q.held[id]; !ok {
-		q.held[id] = q.since(id)
-	}
-	delete(q.wait, id)
-	delete(q.why, id)
-	q.mu.Unlock()
 }
 
 // Stop starts and stops no owner from here, and waits for the starts and
@@ -394,8 +391,30 @@ const (
 
 // decide is the admission and the yield rule over owners, the maps held
 // (q.mu); the starts are marked held, the yields yielding.
-func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
+func (q *Queue) decide(owners map[string]*OwnerNow, hold bool) Decision {
 	running := q.running()
+	d := Decision{Yield: map[string]string{}}
+	// Roots first: no cap, no slot, one start at a time each. Held (an
+	// upgrade pending): a root starts as before it, its automatic items
+	// held by the host (owedNow).
+	for id, o := range owners {
+		if !o.Root {
+			continue
+		}
+		delete(q.wait, id)
+		if o.Owed && !o.Loaded && !q.starting[id] {
+			q.starting[id] = true
+			d.Start = append(d.Start, id)
+		}
+	}
+	// An owner that holds its slot with no engine, owed one: a crash's
+	// restart (a restart keeps the slot: the same run).
+	for id := range q.held {
+		if o := owners[id]; o != nil && !o.Root && o.Owed && !o.Loaded && !q.starting[id] {
+			q.starting[id] = true
+			d.Start = append(d.Start, id)
+		}
+	}
 	type waiter struct {
 		id    string
 		since time.Time
@@ -406,6 +425,9 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 	// read (a session forgotten gives its slot back as its agent exits).
 	now := time.Now()
 	for id, o := range owners {
+		if o.Root {
+			continue
+		}
 		_, held := q.held[id]
 		_, waits := q.wait[id]
 		switch {
@@ -418,7 +440,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 	}
 	var queue []waiter
 	for id, at := range q.wait {
-		if owners[id] != nil {
+		if o := owners[id]; o != nil && !o.Root {
 			queue = append(queue, waiter{id, at})
 		}
 	}
@@ -441,18 +463,19 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 		}
 		return false
 	}
-	d := Decision{Yield: map[string]string{}}
 	// blocked: a waiter is held back by plans.running or a folder, which
 	// any idle owner's yield may free; spawnerBlocked: by agents.max,
 	// which only its spawner's idle children's yield frees.
 	blocked, spawnerBlocked := false, map[string]bool{}
 	for _, w := range queue {
 		o := owners[w.id]
-		if o.Paused {
-			continue
+		if (o.Paused || hold) && !o.Person {
+			continue // the person's own item goes past a pause and an upgrade's hold
 		}
 		was := q.why[w.id]
 		switch {
+		case o.Person:
+			q.why[w.id] = "" // past the cap: the person's word runs now
 		case len(q.held) >= running:
 			q.why[w.id] = capWhy(len(q.held), running)
 		case q.spawnerFull(o, owners):
@@ -476,7 +499,10 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 		delete(q.why, w.id)
 		q.held[w.id] = w.since
 		delete(q.wait, w.id)
-		d.Start = append(d.Start, w.id)
+		if !q.starting[w.id] {
+			q.starting[w.id] = true
+			d.Start = append(d.Start, w.id)
+		}
 	}
 	// The yield rule: an idle owner gives its slot back when one waits; a
 	// paused one always does. A push owner's only (a pull owner's Next
@@ -484,7 +510,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 	idle := q.yieldIdle()
 	for id := range q.held {
 		o := owners[id]
-		if o == nil || o.Pull || !o.Loaded || !o.Idle || (!blocked && !spawnerBlocked[o.Spawner] && !o.Paused) || q.yielding[id] {
+		if hold || o == nil || o.Pull || !o.Loaded || !o.Idle || (!blocked && !spawnerBlocked[o.Spawner] && !o.Paused) || q.yielding[id] {
 			continue
 		}
 		if o.IdleFor < idle {
@@ -507,9 +533,10 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 func (q *Queue) Kick() {
 	q.kick.Lock()
 	defer q.kick.Unlock()
-	if q.starts.Closed() || (q.Hold != nil && q.Hold()) {
+	if q.starts.Closed() {
 		return
 	}
+	hold := q.Hold != nil && q.Hold()
 	owners := map[string]*OwnerNow{}
 	if q.Feed != nil {
 		for _, o := range q.Feed.OwnersNow() {
@@ -519,7 +546,7 @@ func (q *Queue) Kick() {
 	}
 	q.mu.Lock()
 	q.init()
-	d := q.decide(owners)
+	d := q.decide(owners, hold)
 	q.mu.Unlock()
 	for _, id := range d.Start {
 		q.starts.Go(func() { q.start(id) })
@@ -535,12 +562,20 @@ func (q *Queue) Kick() {
 // start starts an owner given a slot; one that does not start gives it
 // back.
 func (q *Queue) start(id string) {
-	if err := q.Engines.StartOwner(id); err != nil {
-		q.mu.Lock()
+	err := q.Engines.StartOwner(id)
+	q.mu.Lock()
+	delete(q.starting, id)
+	_, held := q.held[id]
+	if err != nil {
 		delete(q.held, id)
-		q.mu.Unlock()
+	}
+	q.mu.Unlock()
+	if err != nil {
 		q.Poke()
 		return
+	}
+	if !held {
+		return // a root: no slot, nothing to say
 	}
 	if q.Log != nil {
 		q.Log("queue: " + id + " started from the queue")

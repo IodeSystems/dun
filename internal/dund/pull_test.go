@@ -458,7 +458,7 @@ func TestPull_APersonsTurnBetweenTheChoiceAndTheAnswer(t *testing.T) {
 	waitRecord(t, sp, "user "+busy.id+": slow")
 	reportTo(t, svc, a.id, "the item")
 	testwait.Until(t, "a waits", 0, func() bool { return svc.plans.Queued(a.id) })
-	svc.plans.Take(a.id)                                                                              // the choice, as decide makes it, before StartOwner answers
+	svc.plans.Held(a.id, true)                                                                        // the choice, as decide makes it, before StartOwner answers
 	if err := svc.Send(alice, a.id, proto.NewCommand("", &proto.User{Content: "slow"})); err != nil { // the person's turn, in the gap
 		t.Fatal(err)
 	}
@@ -610,7 +610,7 @@ func TestPull_AChoiceForAPausedOwnerLeavesNoSlot(t *testing.T) {
 	reportTo(t, svc, a.id, "for later") // queued for a; a's Next waits
 	testwait.Until(t, "the report handed", 0, func() bool { return reads(t, svc, a.id, "for later") == 1 })
 	testwait.Until(t, "a idle", 0, func() bool { return !svc.plans.Holds(a.id) })
-	svc.plans.Take(a.id) // the queue's choice
+	svc.plans.Held(a.id, true) // the queue's choice
 	a.actMu.Lock()
 	a.spend.Paused = plansvc.PausedBudget
 	a.actMu.Unlock()
@@ -970,6 +970,12 @@ func TestPull_ALateNextOnFailureSparesTheNextEnginesSlot(t *testing.T) {
 	a.eng = &deafEngine{Engine: engA.Engine} // B attached
 	ewA.close(errEngineGone)
 	a.ew = ew
+	// B is not in its Next: no answer to one (answerNext, which gives an
+	// idle holder's slot back) is a release this test could mistake for
+	// A's. pullOn's late release does not read pull.
+	a.actMu.Lock()
+	a.pull, a.next = false, nil
+	a.actMu.Unlock()
 	a.mu.Unlock()
 	svc.plans.Held(a.id, true)               // B's slot
 	_ = pwA.CloseWithError(io.ErrClosedPipe) // A's NextOn fails now

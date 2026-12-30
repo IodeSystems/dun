@@ -10,7 +10,7 @@ import { ResOpenContext } from "../refs/adder";
 import { baseName } from "../artifact/res";
 import { FormHostContext, ItemAt, saidAfter, type FormHost } from "../markdown/formhost";
 import { caretOnClick } from "./clickfocus";
-import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, startWords, STARTUP_STALE_MS, startupLive, type Phases, type Item, type ToolCall } from "../session";
+import { askTitle, cfgReloadStatus, phasesStatus, queuedItem, startFailedLine, startWords, STARTUP_STALE_MS, startupLive, type Phases, type Item, type ToolCall } from "../session";
 import { ToolCard } from "../tools/ToolCard";
 import { ToolRun, type Entry } from "../tools/ToolRun";
 import { Think } from "../tools/Think";
@@ -132,6 +132,7 @@ function RowBody({ it, t, cwd, host, at, skey, live, active, q, asking, askLine,
               queued
             </span>
           )}
+          {it.startError && <span className="steerMark startFailed">{startFailedLine(it.startError)}</span>}
 
           {q && (
             <span className="steerMark qMark" title={(q.starting ? startLabel : q.waiting && q.state === "queued" ? waitLabel : queuedLabel[q.state])[1]}>

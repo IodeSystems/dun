@@ -356,7 +356,9 @@ func runHeadlessDund(r dundRun) (int, error) {
 			case x.State == "started":
 				moving = false
 			case moving && x.State == "stopped": // the moved engine's exit
-			case x.State == "gave_up":
+			case x.State == "gave_up" || x.State == "start_failed":
+				// A run waits on no later start: it ends; dund keeps the
+				// message queued for the next one.
 				finish(1, "the engine did not start: "+x.Reason)
 			case cutWhy() == "" && !pr.over() && (x.State == "restarting" || x.State == "stopped" || x.State == "stopping"):
 				// Before its first turn ended: a crash, or a stop, is the

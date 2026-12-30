@@ -9,7 +9,7 @@ import { blockImage, refName, type ImageRef } from "./images/ref";
 
 export type Item =
   // images: the message's image blocks (images/ref.ts), shown after its text
-  | { kind: "user"; text: string; steered?: boolean; qid?: string; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean; queue?: QueueMark } // steered: sent while a turn ran (queue.ts); qid: the queued message it was (queue.ts), its row's key, so delivering it moves no row; from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag); queue: a message dun queued while a turn ran (applyNotes's _dun/queue)
+  | { kind: "user"; text: string; steered?: boolean; qid?: string; from?: string; images?: ImageRef[]; instr?: Instr; auto?: boolean; queue?: QueueMark; startError?: string } // startError: the engine did not start for it, why (_dun/start_failed): it waits, saved; steered: sent while a turn ran (queue.ts); qid: the queued message it was (queue.ts), its row's key, so delivering it moves no row; from: another session's message (msgFrom); instr: a project's startup or teardown (instrOf); auto: dun or dund sent it in the person's place (autoTag); queue: a message dun queued while a turn ran (applyNotes's _dun/queue)
   // started, ended: a thought seen live, its first and last chunk's times (ms)
   // nudge: said in the turn of the gateway's rename nudge (names.go), the agent's own business: not drawn
   // mid: the agent's messageId for its message (internal/acp agentText: one a turn); a chunk of another starts a message of its own
@@ -976,9 +976,38 @@ export function applyNotes(s: Session, notes: Note[], now?: number): Session {
         }
         break;
       }
+      case "_dun/start_failed": {
+        // The engine did not start (docs/dun-acp.md "A failed start"): the
+        // person's last message is saved and waits; its row says why. An
+        // empty reason is an engine started since: the line goes, and the
+        // reply lands under the message as any.
+        const reason = typeof n.params?.reason === "string" ? n.params.reason.trim() : "";
+        const items = d.items();
+        if (!reason) {
+          for (let i = 0; i < items.length; i++) {
+            const x = items[i];
+            if (x.kind === "user" && x.startError) items[i] = { ...x, startError: undefined };
+          }
+          break;
+        }
+        for (let i = items.length - 1; i >= 0; i--) {
+          const x = items[i];
+          if (x.kind === "user" && !x.auto && !x.instr) {
+            items[i] = { ...x, startError: reason };
+            break;
+          }
+        }
+        break;
+      }
     }
   }
   return d.s;
+}
+
+/** The line under a message whose engine did not start (startError): the
+ *  same words as the TUI's (internal/tui startFailedLine). */
+export function startFailedLine(reason: string): string {
+  return `The engine did not start: ${reason.trim().replace(/[.\s]+$/, "")}. Your message waits.`;
 }
 
 /** Takes in session/new's or session/load's result. */

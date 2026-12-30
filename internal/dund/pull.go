@@ -13,7 +13,6 @@ package dund
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -142,13 +141,14 @@ func (s *Service) refuseGone(ses *session, c proto.Command) error {
 	return errDeleted
 }
 
-// offer looks at what waits for ses (enqueue, a put-back): a session with no
-// engine is started for it (startOwed), a pull engine is offered it
-// (pullOffer), an older one is pushed it (flushQueued).
+// offer looks at what waits for ses (enqueue, a put-back): for a session
+// with no engine the plans loop is kicked (kick: it starts one if
+// mayStart), a pull engine is offered it (pullOffer), an older one is
+// pushed it (flushQueued). offer starts nothing itself.
 func (s *Service) offer(ses *session) {
 	switch {
 	case !ses.loaded():
-		s.startOwed(ses)
+		s.kick(ses)
 	case ses.pulls():
 		s.pullOffer(ses)
 	default:
@@ -192,50 +192,6 @@ func (h *headBack) put(rank int, c proto.Command, late bool) {
 func (h *headBack) onFail(rank int, c proto.Command) func(bool) {
 	var once sync.Once
 	return func(bool) { once.Do(func() { h.put(rank, c, true) }) }
-}
-
-// startOwed starts ses's engine when work waits that may go and needs a
-// turn (owedNow, a waking item): a root, or the person's own item, now;
-// an owner by the queue's wait (never past the cap); a pause stops all
-// but the person's. The one start for what waits with no engine: a send
-// (pullOffer), an engine's end after a stop (exited).
-func (s *Service) startOwed(ses *session) {
-	ses.actMu.Lock()
-	inQ, owed, person := ses.inQueue(), ses.owedNow() && ses.queuedWakes() && !ses.deleting, ses.personHead()
-	ses.actMu.Unlock()
-	switch {
-	case !owed:
-	case inQ && !person:
-		s.plans.Wait(ses.id)
-		s.plans.Poke()
-	default:
-		s.bg.Go(func() {
-			if err := ses.ensureRunning(); err != nil && !errors.Is(err, errDeleted) {
-				// The send that queued it went: the person sees why it waits.
-				ses.setStartFailed(true)
-				ses.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
-			}
-		})
-	}
-}
-
-// startToRead starts ses's engine for dund's own quiet note after a
-// restart (resumeFlagged, restoredReply): a root at once; an owner by the
-// queue's wait, never past the cap (one owed nothing else reads it with
-// its next work); a paused one not at all.
-func (s *Service) startToRead(ses *session) error {
-	ses.actMu.Lock()
-	inQ, paused := ses.inQueue(), ses.spend.Paused != ""
-	ses.actMu.Unlock()
-	switch {
-	case paused:
-		return nil
-	case inQ:
-		s.plans.Wait(ses.id)
-		s.plans.Poke()
-		return nil
-	}
-	return ses.ensureRunning()
 }
 
 // wakingQueued is how many items queued for s need a turn (the caller
@@ -315,11 +271,11 @@ func personFront(c proto.Command) bool {
 }
 
 // pullOffer looks at ses's work: a pending Next is answered, a running
-// turn told an item is due, an engine asleep started (in the queue: it
-// waits for a slot).
+// turn told an item is due; for an engine asleep the plans loop is kicked
+// (kick).
 func (s *Service) pullOffer(ses *session) {
 	if !ses.loaded() {
-		s.startOwed(ses)
+		s.kick(ses)
 		return
 	}
 	ses.mu.Lock()
@@ -371,15 +327,10 @@ func (ses *session) nextIn(n proto.Next) {
 // rode, if it holds one.
 func (s *Service) answerNext(ses *session) {
 	s.pullIDs(ses)
-	// The slots are read under mu (the person's Take is made under it),
-	// once: both words below come from that one read.
+	// The slots are read under mu, once: both words below come from that
+	// one read. The person's item with no slot is given one past the cap
+	// by the queue (OwnerNow.Person): this kicks it (want, below).
 	ses.mu.Lock()
-	ses.actMu.Lock()
-	person, inQ := ses.personHead(), ses.inQueue()
-	ses.actMu.Unlock()
-	if person && inQ {
-		s.plans.Take(ses.id) // the person's message runs now, past the cap
-	}
 	slots := s.plans.HeldSince() // the queue's before actMu (planslots.go)
 	_, holds := slots[ses.id]
 	over := givesBack(ses.id, slots, s.plans.Cap())
@@ -394,8 +345,8 @@ func (s *Service) answerNext(ses *session) {
 	}
 	raw := ses.rawAnswers()
 	paused := ses.spend.Paused != ""
-	inQ = ses.inQueue()
-	person = ses.personHead()
+	inQ := ses.inQueue()
+	person := ses.personHead()
 	owed := ses.owedNow()
 	// paused: it waits on the person, not a slot; the person's own message
 	// is their word, and goes.
@@ -472,7 +423,8 @@ func (s *Service) answerNext(ses *session) {
 
 // givesBack: the slots are over the cap, and id is one of the latest
 // come of them (by since, then id), as many as are over. So the
-// overshoot ends at the owner that caused it (the person's Take), not at
+// overshoot ends at the owner that caused it (the person's item, past the
+// cap: OwnerNow.Person), not at
 // one counted inside the cap before. Two giving back at once leave the
 // box one under the cap until the next kick fills it.
 func givesBack(id string, slots map[string]time.Time, limit int) bool {
@@ -509,10 +461,10 @@ func (s *Service) pullIDs(ses *session) {
 	}
 }
 
-// pullPerson is the person's message or answer written to a pull
-// session (mu held): the Next out is void, and in the queue the session
-// takes a slot past the cap (Take). undo puts the Next back when the
-// write is refused (the engine never read c).
+// pullPerson is the person's message or answer written raw (no work id)
+// to a pull session (mu held): the Next out is void. undo puts the Next
+// back when the write is refused (the engine never read c). It takes no
+// slot: the person's items take theirs from the queue (OwnerNow.Person).
 func (ses *session) pullPerson(c proto.Command) (undo func()) {
 	undo = func() {}
 	if c.WorkItem != "" {
@@ -539,11 +491,7 @@ func (ses *session) pullPerson(c proto.Command) (undo func()) {
 			ses.actMu.Unlock()
 		}
 	}
-	inQ := ses.inQueue()
 	ses.actMu.Unlock()
-	if inQ {
-		ses.svc.plans.Take(ses.id)
-	}
 	return undo
 }
 

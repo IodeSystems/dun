@@ -725,7 +725,9 @@ type ConfigReload struct {
 }
 
 // EngineState is the session's engine process: started, exited, restarting
-// (with how many restarts this window), gave_up, or stopped on request.
+// (with how many restarts this window), gave_up (its restarts ran out),
+// start_failed (a start did not go: Reason says why; what waits for it
+// stays queued, and the next start delivers it), or stopped on request.
 type EngineState struct {
 	State    string `json:"state"`
 	Reason   string `json:"reason,omitempty"`

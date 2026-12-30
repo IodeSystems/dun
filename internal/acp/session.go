@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sdk "github.com/coder/acp-go-sdk"
@@ -43,6 +44,9 @@ type session struct {
 	offer *proto.EditorOffer
 	log   *slog.Logger
 	dial  func() (net.Conn, error)
+	// startFailSaid: a noteStartFailed with a reason went, and no start
+	// since (startFailedNote).
+	startFailSaid atomic.Bool
 
 	mu       sync.Mutex
 	link     *link
@@ -719,7 +723,14 @@ func (s *session) handle(ev proto.Event) {
 		s.onUpgrade(p) // said in the editor (pending.go)
 	case *proto.EngineState:
 		if p.State == "started" {
-			go s.sendOffer() // a new engine has none
+			go s.sendOffer()      // a new engine has none
+			s.startFailedNote("") // started since: the line under the message goes
+		}
+		if p.State == "start_failed" {
+			// No prompt fails: dund saved the message, and it waits for the
+			// next start (docs/dun-acp.md "A failed start"). The client says
+			// why under it.
+			s.startFailedNote(p.Reason)
 		}
 		if p.State == "stopped" || p.State == "restarting" || p.State == "gave_up" {
 			s.clearJobs() // the engine is gone, its jobs with it (jobs.go)
@@ -727,6 +738,26 @@ func (s *session) handle(ev proto.Event) {
 		if p.State == "gave_up" {
 			s.failAll(errors.New("dun's engine for this session keeps crashing: " + p.Reason))
 		}
+	}
+}
+
+// noteStartFailed says to the client that the session's engine did not
+// start, and why (reason; "" once one started since): its last message is
+// saved and waits (docs/dun-acp.md "A failed start"). An extension
+// notification: a client that does not know it shows the turn waiting.
+const noteStartFailed = "_dun/start_failed"
+
+// startFailedNote sends noteStartFailed; an empty reason only after one
+// was said.
+func (s *session) startFailedNote(reason string) {
+	if reason == "" && !s.startFailSaid.Swap(false) {
+		return
+	}
+	if reason != "" {
+		s.startFailSaid.Store(true)
+	}
+	if err := s.peer.NotifyExtension(s.ctx, noteStartFailed, map[string]any{"sessionId": s.id, "reason": reason}); err != nil {
+		s.log.Debug("acp: "+noteStartFailed, "session", s.id, "err", err)
 	}
 }
 

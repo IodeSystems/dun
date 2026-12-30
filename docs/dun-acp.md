@@ -1650,6 +1650,23 @@ usable and Send queues; Stop sits beside it.
   the fake agent's `slow N` (three personas: dun's notifications, quiet,
   no steering) at 1440x900 and on a phone, and against dun.
 
+### A failed start
+
+A send is saved (docs/product.md "A send is saved"): when the session's
+engine does not start, the message waits in dund's queue, and the prompt
+does not fail.
+
+- dund says `engine{start_failed, reason}` (docs/sessions-and-dund.md "A
+  start that fails"). The bridge fails no prompt for it (a `gave_up`
+  still fails them: "keeps crashing") and sends `_dun/start_failed`
+  `{sessionId, reason}`; once an engine starts it sends the same with
+  `reason` "".
+- The desk draws one plain line under the person's last message: "The
+  engine did not start: <reason>. Your message waits." The `reason` ""
+  removes it. The turn stays open; when a later start delivers the
+  message, the reply lands under it as any.
+- The TUI says the same words in the conversation, not as a fatal error.
+
 ### Long sessions
 
 Carl 2026-12-10: "when loading a session, it renders all of it instead

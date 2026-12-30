@@ -82,7 +82,29 @@ these, never from what they themselves sent.
   nothing restarts it for its queued work (the plan queue owes a given-up
   owner nothing): the session's log says once "The engine gave up after N
   restarts; M items wait. Send a message or restart to retry.", and a
-  parent waits on, as before.
+  parent waits on, as before. The person's message, answer or restart
+  clears it (personRetry), and dund's own sends do not.
+- **A start that fails** is `engine{start_failed}` with its reason, not
+  `gave_up` (docs/notes/work-queue-pull.md "One start owner", increment
+  2). What waits stays queued; the send of it did not fail. dund.log has
+  a line for each. The session is not tried again until new work, a
+  restart or the person's send. dund closing is no failure: nothing is
+  said. dun-acp fails no prompt for it and tells the client
+  (`_dun/start_failed`, docs/dun-acp.md "A failed start"); the desk and
+  the TUI say under the message "The engine did not start: <reason>.
+  Your message waits." When a later start delivers it, the reply lands
+  as any. A `dun -p` run ends with it (exit 1): it waits on no later
+  start.
+- **The plans loop starts every engine dund starts for work**, roots
+  too (increment 2): an offer, an engine's exit after a stop, a crash's
+  restart timer and dund's notes after a restart only kick it. One rule,
+  mayStart, decides: not forgotten, not a client's engine that ended,
+  not given up, its last start not failed, not paused unless the
+  person's own item is at the head. A root has no cap and no slot; the
+  person's item at an owner's head takes a slot past the cap and a
+  pause. A viewer (Poll, Stream, subscribe) starts no session mayStart
+  refuses. Person verbs that name a start start directly: Restart, a
+  config switch.
 - Idle engines stop after 30 minutes with no subscriber, turn, ask, job or
   agent, and restart on the next command or subscribe. The same conversation
   resumes, so nothing is lost.

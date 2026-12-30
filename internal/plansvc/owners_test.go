@@ -207,7 +207,7 @@ func TestQueue_YieldRule(t *testing.T) {
 	r.mu.Lock()
 	eo := *h.owners["e"]
 	eo.Owed = true
-	dec := r.decide(map[string]*OwnerNow{"d": h.owners["d"], "e": &eo})
+	dec := r.decide(map[string]*OwnerNow{"d": h.owners["d"], "e": &eo}, false)
 	r.mu.Unlock()
 	if len(dec.Yield) != 0 || dec.Later != time.Hour-time.Minute {
 		t.Fatalf("decision: %+v", dec)

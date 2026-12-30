@@ -802,7 +802,7 @@ func (s *session) restoredReply(c proto.Command) (done bool, err error) {
 		s.log.Append(proto.NewEvent(idleTurn()))
 		err = s.send(proto.NewCommand("", &proto.ServiceNotice{Quiet: true, Text: dismissedNote(q.Question, note)}))
 		if err == nil {
-			err = s.svc.startToRead(s) // it reads the note with no turn; a quiet item alone starts none (pull.go wakes)
+			s.svc.wakeToRead(s) // it reads the note with no turn; a quiet item alone starts none (pull.go wakes)
 		}
 	}
 	if err != nil {
@@ -925,10 +925,9 @@ func (s *Service) resumeFlagged() {
 		ses.reask = false
 		ses.actMu.Unlock()
 		if reask && msg == "" {
-			// Its engine asks its question again (harness replay.go).
-			if err := ses.ensureRunning(); err != nil {
-				log.Printf("dund: could not start %s to ask its question again: %v", ses.id, err)
-			}
+			// Its engine asks its question again (harness replay.go): the
+			// plans loop starts it (wakeToStart), and logs a start that fails.
+			s.wakeToStart(ses)
 		}
 		if msg != "" {
 			var err error
@@ -938,8 +937,9 @@ func (s *Service) resumeFlagged() {
 				if err == nil {
 					// The engine ran before the restart: it starts again to
 					// read the notice (a quiet item alone starts none, pull.go
-					// wakes): a root now, an owner by the queue (startToRead).
-					err = s.startToRead(ses)
+					// wakes): a root by the plans loop; an owner with its
+					// next work (wakeToRead).
+					s.wakeToRead(ses)
 				}
 			} else {
 				err = ses.send(proto.NewCommand("", &proto.User{Content: msg}))

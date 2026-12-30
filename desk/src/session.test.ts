@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, loopTip, newSession, phasesStatus, queuedMeta, STARTUP_STALE_MS, status } from "./session";
+import { addNote, applyInfo, applyNotes, applyUpdate, endTurn, loopTip, newSession, phasesStatus, queuedMeta, startFailedLine, STARTUP_STALE_MS, status } from "./session";
 
 const text = (t: string) => ({ type: "text", text: t });
 
@@ -338,5 +338,21 @@ describe("dun's /clear", () => {
     s = applyNotes(s, [{ method: "_dunacp/window", params: { sessionId: "s1", first: 1, last: 10, hasOlder: false } }]);
     expect(s.firstSeq).toBe(1);
     expect(s.hasOlder).toBe(false);
+  });
+});
+
+describe("a start that failed (docs/dun-acp.md \"A failed start\")", () => {
+  const failed = (reason: string) => ({ method: "_dun/start_failed", params: { sessionId: "s1", reason } });
+  const said = (t: string) => ({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "user_message_chunk", content: text(t) } } });
+  const user = (s: { items: any[] }) => s.items.filter((i) => i.kind === "user");
+
+  it("marks the person's last message with why, and the line goes once an engine starts", () => {
+    let s = newSession("s1", "dun", "/w");
+    s = applyNotes(s, [said("one"), { method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: text("ok") } } }, said("two")]);
+    s = applyNotes(s, [failed("no such binary")]);
+    expect(user(s).map((i) => i.startError)).toEqual([undefined, "no such binary"]);
+    expect(startFailedLine("no such binary.")).toBe("The engine did not start: no such binary. Your message waits.");
+    s = applyNotes(s, [failed("")]);
+    expect(user(s).map((i) => i.startError)).toEqual([undefined, undefined]);
   });
 });

@@ -91,7 +91,7 @@ nodes:
     status: changed
     group: "dund"
     title: "enqueue: the one way into ses.queued"
-    summary: "Built (increment 1): enqueue(ses, c, front) refuses a gone session once (refuseGone), gives the work id, saves the registry, kicks (offer), and returns once saved; planGate (pull and push) and sendNow call it, and pullGate, pullPersonGate and keepForNext are gone. A failed start fails no send: the item stays, the log says why. Change (increment 2): the kick starts nothing itself; the plans loop does."
+    summary: "Built (increment 1): enqueue(ses, c, front) refuses a gone session once (refuseGone), gives the work id, saves the registry, kicks (offer), and returns once saved; planGate (pull and push) and sendNow call it, and pullGate, pullPersonGate and keepForNext are gone. A failed start fails no send: the item stays, the log says why. Built (increment 2): the kick starts nothing itself; the plans loop does."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#enqueue", title: "enqueue: refused when gone, else saved, then offered",
          relevance: "the write no longer pops the item", implies: "dund drops it only when a Next names it"}
@@ -124,10 +124,12 @@ nodes:
     status: changed
     group: "dund"
     title: "plansvc.Queue: the one start owner, roots too"
-    summary: "Change (increment 2): every start goes through the plans loop, by one mayStart (deleting, ended, paused, gaveUp, startFailed, the person's head item). A root has no cap; the person's item goes past the cap and a pause. Take, startOwed, startToRead and the gates' starts go; exited and the restart timer only kick. Today: admission for spawned owners (plans.running, agents.max, the folder lock, Occupied), Take for the person's turn, and ten other start sites."
+    summary: "Built (increment 2): every start dund makes for work goes through the plans loop, by one mayStart (deleting, ended, paused, gaveUp, startFailed, the person's head item). A root (OwnerNow.Root) has no cap and no slot; the person's item (OwnerNow.Person) takes a slot past the cap and a pause; a crashed owner is started again in the slot it kept. Take, startOwed, startToRead and the gates' starts are gone; offer, exited, the restart timer and dund's notes only kick (engineOwed). A failed start is start_failed. Direct starts left: Restart, a config switch, a viewer (mayStart), a control's start (its sender's error), sendNow for a client's engine."
     artifacts:
-      - {type: code, target: "internal/plansvc/queue.go#Take", title: "Take: the person's turn holds a slot past the cap",
+      - {type: code, target: "internal/plansvc/queue.go#decide", title: "decide: roots, the person's item, a crash's restart, then admission",
          relevance: "the held mark is the only slot state", implies: "no slot copy in dund"}
+      - {type: code, target: "internal/dund/planslots.go#mayStartLocked", title: "mayStartLocked: the one rule for a start",
+         relevance: "every start the loop makes and every viewer's reads it", implies: "no other start rule"}
     source:
       - {file: internal/plansvc/queue.go, symbol: decide}
       - {file: internal/plansvc/queue.go, symbol: Held}

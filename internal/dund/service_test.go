@@ -160,8 +160,8 @@ func TestCrashedEngineRestartsThenGivesUp(t *testing.T) {
 	if !slices.Equal(last, []string{"--model", "m", "--resume", id}) {
 		t.Errorf("restart args: %v", last)
 	}
-	// The next command starts it again.
-	if err := ses.send(proto.NewCommand("", &proto.User{Content: "back?"})); err != nil {
+	// The person's next command starts it again.
+	if err := svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "back?"})); err != nil {
 		t.Fatal(err)
 	}
 	next(t, sub, "message")

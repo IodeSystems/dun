@@ -112,8 +112,8 @@ more. Graph: docs/graphs/work-queue.yaml.
 - **A notice is an item when it is posted** (built: increment 2). Tell
   sends a pull session's notice at once, through send, so it becomes an
   item in the registry. A quiet one (ServiceNotice.Quiet, a PeerMsg with
-  Wake false) starts no engine and makes no owner owed a slot: startOwed,
-  pullOffer and ownerNow count only waking items (pull.go `wakes`). It
+  Wake false) starts no engine and makes no owner owed a slot: ownerNow
+  and pullOffer count only waking items (pull.go `wakes`). It
   rides the next work; an engine in its Next is handed it at once and
   commits it with no turn. plansvc.Inbox stays for a push session.
 - **The person's message is an item that takes its slot at once**
@@ -175,9 +175,8 @@ more. Graph: docs/graphs/work-queue.yaml.
   else "...the question was no longer open." dund hands nothing to an
   engine whose stop line is out (stopping), and sends it no next-due:
   the item waits for the next engine. When that engine ends, what waits
-  starts the next (exited calls startOwed, the start pullOffer uses: a
-  root now, an owner by the queue, nothing past a pause but the
-  person's). An owner given up after its restarts is owed nothing
+  starts the next (exited kicks the plans loop: a root at once, an
+  owner within the cap, nothing past a pause but the person's). An owner given up after its restarts is owed nothing
   (ownerNow): its log says once how many items wait, and the person's
   send or restart is the retry. A stop that gives up on an engine that
   did not exit after its kill marks it stuck: the session's log says
@@ -192,7 +191,7 @@ more. Graph: docs/graphs/work-queue.yaml.
   answer, a loop firing, a peer's message or a notice sent while the
   stop line is out is saved (enqueue: an item in the registry before
   the send returns, the person's ahead). The engine's exit starts the
-  next engine for it (exited, startOwed; push or pull), which pulls it or
+  next engine for it (exited kicks the plans loop; push or pull), which pulls it or
   is pushed it at its Ready. The writer's undo is the idle rule's marks
   only; the command's put-back is flushQueued's. A control is not saved.
 
@@ -275,7 +274,12 @@ The owners after it, one each:
   not started, the control queued. The upgrade hold is enqueue too
   (queueIfUpgrading): owedNow does not hand an automatic head item while
   an upgrade is pending (upgradeHeld), push or pull.
-- **The plans loop is the one start owner, roots too** (increment 2).
+- **The plans loop is the one start owner, roots too** (increment 2,
+  built: decide starts roots (OwnerNow.Root, no slot), the person's
+  head item past the cap (OwnerNow.Person), and a crashed owner in the
+  slot it kept; engineOwed is a start owed with no waking item, from a
+  crash's timer or a re-ask; wakeToRead owes a root one for dund's note
+  and an owner none; a failed start is start_failed, its own event).
   One mayStart reads deleting, ended, paused, gaveUp, startFailed and
   the person's item at the head, and nothing else decides. A root has no
   cap; the person's item at the head goes past the cap and a pause.

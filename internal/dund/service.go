@@ -719,7 +719,8 @@ func (s *Service) Poll(principal, id string, after uint64, epoch string, wait ti
 		return nil, nil, err
 	}
 	defer sub.Close()
-	if err := ses.ensureRunning(); err != nil {
+	// A viewer starts no session mayStart refuses: it reads its log.
+	if err := ses.startForViewer(); err != nil {
 		return nil, nil, err
 	}
 	if len(replay) == 0 && snap == nil && wait > 0 {
@@ -766,7 +767,7 @@ func (s *Service) Stream(ctx context.Context, principal, id string, after uint64
 	if err != nil {
 		return nil, err
 	}
-	if err := ses.ensureRunning(); err != nil {
+	if err := ses.startForViewer(); err != nil {
 		sub.Close()
 		return nil, err
 	}
@@ -847,6 +848,7 @@ func (s *Service) Restart(principal, id string, args []string) error {
 	if err := s.saveRegistry(); err != nil {
 		return err
 	}
+	ses.personRetry() // a restart is the retry: one that gave up starts too
 	return ses.ensureRunning()
 }
 

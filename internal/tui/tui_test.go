@@ -1602,6 +1602,11 @@ func TestTUI_ShowsTheServiceRestartingTheEngine(t *testing.T) {
 	if m.fatalErr != "" {
 		t.Fatalf("started should clear the error: %q", m.fatalErr)
 	}
+	// A start that failed is no fatal: the message waits, and the screen says so.
+	m = m.feed(evMsg{"type": "engine", "state": "start_failed", "reason": "no such binary."})
+	if m.fatalErr != "" || !strings.Contains(convoText(m), "The engine did not start: no such binary. Your message waits.") {
+		t.Fatalf("start_failed: fatal %q, screen:\n%s", m.fatalErr, convoText(m))
+	}
 }
 
 // A snapshot on a fresh attach renders the conversation and applies the

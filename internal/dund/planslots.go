@@ -197,15 +197,16 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 		if _, ctl := c.Payload.(*proto.ControlCmd); ctl && !ses.loaded() && !ses.inQueue() {
 			// A control is no send to save: one that no engine can answer
 			// is its sender's error (a deadline's switch escalates). A gone
-			// session refuses it as any send (refuseGone); a paused root
-			// (Stop all) is not started: the control waits for the person.
+			// session refuses it as any send (refuseGone); one mayStart
+			// refuses (paused: Stop all; given up) is not started: the
+			// control waits with its work.
 			ses.actMu.Lock()
-			gone, paused := ses.deleting, ses.spend.Paused != ""
+			gone := ses.deleting
 			ses.actMu.Unlock()
 			if gone {
 				return true, s.refuseGone(ses, c)
 			}
-			if !paused {
+			if ses.mayStart() {
 				if err := ses.ensureRunning(); errors.Is(err, errDeleted) {
 					return true, s.refuseGone(ses, c)
 				} else if err != nil {
@@ -263,8 +264,8 @@ func (ses *session) flushQueued() {
 		if !owed { // nothing to send starts nothing: a flush after a stop
 			return
 		}
-		if err := ses.ensureRunning(); err != nil {
-			log.Printf("dund: session %s: a queued command did not go: %v", ses.id, err)
+		if !ses.loaded() {
+			ses.svc.kick(ses) // the plans loop starts it, and its start flushes
 			return
 		}
 		ses.mu.Lock()
@@ -301,7 +302,8 @@ func (ses *session) flushQueued() {
 	}
 }
 
-// OwnersNow is every plan owner as dund sees it now (plansvc.Feed).
+// OwnersNow is every session the queue may start as dund sees it now
+// (plansvc.Feed): the plan owners, and the roots (Root).
 func (h planHost) OwnersNow() []plansvc.OwnerNow {
 	var out []plansvc.OwnerNow
 	for _, ses := range h.s.all() {
@@ -318,21 +320,30 @@ func (h planHost) OwnersNow() []plansvc.OwnerNow {
 }
 
 func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
+	if ses.host != nil {
+		return plansvc.OwnerNow{}, false // an older engine's in-process child: no engine of its own
+	}
 	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded()}
 	ses.mu.Lock()
 	gaveUp := ses.gaveUp // its restarts ran out: the person's send or restart is the retry
 	ses.mu.Unlock()
 	ses.actMu.Lock()
 	defer ses.actMu.Unlock()
+	may := ses.mayStartLocked(gaveUp)
+	work := ses.queuedWakes() // a quiet notice waits for the next work, owed nothing
+	o.Paused = ses.spend.Paused != ""
+	o.Person = ses.personHead()
 	if !ses.inQueue() {
-		return o, false
+		// A root: started when owed; its engine's Next is answered by
+		// pullOffer, not the queue.
+		o.Root = true
+		o.Owed = may && !o.Loaded && (work || ses.engineOwed)
+		return o, true
 	}
 	o.Spawner, o.Beside = ses.spawnedBy, ses.child != nil
-	o.Paused = ses.spend.Paused != ""
 	o.Pull, o.Occupied = ses.pull && o.Loaded, len(ses.jobs) > 0 || len(ses.agents) > 0
-	work := ses.queuedWakes() // a quiet notice waits for the next work, owed nothing
 	pending := o.Pull && ses.next != nil && !ses.next.Mid && (work || ses.next.OwnWake)
-	o.Owed = !o.Paused && !ses.startFailed && !gaveUp && ((!o.Loaded && (work || ses.untilOwed)) || pending)
+	o.Owed = may && ((!o.Loaded && (work || ses.untilOwed || ses.engineOwed)) || pending)
 	o.Idle = ses.act.Idle(plansvc.IdleInputs{Occupied: ses.occupied(), Flushing: ses.flushing, Tripping: ses.tripping,
 		Queued: ses.wakingQueued(), Paused: o.Paused})
 	o.IdleFor = time.Since(ses.lastActive)
@@ -349,14 +360,14 @@ func (h planHost) StartOwner(id string) error {
 	if ses.host != nil {
 		return errLegacyChild(ses)
 	}
-	// Paused since the queue chose it (a Stop all, stoptree.go): not
-	// started. Looked at under the session's mu, so a stop after it sees
-	// the engine this starts.
-	paused := func() error {
+	// mayStart, again, under the session's mu: paused, forgotten or given
+	// up since the queue chose it (a Stop all, a forget) starts nothing,
+	// and a stop after it sees the engine this starts.
+	may := func() error {
 		ses.actMu.Lock()
 		defer ses.actMu.Unlock()
-		if ses.spend.Paused != "" {
-			return errOwnerPaused
+		if !ses.mayStartLocked(ses.gaveUp) {
+			return errNoStart
 		}
 		return nil
 	}
@@ -364,13 +375,10 @@ func (h planHost) StartOwner(id string) error {
 		h.s.answerNext(ses) // its pending Next, if any; else its next one ends the slot
 		return nil
 	}
-	if err := ses.start(paused); errors.Is(err, errOwnerPaused) {
+	if err := ses.start(may); errors.Is(err, errNoStart) {
 		return err
 	} else if err != nil {
-		ses.setStartFailed(true)
-		ses.svc.startFailed(ses.id, err) // as ensureRunning: the asks that wait on it go up the chain
-		log.Printf("dund: plan owner %s did not start: %v", ses.id, err)
-		ses.log.Append(proto.NewEvent(&proto.EngineState{State: "gave_up", Reason: err.Error()}))
+		ses.startFailedNow(err)
 		return err
 	}
 	ses.setStartFailed(false)
@@ -390,9 +398,83 @@ func (ses *session) setStartFailed(on bool) {
 	ses.actMu.Unlock()
 }
 
-// errOwnerPaused refuses the queue's start of an owner paused since it
-// was chosen.
-var errOwnerPaused = errors.New("paused")
+// errNoStart refuses the queue's start of a session mayStart refuses
+// since it was chosen.
+var errNoStart = errors.New("may not start now")
+
+// mayStartLocked is the one rule for whether an engine may be started for
+// s (actMu held; gaveUp read under mu): not forgotten (deleting), not a
+// client's engine that ended, not given up (its restarts ran out), its
+// last start not failed (new work, a restart or a person's send clears
+// it), and not paused unless the person's own item is at the head.
+func (s *session) mayStartLocked(gaveUp bool) bool {
+	if s.deleting || s.ended.Load() || gaveUp || s.startFailed {
+		return false
+	}
+	return s.spend.Paused == "" || s.personHead()
+}
+
+// mayStart is mayStartLocked with no lock of s held.
+func (s *session) mayStart() bool {
+	s.mu.Lock()
+	gaveUp := s.gaveUp
+	s.mu.Unlock()
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	return s.mayStartLocked(gaveUp)
+}
+
+// startFailedNow is a start of s that failed (the queue's): its work
+// stays queued, a send of it does not fail, and the person is told why
+// (start_failed, the log, dund.log). It is not tried again until new work,
+// a restart or the person's send (startFailed, mayStart). dund closing is
+// no failure: nothing is said.
+func (s *session) startFailedNow(err error) {
+	if errors.Is(err, errDeleted) || errors.Is(err, errNoStart) || err.Error() == proto.ErrServiceClosing {
+		return
+	}
+	s.setStartFailed(true)
+	s.svc.startFailed(s.id, err) // the asks that wait on it go up the chain (askup.go)
+	log.Printf("dund: session %s: the engine did not start: %v", s.id, err)
+	s.log.Append(proto.NewEvent(&proto.EngineState{State: "start_failed", Reason: err.Error()}))
+}
+
+// startForViewer starts s's engine for a client that views it (Poll,
+// Stream, a socket's subscribe), unless mayStart refuses: a viewer starts
+// no paused, forgotten or given-up session, and one whose start failed.
+func (s *session) startForViewer() error {
+	if !s.mayStart() {
+		return nil
+	}
+	return s.ensureRunning()
+}
+
+// wakeToStart owes s an engine with no waking item (engineOwed): a crash's
+// restart, a question to ask again. The plans loop starts it if mayStart,
+// an owner within the cap (a crashed one in the slot it kept).
+func (s *Service) wakeToStart(ses *session) {
+	ses.actMu.Lock()
+	ses.engineOwed = true
+	ses.actMu.Unlock()
+	s.kick(ses)
+}
+
+// wakeToRead is dund's own quiet note to read after a restart
+// (resumeFlagged, restoredReply): a root is owed an engine for it
+// (wakeToStart); an owner reads it with its next work, owed nothing for
+// it (a quiet item alone starts none, pull.go wakes).
+func (s *Service) wakeToRead(ses *session) {
+	ses.actMu.Lock()
+	root := !ses.inQueue()
+	ses.actMu.Unlock()
+	if root {
+		s.wakeToStart(ses)
+	}
+}
+
+// kick asks the plans loop to look at ses: the one start owner. Whether
+// it is owed is ownerNow's; the loop stamps an owed owner's wait (decide).
+func (s *Service) kick(*session) { s.plans.Poke() }
 
 // StopOwner stops an owner's engine: its slot frees as the engine exits
 // (planHeld), and its files stay; the next delivery starts it again.

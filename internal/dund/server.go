@@ -983,8 +983,8 @@ func (c *conn) subscribe(cmd proto.Command, after uint64, epoch string) {
 			c.ack(cmd, cmd.Session, fmt.Errorf("dropped: fell behind; subscribe after %d", last))
 		}
 	}()
-	if err := ses.ensureRunning(); err != nil {
-		c.reply(proto.Command{}, cmd.Session, &proto.EngineState{State: "gave_up", Reason: err.Error()})
+	if err := ses.startForViewer(); err != nil {
+		c.reply(proto.Command{}, cmd.Session, &proto.EngineState{State: "start_failed", Reason: err.Error()})
 	}
 }
 

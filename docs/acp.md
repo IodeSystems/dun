@@ -1255,7 +1255,8 @@ whole list:
   timer, so an ended job leaves the list at the next change after its 10
   minutes. The same list is not sent twice; an empty list is sent only
   after one with jobs (no key: no change; `[]`: no jobs). When the engine
-  stops (dund's `engine` `stopped`, `restarting`, `gave_up`) the list is
+  stops (dund's `engine` `stopped`, `restarting`, `gave_up`; not
+  `start_failed`: no engine ran) the list is
   empty. A list from before session/new's response is sent with the first
   prompt, as the phases are. A reconnect's snapshot is the list then.
 - Other keys of `_meta.dun` on other updates are not part of it: a client

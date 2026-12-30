@@ -852,6 +852,11 @@ func (m tuiModel) applyEvent(ev evMsg) tuiModel {
 			m.restarts = int(evNum(ev["restarts"]))
 			m.restartedOld = true // only for a dund before history reasons
 			m.append(StErr.Render(str(ev["reason"]) + " — restarting it; the session is kept"))
+		case "start_failed":
+			// dund saved the message; it waits for the next start (no
+			// fatal: the session goes on, docs/sessions.md).
+			m.starting = false
+			m.append(StErr.Render(startFailedLine(str(ev["reason"]))))
 		case "gave_up":
 			m.starting = false
 			m.engineRestarting = false
@@ -1185,4 +1190,10 @@ func evParts(v any) []harness.ContextPart {
 		out = append(out, harness.ContextPart{Name: name, Tokens: int(evNum(m["tokens"]))})
 	}
 	return out
+}
+
+// startFailedLine is the line for a start of the session's engine that
+// failed: the same words as the desk's (desk session.ts startFailedLine).
+func startFailedLine(reason string) string {
+	return "The engine did not start: " + strings.TrimRight(strings.TrimSpace(reason), ". \t\n") + ". Your message waits."
 }
