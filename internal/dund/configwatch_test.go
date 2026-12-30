@@ -110,14 +110,26 @@ func (f *cfgFixture) session(t *testing.T, ws string) (string, *session, *proto.
 	return id, ses, sub
 }
 
-// edit writes path and waits for the watch to arm its debounce, then
-// fires it: the look.
+// edit writes path and fires the watch's debounce once the watch has
+// armed it: the look. Each event re-arms it, a stop then a new timer
+// (pokeLocked), and a fire between the two finds none: an edit that is
+// several events (a directory made, then its file) is fired again until
+// one look runs, as time passing fires the new timer.
 func (f *cfgFixture) edit(t *testing.T, path, text string) {
 	t.Helper()
 	before := f.w.lookCount()
 	writeFile(t, path, text)
-	testwait.Until(t, "the edit seen", 0, f.clk.pending)
-	f.clk.fire()
+	f.look(t, before)
+}
+
+// look fires the debounce until the look after before (a lookCount) has
+// run, and only that one.
+func (f *cfgFixture) look(t *testing.T, before int) {
+	t.Helper()
+	testwait.Until(t, "the look", 0, func() bool {
+		f.clk.fire()
+		return f.w.lookCount() > before
+	})
 	if f.w.lookCount() != before+1 {
 		t.Fatalf("looks %d, want %d", f.w.lookCount(), before+1)
 	}
@@ -193,6 +205,7 @@ func TestConfigEditSkipsAnEngineStartedOnIt(t *testing.T) {
 	old, _, oldSub := f.session(t, t.TempDir())
 	moved, movedSes, _ := f.session(t, t.TempDir())
 	cfg := filepath.Join(f.home, "config.json")
+	before := f.w.lookCount()
 	writeFile(t, cfg, `{"model": "b"}`)
 	testwait.Until(t, "the edit seen", 0, f.clk.pending)
 	// Started on the new file: a new session, and a restart of one.
@@ -201,7 +214,7 @@ func TestConfigEditSkipsAnEngineStartedOnIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return spawnsOf(f.sp, moved) == 1 && running(t, f.svc, moved) })
-	f.clk.fire()
+	f.look(t, before)
 	if r := reloadEv(t, oldSub); !r.Restarted {
 		t.Fatalf("the engine started before the edit: config_reload %+v, want restarted", r)
 	}
@@ -517,11 +530,11 @@ func TestConfigStateMoveRestartsNone(t *testing.T) {
 	// A setting through dun's UI: the engine restarts on it.
 	c := dunconfig.LoadConfig()
 	c.NoUpdates = true
+	before := f.w.lookCount()
 	if err := dunconfig.SaveConfig(c); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the save seen", 0, f.clk.pending)
-	f.clk.fire()
+	f.look(t, before) // a save is several events: a temp file, then its rename
 	if r := reloadEv(t, sub); !r.Restarted {
 		t.Fatalf("config_reload %+v, want restarted", r)
 	}
