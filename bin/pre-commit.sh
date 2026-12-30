@@ -12,10 +12,15 @@
 #   go tests       of the packages a .go file changed in (an importer's vet
 #                  is CI's: build already type-checks it); and
 #                  SMOKE=1 tools/test-changed.sh: the changed packages under
-#                  -short (no importers), statelint, fmtcheck, testlint and
-#                  composition on any Go change, graphview and tools/ux on a
-#                  desk/, docs/graphs/ or ux/ change, then the tests the change
-#                  adds or edits, once without -short
+#                  -short (no importers) and -vet=off (the go vet beside
+#                  it vets the same packages; go test's own vet of
+#                  harness's test binary was an 8.6 s step at load 210),
+#                  the packages whose tests read a changed file by its
+#                  path, the tree checks (statelint, fmtcheck, testlint,
+#                  composition, srclint, graphview) on any Go change,
+#                  graphview and tools/ux on a desk/, docs/graphs/ or ux/
+#                  change, then the tests the change adds or edits, once
+#                  without -short, and the 5 slowest packages and tests
 #   desk           on a desk/ change: tsc -b, and vitest on the changed files
 #                  and what imports them (vitest related); all of vitest when
 #                  a file that is not a source file changed
@@ -118,6 +123,6 @@ fi
 [ -z "$gofiles" ] || step gofmt gofmt_check
 step "build, vet, go tests" tools/parallel.sh 'GOWORK=off go build ./...' \
 	${vetpkgs:+"GOWORK=off go vet $vetpkgs"} \
-	"SMOKE=1 BASE=$base tools/test-changed.sh"
+	"SMOKE=1 BASE=$base tools/test-changed.sh -vet=off"
 [ -z "$deskfiles" ] || step desk desk_check
 echo "pre-commit: ok"

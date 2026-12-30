@@ -6,6 +6,9 @@
 //	testbudget text [-copy FILE] < go-test.json
 //	testbudget report [-budget 20s] [-allow FILE] [-top 10] [-load-start "1.0 2.0 3.0"] FILE...
 //
+// -budget 0 prints the lists and checks nothing (test-changed.sh's
+// summary of the smoke).
+//
 // text prints what go test would have printed without -json: each event's
 // Output, and any line that is not JSON as it came; -copy writes the JSON
 // to FILE as well. So a caller can run go test -json, keep the JSON for
@@ -18,7 +21,9 @@
 // line, "pkg Test  # why": the import path, the top-level test's name and
 // a reason, which is required; a line naming a test that no longer goes
 // over the budget is said, so the list does not outlive its reasons. A
-// cached result (elapsed 0) is never over.
+// cached package's tests are left out: go test replays their old times,
+// and CI's smoke listed a cached 78 s test as the run's slowest
+// (2026-12-29).
 //
 // Beside the slowest tests it prints the box's load average at the start
 // of the run (-load-start, as gotest.sh read /proc/loadavg) and at the end
@@ -218,7 +223,24 @@ func parse(r io.Reader) []event {
 			evs = append(evs, e)
 		}
 	}
-	return evs
+	// A cached package's result line is "ok  \tpkg\t(cached)"; its tests'
+	// pass events carry the times of the run that was cached.
+	cached := map[string]bool{}
+	for _, e := range evs {
+		if e.Test == "" && e.Action == "output" && strings.HasSuffix(strings.TrimSpace(e.Output), "(cached)") {
+			cached[e.Package] = true
+		}
+	}
+	if len(cached) == 0 {
+		return evs
+	}
+	kept := evs[:0]
+	for _, e := range evs {
+		if !cached[e.Package] || e.Test == "" {
+			kept = append(kept, e)
+		}
+	}
+	return kept
 }
 
 // readAllow reads "pkg Test  # why" lines; # starts a comment line too.
@@ -324,6 +346,9 @@ func report(w io.Writer, evs []event, budget time.Duration, allow map[string]str
 		fmt.Fprintf(w, "  %7.2fs  %s %s\n", t.secs, t.pkg, t.test)
 	}
 
+	if budget <= 0 { // -budget 0: the lists only
+		return true
+	}
 	ok := true
 	over := map[string]bool{}
 	for _, t := range tests {

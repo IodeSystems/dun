@@ -556,3 +556,117 @@ go test with SIGPIPE (exit 141). testbudget copies the JSON now
 again when the owner's turn moves or the person sends" failed once under
 load (6 reads, not 5) in the 1155-test vitest related run, and passed 3
 of 3 alone.
+
+## The smoke's time (2026-12-29)
+
+CI's smoke (`bin/pre-commit.sh` on a push to dev) ran 190-435 s against
+its 120 s budget. The suspected cause, importers pulling in the tree, was
+not it: the smoke has run the changed packages only since "Three tiers".
+Same 24-core box, shared, `bin/oom-pick-me`, `-count=1`, loads are the
+1-minute average.
+
+**Before**, `SMOKE=1 BASE=<parent> tools/test-changed.sh` at each commit:
+
+| commit | shape | local (s), load | CI smoke (s), load |
+|---|---|---:|---:|
+| 0b2492da | dund, a test | 49, 160-174 | 22, 17-18 |
+| 9d246e5d | update, acpgw | 76, 127-174 | 188 (its push, 390ca237..071eca68), 89-110 |
+| 390ca237 | harness, acpgw, dund, plansvc, desk | 107, 127-154 | 327 (desk 132 of it), 110-164 |
+| af3984bd | ctl, harness, dund, acpgw, cmd/dun, tui | 134, 115-154 | 387, 94-136 |
+
+**Where it goes**, af3984bd's 143 s at load 120: go list and set-up 2 s;
+gotest.sh 122 s; the reruns of the changed tests 20 s, one package after
+another. Inside gotest.sh:
+- compile and link before any test: 45-75 s at load 150-210 (224 s once).
+  After a comment in harness, acpgw, dund, plansvc and proto at load 210,
+  one `go test -list` was 108 s: links of plansvc.test 59 s, dund.test 30
+  s, harness.test 24 s; the acpgw test package's compile 42 s; go test's
+  own vet of harness 8.6 s.
+- gotest.sh listed each sharded package's tests with its own `go test
+  -list`, one after another: acpgw's shards started 21-31 s after
+  harness's.
+- the tests: no single test dominates. acpgw: 389 serial tests, 93 s in
+  one process, 57 s of CPU (wait-bound; the slowest 4.8 s, 13 tests of 1
+  s or more make 25 s). harness: 404 serial tests (76 s) and 953 parallel;
+  142 s of CPU in one process. cmd/dun and dund, unsharded, were the
+  rest's long pole at 50-65 s.
+- the reruns (af3984bd, 5 packages): 12 s one after another, 3.4-4.4 s
+  side by side.
+
+**Changes**, each measured (a fresh comment in C's 8 packages at
+937c1930, so each run compiles):
+1. gotest.sh lists every sharded package in one `go test -list`: its
+   shards start within 1 s of each other. C's run, tests end: 99 s (the
+   base without its hang) -> 70, 90.
+2. Shards: harness 4 -> 6, acpgw 3 -> 6, cmd/dun 3 and dund 2 (new).
+   70, 90 -> 62, 65. The full suite passes sharded this way (harness and
+   acpgw 59 s, cmd/dun and dund 40 s, load 60-80).
+3. The smoke's go test runs `-vet=off`: the `go vet` beside it vets the
+   same packages. 62, 65 -> 52 (one run without a hang).
+4. The reruns run side by side, after the main run (no test in two
+   processes at once): 12 s -> 4 s.
+
+**After**, the same four commits, before and after back to back (warm
+compile; after includes the tree checks and the path picker below):
+
+| commit | before (s), load | after (s), load |
+|---|---:|---:|
+| 0b2492da | 38, 70-86 | 21, 72-84 |
+| 9d246e5d | 77, 72-80 | 65, 73-91 (+cmd/dun, tui: their tests name the Makefile) |
+| 390ca237 | 126, 73-91 | 77, 59-116 |
+| af3984bd | 88, 87-116 | 67, 110-152 |
+
+Nothing moved from the smoke to the full suite: no test was gated, every
+test runs as before in the full suite (more shards are the same tests,
+split).
+
+**Tests that read the tree.** A test that reads a file by its path
+depends on it, and no import says so. 8cbddd8d (a tools/mkmanifest
+comment) landed red for the full suite: cmd/dun's
+TestDevBuildHasNoDownloadPaths walked every .go file, and the smoke ran
+no cmd/dun. Now:
+- **The tree checks**, run on any Go change: tools/statelint,
+  tools/fmtcheck, tools/testlint, internal/composition, tools/srclint
+  (the download-path walk, moved from cmd/dun; cmd/dun keeps
+  TestDevBuildHasNoReleaseData), tools/graphview (the graphs cite files
+  and symbols). A few seconds each. A new whole-tree test goes in one of
+  these, never in a large package.
+- **The path picker**: a package is picked when a file its tests name
+  changed, or a file under a directory they name: a `../`-relative
+  literal or `filepath.Join("..", ...)` (docs/nudges.md for harness,
+  site/install.sh for relay, desk/src/relay/vectors.json for pairing and
+  tunnel, release/deps.json for checkrelease and mkmanifest), or a
+  root-relative literal naming that file (docs/dun-acp.md for cmd/dun). A
+  name used as data (tui's "Makefile") picks a package for nothing; that
+  costs time, not a miss.
+- Left to the full suite: tools/testlist (whole-module listing, skipped
+  under -short) and tools/mkregistry's manifest files (named inside
+  site/registry, not in its test).
+
+**The guard**: test-changed ends with the smoke's 5 slowest packages and
+tests, the reruns included, with the load (`testbudget report -budget
+0`). testbudget leaves out a cached package's tests: go test replays
+their old times, and CI's smoke had listed a cached 78 s test as its
+slowest.
+
+**CI is 3-5x slower than this box at the same load**, the same commit,
+with a warm build: harness's shards 141-146 s on CI (52605291420, load
+110-164) against 30-50 s here; acpgw's TestHostTrust 66 s on CI, 0.13 s
+alone. Ruled out: the runner's limits (gh-runner-dun.service: MemoryHigh
+12G, never hit; no CPU quota, nr_throttled 0; reproduced in a user scope
+with its limits: 100 s, as without), its HOME and TMPDIR, the pinned
+raglit on PATH (acpgw 84 s with, 103 s without). Not explained yet; the
+smoke's numbers above are this box's.
+
+**Found on the way** (dev at 937c1930, not this change's): acpgw
+TestSetupAutoStartsDund waited 254 s for the second "up" push
+(setup_test.go:517, a missed push); harness
+TestMCP_BackgroundFailureIsAnAside waited to its deadline for the change
+notice (mcpctl_test.go:843); acpgw TestAPIModelIsGETModel and
+TestModelServedPushedAndTheGatewaySource failed once each on "connection
+reset by peer". Each hang made its smoke 320-340 s. A hang is the
+largest single cost of a smoke when it happens.
+
+**The slowest now**: the compile and link before the first test (30-75 s
+at load 60-210), then harness's shards (40-45 s), acpgw's (40 s), dund
+(32 s), cmd/dun (27 s).

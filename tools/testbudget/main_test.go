@@ -148,3 +148,35 @@ func TestReportLoad(t *testing.T) {
 		t.Fatal("no load known: a line anyway")
 	}
 }
+
+// A cached package's tests replay the times of the run that was cached:
+// they are not this run's, so the report lists none of them.
+func TestReportLeavesOutACachedPackagesTests(t *testing.T) {
+	t.Parallel()
+	const j = `{"Action":"pass","Package":"c","Test":"TestOld","Elapsed":78.5}
+{"Action":"output","Package":"c","Output":"ok  \tc\t(cached)\n"}
+{"Action":"pass","Package":"c","Elapsed":0}
+{"Action":"pass","Package":"p","Test":"TestNew","Elapsed":2}
+{"Action":"output","Package":"p","Output":"ok  \tp\t2.1s\n"}
+{"Action":"pass","Package":"p","Elapsed":2.1}
+`
+	var out bytes.Buffer
+	if !report(&out, parse(strings.NewReader(j)), 30*time.Second, nil, 10, "") {
+		t.Errorf("a cached test's old time failed the budget:\n%s", out.String())
+	}
+	if s := out.String(); strings.Contains(s, "TestOld") || !strings.Contains(s, "p TestNew") {
+		t.Errorf("report:\n%s", s)
+	}
+}
+
+// -budget 0 lists the slowest and fails nothing.
+func TestReportBudgetZeroListsOnly(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	if !report(&out, parse(strings.NewReader(sample)), 0, nil, 5, "") {
+		t.Errorf("-budget 0 failed:\n%s", out.String())
+	}
+	if s := out.String(); strings.Contains(s, "FAIL") || !strings.Contains(s, "p TestA") {
+		t.Errorf("report:\n%s", s)
+	}
+}

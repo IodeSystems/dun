@@ -16,7 +16,8 @@
 #
 # Then the tests the change adds or edits (a top-level Test func in a changed
 # _test.go file whose lines the diff touches, or any in a new file) run again
-# with -count=$REPEAT (default 5; REPEAT=0 skips it): a flake is met here,
+# with -count=$REPEAT (default 5; REPEAT=0 skips it), after the main run,
+# one go test per package, the packages side by side: a flake is met here,
 # before dev, and not on CI's run of the tagged commit, the last check now
 # that the local gate does not run the whole suite (docs/notes/test-times.md).
 #
@@ -26,8 +27,11 @@
 # tools/gotest.sh (its shards and its time report); then the tests the change
 # adds or edits, without -short, -count=$REPEAT (default 1 here): a slow
 # test of your own runs at commit, the -count=5 flake hunt is this script's
-# without SMOKE and the nightly's. A change under desk/, docs/graphs/ or ux/
-# picks tools/graphview and tools/ux in either mode.
+# without SMOKE and the nightly's. Last, the smoke prints its 5 slowest
+# packages and tests, the reruns included, with the load average
+# (tools/testbudget report -budget 0), so a slow smoke names its cause. A
+# change under desk/, docs/graphs/ or ux/ picks tools/graphview and
+# tools/ux in either mode.
 set -euo pipefail
 
 # A stale FMTCHECK_FILES from the caller's environment must not scope
@@ -101,6 +105,43 @@ if grep -qE '^(desk|docs/graphs|ux)/' <<<"$changed"; then
 	done
 fi
 
+# A test that reads a repo file outside its package by its path (a doc it
+# checks, a vector shared with the desk, release/deps.json, a site page)
+# depends on that file, which no import says: its package is picked when
+# the file, or a file under the directory, changed. The path is a string
+# literal in a _test.go file: relative to the package ("../../docs/x.md",
+# filepath.Join("..", "..", "site", "install.sh"); a glob's tail dropped)
+# or to the root (an existing file, "docs/dun-acp.md", read under a root
+# the test found). cmd/dun's docs checks read docs/dun.md that way and ran
+# on no docs change (2026-12-29). The tests that read the whole tree are
+# the list below, run on any Go change.
+if [ "$all" = 0 ]; then
+	pats=()
+	while IFS= read -r f; do pats+=(-e "\"$f\""); done <<<"$changed"
+	readers=$(
+		git grep -lF "${pats[@]}" -- '*_test.go' 2>/dev/null || true
+		git grep -oE '"(\.\./)+[^"]*"|filepath\.Join\("\.\."(, "[^"]*")+\)' -- '*_test.go' 2>/dev/null |
+			while IFS=: read -r tf lit; do
+				case "$lit" in
+				filepath.Join*) lit=${lit#filepath.Join(}; lit=${lit%)}; lit=${lit//\", \"/\/} ;;
+				esac
+				lit=${lit#\"}; lit=${lit%\"}
+				lit=${lit%%[*?[]*}           # a glob: its fixed head
+				p=$(realpath -m --relative-to=. "${tf%/*}/$lit")
+				case "$p" in . | ..*) continue ;; esac # the root (a tree check) or outside
+				case "${tf%/*}/" in "$p"/*) continue ;; esac # its own dir or above: no one file
+				[ -e "$p" ] || grep -qxF "$p" <<<"$changed" || continue # a made-up path ("../x")
+				if grep -qxF "$p" <<<"$changed" || grep -qF "$p/" <<<"$changed"; then echo "$tf"; fi
+			done
+	)
+	while IFS= read -r tf; do
+		[ -n "$tf" ] || continue
+		d=${tf%/*}; [ "$d" = "$tf" ] && d=.
+		[ -n "${isdir[$d]:-}" ] || continue
+		if [ "$d" = "." ]; then hit[$mod]=1; else hit[$mod/$d]=1; fi
+	done <<<"$readers"
+fi
+
 smoke=${SMOKE:-}
 pkgs=()
 if [ "$all" = 1 ]; then
@@ -126,15 +167,21 @@ elif [ "${#hit[@]}" -gt 0 ]; then
 	done
 fi
 
-# tools/statelint, tools/fmtcheck, tools/testlint and internal/composition
-# read the module as source and import none of it, so no change picks them:
-# run them whenever a Go file changed (each takes a few seconds at most).
-# Without composition here the isolation-profiles merge broke
+# The tree checks: tests that read every source file, so any change can
+# fail them, and that import little of the module, so no change picks
+# them: tools/statelint, tools/fmtcheck, tools/testlint,
+# internal/composition, tools/srclint and tools/graphview (its graphs cite
+# files and symbols). Run whenever a Go file changed (each takes a few
+# seconds). Without composition here the isolation-profiles merge broke
 # TestCompositionCoverage unseen (2026-12-16); without fmtcheck a gate that
 # only vets let a file with no trailing newline through
-# (i_1ma3dat736hw04ttedvbk4); testlint keeps sleeps and builds out of tests.
+# (i_1ma3dat736hw04ttedvbk4); testlint keeps sleeps and builds out of
+# tests; srclint's download-path rule was cmd/dun's, and a tools/mkmanifest
+# comment landed red past it (8cbddd8d). A new test that reads the whole
+# tree goes in one of these packages, never in a large one.
 if [ "$all" = 0 ] && grep -q '\.go$' <<<"$changed"; then
-	for w in tools/statelint tools/fmtcheck tools/testlint internal/composition; do
+	for w in tools/statelint tools/fmtcheck tools/testlint internal/composition tools/srclint tools/graphview; do
+		[ -n "${isdir[$w]:-}" ] || continue
 		case " ${pkgs[*]:-} " in *" $mod/$w "*) ;; *) pkgs+=("$mod/$w") ;; esac
 	done
 fi
@@ -176,6 +223,19 @@ done <<<"$changed"
 if [ "${#changed_go[@]}" -gt 0 ]; then
 	export FMTCHECK_FILES="$(printf '%s\n' "${changed_go[@]}")"
 fi
+# In the smoke the main run's -json (gotest.sh's parts) and the reruns'
+# go to GOTEST_JSON_DIR, a temp dir unless the caller set one, for the
+# list of the slowest at the end.
+load_start=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || true)
+rtmp=$(mktemp -d)
+trap 'rm -rf "$rtmp"' EXIT
+logs=""
+if [ -n "$smoke" ] && [ -z "${LIST:-}" ] && [ "${#pkgs[@]}" -gt 0 ]; then
+	logs=${GOTEST_JSON_DIR:-$rtmp/json}
+	mkdir -p "$logs"
+	export GOTEST_JSON_DIR=$logs
+	go build -o "$rtmp/testbudget" ./tools/testbudget || exit 1
+fi
 if [ "${#pkgs[@]}" -gt 0 ]; then
 	mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort)
 	echo "test-changed: ${#pkgs[@]} package(s) vs $BASE"
@@ -192,6 +252,11 @@ for m in $(printf '%s\n' "${other[@]}" | sort -u); do
 	echo "test-changed: $m (its own module)"
 	[ -n "${LIST:-}" ] || (cd "$m" && go vet ./... && go test ${smoke:+-short} "$@" ./...) || status=$?
 done
+# The tests the change adds or edits run again (-count=$repeat), after the
+# main run (never beside it: no test runs in two processes at once), the
+# packages side by side: one after another they added 20 s to a
+# five-package smoke at load 120 (2026-12-29). Each package's output goes
+# to a file, printed in package order when all are done.
 # changedTests FILE: the top-level Test funcs of FILE whose lines differ
 # from $base (all of them in a file git does not have at $base).
 changedTests() {
@@ -204,11 +269,12 @@ changedTests() {
 	[ -n "$ranges" ] || return 0
 	awk -v ranges="$ranges" '
 		BEGIN { n = split(ranges, r, "\n"); for (i = 1; i <= n; i++) { split(r[i], a, " "); lo[i] = a[1]; hi[i] = a[1] + (a[2] == "" ? 1 : a[2]) - 1; if (a[2] == "0") hi[i] = lo[i] } }
-		/^func Test[A-Za-z0-9_]*\(/ { name = $2; sub(/\(.*/, "", name); start = NR }
+		/^func Test[A-Za-z0-9_]*\(/ { name = $2; sub(/\(.*/, "", name); start = NR; if (name == "TestMain") name = "" }
 		/^}/ && name != "" { for (i = 1; i <= n; i++) if (lo[i] <= NR && hi[i] >= start) { print name; break } name = "" }
 	' "$f"
 }
 repeat=${REPEAT:-$([ -n "$smoke" ] && echo 1 || echo 5)}
+rerun_pids=()
 if [ -z "${LIST:-}" ] && [ "$repeat" != 0 ]; then
 	declare -A rerun=()
 	while IFS= read -r f; do
@@ -220,10 +286,38 @@ if [ -z "${LIST:-}" ] && [ "$repeat" != 0 ]; then
 		d=./$(dirname "$f")
 		rerun[$d]=${rerun[$d]:+${rerun[$d]}|}$names
 	done <<<"$changed"
+	i=0
 	for d in $(printf '%s\n' "${!rerun[@]}" | sort); do
-		echo "test-changed: $d, the new or changed tests -count=$repeat: ${rerun[$d]}"
-		go test "$@" -count="$repeat" -run "^(${rerun[$d]})\$" "$d" || status=$?
+		o="$rtmp/rerun-$i.txt"
+		echo "test-changed: $d, the new or changed tests -count=$repeat: ${rerun[$d]}" >"$o"
+		if [ -n "$logs" ]; then
+			{
+				go test -json "$@" -count="$repeat" -run "^(${rerun[$d]})\$" "$d" 2>&1
+				echo $? >"$logs/rerun-$i.json.status"
+			} | "$rtmp/testbudget" text -copy "$logs/rerun-$i.json" >>"$o" 2>&1 &
+		else
+			go test "$@" -count="$repeat" -run "^(${rerun[$d]})\$" "$d" >>"$o" 2>&1 &
+		fi
+		rerun_pids[i]=$!
+		i=$((i + 1))
 	done
+fi
+# The reruns' results, in package order, and the smoke's slowest.
+if [ "${#rerun_pids[@]}" -gt 0 ]; then
+	for i in "${!rerun_pids[@]}"; do
+		wait "${rerun_pids[i]}" || status=1
+		cat "$rtmp/rerun-$i.txt"
+	done
+fi
+if [ -n "$logs" ]; then
+	for f in "$logs"/rerun-*.json.status; do
+		[ -e "$f" ] || continue
+		[ "$(cat "$f")" = 0 ] || status=1
+	done
+	# -budget 0: a list, no budget check (gotest.sh's report checked the
+	# smoke's parts; the reruns run without -short and may be slow).
+	echo "test-changed: the smoke's slowest, the reruns included:"
+	"$rtmp/testbudget" report -budget 0 -top 5 -load-start "$load_start" "$logs"/*.json || true
 fi
 if [ "${#pkgs[@]}" -eq 0 ] && [ "${#other[@]}" -eq 0 ] && [ -z "${shellonly:-}" ]; then
 	# A gate that runs nothing reads as green. With a .go file in the diff,

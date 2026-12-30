@@ -15004,3 +15004,28 @@ deadline and told no one.
   its why, the owner woken, whatever `on deadline` names. With `escalate`
   too, the ask waits for the answer: after a switch it says so.
 
+
+## The smoke: tree checks, tests that name a file, wider shards (2026-12-29)
+
+CI's smoke ran 190-435 s on a 120 s budget; 8cbddd8d landed red because a
+whole-tree test lived in cmd/dun, which the smoke did not run. The
+numbers: test-times.md "The smoke's time".
+
+- **Tree checks run on any Go change**: statelint, fmtcheck, testlint,
+  composition, srclint, graphview. A test that reads every source file
+  goes in one of them, never in a large package: cmd/dun's download-path
+  walk is tools/srclint's now.
+- **A test that names a repo file picks its package** when that file
+  changes (tools/test-changed.sh: a `../` literal, a
+  `filepath.Join("..", ...)`, or a root-relative literal of an existing
+  file). Over-picking costs time; a miss lands red.
+- **Shards**: harness 6, acpgw 6, cmd/dun 3, dund 2, listed in one
+  `go test -list`. The same tests, split; the full suite uses them too.
+- **The smoke's go test is `-vet=off`**: pre-commit's `go vet` beside it
+  vets the same packages.
+- **Reruns of the changed tests** run side by side, after the main run,
+  never beside it (a test runs in one process at a time).
+- **Nothing moved from the smoke to the full suite.** The importers were
+  already the full suite's ("Three test tiers").
+- **The guard**: test-changed ends with the 5 slowest packages and tests
+  and the load; testbudget drops a cached package's replayed times.

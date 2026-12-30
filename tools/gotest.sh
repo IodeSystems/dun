@@ -40,7 +40,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 load_start=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || true)
-shards=${SHARDS-./internal/harness:4 ./internal/acpgw:3}
+shards=${SHARDS-./internal/harness:6 ./internal/acpgw:6 ./cmd/dun:3 ./internal/dund:2}
 read -ra pkgs <<<"${PKGS:-./...}"
 
 # A hung test panics with every goroutine's stack after 5 minutes, not go
@@ -147,16 +147,39 @@ if [ "${#rest[@]}" -gt 0 ]; then
 	gotest "$@" "${rest[@]}"
 fi
 
-for s in "${spec[@]}"; do
-	p=${s%:*} n=${s##*:}
-	# Every top-level test, benchmark, fuzz test and example the package
-	# has on this platform (the -list line ends with an "ok" line).
-	names=$(go test -list '.*' "$p" | grep -E '^(Test|Benchmark|Fuzz|Example)[A-Za-z0-9_]*$') || {
-		echo "gotest: listing $p failed" >&2
-		go test "$@" "$p" # its own failure, said the usual way
+# Every top-level test, benchmark, fuzz test and example each sharded
+# package has on this platform, from one go test -list of them all: one go
+# command builds their test binaries side by side. A list per package, one
+# after another, held the second package's shards back by its build: 27 s
+# at load 150 (test-times.md "The smoke's time", 2026-12-29). go test prints
+# each package's names, then its "ok  <import path>" line.
+declare -A names=()
+if [ "${#spec[@]}" -gt 0 ]; then
+	sp=()
+	for s in "${spec[@]}"; do sp+=("${s%:*}"); done
+	listing=$(go test -list '.*' "${sp[@]}") || {
+		echo "gotest: listing ${sp[*]} failed" >&2
+		go test "$@" "${sp[@]}" # their own failure, said the usual way
 		exit 1
 	}
-	mapfile -t all <<<"$names"
+	acc=""
+	while IFS= read -r l; do
+		case "$l" in
+		Test* | Benchmark* | Fuzz* | Example*)
+			[[ "$l" =~ ^(Test|Benchmark|Fuzz|Example)[A-Za-z0-9_]*$ ]] && acc+="$l"$'\n' ;;
+		ok*)
+			read -r _ ip _ <<<"$l"
+			names[$ip]=$acc
+			acc="" ;;
+		esac
+	done <<<"$listing"
+fi
+
+for s in "${spec[@]}"; do
+	p=${s%:*} n=${s##*:}
+	ip=$(go list "$p") || exit 1
+	[ -n "${names[$ip]:-}" ] || { echo "gotest: no tests listed for $p" >&2; exit 1; }
+	mapfile -t all <<<"${names[$ip]%$'\n'}"
 	for ((i = 0; i < n; i++)); do
 		pick=()
 		for ((j = i; j < ${#all[@]}; j += n)); do pick+=("${all[j]}"); done
