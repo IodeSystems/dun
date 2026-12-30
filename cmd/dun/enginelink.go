@@ -130,7 +130,6 @@ func listenLink(dir string, dundUp func() bool) (*engineLink, error) {
 		capBytes: linkRingCap, orphanWait: linkOrphanWait, foreignWait: linkForeignWait,
 		token: hex.EncodeToString(tok), dundUp: dundUp, inbox: make(chan []byte, 1), inDone: make(chan struct{}), stopFeed: make(chan struct{})}
 	l.cond = sync.NewCond(&l.mu)
-	go l.feed()
 	// The entry first: a dund that sees the socket finds the token.
 	if err := l.writeInfo(); err != nil {
 		return nil, err
@@ -143,6 +142,7 @@ func listenLink(dir string, dundUp func() bool) (*engineLink, error) {
 	}
 	_ = os.Chmod(sock, 0o600)
 	l.ln = ln
+	go l.feed() // only a link that listens: no error path leaves it running
 	go l.accept()
 	go l.watchOrphan()
 	return l, nil

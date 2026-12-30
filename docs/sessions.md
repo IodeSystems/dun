@@ -2190,9 +2190,12 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   the commit hands it again, and one after hands it never. An engine
   without the cap is pushed, as before. A session paused (its budget,
   Stop all), a discussion too, gets no answer until the person starts it
-  again. A turn waiting on a question sends a Next `wait`: its slot goes
-  back, dund hands it nothing, and it asks for its slot again (`own_wake`)
-  when the answer comes; what it took before the question stays its own.
+  again. A turn waiting on a question keeps its slot. A question asked of
+  a session (an ask readdressed to it) admits that session at once, past
+  the cap, as the person's message does: the asker's turn is blocked on
+  the answer, and an answer a blocked turn needs never waits for a slot.
+  At most one over the cap per question open in the tree; the asker uses
+  no model while it waits.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn
   ended waiting on another session holds none.

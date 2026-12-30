@@ -81,11 +81,8 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 			}
 			em.emit(ask)
 			// A stop while it is open suspends it: the next engine asks it
-			// again (harness replay.go).
-			// pull: the slot goes back while it waits (pull.go).
-			back := enginePull.waitsOnQuestion(actx)
+			// again (harness replay.go). pull: the turn keeps its slot.
 			a, err := awaitAnswerOrStop(actx, in.answers, in.quit, ask.AskID)
-			back()
 			if err != nil {
 				if reason, ok := harness.EndedReason(actx); ok {
 					// End call (harness toolend.go): the question is

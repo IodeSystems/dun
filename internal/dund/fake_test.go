@@ -158,11 +158,10 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 		for m := f.most.Load(); n > m && !f.most.CompareAndSwap(m, n); m = f.most.Load() {
 		}
 	}
-	var inW io.WriteCloser
-	e.in, inW = io.Pipe()
-	e.stdin = inW
+	e.in = newLinePipe()
+	e.stdin = e.in
 	if gate != nil && written != nil {
-		e.stdin = &signalWriter{WriteCloser: inW, ch: written}
+		e.stdin = &signalWriter{WriteCloser: e.in, ch: written}
 	}
 	e.stdoutR, e.stdoutW = io.Pipe()
 	go e.run(id)
@@ -231,7 +230,7 @@ func (f *fakeSpawner) spawnArgs() [][]string {
 }
 
 type fakeEngine struct {
-	in      *io.PipeReader
+	in      *linePipe
 	stdin   io.WriteCloser
 	stdoutR *io.PipeReader
 	stdoutW *io.PipeWriter
@@ -248,24 +247,17 @@ type fakeEngine struct {
 	emitMu  sync.Mutex // a held peer turn emits off the input loop
 	// canPull: its Ready lists proto.CapPull. pull: dund said NextOn; it
 	// pulls its work, as cmd/dun pull.go does (pullIn, pullAfter): a
-	// Next when idle, a Wait one on a question, an item committed into
-	// its spawner's ledger for the session (the record), Last the newest.
-	// An item taken mid-turn is committed at the turn's end (a tool
-	// result carries it). Input loop only, but for pmu's.
+	// Next when idle (a turn on a question keeps its slot), an item
+	// committed into its spawner's ledger for the session (the record),
+	// Last the newest. Input loop only, but for pmu's.
 	canPull, pull bool
 	pmu           sync.Mutex
 	seq           int64
 	read          int64
 	asked         bool
-	own           bool     // a turn of its own waits for the grant
-	flight        string   // an item taken, not committed
-	inTurn        bool     // a turn ran when the command came (pullIn)
-	turnItems     []string // taken mid-turn: committed at its end
-	// lateAsk ("lateask"): its question's Wait Next goes after the
-	// person's answer is written (the answer raced it), and the turn goes
-	// on, asking for its slot (own_wake), as cmd/dun's after a wait.
-	lateAsk bool
-	working atomic.Bool // counted in sp.busy
+	own           bool        // a turn of its own waits for the grant
+	flight        string      // an item taken, not committed
+	working       atomic.Bool // counted in sp.busy
 }
 
 // work notes it working (an answer read) or not (its Next sent).
@@ -282,11 +274,10 @@ func (e *fakeEngine) work(on bool) {
 	}
 }
 
-// next sends a Next (mid: for the running turn; wait: its turn waits on
-// a question); none while an item is in flight, but a Wait. pmu held.
-func (e *fakeEngine) next(enc *json.Encoder, id string, mid bool, wait ...bool) {
-	w := len(wait) > 0 && wait[0]
-	if e.flight != "" && !w {
+// next sends a Next (mid: for the running turn); none while an item is
+// in flight. pmu held.
+func (e *fakeEngine) next(enc *json.Encoder, id string, mid bool) {
+	if e.flight != "" {
 		return
 	}
 	e.seq++
@@ -294,7 +285,7 @@ func (e *fakeEngine) next(enc *json.Encoder, id string, mid bool, wait ...bool) 
 		e.asked = true
 		e.work(false)
 	}
-	e.emit(enc, &proto.Next{Seq: e.seq, Prev: e.read, Last: e.sp.lastItem(id), Mid: mid, OwnWake: e.own && !mid && !w, Wait: w})
+	e.emit(enc, &proto.Next{Seq: e.seq, Prev: e.read, Last: e.sp.lastItem(id), Mid: mid, OwnWake: e.own && !mid})
 }
 
 // answered: dund's answer read (pmu held).
@@ -302,16 +293,13 @@ func (e *fakeEngine) answered() { e.read, e.asked = e.seq, false }
 
 // pullIn reads c's pull side before it is handled: handled true for
 // dund's Next answer that is no item, or an item its ledger has.
-func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow, asking bool) bool {
+func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow bool) bool {
 	if ctl, ok := c.Payload.(*proto.ControlCmd); ok && ctl.ID == proto.NextCtl && ctl.Action == proto.NextOn && e.canPull {
 		e.pmu.Lock()
 		defer e.pmu.Unlock()
 		e.pull = true
 		e.sp.record("pull on " + id)
-		switch {
-		case asking:
-			e.next(enc, id, false, true)
-		case !slow:
+		if !slow {
 			e.next(enc, id, false)
 		}
 		return true
@@ -321,7 +309,6 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow,
 	}
 	e.pmu.Lock()
 	defer e.pmu.Unlock()
-	e.inTurn = slow
 	if ctl, ok := c.Payload.(*proto.ControlCmd); ok && ctl.ID == proto.NextCtl {
 		switch ctl.Action {
 		case proto.NextDue:
@@ -339,9 +326,6 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow,
 			e.next(enc, id, false)
 		case proto.NextNone:
 			e.answered()
-			if asking { // the answer to a Mid Next sent before its Wait
-				e.next(enc, id, false, true)
-			}
 		}
 		return true
 	}
@@ -367,37 +351,26 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow,
 			}
 			return true
 		}
-		if e.flight == c.WorkItem { // in flight across a question: the slot back
-			return true
-		}
 		e.flight = c.WorkItem
 	}
 	return false
 }
 
 // pullAfter is c handled: its item committed (unless later: a held peer
-// turn commits it, commitLater), and a Next when idle or asking.
+// turn commits it, commitLater), and a Next when idle (a question keeps the slot).
 // crash true: it exits now (crashAfterCommit).
-func (e *fakeEngine) pullAfter(enc *json.Encoder, id string, c proto.Command, busy, asking, later, own bool) (crash bool) {
+func (e *fakeEngine) pullAfter(enc *json.Encoder, id string, c proto.Command, busy, later, own bool) (crash bool) {
 	if !e.pull {
 		return false
 	}
 	e.pmu.Lock()
 	defer e.pmu.Unlock()
-	if c.WorkItem != "" && !later && e.inTurn && busy {
-		e.turnItems = append(e.turnItems, c.WorkItem) // the turn's: written as it goes on
-	} else if c.WorkItem != "" && !later {
+	if c.WorkItem != "" && !later {
 		e.sp.commit(id, c.WorkItem)
 		e.flight = ""
 		if e.sp.crashAfterCommit.Load() {
 			return true
 		}
-	}
-	if !busy && len(e.turnItems) > 0 { // the turn ended: what it took is written
-		for _, it := range e.turnItems {
-			e.sp.commit(id, it)
-		}
-		e.turnItems, e.flight = nil, ""
 	}
 	if own && !e.working.Load() {
 		e.own = true
@@ -408,10 +381,7 @@ func (e *fakeEngine) pullAfter(enc *json.Encoder, id string, c proto.Command, bu
 		e.emit(enc, &proto.Message{Role: "assistant", Content: "own turn"})
 		e.emit(enc, &proto.Done{})
 	}
-	switch {
-	case asking && !e.lateAsk && (!e.asked || c.WorkItem != ""):
-		e.next(enc, id, false, true)
-	case !busy && !e.asked:
+	if !busy && !e.asked {
 		e.next(enc, id, false)
 	}
 	return false
@@ -472,7 +442,7 @@ func (e *fakeEngine) run(id string) {
 		if json.Unmarshal(sc.Bytes(), &c) != nil {
 			continue
 		}
-		if e.pullIn(enc, id, c, slow, asking) {
+		if e.pullIn(enc, id, c, slow) {
 			continue
 		}
 		later, own := false, false
@@ -607,15 +577,6 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Ask{AskID: replayAsk, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 				slow, asking = true, true
 				goto handled
-			case "lateask":
-				e.emit(enc, &proto.UserEcho{Content: p.Content})
-				e.emit(enc, &proto.Turn{Kind: "user"})
-				e.emit(enc, &proto.Ask{Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
-				e.pmu.Lock()
-				e.lateAsk = true
-				e.pmu.Unlock()
-				slow, asking = true, true
-				goto handled
 			case "ask": // a turn that asks the user (ask_user) and waits for the answer
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})
@@ -637,23 +598,6 @@ func (e *fakeEngine) run(id string) {
 			e.emit(enc, &proto.Done{})
 		case *proto.Answer:
 			e.sp.record("answer " + id + ": " + p.Value)
-			e.pmu.Lock()
-			late := e.lateAsk && asking
-			if late {
-				// The Wait, behind the answer; then the wait is over, and
-				// the turn asks for its slot: a Next last, as dund may
-				// write its answer at once.
-				e.lateAsk = false
-				e.next(enc, id, false, true)
-				e.emit(enc, &proto.Answered{Value: p.Value})
-				e.asked, e.own = false, true
-				e.next(enc, id, false)
-			}
-			e.pmu.Unlock()
-			if late {
-				asking = false
-				goto handled
-			}
 			if asking {
 				asking, slow = false, false
 				if replayAsk != "" {
@@ -731,10 +675,6 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Message{Role: "assistant", Content: "finished"})
 				e.emit(enc, &proto.Done{})
 			}
-			if p.ID == "askup" && slow && !asking { // the running turn calls ask_user
-				e.emit(enc, &proto.Ask{Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
-				asking = true
-			}
 			if p.ID == "until" && e.sp.untilRuns.Load() { // a run under way, as /until plan starts one
 				e.emit(enc, &proto.Until{Running: p.Action != "off"})
 			}
@@ -793,7 +733,7 @@ func (e *fakeEngine) run(id string) {
 			return
 		}
 	handled:
-		if e.pullAfter(enc, id, c, slow, asking, later, own) {
+		if e.pullAfter(enc, id, c, slow, later, own) {
 			return
 		}
 	}
@@ -819,4 +759,55 @@ func (e *fakeEngine) Wait() error       { <-e.done; return nil }
 func (e *fakeEngine) Kill() {
 	e.sp.record("kill")
 	e.end()
+}
+
+// linePipe is a fake engine's input: a write never waits for the engine
+// to read, as cmd/dun's never does (its input reader takes each line off
+// stdin on its own goroutine, inputstream.go), so an engine emitting does
+// not block dund's write of its answer, nor the other way round. A write
+// after Close fails, as one to an exited engine.
+type linePipe struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	buf    []byte
+	closed bool
+}
+
+func newLinePipe() *linePipe {
+	p := &linePipe{}
+	p.cond = sync.NewCond(&p.mu)
+	return p
+}
+
+func (p *linePipe) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return 0, io.ErrClosedPipe
+	}
+	p.buf = append(p.buf, b...)
+	p.cond.Broadcast()
+	return len(b), nil
+}
+
+func (p *linePipe) Read(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for len(p.buf) == 0 && !p.closed {
+		p.cond.Wait()
+	}
+	if len(p.buf) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(b, p.buf)
+	p.buf = p.buf[n:]
+	return n, nil
+}
+
+func (p *linePipe) Close() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.closed = true
+	p.cond.Broadcast()
+	return nil
 }

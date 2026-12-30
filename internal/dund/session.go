@@ -227,9 +227,6 @@ type session struct {
 	// pullReadyOwed: an engine on stdio taken to pull until its Ready
 	// says whether it can (pullReady). Under actMu.
 	pullReadyOwed bool
-	// personAnswer: the ask id of the person's answer written to a pull
-	// engine since its last Next that is no Wait (pull.go answerNext).
-	personAnswer *string
 	// heldWake: the engine, held (proto.UpgradeHold), kept news that would
 	// have started a turn (proto.WakeHeld); the session is woken for it
 	// after the restart.

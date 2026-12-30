@@ -15057,3 +15057,11 @@ numbers: test-times.md "The smoke's time".
 - **A parent's word to its own child always may wake it**, as a child's to
   its parent does (within 20 an hour): a step sent back by its done-when
   check must not wait for the child's next turn (trial s2d).
+- **A turn waiting on a question keeps its slot; the asked session is
+  admitted past the cap** (the coordinator's call after review rounds 4
+  to 6, for Carl's veto). Giving the slot back during the wait (a `wait`
+  Next) found a new bug in each of three rounds, all in that path.
+  Instead an ask readdressed to a session admits it at once (Take), as
+  the person's message does: the asker is blocked on the answer, and an
+  answer a blocked turn needs never waits. At most one over the cap per
+  question open in the tree; the asker uses no model while it waits.

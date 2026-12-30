@@ -516,24 +516,6 @@ func TestPull_AJobHoldsItsFolder(t *testing.T) {
 	testwait.Until(t, "b's kickoff", 0, func() bool { return kickedOff(sp, b.ID) })
 }
 
-// One slot, a child whose turn waits on a question: its slot goes back
-// while it waits (its Next), so its parent, queued, runs; the answer
-// ends the child's turn.
-func TestPull_ATurnWaitingOnAQuestionHoldsNoSlot(t *testing.T) {
-	svc, sp, root := pullSvc(t, 1, 1)
-	p := idle(t, svc, sp, root, "parent")[0]
-	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "ask"}).ID
-	testwait.Until(t, "the child asks", 0, func() bool { return briefStarted(sp, c, "ask") })
-	cs, _ := svc.Get(alice, c)
-	testwait.Until(t, "its slot back", 0, func() bool { return !svc.plans.Holds(c) })
-	reportTo(t, svc, p.id, "your child asks")
-	testwait.Until(t, "the parent runs", 0, func() bool { return reads(t, svc, p.id, "your child asks") == 1 })
-	if err := cs.sendPerson(proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
-		t.Fatal(err)
-	}
-	waitRecord(t, sp, "answer "+c+": a")
-}
-
 // Stop all reaches a discussion (outside the queue): stopped, it is
 // handed no item and granted no wake; the person's message still runs.
 func TestPull_StopAllHoldsADiscussionsWakes(t *testing.T) {
@@ -618,54 +600,6 @@ func TestSubject_ADiscussionOpensNoDiscussion(t *testing.T) {
 	}
 }
 
-// One slot, root → P → C. C's turn waits on a question (Next wait): its
-// slot goes back and dund hands it nothing, not X queued for it, so P
-// runs (P answers C's question in the real flow). X goes to C after.
-func TestPull_AQuestionsWaitGivesTheSlotToItsParent(t *testing.T) {
-	svc, sp, root := pullSvc(t, 1, 0)
-	p := idle(t, svc, sp, root, "parent")[0]
-	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "ask"}).ID
-	testwait.Until(t, "C asks", 0, func() bool { return briefStarted(sp, c, "ask") })
-	testwait.Until(t, "C's slot back", 0, func() bool { return !svc.plans.Holds(c) })
-	reportTo(t, svc, c, "x for c")
-	reportTo(t, svc, p.id, "your child asks")
-	testwait.Until(t, "P runs", 0, func() bool { return reads(t, svc, p.id, "your child asks") == 1 })
-	if reads(t, svc, c, "x for c") != 0 {
-		t.Fatal("C was handed X while it waited on its question")
-	}
-	cs, _ := svc.Get(alice, c)
-	if err := cs.sendPerson(proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
-		t.Fatal(err)
-	}
-	testwait.Until(t, "C reads X", 0, func() bool { return reads(t, svc, c, "x for c") == 1 })
-}
-
-// The same, with X taken mid-turn before the question (its Mid Next):
-// the Wait goes with X in flight, P runs, and X is committed once, when
-// C's turn goes on.
-func TestPull_AQuestionsWaitWithAnItemInFlight(t *testing.T) {
-	svc, sp, root := pullSvc(t, 1, 0)
-	sp.peerTurns.Store(false) // X rides C's turn
-	p := idle(t, svc, sp, root, "parent")[0]
-	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "slow"}).ID
-	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "slow") })
-	reportTo(t, svc, c, "x for c")
-	waitRecord(t, sp, "peer "+c+": from ") // taken mid-turn
-	cs, _ := svc.Get(alice, c)
-	if err := cs.sendIfRunning(proto.NewCommand("", &proto.ControlCmd{ID: "askup"})); err != nil {
-		t.Fatal(err)
-	}
-	testwait.Until(t, "C's slot back", 0, func() bool { return !svc.plans.Holds(c) })
-	sp.peerTurns.Store(true)
-	reportTo(t, svc, p.id, "your child asks")
-	testwait.Until(t, "P runs", 0, func() bool { return reads(t, svc, p.id, "your child asks") == 1 })
-	if err := cs.sendPerson(proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
-		t.Fatal(err)
-	}
-	testwait.Until(t, "X committed", 0, func() bool { return len(sp.items(c)) == 2 })
-	testwait.Never(t, "X handed again", 100*time.Millisecond, func() bool { return countRec(sp, "peer "+c+": from ") > 1 })
-}
-
 // The queue chooses A, and A is paused before its answer: answerNext
 // answers nothing, and the slot goes back (no held mark stays).
 func TestPull_AChoiceForAPausedOwnerLeavesNoSlot(t *testing.T) {
@@ -736,28 +670,6 @@ func TestPull_AnAdoptedWorkingOwnerHoldsItsSlot(t *testing.T) {
 	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp2.fakeSpawner, b, "two") })
 }
 
-// The person's answer takes a slot past the cap (Take); its question's
-// Wait Next, read after the answer was written, does not give that slot
-// back: the turn goes on with it (its own_wake is granted at once), and
-// B, which waits, does not start beside it.
-func TestPull_ThePersonsAnswerKeepsItsSlotPastALateWait(t *testing.T) {
-	svc, sp, root := pullSvc(t, 1, 0)
-	a := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "lateask"}).ID
-	testwait.Until(t, "A asks", 0, func() bool { return briefStarted(sp, a, "lateask") })
-	b := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"}).ID
-	if !svc.plans.Queued(b) {
-		t.Fatalf("B does not wait: %s", svc.plans)
-	}
-	as, _ := svc.Get(alice, a)
-	if err := as.sendPerson(proto.NewCommand("", &proto.Answer{Value: "a"})); err != nil {
-		t.Fatal(err)
-	}
-	waitRecord(t, sp, "own turn "+a)
-	if briefStarted(sp, b, "two") {
-		t.Fatal("B started while A's turn went on with the person's slot")
-	}
-}
-
 // A NextOn that does not go (the engine's input broke) leaves no slot
 // held for the owner: it is not pulling, and nothing would end it.
 func TestPull_AFailedNextOnLeavesNoSlot(t *testing.T) {
@@ -783,3 +695,39 @@ func (brokenEngine) Stdin() io.Writer { return brokenWriter{} }
 type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+// One slot, root → P → C, and B waiting. C's turn asks (its ask goes to
+// P, askup.go) and keeps its slot while it waits. P is admitted at once,
+// past the cap, as the person's message is: it reads the ask and answers
+// it, and C goes on. B, which waits for a slot, does not start beside
+// them; it starts once they are done.
+func TestPull_AQuestionToASessionAdmitsItPastTheCap(t *testing.T) {
+	svc, sp, root := pullSvc(t, 1, 0)
+	p := idle(t, svc, sp, root, "parent")[0]
+	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "slow"}).ID
+	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "slow") })
+	b := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "two"}).ID
+	if !svc.plans.Queued(b) {
+		t.Fatalf("B does not wait: %s", svc.plans)
+	}
+	cs, _ := svc.Get(alice, c)
+	writePlanJSON(t, cs.workspace, cs.id, `{"graph":{"goal":"name it","nodes":[{"id":"1","title":"Pick a name","status":"blocked","done_when":"`+"`true`"+`","why":"asked","meta":{"blocked by":"you"}}]}}`)
+	ask := proto.StepAsk{Step: "1", Kind: proto.AskClarify, Question: "Which name?"}
+	rep := svc.peerOp(cs, nil, proto.PeerRequest{Op: "plan_ask", Ask: &ask})
+	if rep.Error != "" || rep.Asked == nil || rep.Asked.To != p.id {
+		t.Fatalf("plan_ask: %+v", rep)
+	}
+	waitRecord(t, sp, "waking notice "+p.id+": [dun] ") // P ran, C in its slot
+	if !svc.plans.Holds(c) {
+		t.Fatalf("C's turn on its question gave its slot back: %s", svc.plans)
+	}
+	if r := svc.peerOp(p, nil, proto.PeerRequest{Op: "ask_answer", Answer: &proto.PlanAnswer{ID: rep.ID, Note: "dun"}}); r.Error != "" {
+		t.Fatalf("P's answer: %+v", r)
+	}
+	waitRecord(t, sp, "control "+c+": plan-answer")
+	if briefStarted(sp, b, "two") {
+		t.Fatalf("B started past the cap: %s", svc.plans)
+	}
+	finish(t, svc, c)
+	testwait.Until(t, "B's turn", 0, func() bool { return briefStarted(sp, b, "two") })
+}

@@ -8,23 +8,25 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
 
 ## The protocol
 
-- **Next** (`proto.Next{own_wake, mid, wait, last}`, engine to dund),
-  from one call site: the loop's select point with nothing to run and no
-  item in flight; dund's `next-due` hint mid-turn, and each commit inside
-  a turn (`mid`); a turn blocked on a question (`wait`). `last` is the
-  last item id committed: dund pops the head when it is named. A Next not
-  `mid` ends the slot.
-- **A question's wait** (`wait`): dund answers it with nothing, not even
-  an item for it, and the session does not wait for a slot. Items the
-  turn took before the question stay in flight: written into the
-  conversation now they would sit between the question's call and its
-  result, the order a provider refuses. When the wait ends the turn asks
-  for its slot (`own_wake`, items in flight allowed); dund hands its head
-  item, which the engine has in flight: that is the slot, not a second
-  run. The person's answer takes a slot past the cap (Take); a Wait read
-  after the answer to its question was written keeps that slot. A
-  question that ends with no answer (its timeout, End) ends its own
-  ctx, not the turn's: the turn waits for its slot on the turn's.
+- **Next** (`proto.Next{own_wake, mid, last}`, engine to dund), from one
+  call site: the loop's select point with nothing to run and no item in
+  flight; dund's `next-due` hint mid-turn, and each commit inside a turn
+  (`mid`). `last` is the last item id committed: dund pops the head when
+  it is named. A Next not `mid` ends the slot.
+- **A turn waiting on a question keeps its slot.** No Next goes while it
+  waits. Rounds 4 to 6 gave the slot back during the wait (a `wait`
+  Next, the slot asked for again after): each round found a new bug in
+  the same place (the turn's ctx, the person's Take, a restart), so it
+  went (decisions.md).
+- **A question asked of a session is admitted at once** (admitAsked):
+  an ask readdressed to it (askup.go tellAsk) takes a slot past the cap
+  (Take), as the person's message does. Why: the asker's turn is blocked
+  on the answer and keeps its slot; an answer the blocked turn needs
+  never waits for one. The slot stays while the session has queued work
+  (each Next is handed the next item), so the notice is read in it.
+  Bound: at most one over the cap per question open in the tree, and the
+  waiting asker uses no model while it waits. Pull sessions only; a push
+  owner waits as before.
 - **The answer**: one item (`work_item`) with a slot; the grant (control
   `grant`) for `own_wake`; or later, when the queue admits the owner. A
   session outside the queue (a root, a discussion) is answered at once.
@@ -32,8 +34,8 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   answer rides the turn. A hint, not a poll: exec's wait is still freed.
 - **The person's message and answer** go straight in, answer a pending
   Next, and take a slot past the cap (Take). A session's answer (an ask
-  readdressed up, askup.go) is an item; a turn blocked on a question
-  holds no slot (`wait`), so plans.running 1 with a child asking its
+  readdressed up, askup.go) is an item; the asked session is admitted
+  past the cap (above), so plans.running 1 with a child asking its
   parent does not deadlock.
 - **The ledger is the conversation.** The id rides the record line of the
   entry the content became (`dunItems`), in the same write; a mark line

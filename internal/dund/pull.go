@@ -74,7 +74,7 @@ func (s *Service) pullOffer(ses *session) {
 		ses.actMu.Unlock()
 		switch {
 		case n == 0 || paused:
-		case inQ:
+		case inQ && !s.plans.Holds(ses.id): // admitted (Take): it starts now
 			s.plans.Wait(ses.id)
 			s.plans.Poke()
 		default:
@@ -116,12 +116,15 @@ func (ses *session) nextIn(n proto.Next) {
 	if !stale {
 		s.answerNext(ses)
 	}
+	// A Next can be what settles the tree (pullSettled): a child whose
+	// report its parent read before the child's Next came.
+	s.treeChanged(ses)
 }
 
 // answerNext answers ses's pending Next when it can: Mid at once; else
 // with a slot (the queue's, or none outside the queue) and work (an item,
-// or own_wake's grant), not paused. A Wait (a turn on a question) gets
-// nothing. One not answered now ends the slot it rode, if it holds one.
+// or own_wake's grant), not paused. One not answered now ends the slot it
+// rode, if it holds one.
 func (s *Service) answerNext(ses *session) {
 	s.pullIDs(ses)
 	ses.mu.Lock()
@@ -135,15 +138,9 @@ func (s *Service) answerNext(ses *session) {
 	}
 	paused := ses.spend.Paused != ""
 	inQ := ses.inQueue()
-	// paused: it waits on the person, not a slot; a Wait: on a question.
-	want := (len(ses.queued) > 0 || n.OwnWake) && !paused && !n.Wait
+	// paused: it waits on the person, not a slot.
+	want := (len(ses.queued) > 0 || n.OwnWake) && !paused
 	held := inQ && holds
-	// The person's answer to the question this Wait is of, written before
-	// it was read: the answer's slot (Take) stays, the turn goes on in it.
-	answered := n.Wait && ses.personAnswer != nil && ses.ask != nil && *ses.personAnswer == ses.ask.AskID
-	if !n.Wait {
-		ses.personAnswer = nil
-	}
 	var c *proto.Command
 	switch {
 	case n.Mid:
@@ -173,7 +170,7 @@ func (s *Service) answerNext(ses *session) {
 	// under mu) takes a slot that this must not clear after. Held and Wait
 	// do not block.
 	switch {
-	case c != nil || n.Mid || !inQ || answered:
+	case c != nil || n.Mid || !inQ:
 	case held:
 		// Its slot goes back; with work owed it waits again. Not only for
 		// a Next just come: the queue's choice that this answers nothing
@@ -183,6 +180,29 @@ func (s *Service) answerNext(ses *session) {
 		s.plans.Wait(ses.id)
 		s.plans.Poke() // the queue answers it (StartOwner), not pullAnswerSoon: that would loop
 	}
+}
+
+// admitAsked admits session id past the cap for a question asked of it
+// (an ask readdressed to it, tellAsk), as the person's message is (Take):
+// the asker's turn waits on the answer and keeps its slot, so the answer
+// never waits for one. The slot stays while it has queued work (each
+// Next is handed the next item), so the notice is read in it. At most one
+// over the cap per question open in the tree; the asker uses no model
+// while it waits. A pull session only: Remove after v0.27.x (a push
+// owner waits as before).
+func (s *Service) admitAsked(id string) {
+	ses := s.byID(id)
+	if ses == nil || !ses.pulls() {
+		return
+	}
+	ses.actMu.Lock()
+	inQ := ses.inQueue()
+	ses.actMu.Unlock()
+	if !inQ {
+		return
+	}
+	s.plans.Take(id)
+	s.pullOffer(ses)
 }
 
 // pullIDs gives each queued command of ses that has no work id one, and
@@ -223,10 +243,6 @@ func (ses *session) pullPerson(c proto.Command) {
 	}
 	if ses.next != nil {
 		ses.nextDone, ses.next = ses.next.Seq, nil
-	}
-	if a, ok := c.Payload.(*proto.Answer); ok {
-		id := a.AskID
-		ses.personAnswer = &id
 	}
 	inQ := ses.inQueue()
 	ses.actMu.Unlock()
@@ -297,7 +313,7 @@ func (s *session) setPull(eng Engine) (nextOn bool) {
 	le, linked := eng.(*linkEngine)
 	on := want && (!linked || proto.HasCap(le.hello.Caps, proto.CapPull))
 	s.actMu.Lock()
-	s.pull, s.next, s.nextDone, s.personAnswer = on, nil, 0, nil
+	s.pull, s.next, s.nextDone = on, nil, 0
 	s.pullReadyOwed = on && !linked
 	s.actMu.Unlock()
 	return on && linked

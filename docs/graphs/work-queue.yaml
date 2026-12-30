@@ -31,7 +31,7 @@ nodes:
     status: added
     group: "The engine"
     title: "askNext: the one call site of Next"
-    summary: "At the loop's select point with nothing to run and no item in flight: Next{own_wake, last}. On dund's next-due hint or a commit inside a turn: Next{mid, last}. A turn blocked on a question: Next{wait}, its items in flight. Sent again when dund says next on (an attach)."
+    summary: "At the loop's select point with nothing to run and no item in flight: Next{own_wake, last}. On dund's next-due hint or a commit inside a turn: Next{mid, last}. A turn blocked on a question sends none: it keeps its slot. Sent again when dund says next on (an attach)."
     artifacts:
       - {type: code, target: "cmd/dun/pull.go#ask", title: "ask: the one Next call site",
          relevance: "one call site keeps the engine's state in one place", implies: "no second sender of Next; a sweep for one is a bug"}
@@ -126,11 +126,13 @@ nodes:
     kind: service
     status: changed
     group: "dund"
-    title: "The person's message: straight in, Take"
-    summary: "Answers a pending Next; takes a slot past the cap."
+    title: "The person's message and a question asked of a session: straight in, Take"
+    summary: "Answers a pending Next; takes a slot past the cap. A question readdressed to a session (askup) admits it the same way: the asker's turn keeps its slot and is blocked on the answer. At most one over the cap per open question."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
          relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}
+      - {type: code, target: "internal/dund/pull.go#admitAsked", title: "admitAsked: the asked session past the cap",
+         relevance: "an answer a blocked turn needs never waits", implies: "plans.running 1 with a child asking its parent does not deadlock"}
     source:
       - {file: internal/dund/session.go, symbol: send}
   - id: settle

@@ -208,11 +208,11 @@ var curClock atomic.Pointer[turnClock]
 // nothing.
 func beginTurn(ctx context.Context) (context.Context, func()) {
 	if turnTimeout <= 0 {
-		return withTurnCtx(ctx), func() {}
+		return ctx, func() {}
 	}
 	c := newTurnClock(ctx, turnTimeout, graceFor(turnTimeout))
 	prev := curClock.Swap(c)
-	return withTurnCtx(c.ctx), func() {
+	return c.ctx, func() {
 		curClock.Store(prev)
 		c.Stop()
 	}

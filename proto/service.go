@@ -102,10 +102,6 @@ type Next struct {
 	// Mid: a turn runs and asks for the next item dund said is due; it
 	// keeps the turn's slot.
 	Mid bool `json:"mid,omitempty"`
-	// Wait: a turn waits on a question. Its slot ends, and dund answers
-	// it with nothing: the engine sends a Next with OwnWake when the wait
-	// ends. Items it took may be in flight (not committed) meanwhile.
-	Wait bool `json:"wait,omitempty"`
 }
 
 // The answers to a Next that are no item (ControlCmd ID NextCtl).
