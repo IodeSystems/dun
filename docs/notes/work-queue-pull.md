@@ -147,9 +147,20 @@ more. Graph: docs/graphs/work-queue.yaml.
   head, for the next engine. An older engine that keeps no ledger for a
   kind (an answer, a tell, before this change) is pushed as dev does,
   once: Remove after v0.27.x.
-- **The ledger records answers and tells.** Their ids ride the record
-  line as a message's do. An answer that finds no open question commits
-  by a mark line.
+- **The ledger records answers** (built: increment 3). The person's
+  answer is an item (a `p` work id, as their message) for an engine that
+  says CapAnswerItems; one with CapPull alone (v0.26) is pushed it as
+  before, and an answer item at the head for it is pushed raw and dropped
+  (rawAnswers). The engine (inputStream.answerItem) takes one for the
+  question open now, or for the one its next turn asks again (a replay,
+  the same ask id): the result of that call carries the id, and its
+  record line commits it (a form, no call: committed when read). One for
+  a question this engine's stop suspended is left uncommitted, for the
+  next engine. Any other finds no open question: a mark line commits it,
+  and the log says "Your answer was not used: the question was no longer
+  open." dund hands nothing to an engine whose stop line is out
+  (stopping), and sends it no next-due: the item waits for the next
+  engine. A tell is no item: AgentCmd tell is gone (above).
 - **heldAnswers goes, and so do the stop refusal and the writer's
   undo for a must-deliver kind.** A send during a stop is kept, and the
   next engine pulls it.
@@ -180,19 +191,19 @@ So a rollback delivers every kept item once. It can deliver twice: an
 item the newer engine committed whose Next the newer dund never read
 (Windows, below).
 
-### Open question: an answer as a work item
+### Decided: an answer as a work item (2026-12-30)
 
 An answer is for one question of one engine. The next engine asks the
 question again with the same ask id (harness replay.go), so an answer
-item can wait in ses.queued until then. Open:
+item waits in ses.queued until then.
 
-- a pull engine takes an answer at its Next only if its open question's
-  id matches; an answer to no open question commits by a mark line, or
-  waits (for a re-ask that comes later)?
-- the person's answer takes a slot past the cap, as their message does?
-- an older engine is pushed an answer as today (heldAnswers' behaviour,
-  from ses.queued): its awaitAnswer keeps an early one and drops one to
-  another question.
+- An answer to no open question commits by a mark line; the engine's log
+  line says the question was no longer open, and dund shows it to the
+  person in the session.
+- The person's answer takes its slot past the cap (Take, then givesBack),
+  as their message does.
+- An older engine is pushed the answer, as today (heldAnswers' behaviour
+  while it stops, until increment 4).
 
 ## Compatibility
 | engine \ dund | dund with pull | older dund |

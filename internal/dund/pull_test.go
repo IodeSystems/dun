@@ -945,10 +945,10 @@ func TestPull_ThePersonsItemGoesFirstAndPastAPause(t *testing.T) {
 	if reads(t, svc, root.id, "waits") != 0 {
 		t.Error("an item went past the pause with the person's")
 	}
-	root.actMu.Lock()
-	head := len(root.queued) > 0 && personItem(root.queued[0])
-	root.actMu.Unlock()
-	if head {
-		t.Error("the person's item is still queued")
-	}
+	// Read; gone from the queue at the Next that names it, after the turn.
+	testwait.Until(t, "the person's item gone from the queue", 0, func() bool {
+		root.actMu.Lock()
+		defer root.actMu.Unlock()
+		return len(root.queued) == 0 || !personItem(root.queued[0])
+	})
 }

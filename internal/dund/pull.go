@@ -74,6 +74,40 @@ func wakes(c proto.Command) bool {
 // queuedWakes reports whether an item queued for s needs a turn (the caller locks actMu).
 func (s *session) queuedWakes() bool { return slices.ContainsFunc(s.queued, wakes) }
 
+// answerItems reports whether s's running engine takes the person's
+// answer as a work item: it pulls and says CapAnswerItems.
+func (s *session) answerItems() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.running || s.eng == nil {
+		return false
+	}
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	return s.pull && proto.HasCap(s.engCaps, proto.CapAnswerItems)
+}
+
+// rawAnswers takes the answers at the head of s's queue that its engine
+// cannot take as items (no CapAnswerItems: an engine started after the
+// item was made), to be pushed as commands, as before (actMu held). An
+// answer item handed to it would never be committed.
+func (s *session) rawAnswers() []proto.Command {
+	if proto.HasCap(s.engCaps, proto.CapAnswerItems) {
+		return nil
+	}
+	var out []proto.Command
+	for len(s.queued) > 0 {
+		if _, ok := s.queued[0].Payload.(*proto.Answer); !ok {
+			break
+		}
+		c := s.queued[0]
+		c.WorkItem = ""
+		out = append(out, c)
+		s.queued = slices.Clone(s.queued[1:])
+	}
+	return out
+}
+
 // startToRead starts ses's engine for dund's own quiet note after a
 // restart (resumeFlagged, restoredReply): a root at once; an owner by the
 // queue's wait, never past the cap (one owed nothing else reads it with
@@ -212,7 +246,7 @@ func (s *Service) pullOffer(ses *session) {
 	ses.actMu.Lock()
 	pending, due := ses.next != nil, ses.inTurn && ses.owedNow()
 	ses.actMu.Unlock()
-	if !pending && due && ses.eng != nil {
+	if !pending && due && ses.eng != nil && !ses.stopping {
 		_ = ses.write(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextDue}))
 	}
 	ses.mu.Unlock()
@@ -270,11 +304,14 @@ func (s *Service) answerNext(ses *session) {
 	over := givesBack(ses.id, slots, s.plans.Cap())
 	ses.actMu.Lock()
 	n := ses.next
-	if n == nil || !ses.pull || ses.eng == nil || !ses.running {
+	// stopping: its stop line is out, and a line after it is never read
+	// (the next engine pulls what waits).
+	if n == nil || !ses.pull || ses.eng == nil || !ses.running || ses.stopping {
 		ses.actMu.Unlock()
 		ses.mu.Unlock()
 		return
 	}
+	raw := ses.rawAnswers()
 	paused := ses.spend.Paused != ""
 	inQ = ses.inQueue()
 	person = ses.personHead()
@@ -312,6 +349,18 @@ func (s *Service) answerNext(ses *session) {
 	}
 	ses.actMu.Unlock()
 	defer ses.mu.Unlock()
+	for _, r := range raw { // Remove after v0.27.x: an engine with CapPull alone
+		if err := ses.write(r); err != nil {
+			log.Printf("dund: session %s: an answer did not go: %v", ses.id, err)
+		}
+	}
+	if len(raw) > 0 {
+		s.bg.Go(func() {
+			if err := s.saveRegistry(); err != nil {
+				log.Printf("dund: registry: %v", err)
+			}
+		})
+	}
 	if c != nil {
 		if err := ses.write(*c); err != nil {
 			log.Printf("dund: session %s: the answer to its next did not go: %v", ses.id, err)

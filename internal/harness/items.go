@@ -117,6 +117,11 @@ func (h *Harness) SetOnItems(fn func(ids []string)) {
 // control done, a step's report the check sent back, a critic's verdict.
 func (h *Harness) CommitItems(ids ...string) { h.store.markItems(ids) }
 
+// CarryOnCall notes that the result of call id, still to be written,
+// carries ids: its record line commits them (an answer's item, for the
+// ask_user call it answers).
+func (h *Harness) CarryOnCall(call string, ids ...string) { h.store.carryOnCall(call, ids) }
+
 type itemKey struct{}
 
 // WithItem is ctx carrying work item id: the user entry AskAs writes is it.

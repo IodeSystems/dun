@@ -101,7 +101,77 @@ type inputStream struct {
 	// "" none): a message the person sends meanwhile is its answer
 	// (replyAsk), not a message queued behind it.
 	replyTo string
+	// openAsk is the question engineAsk waits on now, any kind (its ask
+	// id and the call whose result is its answer; on: one is open): an
+	// answer item (dund's, CapAnswerItems) is this question's or none's
+	// (answerItem). Guarded by mu.
+	openAsk struct {
+		on       bool
+		id, call string
+	}
 }
+
+// opened marks question id, of call (""  none: a form), open until done.
+func (s *inputStream) opened(id, call string) (done func()) {
+	s.mu.Lock()
+	s.openAsk.on, s.openAsk.id, s.openAsk.call = true, id, call
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		if s.openAsk.id == id {
+			s.openAsk.on, s.openAsk.id, s.openAsk.call = false, "", ""
+		}
+		s.mu.Unlock()
+	}
+}
+
+// answerItem is an answer that is dund's work item (pull, CapAnswerItems;
+// docs/notes/work-queue-pull.md "Sent means kept"). One for the question
+// open now, or for the one the next turn asks again (a replay, the same
+// ask id), is that question's: the result of its call carries the item,
+// so the record line of the result commits it (a form's, no call, commits
+// when it is read). Any other answer finds no open question: a mark line
+// commits it, and the session's log says so (the person sees it).
+func (s *inputStream) answerItem(a proto.Answer, item string) {
+	h, emit := enginePull.harness()
+	s.mu.Lock()
+	open, call := s.openAsk.on && (a.AskID == "" || a.AskID == s.openAsk.id), s.openAsk.call
+	if !open && h != nil {
+		if rp := h.PendingReplay(); rp != nil && (a.AskID == "" || a.AskID == rp.AskID) {
+			open, call = true, rp.CallID
+		}
+	}
+	if !open && h != nil && h.SuspendedAsk(a.AskID) {
+		// This engine's stop suspended the question: the next engine asks
+		// it again and takes the answer. Not committed here: dund hands it
+		// again (dund hands nothing after the stop line; this is the gap
+		// before it).
+		s.mu.Unlock()
+		return
+	}
+	if open && h != nil {
+		if call != "" {
+			h.CarryOnCall(call, item) // before the answer goes: its result is written after
+		} else {
+			defer h.CommitItems(item)
+		}
+	}
+	s.mu.Unlock()
+	if !open {
+		if emit != nil {
+			emit(&proto.Notification{Kind: "service", Text: answerNotOpen})
+		}
+		if h != nil {
+			h.CommitItems(item)
+		}
+		return
+	}
+	s.answer(a)
+}
+
+// answerNotOpen is the log's line for an answer that found no open
+// question (answerItem).
+const answerNotOpen = "Your answer was not used: the question was no longer open."
 
 // answerByChat is the By of an answer replyAsk made from a message: the
 // person replied in the chat. Made here only: dund sets an answer's By
@@ -548,7 +618,12 @@ func newInputStreamFrom(r io.Reader) *inputStream {
 			case "user":
 				s.user(userMsg{content: ev.Content, images: ev.Images, item: ev.WorkItem}) // never blocks (inputStream.uq)
 			case "answer":
-				s.answer(proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip})
+				a := proto.Answer{Value: ev.Value, AskID: ev.AskID, By: ev.By, Skip: ev.Skip}
+				if ev.WorkItem != "" {
+					s.answerItem(a, ev.WorkItem)
+				} else {
+					s.answer(a)
+				}
 			case "peer", "peer_reply", "servers", "service_notice", "upgrade_hold", "mcp_notify":
 				// Never an answer: a peer message cannot close an open
 				// ask_user, whatever it says.

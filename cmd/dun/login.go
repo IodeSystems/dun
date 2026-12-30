@@ -79,6 +79,7 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 			if x := harness.AskExtraFrom(actx); fields == nil && x.Skip && !ask.HasSecret() {
 				defer in.asking(ask.AskID)()
 			}
+			defer in.opened(ask.AskID, callID)() // before the ask goes out: an answer may follow at once
 			em.emit(ask)
 			// A stop while it is open suspends it: the next engine asks it
 			// again (harness replay.go). pull: the turn keeps its slot.

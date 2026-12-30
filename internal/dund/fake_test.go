@@ -39,6 +39,9 @@ type fakeSpawner struct {
 	// NextOn, as cmd/dun's do; off, they are older ones, on the push path. busy counts the ones
 	// working now (from an answer to their next Next), mostBusy the most.
 	pull atomic.Bool
+	// noAnswerItems: its pulling engines list CapPull alone, as v0.26's:
+	// no CapAnswerItems, so dund pushes them the person's answer.
+	noAnswerItems atomic.Bool
 	// crashAfterCommit: a pulling engine exits right after it commits an
 	// item, before its next Next.
 	crashAfterCommit atomic.Bool
@@ -179,6 +182,14 @@ func (f *fakeSpawner) Spawn(workspace string, args []string) (Engine, error) {
 	return e, nil
 }
 
+// pullCaps are the caps a pulling engine of f lists.
+func (f *fakeSpawner) pullCaps() []string {
+	if f.noAnswerItems.Load() {
+		return []string{proto.CapPull}
+	}
+	return []string{proto.CapPull, proto.CapAnswerItems}
+}
+
 // commit adds item to session id's ledger.
 func (f *fakeSpawner) commit(id, item string) {
 	f.mu.Lock()
@@ -263,13 +274,17 @@ type fakeEngine struct {
 	// committed into its spawner's ledger for the session (the record),
 	// Last the newest. Input loop only, but for pmu's.
 	canPull, pull bool
-	pmu           sync.Mutex
-	seq           int64
-	read          int64
-	asked         bool
-	own           bool        // a turn of its own waits for the grant
-	flight        string      // an item taken, not committed
-	working       atomic.Bool // counted in sp.busy
+	// replaying: its first turn asks the last engine's question again
+	// (replayAsk), and waits for the answer: with pull on it asks for it
+	// (a Mid Next), as cmd/dun's replay asks for its slot. pmu.
+	replaying bool
+	pmu       sync.Mutex
+	seq       int64
+	read      int64
+	asked     bool
+	own       bool        // a turn of its own waits for the grant
+	flight    string      // an item taken, not committed
+	working   atomic.Bool // counted in sp.busy
 }
 
 // work notes it working (an answer read) or not (its Next sent).
@@ -311,8 +326,11 @@ func (e *fakeEngine) pullIn(enc *json.Encoder, id string, c proto.Command, slow 
 		defer e.pmu.Unlock()
 		e.pull = true
 		e.sp.record("pull on " + id)
-		if !slow {
+		switch {
+		case !slow:
 			e.next(enc, id, false)
+		case e.replaying:
+			e.next(enc, id, true) // the re-asked question's answer may wait in dund
 		}
 		return true
 	}
@@ -439,7 +457,7 @@ func (e *fakeEngine) run(id string) {
 		caps = []string{proto.CapPrivateTmp}
 	}
 	if e.canPull {
-		caps = append(caps, proto.CapPull)
+		caps = append(caps, e.sp.pullCaps()...)
 	}
 	e.emit(enc, &proto.Ready{Tools: []string{"exec"}, Version: e.ready, Caps: caps})
 	if e.gate != nil {
@@ -455,6 +473,9 @@ func (e *fakeEngine) run(id string) {
 		e.emit(enc, &proto.Turn{Kind: "continue"})
 		e.emit(enc, &proto.Ask{AskID: a, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 		slow, asking, replayAsk = true, true, a
+		e.pmu.Lock()
+		e.replaying = true
+		e.pmu.Unlock()
 	}
 	for sc.Scan() {
 		var c proto.Command
@@ -625,6 +646,9 @@ func (e *fakeEngine) run(id string) {
 				if replayAsk != "" {
 					e.sp.setPending(id, "")
 					replayAsk = ""
+					e.pmu.Lock()
+					e.replaying = false
+					e.pmu.Unlock()
 				}
 				e.emit(enc, &proto.Answered{Value: p.Value})
 				e.emit(enc, &proto.Done{})

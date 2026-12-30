@@ -38,17 +38,18 @@ func newPullRig(t *testing.T, home string, r interface {
 	evR, evW := io.Pipe()
 	em := &emitter{w: evW}
 	em.turn = newTurnTracker(em, func() *harness.Harness { return nil })
+	inR, inW := io.Pipe()
+	in := newInputStreamFrom(inR)
 	h, err := harness.Start(ctx, harness.Config{Workspace: home, Servers: []mcpserver.Server{}, Client: r,
-		SessionFile: filepath.Join(home, "s.jsonl")})
+		SessionFile: filepath.Join(home, "s.jsonl"), Ask: engineAsk(em, in), Exec: &harness.HostShell{Dir: home}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	em.turn.h = func() *harness.Harness { return h }
-	inR, inW := io.Pipe()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		runProgrammatic(ctx, h, em, newInputStreamFrom(inR), nil, firstTurn{}, closeCtx{})
+		runProgrammatic(ctx, h, em, in, nil, firstTurn{}, closeCtx{})
 	}()
 	g := &engineRig{t: t, h: h, inW: inW, events: make(chan map[string]any, 512)}
 	go func() {

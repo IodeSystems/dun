@@ -45,11 +45,18 @@ type puller struct {
 }
 
 // engineCaps are this engine's capabilities (Ready, the link hello).
-var engineCaps = []string{proto.CapPrivateTmp, proto.CapPull}
+var engineCaps = []string{proto.CapPrivateTmp, proto.CapPull, proto.CapAnswerItems}
 
 var enginePull = newPuller()
 
 func newPuller() *puller { return &puller{poke: make(chan struct{}, 1), inflight: map[string]bool{}} }
+
+// harness is the bound harness and emitter (nil before start).
+func (p *puller) harness() (*harness.Harness, func(any)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.h, p.emit
+}
 
 // start binds the puller to the engine's harness and emitter.
 func (p *puller) start(h *harness.Harness, emit func(any)) {

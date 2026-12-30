@@ -2271,6 +2271,15 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   of a session's queue: on pull its Next takes it; an engine without
   CapPull is pushed by flushQueued, which its Ready runs too. Two senders
   sent a loop's firing twice.
+- **On pull, the person's answer is an item** for an engine that says
+  CapAnswerItems: saved before the send returns, ahead of every item but
+  the person's own, past the cap and a pause. The engine's turn waits on
+  the question, so dund's next-due asks for it (a Mid Next). The call's
+  result commits it; an answer to no open question commits by a mark
+  line, and the session's log says it was not used. An engine whose stop
+  line is out is handed nothing: the next engine asks the question again
+  and reads the answer. An engine with CapPull alone is pushed the answer,
+  as before.
 - **On pull, a notice is an item when it is posted.** A quiet one (a
   quiet ServiceNotice, a peer message with no wake) starts no engine and
   makes no owner owed a slot. An engine in its Next (not Mid) is handed it

@@ -313,7 +313,7 @@ func (l *fakeLink) serve(c net.Conn) {
 	h := proto.LinkHello{Type: proto.LinkHelloType, Link: proto.LinkVersion, Proto: l.proto, Version: l.version,
 		Pid: l.pid, Session: l.session, Seq: seq, Acked: l.acked, First: first, Shared: l.shared}
 	if l.eng.canPull {
-		h.Caps = []string{proto.CapPull}
+		h.Caps = l.eng.sp.pullCaps()
 	}
 	l.mu.Unlock()
 	b, _ := json.Marshal(h)

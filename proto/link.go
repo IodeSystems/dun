@@ -48,6 +48,15 @@ const CapPrivateTmp = "private-tmp"
 // on the push path, as an older one.
 const CapPull = "pull"
 
+// CapAnswerItems is the capability of a pull engine that commits an
+// answer that is a work item (docs/notes/work-queue-pull.md "Sent means
+// kept"): the result of the question's call carries it, and an answer to
+// no open question commits by a mark line. dund makes the person's answer
+// an item only for such an engine; one with CapPull alone is pushed the
+// answer as before, never handed it as an item (it would take the item
+// and commit it never).
+const CapAnswerItems = "answer_items"
+
 // HasCap: caps lists c.
 func HasCap(caps []string, c string) bool { return slices.Contains(caps, c) }
 

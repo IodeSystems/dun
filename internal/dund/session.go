@@ -1320,6 +1320,11 @@ func (s *session) sendPerson(c proto.Command) error {
 			}
 		}
 	}
+	if _, ok := c.Payload.(*proto.Answer); ok && s.host == nil && s.answerItems() {
+		// Kept before it returns: an item (pull.go pullPersonGate), for an
+		// engine that commits it (CapAnswerItems). Else pushed, as before.
+		return s.svc.pullPersonGate(s, c)
+	}
 	if _, ok := c.Payload.(*proto.User); ok { // notices that waited ride the person's turn
 		if err := s.svc.sendNotices(s); err != nil {
 			return err
