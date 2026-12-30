@@ -13,11 +13,9 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   flight; dund's `next-due` hint mid-turn, and each commit inside a turn
   (`mid`). `last` is the last item id committed: dund pops the head when
   it is named. A Next not `mid` ends the slot.
-- **A turn waiting on a question keeps its slot.** No Next goes while it
-  waits. Rounds 4 to 6 gave the slot back during the wait (a `wait`
-  Next, the slot asked for again after): each round found a new bug in
-  the same place (the turn's ctx, the person's Take, a restart), so it
-  went (decisions.md).
+- **A turn waiting on the person's answer keeps its slot.** No Next goes
+  while it waits. Rounds 4 to 6 gave the slot back during the wait (a
+  `wait` Next): each round found a new bug, so it went (decisions.md).
 - **Who waits is derived** (`OwnerNow.Owed`, read at each kick): no
   engine and work queued (or a /until run owed its next turn), or its
   engine pulls and its Next waits with work; not paused, its last start
@@ -27,32 +25,28 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   new work is queued): lost at a restart, it costs one retry. So a pause,
   a failed start, an exit or a restart needs no resync: the next kick
   reads the owners again.
-- **A session a blocked turn waits on is Asked** (`OwnerNow.Asked`): an
-  open ask's `To` is it, and its asker's engine runs, in ask_user on that
-  ask's id (`Ask.AskID`); a mount question blocks on no ask. A stale ask
-  (its step closed and not pruned yet, its asker given up, stopped, not
-  adopted, or asking something else) lifts no cap. An adopted engine
-  re-sends its turn_state at attach (the link's state replay), so asking
-  survives a restart. Each change to the asks kicks the queue
-  (`Asks.Changed`), and so does a session's `asking` flipping.
-- **An Asked owner is lent the blocked turn's slot.** It starts past
-  plans.running and agents.max, and held it does not count toward them.
-  Asked lifts the caps only: a pause, the Hold (an upgrade pending) and
-  the folder lock still hold it back. Once the answer goes it counts
-  again. Bound: the slots held never exceed the cap plus the Asked
-  holders, each lent by a blocked turn in its own subtree; the waiting
-  asker uses no model.
+- **No turn waits on a session's answer.** An ask addressed to a
+  session (a child's dunctl ask, its spawner first) returns at once
+  (askNode): the asker's turn ends, its Next gives the slot back, and the
+  answer comes as a work item. Only an ask step's owner blocks in its
+  turn, and it asks the person. So the asked session waits for a slot as
+  any owner, and plans.running 1 with a child asking its parent does not
+  deadlock. dund guards it: a turn whose ask_user waits on an ask
+  addressed to a session is answered with an error naming this rule
+  (refuseBlockedAsk), not left holding its slot.
 - **The overshoot ends at the owner that made it.** At a Next, with the
-  counted slots over the cap, the latest come of them (by since: when it
-  began to wait) give theirs back instead of being handed the next item
-  (answerNext, givesBack): the Asked owner past its answer, or the
-  person's Take, not an owner counted inside the cap before. One giving
-  back keeps its since, so it is not sent to the back. Two giving back at
-  once leave the box one under the cap until the next kick fills it.
+  slots over the cap (the person's Take), the latest come of them (by
+  since: when it began to wait) give theirs back instead of being handed
+  the next item (answerNext, givesBack), not an owner inside the cap
+  before. One giving back keeps its since, so it is not sent to the back.
+  Two giving back at once leave the box one under the cap until the next
+  kick fills it.
 - Rounds 7 to 9 hit one cause: a stored set (`Queue.wait`, then marks:
   admitAsked's Take, pausedOwed, extra) tracked facts that are derived
   (owed, Asked), so each edge (a pause, a failed start, an exit, a
-  restart) needed a hand-written resync (decisions.md).
+  restart) needed a hand-written resync. The Asked lift itself was dead:
+  no production turn blocks on a session's answer; the deadlock of
+  rounds 4 to 6 was the test fake's only (decisions.md).
 - **The answer**: one item (`work_item`) with a slot; the grant (control
   `grant`) for `own_wake`; or later, when the queue admits the owner. A
   session outside the queue (a root, a discussion) is answered at once.

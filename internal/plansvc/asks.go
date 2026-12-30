@@ -103,10 +103,6 @@ type Asks struct {
 	// none), after it is kept: the host's event for the desk's rows and
 	// the parent's notice (revise.go).
 	Edited func(proto.ProposalEdit)
-	// Changed is told each change kept (an ask put, readdressed, answered
-	// or withdrawn), under the asks' lock: it must not call Asks (nil:
-	// none). dund's kicks its queue: OwnerNow.Asked is read from them.
-	Changed func()
 
 	mu      sync.Mutex
 	next    int
@@ -164,9 +160,6 @@ func (a *Asks) saveLocked() {
 	}
 	if err != nil {
 		log.Printf("tasks: plan asks: %v", err)
-	}
-	if a.Changed != nil {
-		a.Changed()
 	}
 }
 

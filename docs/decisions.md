@@ -15080,7 +15080,11 @@ numbers: test-times.md "The smoke's time".
   pause, a failed start, an exit, a restart) needed a hand-written
   resync. Now who waits is derived at each kick (OwnerNow.Owed), the wait
   times are order only, and startFailed is the one mark (safe to lose:
-  one retry). An Asked holder does not count toward the cap (the blocked
-  turn lends it its slot); past the answer, the latest come of the
-  counted holders give back. asked() matches the asker's open ask id;
-  a mount does not count.
+  one retry). Past the cap, the latest come of the holders give back.
+  Then the Asked lift went, superseding "the asking turn keeps its slot;
+  past the cap" above: no turn blocks on a session's answer. planAsk
+  addresses an ask to a session only with no Owner, and each such ask
+  comes from askNode, which returns at once; an ask step's owner blocks,
+  but asks the person. The deadlock of rounds 4 to 6 existed only in the
+  test fake. dund now refuses a turn blocked on a session's answer
+  (refuseBlockedAsk) rather than deadlock on it.

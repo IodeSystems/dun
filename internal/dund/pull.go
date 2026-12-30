@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log"
+	"maps"
 	"slices"
 	"sort"
 	"time"
@@ -130,20 +131,12 @@ func (ses *session) nextIn(n proto.Next) {
 // rode, if it holds one.
 func (s *Service) answerNext(ses *session) {
 	s.pullIDs(ses)
-	// Which holders are Asked is read before mu: asked takes the askers'
-	// locks, never under another session's mu. The slots are read under
-	// mu (the person's Take is made under it), once, and both words below
-	// come from that one read; a holder come since the asked read counts
-	// toward the cap (the safe side: at worst this one gives back early).
-	asked := map[string]bool{}
-	for id := range s.plans.HeldSince() {
-		asked[id] = s.asked(id)
-	}
-	asked[ses.id] = s.asked(ses.id)
+	// The slots are read under mu (the person's Take is made under it),
+	// once: both words below come from that one read.
 	ses.mu.Lock()
 	slots := s.plans.HeldSince() // the queue's before actMu (planslots.go)
 	_, holds := slots[ses.id]
-	over := !asked[ses.id] && givesBack(ses.id, slots, asked, s.plans.Cap())
+	over := givesBack(ses.id, slots, s.plans.Cap())
 	ses.actMu.Lock()
 	n := ses.next
 	if n == nil || !ses.pull || ses.eng == nil || !ses.running {
@@ -199,20 +192,13 @@ func (s *Service) answerNext(ses *session) {
 	}
 }
 
-// givesBack: the slots counted toward the cap (an Asked holder's is not:
-// its slot is lent by the turn blocked on it) are over it, and id is one
-// of the latest come of them (by since, then id), as many as are over.
-// So the overshoot ends at the owner that caused it, an Asked one past
-// its answer or the person's Take, not at one counted inside the cap
-// before. Two giving back at once leave the box one under the cap until
-// the next kick fills it.
-func givesBack(id string, slots map[string]time.Time, asked map[string]bool, limit int) bool {
-	var counted []string
-	for h := range slots {
-		if !asked[h] {
-			counted = append(counted, h)
-		}
-	}
+// givesBack: the slots are over the cap, and id is one of the latest
+// come of them (by since, then id), as many as are over. So the
+// overshoot ends at the owner that caused it (the person's Take), not at
+// one counted inside the cap before. Two giving back at once leave the
+// box one under the cap until the next kick fills it.
+func givesBack(id string, slots map[string]time.Time, limit int) bool {
+	counted := slices.Collect(maps.Keys(slots))
 	over := len(counted) - limit
 	if over <= 0 {
 		return false

@@ -76,7 +76,6 @@ func (s *Service) initPlans() {
 		Log: func(line string) { log.Printf("dund: %s", line) }}
 	s.asks = plansvc.OpenAsks(dundState{s.dir}, s.dir)
 	s.asks.Edited = s.proposalEdited
-	s.asks.Changed = s.plans.Poke             // OwnerNow.Asked
 	s.yours = yourasks.Open(dundState{s.dir}) // yourasks.go
 	s.xneeds = &plansvc.XNeeds{Plans: dundPlans{s}, Writer: h, Waker: h, State: dundState{s.dir}}
 	s.live = s.newLive() // live.go
@@ -285,8 +284,7 @@ func (h planHost) OwnersNow() []plansvc.OwnerNow {
 }
 
 func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
-	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded(),
-		Asked: ses.svc.asked(ses.id)}
+	o := plansvc.OwnerNow{ID: ses.id, Folder: filepath.Clean(ses.workspace), Worktree: ses.ownWT, Loaded: ses.loaded()}
 	ses.actMu.Lock()
 	defer ses.actMu.Unlock()
 	if !ses.inQueue() {
@@ -302,30 +300,6 @@ func (ses *session) ownerNow() (plansvc.OwnerNow, bool) {
 		Queued: len(ses.queued), Paused: o.Paused})
 	o.IdleFor = time.Since(ses.lastActive)
 	return o, true
-}
-
-// asked: a turn is blocked on session id's answer (OwnerNow.Asked): an
-// open ask waits on id, and its asker's engine runs, in a turn waiting
-// on ask_user with that ask's id (Ask.AskID). A stale ask (its step
-// closed and not pruned yet, its asker given up, stopped, not adopted,
-// or asking something else) lifts no cap. An adopted engine re-sends its
-// turn_state at attach (the link's state replay), so asking survives a
-// restart. Takes each asker's
-// locks alone: called before the owner's.
-func (s *Service) asked(id string) bool {
-	for _, r := range s.asks.WaitingOn(id) {
-		a := s.byID(r.Session)
-		if a == nil || !a.loaded() {
-			continue
-		}
-		a.actMu.Lock()
-		asking := a.asking && a.ask != nil && a.ask.AskID == r.ID // a mount question blocks on no answer of id's
-		a.actMu.Unlock()
-		if asking {
-			return true
-		}
-	}
-	return false
 }
 
 // StartOwner starts an owner given a slot, and sends what waited for it

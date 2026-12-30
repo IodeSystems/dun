@@ -126,13 +126,13 @@ nodes:
     kind: service
     status: changed
     group: "dund"
-    title: "The person's message: straight in, Take; a session asked: lent a slot"
-    summary: "The person's message answers a pending Next and takes a slot past the cap. A session an open ask waits on, its asker in ask_user on that ask id, is Asked (OwnerNow.Asked): decide starts it past plans.running and agents.max, not past a pause, the Hold or the folder lock, and held it does not count toward the cap. Slots held never exceed the cap plus the Asked holders; past the answer the latest come of the counted holders give back at their Next (givesBack)."
+    title: "The person's message: straight in, Take; past the cap, the latest come gives back"
+    summary: "The person's message answers a pending Next and takes a slot past the cap. Past the cap, the latest come of the holders give back at their Next (givesBack). No turn waits on a session's answer: an ask to a session returns at once (askNode); a turn blocked on one is refused (refuseBlockedAsk)."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
          relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}
-      - {type: code, target: "internal/plansvc/queue.go#decide", title: "decide: an Asked owner past the caps",
-         relevance: "an answer a blocked turn needs never waits", implies: "plans.running 1 with a child asking its parent does not deadlock"}
+      - {type: code, target: "internal/dund/askup.go#refuseBlockedAsk", title: "refuseBlockedAsk: no turn waits on a session's answer",
+         relevance: "an asked session waits for a slot as any owner", implies: "plans.running 1 with a child asking its parent does not deadlock"}
     source:
       - {file: internal/dund/session.go, symbol: send}
   - id: settle

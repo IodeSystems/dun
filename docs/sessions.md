@@ -2193,14 +2193,13 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   again. Who waits for a slot is derived at each kick (OwnerNow.Owed: no
   engine and work queued, or a pull Next waiting with work; not paused,
   its last start not failed), so a pause lifted or a restart needs no
-  resync. A turn waiting on a question keeps its slot. A session an open
-  ask waits on, its asker in ask_user on that ask (Asked), is lent the
-  blocked turn's slot: it starts past plans.running and agents.max, and
-  held it does not count toward them. Asked lifts the caps only: a pause,
-  the Hold (an upgrade pending) and the folder lock still apply. The
-  slots held never exceed the cap plus the Asked holders; once the answer
-  goes, the latest come of the counted holders give theirs back at their
-  next Next. The asker uses no model while it waits.
+  resync. No turn waits on a session's answer: an ask addressed to a
+  session returns at once (askNode), the asker's Next gives its slot
+  back, and the asked session waits for a slot as any owner. Only an ask
+  step's owner blocks, and it asks the person. dund answers a turn
+  blocked on a session's answer with an error naming the rule
+  (refuseBlockedAsk). Past the cap (the person's Take), the latest come
+  of the holders give their slots back at their next Next.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn
   ended waiting on another session holds none.

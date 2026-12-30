@@ -65,12 +65,6 @@ type OwnerNow struct {
 	// Occupied: a job or an agent of its runs: the folder lock holds it
 	// with no slot (a turn waiting on another session does not).
 	Occupied bool
-	// Asked: a turn is blocked on its answer (an ask addressed to it whose
-	// asker waits in ask_user on it). It starts past plans.running and
-	// agents.max, and held it does not count toward them: the blocked
-	// turn's slot is lent to it. Asked lifts the caps only: a pause, the
-	// Hold (an upgrade pending) and the folder lock still hold it.
-	Asked bool
 	// Owed: it is owed a start or a slot: no engine and work queued (or a
 	// /until run owed its next turn), or its engine pulls and its Next
 	// waits with work; not paused, its last start not failed. Who waits is
@@ -204,14 +198,6 @@ func (q *Queue) since(id string) time.Time {
 		return at
 	}
 	return time.Now()
-}
-
-// Over: more slots are held than plans.running (the person's Take, an
-// Asked owner).
-func (q *Queue) Over() bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return len(q.held) > q.running()
 }
 
 // Take gives owner id a slot past plans.running: the person's own word
@@ -349,20 +335,7 @@ func (q *Queue) perSpawner() int {
 func (q *Queue) spawnerHeld(spawner string, owners map[string]*OwnerNow) int {
 	n := 0
 	for id := range q.held {
-		if o := owners[id]; o != nil && o.Spawner == spawner && !o.Asked {
-			n++
-		}
-	}
-	return n
-}
-
-// counted is how many held slots count toward plans.running: an Asked
-// owner's does not (its slot is lent by the turn blocked on it). q.mu
-// held.
-func (q *Queue) counted(owners map[string]*OwnerNow) int {
-	n := 0
-	for id := range q.held {
-		if o := owners[id]; o == nil || !o.Asked {
+		if o := owners[id]; o != nil && o.Spawner == spawner {
 			n++
 		}
 	}
@@ -480,12 +453,8 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 		}
 		was := q.why[w.id]
 		switch {
-		case o.Asked && busyIn(o):
-			q.why[w.id] = folderWhy(o.Folder)
-		case o.Asked:
-			q.why[w.id] = "" // past the caps (OwnerNow.Asked)
-		case q.counted(owners) >= running:
-			q.why[w.id] = capWhy(q.counted(owners), running)
+		case len(q.held) >= running:
+			q.why[w.id] = capWhy(len(q.held), running)
 		case q.spawnerFull(o, owners):
 			q.why[w.id] = spawnerWhy(q.spawnerHeld(o.Spawner, owners), q.perSpawner())
 		case busyIn(o):
@@ -497,7 +466,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow) Decision {
 			q.Log("queue: " + w.id + " queued: " + why)
 		}
 		if q.why[w.id] != "" {
-			if q.counted(owners) < running && q.spawnerFull(o, owners) {
+			if len(q.held) < running && q.spawnerFull(o, owners) {
 				spawnerBlocked[o.Spawner] = true
 			} else {
 				blocked = true

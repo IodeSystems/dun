@@ -319,18 +319,27 @@ func (s *session) work(working bool) {
 }
 
 // track notes what an event says the engine is doing.
+// askID is the id of the ask_user the engine's turn waits on, "" none.
+// Called with actMu held.
+func (s *session) askID() string {
+	if !s.asking || s.ask == nil {
+		return ""
+	}
+	return s.ask.AskID
+}
+
 func (s *session) track(ev proto.Event) {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
-	if was := s.asking; s.svc != nil {
+	s.lastActive = time.Now()
+	s.lastEv, s.lastEvAt = ev.Type, s.lastActive
+	if was := s.askID(); s.svc != nil {
 		defer func() {
-			if s.asking != was {
-				s.svc.plans.Poke() // OwnerNow.Asked reads it (asked)
+			if id := s.askID(); id != "" && id != was {
+				go s.svc.refuseBlockedAsk(s) // not under actMu: it takes it, and the asks' lock
 			}
 		}()
 	}
-	s.lastActive = time.Now()
-	s.lastEv, s.lastEvAt = ev.Type, s.lastActive
 	switch p := ev.Payload.(type) {
 	case *proto.Ready:
 		if p.Version != "" {
