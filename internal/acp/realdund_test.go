@@ -254,6 +254,12 @@ func TestRealDundPendingUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The other session's turn is dund's once its reader has read the
+	// stub's Turn: asked before then, the upgrade finds nothing to wait
+	// for and restarts at once (under load).
+	if !testwait.Eventually(t, func() bool { return len(d1.svc.Waiting()) == 1 }) {
+		t.Fatalf("the other session's turn: %+v", d1.svc.Waiting())
+	}
 	if err := d1.svc.RequestUpgrade("/x/dun", "v2"); err != nil {
 		t.Fatal(err)
 	}
