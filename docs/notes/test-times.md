@@ -520,7 +520,7 @@ difference under 10 s is noise):
 
 | package | test skipped | why | full (s) | -short (s) |
 |---|---|---|---:|---:|
-| tools/graphview | TestBuild_WritesOnePage, TestAreas_EveryEdgeHasCodeBehindIt | the whole page's build; the code behind every edge (20-25 s each) | 50.9 | 8.3 |
+| tools/graphview | TestBuild_WritesOnePage, TestAreas_EveryEdgeHasCodeBehindIt | the whole page's build; the code behind every edge (20-25 s each). Since 2026-12-30 not skipped: 2.3 s and 0.7 s ("The nightly's slowest") | 50.9 | 8.3 |
 | tools/testlist | TestTestListDegradesWhenToolchainsMissing, TestTestListCoversNonGoCorpus, TestListingNameFormsSurviveAttestationParsing | `go test -list` of the module (12-50 s) | 64.4 | 2.1 |
 | cmd/dun | TestEngine_NamesItsSessionBeforeTheSlowPhases | waits out the start's slow phases (12 s) | 138.6 | 45.5 |
 | internal/harness | TestMode_InstanceSetterByOnScope, TestStart_AddedServerStartsInTheBackground | 27 server starts in series (9 s); a server's 5 s timeout | 56.9 | 78.1 |
@@ -670,3 +670,18 @@ largest single cost of a smoke when it happens.
 **The slowest now**: the compile and link before the first test (30-75 s
 at load 60-210), then harness's shards (40-45 s), acpgw's (40 s), dund
 (32 s), cmd/dun (27 s).
+
+## The nightly's slowest (2026-12-30)
+
+Before, the nightly's slowest packages here: tools/graphview 140 s,
+tools/testlist 91 s, cmd/dun 81 s, internal/dund 80 s, internal/acpgw
+57 s, internal/harness 54 s.
+
+**tools/graphview**: `facts` asked `uses` (two regexps compiled, then run
+on every line of a file) for every pair of nodes, the same (file, name)
+pairs again and again: 48 of the package's 55 s of CPU. Each (file, name)
+and (file, route) is worked out once now, and a file without the name is
+passed over before any regexp. The page and the `-code` listing are byte
+for byte the same. TestAreas_EveryEdgeHasCodeBehindIt 26.1 -> 0.7 s,
+TestBuild_WritesOnePage 27.7 -> 2.3 s, the package 58.9 -> 7.5 s (load
+48-74). Both run under -short again.

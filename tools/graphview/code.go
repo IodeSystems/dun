@@ -32,10 +32,13 @@ type code struct {
 	imp    map[string][]string // repo file → the repo files (TS) or dirs (Go) it imports
 	named  map[string][]tsImport
 	routes map[string][]string // a gateway handler's name → the routes it serves
+	used   map[[2]string]bool  // (file, name) → uses(the file's source, name)
+	routed map[[2]string]bool  // (file, route) → namesRoute(the file's source, route)
 }
 
 func newCode(root string) *code {
-	c := &code{root: root, src: map[string]string{}, imp: map[string][]string{}, named: map[string][]tsImport{}}
+	c := &code{root: root, src: map[string]string{}, imp: map[string][]string{}, named: map[string][]tsImport{},
+		used: map[[2]string]bool{}, routed: map[[2]string]bool{}}
 	if b, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
 		if m := regexp.MustCompile(`(?m)^module\s+(\S+)`).FindSubmatch(b); m != nil {
 			c.module = string(m[1])
@@ -174,11 +177,35 @@ func (c *code) routesOf(sym string) []string {
 // names a route in a desk file: "plans", `sessions?…`, "/pinned", `a/${…}`.
 func namesRoute(src, route string) bool {
 	r := strings.Trim(route, "/")
-	if r == "" {
+	if r == "" || !strings.Contains(src, r) {
 		return false
 	}
 	re := regexp.MustCompile("[\"'`]/?" + regexp.QuoteMeta(r) + "(?:[\"'`?/]|\\$\\{)")
 	return re.MatchString(src)
+}
+
+// usesIn is uses on file's source, each (file, name) worked out once:
+// facts asks it for every pair of nodes, the same pairs again and again
+// (tools/graphview took 55 s of CPU in regexp before, 2026-12-30).
+func (c *code) usesIn(file, sym string) bool {
+	k := [2]string{file, sym}
+	if v, ok := c.used[k]; ok {
+		return v
+	}
+	v := uses(c.read(file), sym)
+	c.used[k] = v
+	return v
+}
+
+// namesRouteIn is namesRoute on file's source, each (file, route) once.
+func (c *code) namesRouteIn(file, route string) bool {
+	k := [2]string{file, route}
+	if v, ok := c.routed[k]; ok {
+		return v
+	}
+	v := namesRoute(c.read(file), route)
+	c.routed[k] = v
+	return v
 }
 
 // symbols are a node's cited names.
@@ -206,10 +233,13 @@ func isTS(f string) bool { return strings.HasSuffix(f, ".ts") || strings.HasSuff
 
 // uses is whether src names sym anywhere but where it is defined.
 func uses(src, sym string) bool {
+	if !strings.Contains(src, sym) { // the regexps below need it: most files lack it
+		return false
+	}
 	re := regexp.MustCompile(`\b` + regexp.QuoteMeta(sym) + `\b`)
 	def := defRe(sym)
 	for _, l := range strings.Split(src, "\n") {
-		if re.MatchString(l) && !def.MatchString(l) && !strings.HasPrefix(strings.TrimSpace(l), "//") && !strings.HasPrefix(strings.TrimSpace(l), "*") {
+		if strings.Contains(l, sym) && re.MatchString(l) && !def.MatchString(l) && !strings.HasPrefix(strings.TrimSpace(l), "//") && !strings.HasPrefix(strings.TrimSpace(l), "*") {
 			return true
 		}
 	}
@@ -227,7 +257,7 @@ func (c *code) behind(a, b *Node) string {
 			case isTS(fa) && isTS(fb):
 				if fa == fb {
 					for _, sym := range symbols(b) {
-						if uses(c.read(fa), sym) {
+						if c.usesIn(fa, sym) {
 							return "same file: " + path.Base(fa) + " uses " + sym
 						}
 					}
@@ -238,7 +268,7 @@ func (c *code) behind(a, b *Node) string {
 						continue
 					}
 					for _, sym := range symbols(b) {
-						if ti.names[sym] || ti.names["*"] || ti.ns != "" && uses(c.read(fa), ti.ns+"."+sym) {
+						if ti.names[sym] || ti.names["*"] || ti.ns != "" && c.usesIn(fa, ti.ns+"."+sym) {
 							return "import: " + path.Base(fa) + " imports " + sym + " from " + path.Base(fb)
 						}
 					}
@@ -246,7 +276,7 @@ func (c *code) behind(a, b *Node) string {
 			case strings.HasSuffix(fa, ".go") && strings.HasSuffix(fb, ".go"):
 				if path.Dir(fa) == path.Dir(fb) {
 					for _, sym := range symbols(b) {
-						if uses(c.read(fa), sym) {
+						if c.usesIn(fa, sym) {
 							return "same package: " + path.Base(fa) + " calls " + sym
 						}
 					}
@@ -257,25 +287,25 @@ func (c *code) behind(a, b *Node) string {
 						continue
 					}
 					for _, sym := range symbols(b) {
-						if uses(c.read(fa), "."+sym) || strings.Contains(c.read(fa), "."+sym) {
+						if c.usesIn(fa, "."+sym) || strings.Contains(c.read(fa), "."+sym) {
 							return "import: " + path.Base(fa) + " imports " + d + " and calls " + sym
 						}
 					}
 				}
 			case fa == fb: // a page's script, say: a function the other calls
 				for _, sym := range symbols(b) {
-					if uses(c.read(fa), sym) {
+					if c.usesIn(fa, sym) {
 						return "same file: " + path.Base(fa) + " uses " + sym
 					}
 				}
 			case isTS(fa) && strings.HasSuffix(fb, ".go"):
 				for _, sym := range symbols(b) {
 					for _, r := range c.routesOf(sym) {
-						if namesRoute(c.read(fa), r) {
+						if c.namesRouteIn(fa, r) {
 							return "route: " + path.Base(fa) + " names " + r + " (" + sym + ")"
 						}
 						for _, ti := range c.tsImports(fa) { // a call into the file that names it
-							if len(ti.names) > 0 && namesRoute(c.read(ti.file), r) {
+							if len(ti.names) > 0 && c.namesRouteIn(ti.file, r) {
 								return "route: " + path.Base(fa) + " calls into " + path.Base(ti.file) + ", which names " + r + " (" + sym + ")"
 							}
 						}
@@ -425,7 +455,7 @@ func seamFacts(root string, gs []*Graph) []string {
 				used := false
 				for _, f := range files {
 					src := c.read(f)
-					if f == ct.File || ct.Symbol != "" && uses(src, ct.Symbol) ||
+					if f == ct.File || ct.Symbol != "" && c.usesIn(f, ct.Symbol) ||
 						ct.Text != "" && (strings.Contains(src, strconv.Quote(ct.Op)) || strings.Contains(src, `yaml:"`+ct.Op)) {
 						used = true
 						break

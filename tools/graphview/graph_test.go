@@ -137,9 +137,6 @@ func TestDiff_MarksAndTouches(t *testing.T) {
 // The page builds with every graph and its data, and the viewer's own
 // files are the template and mermaid beside it.
 func TestBuild_WritesOnePage(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds the whole graph page (20-25 s alone): not in -short")
-	}
 	root, gs := graphsIn(t)
 	page, err := build(root, t.TempDir(), gs, nil)
 	if err != nil {
@@ -160,9 +157,6 @@ func TestBuild_WritesOnePage(t *testing.T) {
 // behind each one (tools/graphview code.go). The imports between nodes
 // that no edge draws are logged, not failed.
 func TestAreas_EveryEdgeHasCodeBehindIt(t *testing.T) {
-	if testing.Short() {
-		t.Skip("reads the code behind every edge (20-25 s alone): not in -short")
-	}
 	root, gs := graphsIn(t)
 	backed, unbacked, undrawn := facts(root, gs)
 	for _, f := range unbacked {
