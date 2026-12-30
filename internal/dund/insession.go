@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // A proposal is the person's to answer (plansvc propose.go): dund refuses
@@ -36,8 +39,10 @@ var procRoot = "/proc"
 // in dund's log. A tool can make its own environ unreadable
 // (PR_SET_DUMPABLE 0) and would otherwise read as the person. The walk
 // ends, not in a session, at another uid's process (a login, sshd: a
-// tool cannot become another uid), at pid 1, and where /proc is absent
-// (another OS).
+// tool cannot become another uid), at this uid's service manager
+// (userManager: `systemd --user`, whose environ is never readable: a
+// gateway or a terminal it starts is the person's), at pid 1, and where
+// /proc is absent (another OS).
 func (s *Service) inSession(pid int) bool {
 	engines := map[int]bool{}
 	for _, x := range s.all() {
@@ -68,6 +73,9 @@ func inSessionWalk(pid int, engines map[int]bool) (in bool, why string) {
 		}
 		if u, ok := procUID(pid); ok && u != uid {
 			return false, "" // another user's process: no session runs as it
+		}
+		if userManager(pid, uid) {
+			return false, "" // this uid's service manager: the person's units and logins start under it
 		}
 		env, err := os.ReadFile(procRoot + "/" + strconv.Itoa(pid) + "/environ")
 		if err != nil {
@@ -104,6 +112,56 @@ func procUID(pid int) (uid int, ok bool) {
 		}
 	}
 	return 0, false
+}
+
+// userManager reports whether pid is uid's service manager, the
+// `systemd --user` that pid 1 starts as user@<uid>.service. systemd makes
+// it non-dumpable, so its environ never reads: without this every unit and
+// desktop program of the person's (dun-acp as a user unit, a terminal)
+// would read as inside a session. It is told by more than its name: its
+// parent is pid 1, its cgroup is user@<uid>.service's init.scope, and its
+// exe is a root-owned file named systemd, started with --user. The exe
+// link of a non-dumpable process does not read either; then its
+// command line's first word is that file. A same-uid process can fake
+// these (systemd-run --user starts one under the real manager anyway): a
+// same-uid gap, isolation's to close (docs/security.md).
+func userManager(pid, uid int) bool {
+	dir := procRoot + "/" + strconv.Itoa(pid)
+	if parentPID(pid) != 1 {
+		return false
+	}
+	cg, err := os.ReadFile(dir + "/cgroup")
+	want := "/user.slice/user-" + strconv.Itoa(uid) + ".slice/user@" + strconv.Itoa(uid) + ".service/init.scope"
+	if err != nil || !slices.ContainsFunc(strings.Split(strings.TrimSpace(string(cg)), "\n"), func(l string) bool {
+		f := strings.SplitN(l, ":", 3) // id:controllers:path
+		return len(f) == 3 && f[2] == want
+	}) {
+		return false
+	}
+	cmd, err := os.ReadFile(dir + "/cmdline")
+	if err != nil {
+		return false
+	}
+	args := strings.Split(strings.TrimRight(string(cmd), "\x00"), "\x00")
+	if !slices.Contains(args[1:], "--user") {
+		return false
+	}
+	exe, err := os.Readlink(dir + "/exe")
+	if err != nil {
+		exe = args[0] // non-dumpable: its exe link does not read
+	}
+	return filepath.IsAbs(exe) && filepath.Base(exe) == "systemd" && rootOwned(exe)
+}
+
+// rootOwned reports whether path is a regular file root owns (tests
+// replace it).
+var rootOwned = func(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == 0
 }
 
 // parentPID is pid's parent, from /proc/<pid>/stat (0 when it does not

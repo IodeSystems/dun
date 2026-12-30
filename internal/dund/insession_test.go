@@ -1,11 +1,14 @@
 package dund
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/iodesystems/dun/proto"
 )
 
 // inSession fails closed: a process of this uid in the caller's ancestry
@@ -67,5 +70,72 @@ func TestInSessionFailsClosed(t *testing.T) {
 	procRoot = filepath.Join(proc, "absent")
 	if in, _ := inSessionWalk(42, engines); in {
 		t.Error("with no /proc, a caller was taken as in a session")
+	}
+}
+
+// The walk ends at this uid's service manager (`systemd --user`), whose
+// environ never reads: the person's gateway as a user unit (Carl's
+// dun-acp-beta.service) and the programs of their desktop are the
+// person's, and approve. A process that only looks like it (a name, a
+// cgroup, a flag, an exe it does not have) still fails closed.
+func TestInSessionEndsAtTheUserManager(t *testing.T) {
+	me := os.Getuid()
+	uid := strconv.Itoa(me)
+	scope := "0::/user.slice/user-" + uid + ".slice/user@" + uid + ".service/init.scope\n"
+	app := "0::/user.slice/user-" + uid + ".slice/user@" + uid + ".service/app.slice/dun-acp-beta.service\n"
+	proc := t.TempDir()
+	mk := func(pid, ppid, cgroup, cmdline string, env bool) {
+		dir := filepath.Join(proc, pid)
+		_ = os.MkdirAll(dir, 0o755)
+		_ = os.WriteFile(filepath.Join(dir, "stat"), []byte(pid+" (systemd) S "+ppid+" 0"), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "status"), []byte("Name:\tsystemd\nUid:\t"+uid+"\t"+uid+"\t"+uid+"\t"+uid+"\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "cgroup"), []byte(cgroup), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "cmdline"), []byte(cmdline), 0o644)
+		if env {
+			_ = os.WriteFile(filepath.Join(dir, "environ"), []byte("PATH=/bin\x00"), 0o600)
+		}
+	}
+	manager := "/usr/lib/systemd/systemd\x00--user\x00"
+	mk("60", "1", scope, manager, false)                         // the user manager: its environ unread
+	mk("61", "60", app, "/usr/bin/dun-acp\x00", true)            // the gateway, a user unit: approves
+	mk("70", "1", app, manager, false)                           // the manager's words, a unit's cgroup
+	mk("71", "70", app, "x\x00", true)                           //
+	mk("80", "1", scope, "/usr/lib/systemd/systemd\x00", false)  // no --user
+	mk("81", "80", app, "x\x00", true)                           //
+	mk("90", "1", scope, "/home/u/systemd\x00--user\x00", false) // its exe not root's
+	mk("91", "90", app, "x\x00", true)                           //
+	mk("95", "61", scope, manager, false)                        // its parent not pid 1
+	mk("96", "95", app, "x\x00", true)                           //
+	old, oldRoot := procRoot, rootOwned
+	procRoot = proc
+	rootOwned = func(p string) bool { return p == "/usr/lib/systemd/systemd" }
+	t.Cleanup(func() { procRoot, rootOwned = old, oldRoot })
+	for _, c := range []struct {
+		pid int
+		in  bool
+	}{{61, false}, {71, true}, {81, true}, {91, true}, {96, true}} {
+		if in, why := inSessionWalk(c.pid, nil); in != c.in {
+			t.Errorf("pid %d: in %v (%s)", c.pid, in, why)
+		}
+	}
+
+	// The gateway's approval of a proposal, end to end.
+	sp := &fakeSpawner{}
+	svc, err := New(t.TempDir(), sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+	ws := t.TempDir()
+	a1, _ := svc.Create(alice, ws, nil, "")
+	from, _ := svc.Get(alice, a1)
+	writePlan(t, ws, a1, "blocked")
+	id := askOn(t, svc, from, proto.StepAsk{Step: "1", Kind: proto.AskApprove, Question: "reply in #eng", Use: "reply in #eng", Artifacts: []proto.Artifact{{Name: "reply", Text: "hi"}}})
+	yes := true
+	if _, err := svc.PlanAnswerFrom(alice, 71, proto.PlanAnswer{ID: id, Approve: &yes}); !errors.Is(err, errInSession) {
+		t.Fatalf("under a look-alike: %v", err)
+	}
+	if _, err := svc.PlanAnswerFrom(alice, 61, proto.PlanAnswer{ID: id, Approve: &yes}); err != nil {
+		t.Fatalf("the gateway under the user manager: %v", err)
 	}
 }
