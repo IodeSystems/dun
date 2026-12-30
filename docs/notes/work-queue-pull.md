@@ -75,11 +75,105 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
 - **tree_settled**: each session in the tree in Next, not own_wake, with
   nothing queued for it.
 
+## Sent means kept
+
+Sent means kept for this session; delivered is the engine's own event:
+its Next naming the item's id, or its ledger.
+
+The architecture review of b79ceb87 (2026-12-30) traced one cause. A
+lost send kept coming back: the writer (0a327511), then the held sends.
+dund already has a durable, acked owner: ses.queued, each item with a
+WorkItem id, saved in the registry, dropped only when a Next names it.
+Most traffic skips it and goes onto engWriter, which lives as long as
+one engine. A stop, an exit, a forget, a `dun -p` run's end and Close
+each drop what is on it, after its sender was told sent. Each patch
+added a hold for one of those edges: heldAnswers, the stop refusal
+(b24669bd), heldCmds (b79ceb87, dropped). A third store would be one
+more. Graph: docs/graphs/work-queue.yaml.
+
+- **Every session pulls.** Roots too, and client engines that negotiate
+  CapPull: wantsPull is the engine's caps, not spawnedBy. A root outside
+  the queue is answered at once at its Next, as a discussion is.
+- **Every must-deliver kind is an item.** A user message, an answer, a
+  loop firing, a notice, a peer report, a tell: queued in ses.queued
+  with a work id and saved before the send returns. Controls (an
+  interrupt, a stop, a hold, a link ack) stay on engWriter: they are for
+  the engine that is running, and are lost with it.
+- **A notice is an item when it is posted.** Today a ServiceNotice is
+  written, or queued for an owner only. A quiet one commits when the
+  engine queues it, as a quiet item does today.
+- **The person's message is an item that takes its slot at once**
+  (Take), in every session, as pullPerson does for an owner today.
+- **A full queue refuses.** An item past the session's cap is an error
+  to its sender ("this session has N items waiting: not sent; send
+  again"), never queued and dropped later. No silent cap.
+- **forget and DeleteEmpty refuse while items wait, or tell each
+  sender.** dropIfEmpty, a `dun -p` run's end and DeleteEmpty drop a
+  session only when ses.queued is empty. A forget the person asks for
+  goes on, and each item's sender is told it was not delivered (a
+  session's peer report, a schedule entry put back: the sender recorded
+  on the item).
+- **Close keeps them.** ses.queued is in the registry; the next dund's
+  engine pulls them.
+- **An older engine (no CapPull) is pushed from ses.queued, with
+  put-back.** flushQueued writes the head and leaves it in ses.queued.
+  It drops the item only when the engine's ledger names the id. A write
+  that fails, at once or late (the writer's undo), puts it back at the
+  head, for the next engine. An older engine that keeps no ledger for a
+  kind (an answer, a tell, before this change) is pushed as dev does,
+  once: Remove after v0.27.x.
+- **The ledger records answers and tells.** Their ids ride the record
+  line as a message's do. An answer that finds no open question commits
+  by a mark line.
+- **heldAnswers goes, and so do the stop refusal and the writer's
+  undo for a must-deliver kind.** A send during a stop is kept, and the
+  next engine pulls it.
+
+### Rollback check: verified
+
+At v0.25.0 (the last release; v0.26.0-rc.2 is the same in these
+functions), checked against the code at the tag:
+
+- the registry load reads every session's Queued and Held into
+  ses.queued (service.go `queuedIn(r.Queued, r.Held)`), owners and
+  roots alike;
+- resumeFlagged runs at the start, over every session, and sends each
+  session's queued commands once (`deliverQueued`, through send). An
+  owner's go through planGate (queued for its slot, flushed at
+  StartOwner); a non-owner's go straight to sendNow, which starts the
+  engine. One that fails is put back (`keepQueued`);
+- planLoad marks owners only and flushes nothing; planHeld returns for
+  a non-owner. Neither is needed: resumeFlagged is the flush;
+- queuedOut writes Held whenever the queue has anything but automatic
+  user messages, and an older dund reads Held whatever the session;
+- an unknown payload type decodes as a map (proto decodePayload, Strict
+  off outside tests), and an unknown `work_item` key is ignored. So an
+  item of a kind v0.25.0 does not queue (an answer, a tell) is pushed
+  once, never a failed registry load.
+
+So a rollback delivers every kept item once. It can deliver twice: an
+item the newer engine committed whose Next the newer dund never read
+(Windows, below).
+
+### Open question: an answer as a work item
+
+An answer is for one question of one engine. The next engine asks the
+question again with the same ask id (harness replay.go), so an answer
+item can wait in ses.queued until then. Open:
+
+- a pull engine takes an answer at its Next only if its open question's
+  id matches; an answer to no open question commits by a mark line, or
+  waits (for a re-ask that comes later)?
+- the person's answer takes a slot past the cap, as their message does?
+- an older engine is pushed an answer as today (heldAnswers' behaviour,
+  from ses.queued): its awaitAnswer keeps an early one and drops one to
+  another question.
+
 ## Compatibility
 | engine \ dund | dund with pull | older dund |
 | --- | --- | --- |
 | pull cap | pull (control `next on`) | push; runs its own wakes |
-| no pull cap | dev's push path, unchanged | dev's push path |
+| no pull cap | pushed from ses.queued, put back until its ledger names the item ("Sent means kept") | dev's push path |
 
 Per attach: the hello (link) or Ready (stdio) lists `pull`; dund says
 `next on` (a link attach turns pull off until it does), and the engine
