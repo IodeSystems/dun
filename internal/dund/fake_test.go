@@ -577,12 +577,6 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Ask{AskID: replayAsk, Question: "Which one?", Options: []string{"a", "b"}, NoCustom: true})
 				slow, asking = true, true
 				goto handled
-			case "askid pa1": // ask_user on ask pa1 (a step ask's id), waiting for the answer
-				e.emit(enc, &proto.UserEcho{Content: p.Content})
-				e.emit(enc, &proto.Turn{Kind: "user"})
-				e.emit(enc, &proto.Ask{AskID: "pa1", Question: "Which name?", Options: []string{"a", "b"}, NoCustom: true})
-				slow, asking = true, true
-				goto handled
 			case "ask": // a turn that asks the user (ask_user) and waits for the answer
 				e.emit(enc, &proto.UserEcho{Content: p.Content})
 				e.emit(enc, &proto.Turn{Kind: "user"})

@@ -242,30 +242,3 @@ func (s *Service) askNamed(from *session, to, text string) (string, bool, error)
 	}
 	return "", false, nil
 }
-
-// errBlockedOnSession is dund's answer to a turn blocked on a session's
-// answer. The invariant (docs/notes/work-queue-pull.md): no turn blocks
-// on a session's answer. An ask addressed to a session returns at once
-// (askNode); only an ask step's owner blocks, and it asks the person. A
-// turn blocked on a session's answer would keep its slot while that
-// session waits for one: dund refuses it instead of deadlocking.
-const errBlockedOnSession = "dun refused this question: no turn waits on a session's answer. " +
-	"Ask with dunctl ask, which returns at once, and end the turn; the answer comes as a message."
-
-// refuseBlockedAsk answers ses's open ask_user with errBlockedOnSession
-// when its ask id names an ask of ses's addressed to a session. Called
-// when ses's ask changes and when an ask of ses's is addressed.
-func (s *Service) refuseBlockedAsk(ses *session) {
-	ses.actMu.Lock()
-	id := ses.askID()
-	ses.actMu.Unlock()
-	if id == "" {
-		return
-	}
-	r, ok := s.asks.ByID(id)
-	if !ok || r.Session != ses.id || r.To == "" {
-		return
-	}
-	log.Printf("session %s: its turn waits on ask %s, addressed to session %s: refused", ses.id, id, r.To)
-	_ = ses.sendIfRunning(proto.NewCommand("", &proto.Answer{AskID: id, Value: errBlockedOnSession, By: "dun"}))
-}

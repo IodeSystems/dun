@@ -2196,9 +2196,7 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   resync. No turn waits on a session's answer: an ask addressed to a
   session returns at once (askNode), the asker's Next gives its slot
   back, and the asked session waits for a slot as any owner. Only an ask
-  step's owner blocks, and it asks the person. dund answers a turn
-  blocked on a session's answer with an error naming the rule
-  (refuseBlockedAsk). Past the cap (the person's Take), the latest come
+  step's owner blocks, and it asks the person. Past the cap (the person's Take), the latest come
   of the holders give their slots back at their next Next.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn

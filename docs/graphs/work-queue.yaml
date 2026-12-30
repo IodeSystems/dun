@@ -127,11 +127,11 @@ nodes:
     status: changed
     group: "dund"
     title: "The person's message: straight in, Take; past the cap, the latest come gives back"
-    summary: "The person's message answers a pending Next and takes a slot past the cap. Past the cap, the latest come of the holders give back at their Next (givesBack). No turn waits on a session's answer: an ask to a session returns at once (askNode); a turn blocked on one is refused (refuseBlockedAsk)."
+    summary: "The person's message answers a pending Next and takes a slot past the cap. Past the cap, the latest come of the holders give back at their Next (givesBack). No turn waits on a session's answer: an ask to a session returns at once (askNode); only an ask step's owner blocks, and it asks the person."
     artifacts:
       - {type: code, target: "internal/dund/pull.go#pullPerson", title: "pullPerson: the person's message voids the Next",
          relevance: "the person never waits for a slot", implies: "an item is handed only within a held slot"}
-      - {type: code, target: "internal/dund/askup.go#refuseBlockedAsk", title: "refuseBlockedAsk: no turn waits on a session's answer",
+      - {type: code, target: "internal/harness/askctl.go#askNode", title: "askNode: an ask to a session returns at once",
          relevance: "an asked session waits for a slot as any owner", implies: "plans.running 1 with a child asking its parent does not deadlock"}
     source:
       - {file: internal/dund/session.go, symbol: send}

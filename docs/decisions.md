@@ -15086,5 +15086,6 @@ numbers: test-times.md "The smoke's time".
   addresses an ask to a session only with no Owner, and each such ask
   comes from askNode, which returns at once; an ask step's owner blocks,
   but asks the person. The deadlock of rounds 4 to 6 existed only in the
-  test fake. dund now refuses a turn blocked on a session's answer
-  (refuseBlockedAsk) rather than deadlock on it.
+  test fake. No runtime guard: a real ask_user id is a message id, never
+  an ask record's, so a check matching them could not fire; the
+  invariant rests on askNode returning and an owner's ask having no To.

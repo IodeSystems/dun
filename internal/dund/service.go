@@ -1545,7 +1545,11 @@ func (s *Service) saveRegistry() error {
 		r.Resume, r.Ask, r.ResumeQuiet, r.Continued = ses.resume, ses.restored, ses.resumeQuiet, ses.continued
 		r.Queued, r.Held = queuedOut(ses.queued)
 		r.Fallback = ses.fallback
-		r.SpawnedBy, r.Grant, r.Child = ses.spawnedBy, ses.grant, ses.child
+		r.SpawnedBy, r.Grant = ses.spawnedBy, ses.grant
+		if ses.child != nil { // a copy: endSubject writes Ended under actMu while this marshals after it
+			c := *ses.child
+			r.Child = &c
+		}
 		r.PlanUntil, r.Budget = ses.planUntil, ses.spend
 		if ses.origin.Kind != "" {
 			o := ses.origin

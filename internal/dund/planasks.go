@@ -60,7 +60,6 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 	if got.To != "" {
 		got.ToName = nameOr(s.sessionNames(from.owner)[got.To], got.To)
 		s.tellAsk(plansvc.Rec{Owner: from.owner, StepAsk: got})
-		s.refuseBlockedAsk(from)
 	}
 	s.modelNow(from.owner) // the question, in the model as it is kept (model.go)
 	return proto.PeerReply{ID: got.ID, Asked: &got}, nil

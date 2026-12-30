@@ -31,9 +31,9 @@ its base (push as built), docs/graphs/seq/work-queue-pull.mmd.
   answer comes as a work item. Only an ask step's owner blocks in its
   turn, and it asks the person. So the asked session waits for a slot as
   any owner, and plans.running 1 with a child asking its parent does not
-  deadlock. dund guards it: a turn whose ask_user waits on an ask
-  addressed to a session is answered with an error naming this rule
-  (refuseBlockedAsk), not left holding its slot.
+  deadlock. The rule rests on those two paths, not on a runtime check:
+  a new path that blocks a turn on a session's answer brings the
+  deadlock back (TestPull_AChildsAskReturnsAndItsSlotGoesBack).
 - **The overshoot ends at the owner that made it.** At a Next, with the
   slots over the cap (the person's Take), the latest come of them (by
   since: when it began to wait) give theirs back instead of being handed

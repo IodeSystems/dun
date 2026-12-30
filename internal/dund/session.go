@@ -333,13 +333,6 @@ func (s *session) track(ev proto.Event) {
 	defer s.actMu.Unlock()
 	s.lastActive = time.Now()
 	s.lastEv, s.lastEvAt = ev.Type, s.lastActive
-	if was := s.askID(); s.svc != nil {
-		defer func() {
-			if id := s.askID(); id != "" && id != was {
-				go s.svc.refuseBlockedAsk(s) // not under actMu: it takes it, and the asks' lock
-			}
-		}()
-	}
 	switch p := ev.Payload.(type) {
 	case *proto.Ready:
 		if p.Version != "" {

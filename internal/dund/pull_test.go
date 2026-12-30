@@ -839,23 +839,6 @@ func TestPull_AChildsAskReturnsAndItsSlotGoesBack(t *testing.T) {
 	waitRecord(t, sp, "control "+c+": plan-answer")
 }
 
-// A turn blocked on a session's answer breaks the invariant: C's
-// ask_user waits on ask pa1, then pa1 is addressed to P. dund answers C's
-// ask with errBlockedOnSession instead of leaving C's slot held on P.
-func TestPull_ATurnBlockedOnASessionsAnswerIsRefused(t *testing.T) {
-	svc, sp, root := pullSvc(t, 1, 0)
-	p := idle(t, svc, sp, root, "parent")[0]
-	c := spawnBrief(t, svc, p, proto.PlanSpawnReq{Brief: "askid pa1"}).ID
-	testwait.Until(t, "C's turn", 0, func() bool { return briefStarted(sp, c, "askid pa1") })
-	cs, _ := svc.Get(alice, c)
-	if id := askStep(t, svc, cs, p.id); id != "pa1" {
-		t.Fatalf("ask %s, not pa1", id)
-	}
-	waitRecord(t, sp, "answer "+c+": "+errBlockedOnSession)
-	finish(t, svc, c)
-	waitRecord(t, sp, "waking notice "+p.id+": [dun] ")
-}
-
 // askStep has cs ask on step 1 of its plan (plan_ask, as askNode sends
 // it), addressed to to; it returns the ask's id.
 func askStep(t *testing.T, svc *Service, cs *session, to string) string {
