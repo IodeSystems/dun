@@ -86,8 +86,8 @@ func TestAttachReusesTheIdleSession(t *testing.T) {
 // never the engine (whose flags dund checks).
 func TestNewFlagStaysWithTheClient(t *testing.T) {
 	o := TuiOpts{Workspace: "/ws", Fresh: true}
-	if slices.Contains(engineArgs(o), "--new") {
-		t.Errorf("engine args: %v", engineArgs(o))
+	if slices.Contains(EngineArgs(o), "--new") {
+		t.Errorf("engine args: %v", EngineArgs(o))
 	}
 	if !slices.Contains(ProcArgs(o, "--tui"), "--new") {
 		t.Errorf("--tui args: %v", ProcArgs(o, "--tui"))

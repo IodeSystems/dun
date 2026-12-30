@@ -263,6 +263,11 @@ type Config struct {
 	// thinking titles, the Markdown note); cmd/dun gives it no Ask, so
 	// there is no ask_user. {OUTPUT} stays: the engine expands it.
 	NonInteractive bool
+	// AsksInTurn: the main agent's questions are asked in its turn, as a
+	// standalone `dun -p`'s, not made plan nodes (askNodeLink): the
+	// engine of a `dun -p` run through dund, whose person answers on the
+	// client's stdin (cmd/dun headless_dund.go, DUN_P_CLIENT).
+	AsksInTurn bool
 	// NoSpawn and MCPServers are the session's grant as dund sends it at
 	// start (--no-spawn, --mcp-servers; internal/grant): it may not start
 	// sessions or sub-agents; it runs only these MCP servers (nil: every

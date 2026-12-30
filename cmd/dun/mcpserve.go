@@ -767,35 +767,24 @@ func (s *mcpServer) follow(session string, after uint64, epoch string, cmd *prot
 		}
 	}
 	r.mine = echo == ""
-	// The epoch too: a dund that restarted since the summary was read
-	// answers with a snapshot, not events of its new log after a number
-	// from the old one.
-	sub := proto.NewCommand("sub", &proto.Subscribe{After: after, Epoch: epoch})
-	sub.Session = session
-	if _, err := c.roundTrip(sub); err != nil {
+	if cmd != nil && cmd.CID == "" {
+		cmd.CID = "mcp-send"
+	}
+	f, err := c.follow(session, after, epoch, cmd)
+	if err != nil {
 		return "", err
 	}
-	if cmd != nil {
-		// A cid, so dund answers the send itself: an error, or "queued"
-		// (an upgrade is pending and the message waits for the restart).
-		if cmd.CID == "" {
-			cmd.CID = "mcp-send"
-		}
-		if err := c.enc.Encode(*cmd); err != nil {
-			return "", err
-		}
-	}
-	acked, ackOnly := cmd == nil, false
+	ackOnly := false
 	if wait <= 0 {
-		if acked {
+		if cmd == nil {
 			return r.render("sent"), nil
 		}
 		wait, ackOnly = sendAckWait, true // only the send's answer, not the turn
 	}
 	_ = c.SetReadDeadline(time.Now().Add(wait))
 	for {
-		var ev proto.Event
-		if err := c.dec.Decode(&ev); err != nil {
+		ev, ack, err := f.next()
+		if err != nil {
 			var ne net.Error
 			if errors.As(err, &ne) && ne.Timeout() {
 				if ackOnly {
@@ -805,8 +794,7 @@ func (s *mcpServer) follow(session string, after uint64, epoch string, cmd *prot
 			}
 			return "", err
 		}
-		if !acked && ev.Re == cmd.CID {
-			acked = true
+		if ack {
 			if a, ok := ev.Payload.(*proto.Ack); ok {
 				switch {
 				case a.Error != "":
@@ -822,12 +810,59 @@ func (s *mcpServer) follow(session string, after uint64, epoch string, cmd *prot
 			}
 			continue
 		}
-		if ev.Session != session {
-			continue
-		}
 		r.see(ev)
 		if end := r.take(ev, echo); end != "" {
 			return r.render(end), nil
+		}
+	}
+}
+
+// sessionFollow is one session's events on a dund connection, after a
+// subscribe, with the answer to the one command sent once subscribed: the
+// follower of dun mcp's reads and sends, and of `dun -p` through dund
+// (headless_dund.go).
+type sessionFollow struct {
+	c       *dundConn
+	session string
+	cid     string // the command's; "" when none was sent
+	acked   bool
+}
+
+// follow subscribes c to session's events after after (of epoch: a dund
+// that restarted since answers with a snapshot, not events of its new log
+// after a number from the old one), then sends cmd, if any. Its cid is
+// how its answer is told (an error, or "queued": an upgrade is pending
+// and the message waits for the restart).
+func (c *dundConn) follow(session string, after uint64, epoch string, cmd *proto.Command) (*sessionFollow, error) {
+	sub := proto.NewCommand("sub", &proto.Subscribe{After: after, Epoch: epoch})
+	sub.Session = session
+	if _, err := c.roundTrip(sub); err != nil {
+		return nil, err
+	}
+	f := &sessionFollow{c: c, session: session, acked: true}
+	if cmd != nil {
+		if err := c.enc.Encode(*cmd); err != nil {
+			return nil, err
+		}
+		f.cid, f.acked = cmd.CID, cmd.CID == ""
+	}
+	return f, nil
+}
+
+// next is the next event: the command's answer (ack, once), or the
+// session's; others' are skipped.
+func (f *sessionFollow) next() (ev proto.Event, ack bool, err error) {
+	for {
+		ev = proto.Event{}
+		if err := f.c.dec.Decode(&ev); err != nil {
+			return ev, false, err
+		}
+		if !f.acked && ev.Re == f.cid {
+			f.acked = true
+			return ev, true, nil
+		}
+		if ev.Session == f.session {
+			return ev, false, nil
 		}
 	}
 }

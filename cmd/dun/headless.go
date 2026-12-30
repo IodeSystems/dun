@@ -23,8 +23,8 @@ import (
 // engine's loop (runProgrammatic) runs in this process, and its events go
 // to one printer, not to stdout as JSON. The printer is the run's only
 // writer of the answer and the work, and its only reader of an ask's
-// answer; it reads proto events, so a dund client can feed it the same
-// events (increment 3).
+// answer; it reads proto events, so a run through dund feeds it the same
+// events (increment 3, headless_dund.go).
 
 // bareQuietJobEnd is how long every remaining job must stay quiet before a
 // one-shot run ends: a job that has printed nothing for this long is treated
@@ -45,28 +45,33 @@ type firstTurn struct {
 // tools, the servers not running, the task. With images the model cannot
 // read, the run stops here.
 func headlessStart(h *harness.Harness, task string, imgs []proto.Image, noTools bool) {
-	if noTools {
-		fmt.Fprintln(os.Stderr, "dun: no tools (--no-tools): a plain chat")
-	} else {
-		fmt.Fprintf(os.Stderr, "dun: %d tools ready: %s\n",
-			len(h.ToolNames()), strings.Join(h.ToolNames(), ", "))
-	}
-	// Name what is NOT running. A one-shot run has no /rag to type, so point at
-	// the flags instead of the commands.
-	for _, st := range h.Servers() {
-		switch {
-		case st.Running:
-		case st.Missing:
-			fmt.Fprintf(os.Stderr, "dun: %s off: %s\n", st.ID, textfmt.OneLine(st.Err))
-		case st.Err != "":
-			fmt.Fprintf(os.Stderr, "dun: %s did not start: %s\n", st.ID, textfmt.OneLine(st.Err))
-		default:
-			fmt.Fprintf(os.Stderr, "dun: %s off (--%s to start it this run)\n", st.ID, flagOf(st.ID))
-		}
-	}
+	headlessTools(os.Stderr, h.ToolNames(), enginecmd.ServersProto(h.Servers()), noTools)
 	fmt.Fprintf(os.Stderr, "\ntask: %s\n\n", task)
 	if why := h.ImagesRefused(); len(imgs) > 0 && why != "" {
 		fatal(errors.New(why))
+	}
+}
+
+// headlessTools says the tools and the servers not running: a standalone
+// run's from its harness, one through dund's from the engine's ready.
+func headlessTools(w io.Writer, tools []string, servers []proto.ServerState, noTools bool) {
+	if noTools {
+		fmt.Fprintln(w, "dun: no tools (--no-tools): a plain chat")
+	} else {
+		fmt.Fprintf(w, "dun: %d tools ready: %s\n", len(tools), strings.Join(tools, ", "))
+	}
+	// Name what is NOT running. A one-shot run has no /rag to type, so point at
+	// the flags instead of the commands.
+	for _, st := range servers {
+		switch {
+		case st.Running:
+		case st.Missing:
+			fmt.Fprintf(w, "dun: %s off: %s\n", st.ID, textfmt.OneLine(st.Err))
+		case st.Err != "":
+			fmt.Fprintf(w, "dun: %s did not start: %s\n", st.ID, textfmt.OneLine(st.Err))
+		default:
+			fmt.Fprintf(w, "dun: %s off (--%s to start it this run)\n", st.ID, flagOf(st.ID))
+		}
 	}
 }
 
@@ -101,6 +106,13 @@ func (p *headlessPrinter) work(s string) {
 	} else {
 		fmt.Fprint(p.out, safeOut(s))
 	}
+}
+
+// over: the run's first user turn ended.
+func (p *headlessPrinter) over() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ended
 }
 
 // first reports whether the event belongs to the run's first user turn.

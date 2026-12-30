@@ -32,11 +32,12 @@ const ackWait = 4 * time.Minute // a create waits for a new engine to name its s
 // the service it starts.
 func dialDund(key string) (net.Conn, error) { return dundcli.Dial(key) }
 
-// engineArgs are the engine flags a session is created with: procArgs less
+// EngineArgs are the engine flags a session is created with (the TUI's,
+// `dun -p` through dund's): ProcArgs less
 // what the service sets itself (workspace, resume, continue). The key was
 // never forwarded: dund's allowedFlags rejects it, and the engine reads the
 // saved one (DUN_LLM_KEY env or config).
-func engineArgs(o TuiOpts) []string {
+func EngineArgs(o TuiOpts) []string {
 	all := ProcArgs(o, "--engine")[3:] // drop --engine --workspace <ws>
 	var out []string
 	for i := 0; i < len(all); i++ {
@@ -91,7 +92,7 @@ func attachSession(o TuiOpts, after resumeAt) (*dunProc, error) {
 		// A plain dun takes the workspace's newest session nobody is
 		// attached to, so sessions opened and left do not pile up; dund
 		// picks, so two TUIs starting at once do not share one.
-		ack, err := ac.call(sc, "", &proto.Create{Workspace: o.Workspace, Args: engineArgs(o), ReuseIdle: !o.Fresh})
+		ack, err := ac.call(sc, "", &proto.Create{Workspace: o.Workspace, Args: EngineArgs(o), ReuseIdle: !o.Fresh})
 		if err != nil {
 			c.Close()
 			return nil, err
@@ -108,7 +109,7 @@ func attachSession(o TuiOpts, after resumeAt) (*dunProc, error) {
 			return nil, err
 		}
 		// A conversation from before the service, or one it forgot: adopt it.
-		if _, err := ac.call(sc, "", &proto.Create{Workspace: o.Workspace, Args: engineArgs(o), Resume: id}); err != nil {
+		if _, err := ac.call(sc, "", &proto.Create{Workspace: o.Workspace, Args: EngineArgs(o), Resume: id}); err != nil {
 			c.Close()
 			return nil, err
 		}
@@ -294,7 +295,7 @@ func (p *dunProc) restartWith(o TuiOpts) bool {
 	if p == nil {
 		return false
 	}
-	return json.NewEncoder(p.stdin).Encode(map[string]any{"type": "restart", "args": engineArgs(o)}) == nil
+	return json.NewEncoder(p.stdin).Encode(map[string]any{"type": "restart", "args": EngineArgs(o)}) == nil
 }
 
 // moveEngine asks the service to restart this session's engine, same

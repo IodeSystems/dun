@@ -105,8 +105,29 @@ before the first user message and do not carry across /clear, /new and /resume.
 ## Client-run sessions (Carl 2026-12-29, `dun -p` shape A')
 
 dund's half of `dun -p` as a dund client (docs/notes/coordinators-and-asks.md,
-"`dun -p` and dund", increment 2). Code: `internal/dund/clientrun.go`. No
-client uses it yet.
+"`dun -p` and dund", increment 2). Code: `internal/dund/clientrun.go`. Its
+client: `dun -p` with `DUN_P_DUND=1` (increment 3, opt-in;
+`cmd/dun/headless_dund.go`).
+
+- **The client's run.** Hello (no `client_run`: the run is standalone, and
+  says why on stderr); Create with its Env (plus `DUN_P_CLIENT=1`), its
+  own binary as Exe, the TUI's engine flags (`tui.EngineArgs`) and
+  `client_owned`; the task as a user message; the session's events read
+  by dun mcp's follower and fed to the standalone run's printer. It ends
+  at the first `tree_settled` after its first turn; `--timeout` and
+  ctrl-c close the connection (dund's Stop all on the tree), exit 1.
+  `DUN_P_CLIENT=1` makes the engine ask the main agent's questions in
+  the turn (harness `AsksInTurn`), as a standalone `-p` does, not as plan
+  nodes: the printer reads the answer on stdin. In the Env, not a flag:
+  the engine is the client's build, whatever dund's is.
+- **Not yet through dund** (increment 4): a run with a flag the feed does
+  not carry (`--media`, `--worktree`, `--docker`, `--continue`,
+  `--resume`, an engine-only flag) or a dund that does not start; it runs
+  standalone and says so.
+- **stderr differs, stdout and the exit code do not** (the golden cases
+  plain, stdin-task, ask, fatal, interrupted): the engine's own start
+  lines (`spawning tool servers`) go to dund's log; the tools and servers
+  come from its ready; the resume hint names `--resume <id>`.
 
 - **Capability.** Hello's reply lists `client_run` in `caps`. A client checks
   it, not the version: an older dund lists none, and ignores the fields below.

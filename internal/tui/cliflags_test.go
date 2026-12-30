@@ -16,7 +16,7 @@ func TestFlags_PassToTheEngine(t *testing.T) {
 			}
 		}
 	}
-	eng := engineArgs(o)
+	eng := EngineArgs(o)
 	if !slices.Contains(eng, "--no-tools") || !slices.Contains(eng, "--rag=false") {
 		t.Errorf("dund engine args: %v", eng)
 	}

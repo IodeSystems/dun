@@ -613,11 +613,19 @@ makes the event printer the only one first, then moves its feed.
    `caps: [client_run]`. The one starter is in dundcli (dundcli.Dial),
    waiting on readiness, not a poll. Fixed 2026-12-29: an unread report holds the tree,
    never a slot (the queue's idle rule as before; "The queue as workers").
-3. and 4. **The feed moves to dund**: `dun -p` starts dund with the one
-   starter, follows the session's events through mcpserve's follower
-   (shared, not a third), and feeds the same printer; what A lists moves
-   with it (`--media`, the `--worktree` diff report, `--docker`'s
-   re-run). Their briefs name the cut.
+3. **The feed moves to dund, opt-in** (built 2026-12-29, `DUN_P_DUND=1`;
+   docs/sessions-and-dund.md "Client-run sessions"). `dun -p` starts dund
+   with the one starter, creates a client-owned session, follows its
+   events through mcpserve's follower (`sessionFollow`, shared, not a
+   third), and feeds the same printer; it ends at `tree_settled`. The
+   golden cases keep their stdout and exit code. The engine asks in the
+   turn (`DUN_P_CLIENT`, harness `AsksInTurn`): a main chat's question
+   under dund is a plan node, and `-p`'s person answers on stdin. The cut:
+   any flag the feed does not carry, and a dund that does not start or
+   lacks `client_run`, run standalone.
+4. **The default**: what A lists moves (`--media`, the `--worktree` diff
+   report, `--docker`'s re-run, `--continue`/`--resume`), the knob goes,
+   and `bareQuietJobEnd` with the standalone path's quiet end.
 
 **Ids.** New children get opaque ids, as plan owners do; SpawnedBy is the
 only parent link. A legacy `S.n` is read by one loader. No registry record

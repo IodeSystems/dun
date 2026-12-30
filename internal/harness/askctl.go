@@ -196,11 +196,12 @@ func (h *Harness) askUser(ctx context.Context, p askParams) (string, error) {
 // askNodeLink is dund's side of a main agent's ask that makes its node
 // (docs/asks.md "The main chat never blocks itself"), nil when this ask
 // is asked in the turn: a sub-agent's (it goes to its parent), an ask
-// step's owner's (it asks the person itself, its turn waiting), or a
-// session with no dund to keep a node for the person.
+// step's owner's (it asks the person itself, its turn waiting), a `dun -p`
+// run's (AsksInTurn), or a session with no dund to keep a node for the
+// person.
 func (h *Harness) askNodeLink() PlanAskLink {
 	r := h
-	if r.askOwner() != nil {
+	if r.cfg.AsksInTurn || r.askOwner() != nil {
 		return nil
 	}
 	link, _ := r.cfg.Peers.(PlanAskLink)
