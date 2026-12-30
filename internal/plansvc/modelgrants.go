@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,31 +139,57 @@ func (g *ModelGrants) Check(owner, session string, m proto.ModelMove, at time.Ti
 }
 
 // ModelAsk is the ask for move m in session, fingerprint fp.
+// Its options say what each grants (Allow once, Allow <to> instead of
+// <from> this session, Deny for this session), in modelChoices' order.
 func ModelAsk(session, fp string, m proto.ModelMove, at time.Time) proto.StepAsk {
 	mv := proto.ModelMove{Fingerprint: fp, Asker: m.Asker, From: m.From, To: m.To}
+	to, from := nameOr(m.ToName, m.To), nameOr(m.FromName, m.From)
 	return proto.StepAsk{Session: session, Kind: proto.AskModel, Move: &mv, At: at.UTC().Format(time.RFC3339),
-		StepTitle: "a sub-agent on " + m.To, Question: m.Question, Why: m.Why, Recommend: proto.ModelAllowOnce,
+		StepTitle: "a sub-agent on " + to, Question: m.Question, Why: m.Why, Recommend: proto.ModelAllowOnce,
 		Options: []proto.StepAskOption{
-			{Label: proto.ModelAllowOnce, Detail: "this move, this once"},
-			{Label: proto.ModelAllowSession, Detail: "this move, for the rest of this session"},
-			{Label: proto.ModelDeny, Detail: "the sub-agent is not started on " + m.To},
+			{Label: proto.ModelAllowOnce, Detail: "this sub-agent on " + to + ", this once"},
+			{Label: "Allow " + to + " instead of " + from + ", this session", Detail: "every sub-agent this session that moves from " + from + " to " + to},
+			{Label: proto.ModelDeny + " for this session", Detail: "this sub-agent is not started on " + to + ", and its retries are refused, this session"},
 		}}
 }
 
-// CheckModelChoice refuses a choice that is not one of a model ask's.
-func CheckModelChoice(choice string) error {
-	switch choice {
-	case proto.ModelAllowOnce, proto.ModelAllowSession, proto.ModelDeny:
-		return nil
+func nameOr(name, ref string) string {
+	if name != "" {
+		return name
 	}
-	return fmt.Errorf("pick one: %s, %s or %s", proto.ModelAllowOnce, proto.ModelAllowSession, proto.ModelDeny)
+	return strings.TrimPrefix(ref, "/")
+}
+
+// modelChoices are a model ask's choices, in its options' order.
+var modelChoices = [...]string{proto.ModelAllowOnce, proto.ModelAllowSession, proto.ModelDeny}
+
+// ModelChoice is the person's choice on model ask r as a proto.Model*
+// choice: one of r's option labels, or the choice's own name (an ask kept
+// before its options said what they grant).
+func ModelChoice(r proto.StepAsk, choice string) (string, error) {
+	for i, o := range r.Options {
+		if i < len(modelChoices) && o.Label == choice {
+			return modelChoices[i], nil
+		}
+	}
+	for _, c := range modelChoices {
+		if c == choice {
+			return c, nil
+		}
+	}
+	labels := make([]string, 0, len(r.Options))
+	for _, o := range r.Options {
+		labels = append(labels, strconv.Quote(o.Label))
+	}
+	return "", fmt.Errorf("pick one: %s", strings.Join(labels, ", "))
 }
 
 // Answer takes model ask r out of the open asks and keeps the person's
 // choice and note as a grant, not yet told (MarkTold). An ask answered
 // already is ErrNoAsk.
 func (g *ModelGrants) Answer(r Rec, choice, note string, at time.Time) (ModelGrant, error) {
-	if err := CheckModelChoice(choice); err != nil {
+	choice, err := ModelChoice(r.StepAsk, choice)
+	if err != nil {
 		return ModelGrant{}, err
 	}
 	if _, ok := moveOf(r); !ok {

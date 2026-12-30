@@ -240,6 +240,10 @@ type ModelMove struct {
 	To          string `json:"to"`
 	Question    string `json:"question"`
 	Why         string `json:"why,omitempty"`
+	// FromName and ToName are the models in words ("big on local"), for
+	// the ask's options; "" From and To.
+	FromName string `json:"from_name,omitempty"`
+	ToName   string `json:"to_name,omitempty"`
 	// Stopped is dund's, on the ask it keeps: the person pressed Stop in
 	// the session after the spawn asked, so the answer starts no turn.
 	Stopped bool `json:"stopped,omitempty"`

@@ -2,6 +2,7 @@ package plansvc
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -143,5 +144,29 @@ func TestOpenAsks_KeepsModelDropsUnknown(t *testing.T) {
 	got := OpenAsks(DirState(dir), dir).All()
 	if len(got) != 1 || got[0].Kind != proto.AskModel {
 		t.Fatalf("at load: %+v", got)
+	}
+}
+
+// A model ask's options say what each grants; an answer names one by its
+// label, or by its choice's own name (an ask kept before the words).
+func TestModelAsk_OptionsSayWhatTheyGrant(t *testing.T) {
+	m := bigMove
+	m.FromName, m.ToName = "small on local", "big on local"
+	a := ModelAsk("s1", "f", m, time.Now())
+	got := []string{a.Options[0].Label, a.Options[1].Label, a.Options[2].Label}
+	want := []string{"Allow once", "Allow big on local instead of small on local, this session", "Deny for this session"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("options %q", got)
+	}
+	for in, c := range map[string]string{want[1]: proto.ModelAllowSession, want[2]: proto.ModelDeny, proto.ModelDeny: proto.ModelDeny, "Allow once": proto.ModelAllowOnce} {
+		if got, err := ModelChoice(a, in); err != nil || got != c {
+			t.Fatalf("%q: %q %v", in, got, err)
+		}
+	}
+	if _, err := ModelChoice(a, "Allow everything"); err == nil {
+		t.Fatal("a choice not of the options")
+	}
+	if b := ModelAsk("s1", "f", bigMove, time.Now()); b.Options[1].Label != "Allow local/big instead of local/small, this session" {
+		t.Fatalf("no names: %q", b.Options[1].Label)
 	}
 }

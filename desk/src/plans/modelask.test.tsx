@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A spawn's model move is dund's ask, kind model (docs/dun-acp.md "Model
 // approvals (as built)"): on no step, it reads from GET /plans, and its
-// answer bar is Deny on the left, Allow for this session and Allow once
+// answer bar is Deny on the left, Allow <to> instead of <from> and Allow once
 // (the primary) on the right; each posts its choice.
 
 import { act } from "react";
@@ -32,7 +32,7 @@ const row = {
   stepTitle: "a sub-agent on local/big",
   kind: "model",
   question: "The main agent wants a sub-agent on big on local, which costs more. Allow it?",
-  options: [{ label: "Allow once" }, { label: "Allow for this session" }, { label: "Deny" }],
+  options: [{ label: "Allow once" }, { label: "Allow big on local instead of picked, this session" }, { label: "Deny for this session" }],
   recommend: "Allow once",
 };
 
@@ -47,6 +47,8 @@ describe("a model ask", () => {
     expect(a?.kind).toBe("model");
     expect(a?.step).toBe("");
     expect(answerBody({ id: "pa9", kind: "model" }, { choice: MODEL_ONCE })).toEqual({ id: "pa9", choice: "Allow once" });
+    expect(answerBody({ id: "pa9", kind: "model", options: a!.options }, { choice: "Deny for this session" })).toEqual({ id: "pa9", choice: "Deny for this session" });
+    expect(answerBody({ id: "pa9", kind: "model", options: a!.options }, { choice: "Allow everything" })).toMatch(/Allow it once/);
     expect(answerBody({ id: "pa9", kind: "model" }, { note: "sure" })).toMatch(/Allow it once/);
     expect(answerBody({ id: "pa9", kind: "model" }, { reject: true })).toEqual({ id: "pa9", reject: true });
   });
@@ -58,7 +60,7 @@ describe("a model ask", () => {
     const root = createRoot(host);
     await act(async () => root.render(<AskAnswerBar a={a} />));
     const buttons = [...host.querySelectorAll(".plActs button")] as HTMLButtonElement[];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Deny", "Allow for this session", "Allow once"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Deny for this session", "Allow big on local instead of picked, this session", "Allow once"]);
     expect(buttons.map((b) => b.className === "primary")).toEqual([false, false, true]);
     expect(host.querySelector("textarea, .plOpts")).toBeNull();
     await act(async () => buttons[2].click());

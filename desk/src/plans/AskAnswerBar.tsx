@@ -24,7 +24,7 @@ import { MessageBox } from "../forms/MessageBox";
 import { openBug } from "../debug/BugDialog";
 import { info, type Info } from "../debug/reports";
 import { frictionReport } from "./friction";
-import { answerAsk, answerBody, AnswerError, hasReadings, isProposal, isStale, MODEL_DENY, MODEL_ONCE, MODEL_SESSION, picksImages, refreshPlans, withdrawAsk, type AnswerInput, type PlanAsk } from "./plans";
+import { answerAsk, answerBody, AnswerError, hasReadings, isProposal, isStale, modelLabels, picksImages, refreshPlans, withdrawAsk, type AnswerInput, type PlanAsk } from "./plans";
 
 const OTHER = "\u0000other";
 const ASK_REQ = "\u0000requester";
@@ -130,24 +130,26 @@ export function AskAnswerBar({ a, pick, items, onSent, onDiscuss, inTab, unread 
       </div>
     );
 
-  if (a.kind === "model")
+  if (a.kind === "model") {
+    const [once, session, deny] = modelLabels(a);
     return (
       <div className="plBar">
         <div className="plActs">
           {err && <span className="plErr">{err}</span>}
-          <button type="button" onClick={() => void send({ choice: MODEL_DENY })} disabled={busy} title="The sub-agent is not started on this model">
-            {MODEL_DENY}
+          <button type="button" onClick={() => void send({ choice: deny })} disabled={busy} title={a.options[2]?.detail}>
+            {deny}
           </button>
           <span className="plGap" />
-          <button type="button" onClick={() => void send({ choice: MODEL_SESSION })} disabled={busy} title="This move, for the rest of this session">
-            {MODEL_SESSION}
+          <button type="button" onClick={() => void send({ choice: session })} disabled={busy} title={a.options[1]?.detail}>
+            {session}
           </button>
-          <button type="button" className="primary" onClick={() => void send({ choice: MODEL_ONCE })} disabled={busy} title="This move, this once">
-            {MODEL_ONCE}
+          <button type="button" className="primary" onClick={() => void send({ choice: once })} disabled={busy} title={a.options[0]?.detail}>
+            {once}
           </button>
         </div>
       </div>
     );
+  }
 
   const opt = (key: string, label: React.ReactNode, detail?: string, brief?: { pros?: string; cons?: string; risks?: string }) => (
     <li key={key} role="option" aria-selected={choice === key}>

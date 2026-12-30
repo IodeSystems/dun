@@ -36,10 +36,17 @@ export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
 export type AskKind = "choose" | "approve" | "clarify" | "model";
 const STATUSES: readonly StepStatus[] = ["todo", "doing", "done", "blocked", "dropped"];
 const KINDS: readonly AskKind[] = ["choose", "approve", "clarify", "model"];
-/** A model ask's options, as dund names them (proto.ModelAllowOnce, ModelAllowSession, ModelDeny). */
+/** A model ask's choices, as dund names them (proto.ModelAllowOnce, ModelAllowSession, ModelDeny); its options' labels, in this order, say what each grants ("Allow big instead of small, this session"). */
 export const MODEL_ONCE = "Allow once";
 export const MODEL_SESSION = "Allow for this session";
 export const MODEL_DENY = "Deny";
+const MODEL_CHOICES = [MODEL_ONCE, MODEL_SESSION, MODEL_DENY];
+
+/** A model ask's three options' labels, once, session, deny: its own, else the choices' names. */
+export function modelLabels(a: Pick<PlanAsk, "options">): [string, string, string] {
+  const l = (i: number) => a.options?.[i]?.label || MODEL_CHOICES[i];
+  return [l(0), l(1), l(2)];
+}
 
 /** A kind as a host names it: the old words (answer: options, a choose; text: words, a clarify) read as the three; anything else is undefined. */
 export function kindOf(k: unknown): AskKind | undefined {
@@ -826,7 +833,7 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
   if (v.reject) return { ...b, reject: true };
   switch (a.kind) {
     case "model":
-      if (v.choice !== MODEL_ONCE && v.choice !== MODEL_SESSION && v.choice !== MODEL_DENY) return "Allow it once, for this session, or deny it";
+      if (!v.choice || (!modelLabels({ options: a.options ?? [] }).includes(v.choice) && !MODEL_CHOICES.includes(v.choice))) return "Allow it once, for this session, or deny it";
       b.choice = v.choice;
       return b;
     case "choose":

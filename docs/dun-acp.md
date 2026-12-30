@@ -7336,8 +7336,13 @@ decisions.md "Model approvals: what the issues left open".
   as the truth. Now dund keeps the question, as it keeps a budget ask
   (`budgetTrip`, `budgetAnswer`), and owns its whole life:
   - **The ask.** Kind `model` (`proto.AskModel`), on no plan step, its
-    move in `StepAsk.Move`, to the person (`To` ""), with Allow once,
-    Allow for this session, Deny. An engine's `plan_ask` cannot make one.
+    move in `StepAsk.Move`, to the person (`To` ""). Its options say what
+    each grants: "Allow once"; "Allow <to> instead of <from>, this
+    session" (any sub-agent of the session on that move); "Deny for this
+    session" (this sub-agent's move, its retries refused). The engine
+    names the models (`ToName`, `FromName`); an answer gives the label, or
+    the choice's name (`plansvc.ModelChoice`). The fallback's in-engine
+    question keeps modelperm's words. An engine's `plan_ask` cannot make one.
     It lives while its session is known (`plansvc.StillOpen`), across a
     dund restart and an engine restart. An older dund drops the kind at
     load (`OpenAsks`).
@@ -7376,8 +7381,9 @@ decisions.md "Model approvals: what the issues left open".
     side call does; a no lasts the session. Past bash's 30s the call is a
     background job and the turn's end withdraws the question, as before
     this change: only a dund with `move_ask` keeps it.
-  - **The desk** renders the ask on the ask card: Deny left, Allow for
-    this session and Allow once on the right. The fallback's form is a
+  - **The desk** renders the ask on the ask card with its options' words:
+    Deny for this session on the left; Allow <to> instead of <from>, and
+    Allow once, the primary, on the right. The fallback's form is a
     card in its chat too (`isPersonAsk` is false for it, as for the
     file-access allow).
   Built in increments: dund's kind (1), the engine on it (2), the desk

@@ -47,7 +47,7 @@ func modelRef(provider, model string) string { return provider + "/" + model }
 // moveAskDund asks dund about move m (r's): nil allowed, else a moveError
 // the model reads; ErrNoMoveAsk from an older dund.
 func (h *Harness) moveAskDund(ctx context.Context, link MoveAskLink, m modelperm.Move, r moveReq, from, to string) error {
-	verdict, id, note, err := link.MoveAsk(ctx, proto.ModelMove{Asker: r.asker, From: from, To: to, Question: m.Question(), Why: r.why})
+	verdict, id, note, err := link.MoveAsk(ctx, proto.ModelMove{Asker: r.asker, From: from, To: to, FromName: m.From, ToName: m.To, Question: m.Question(), Why: r.why})
 	switch {
 	case errors.Is(err, ErrNoMoveAsk):
 		return err
