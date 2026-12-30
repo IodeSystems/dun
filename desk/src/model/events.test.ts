@@ -43,7 +43,7 @@ describe("a host's model changing", () => {
         return new Response(JSON.stringify({ plans: [], asks: [] }), { status: 200 });
       }),
     );
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); // a stale read waits out STALE_GAP_MS (plansStale)
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); // a stale read waits out STALE_GAP_MS (stale.ts)
     const plansRead = () => reads.filter((r) => r === "plans").length;
     await refreshPlans(H, true);
     await readModel(H, true);

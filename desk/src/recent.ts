@@ -13,6 +13,7 @@ import { GqlError, gql, long, orOld } from "./gql/client";
 import { CleanupSessionsDocument, RenameSessionDocument } from "./gql/graphql";
 import { track } from "./model/changes";
 import { followModel, modelOf, onModelChange, type HostModel } from "./model/store";
+import { staleReads } from "./stale";
 import type { Archived } from "./close/close";
 
 export interface Logged {
@@ -339,9 +340,10 @@ async function readLogged(host: string): Promise<void> {
 // A host whose sessions were read reads them again when its model changes
 // (model/store.ts: a push, an event; nothing on a clock): a session made,
 // its turn, its title, its close are changes of its chat record.
+const stale = staleReads({ started: (h) => fetched[h] ?? 0, busy: (h) => reading[h], read: (h) => refreshLogged(h, true) });
 onModelChange((h) => {
   emit(); // the side bar's facts, where the host's model has them (withModel)
-  if (fetched[h]) void refreshLogged(h, true);
+  if (fetched[h]) stale.mark(h); // a busy model pushes many times a second: one read per gap (stale.ts)
 });
 
 /**
@@ -507,6 +509,7 @@ export function sourceText(l: Logged): string {
 /** For tests: a host's rows, and all of them. */
 export function setLoggedForTest(host: string, rows: Logged[]) {
   logged = { ...logged, [host]: rows };
+  stale.reset(); // no owed read from an earlier test
 }
 export function loggedNow(): Record<string, Logged[]> {
   return shownNow().logged;

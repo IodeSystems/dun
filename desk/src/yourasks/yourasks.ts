@@ -13,6 +13,7 @@ import { folderName, hostPath, sessionKey } from "../hosts";
 import { gwFetch } from "../net";
 import type { State } from "../store";
 import { followModel, onModelChange } from "../model/store";
+import { staleReads } from "../stale";
 
 /** An item's kind: an investigation closes on its report; a meeting is the parent of what its intake list started (docs/notes/intake.md). */
 export type YKind = "question" | "request" | "investigation" | "meeting";
@@ -451,6 +452,7 @@ export function resetYoursForTest() {
   fetched = {};
   reading = {};
   again = {};
+  stale.reset();
   emit();
 }
 
@@ -491,7 +493,8 @@ function subscribe(f: () => void) {
 // A host whose items were read reads them again when its model changes (a
 // request of the person's is a record of it; model/store.ts: an event,
 // nothing on a clock).
-onModelChange((h) => void (fetched[h] && refreshYours(h, true)));
+const stale = staleReads({ started: (h) => fetched[h] ?? 0, busy: (h) => reading[h], read: (h) => refreshYours(h, true) });
+onModelChange((h) => void (fetched[h] && stale.mark(h))); // a busy model pushes many times a second: one read per gap (stale.ts)
 
 /** Every reachable host's items, read as needed and again when its model changes. */
 export function useYours(st: Pick<State, "hosts">): YourAsk[] {

@@ -9,6 +9,7 @@ import { gwFetch } from "../net";
 import { gql, orOld, routeShape } from "../gql/client";
 import { MarkProjectDocument, NewSubprojectDocument, SetProjectStatusDocument, UnmarkProjectDocument } from "../gql/graphql";
 import { onModelChange } from "../model/store";
+import { staleReads } from "../stale";
 
 export type ProjectStatus = "active" | "finishing" | "done";
 
@@ -147,7 +148,18 @@ export async function refreshProjects(host: string, force = false): Promise<void
 // again: events, nothing on a clock. A project marked elsewhere with
 // nothing asked in it yet shows at the next of those (the projects are
 // not records of the model yet).
-onModelChange((h) => void (fetched[h] && refreshProjects(h, true)));
+// A busy model pushes many times a second: one read per gap (stale.ts).
+const staleRead: Record<string, Promise<void> | undefined> = {};
+const stale = staleReads({
+  started: (h) => fetched[h] ?? 0,
+  busy: (h) => staleRead[h],
+  read: (h) => {
+    const p = refreshProjects(h, true);
+    staleRead[h] = p;
+    void p.finally(() => staleRead[h] === p && delete staleRead[h]);
+  },
+});
+onModelChange((h) => void (fetched[h] && stale.mark(h)));
 
 /** The projects of the reachable hosts, fetched as needed, again when a host's model changes, and when the page shows again. */
 export function useProjects(hosts: string[]): Record<string, HostProjects | undefined> {

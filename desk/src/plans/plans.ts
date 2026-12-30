@@ -28,6 +28,7 @@ import { AnswerPlanDocument, DiscussReviewDocument, ReverseDecisionDocument, Wit
 import { track } from "../model/changes";
 import { followModel, onModelChange } from "../model/store";
 import { touch } from "../nav/tiers";
+import { staleReads } from "../stale";
 import type { State } from "../store";
 
 export type StepStatus = "todo" | "doing" | "done" | "blocked" | "dropped";
@@ -1013,31 +1014,10 @@ function subscribe(f: () => void) {
 // plan, a step, an ask is a change of its model (docs/model.md "When").
 onModelChange((h) => void (fetched[h] && plansStale(h)));
 
-/** The least time from one stale read's start to the next (plansStale). */
-export const STALE_GAP_MS = 1000;
-let staleOwed: Record<string, ReturnType<typeof setTimeout> | true> = {};
-
-/**
- * Host's lists are stale (a model push): read again, at most one read per
- * STALE_GAP_MS. A busy model pushes many times a second; each forced a
- * read, so GET /plans ran back to back (600 a minute for a push every
- * 100 ms, plansrate.test.ts). Pushes while one is owed add nothing; the
- * owed read waits for the one under way, then for the gap since the last
- * started. A person's read (refreshPlans force) does not wait.
- */
-export function plansStale(host: string) {
-  if (staleOwed[host]) return;
-  const wait = STALE_GAP_MS - (Date.now() - (fetched[host] ?? 0));
-  if (wait <= 0 && !reading[host]) return void refreshPlans(host, true);
-  staleOwed[host] = true;
-  void (reading[host] ?? Promise.resolve()).then(() => {
-    const left = Math.max(0, STALE_GAP_MS - (Date.now() - (fetched[host] ?? 0)));
-    staleOwed[host] = setTimeout(() => {
-      delete staleOwed[host];
-      void refreshPlans(host, true);
-    }, left); // the gap since the last read started: the rate limit, not a wait on an event
-  });
-}
+/** Host's lists are stale (a model push): read again within the stale rule (stale.ts). A person's read (refreshPlans force) does not wait. */
+const stale = staleReads({ started: (h) => fetched[h] ?? 0, busy: (h) => reading[h], read: (h) => refreshPlans(h, true) });
+export const plansStale = (host: string) => stale.mark(host);
+export { STALE_GAP_MS } from "../stale";
 
 /** Every reachable host's plans and asks, read as needed and again when its model changes. */
 export function usePlans(st: Pick<State, "hosts">): Snap {
@@ -1403,8 +1383,7 @@ export function resetPlansForTest() {
   started = {};
   ended = {};
   slow = new Set();
-  for (const t of Object.values(staleOwed)) if (t !== true) clearTimeout(t);
-  staleOwed = {};
+  stale.reset();
   byOne = {};
   byOneReading = {};
   asks = {};
