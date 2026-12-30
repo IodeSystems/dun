@@ -271,7 +271,10 @@ The owners after it, one each:
   flush off the sender). The kick still starts by startOwed until
   increment 2. A control to a session with no engine still starts it in
   planGate, its failure the sender's error: a control is no send to
-  save.
+  save. A gone session refuses it first (refuseGone); a paused one is
+  not started, the control queued. The upgrade hold is enqueue too
+  (queueIfUpgrading): owedNow does not hand an automatic head item while
+  an upgrade is pending (upgradeHeld), push or pull.
 - **The plans loop is the one start owner, roots too** (increment 2).
   One mayStart reads deleting, ended, paused, gaveUp, startFailed and
   the person's item at the head, and nothing else decides. A root has no
@@ -383,5 +386,6 @@ with no CapPull or a dund that never says `next on`:
   pull off.
 
 Client engines, and a root's engine of an older build, stay on push:
-flushQueued, queueIfUpgrading and failUpgrade's push branches serve them
-and stay.
+flushQueued serves them and stays. queueIfUpgrading and failUpgrade have
+no push branch since 2026-12-30: an automatic message during an upgrade
+is an item (enqueue) that owedNow holds until the restart, push or pull.

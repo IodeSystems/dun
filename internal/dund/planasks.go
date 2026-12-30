@@ -170,10 +170,19 @@ func readPlan(ses *session) planRead {
 func (s *Service) planList(principal string, read func(*session) planRead) proto.PlanListing {
 	names := s.sessionNames(principal)
 	type planOf struct {
-		ses *session
-		g   taskgraph.Graph
-		ok  bool
-		at  time.Time
+		ses    *session
+		g      taskgraph.Graph
+		ok     bool
+		at     time.Time
+		paused string
+	}
+	// The asks put before the plans are read: only these are judged by
+	// the reads below (plansvc.PlanView Newer). One put meanwhile was put
+	// after what opened it (a step blocked, Over's pause), which a read
+	// made before may not show.
+	judged := map[string]bool{}
+	for _, r := range s.asks.All() {
+		judged[r.ID] = true
 	}
 	plans := map[string]*planOf{}
 	var mine []*session
@@ -182,8 +191,11 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 			continue
 		}
 		mine = append(mine, ses)
+		ses.actMu.Lock()
+		paused := ses.spend.Paused
+		ses.actMu.Unlock()
 		rd := read(ses)
-		p := &planOf{ses: ses, g: rd.g, ok: rd.ok, at: rd.at}
+		p := &planOf{ses: ses, g: rd.g, ok: rd.ok, at: rd.at, paused: paused}
 		if !p.ok { // an owner queued before its plan reached it
 			p.g, p.ok = ses.queuedPlan()
 		}
@@ -194,16 +206,9 @@ func (s *Service) planList(principal string, read func(*session) planRead) proto
 		all[ses.id] = true
 	}
 	s.asks.Prune(func(r plansvc.Rec) plansvc.PlanView {
-		v := plansvc.PlanView{Known: all[r.Session]}
+		v := plansvc.PlanView{Known: all[r.Session], Newer: !judged[r.ID]}
 		if p := plans[r.Session]; p != nil {
-			// Paused read now, not from the listing's read above: a budget
-			// trip between the two sets Paused and puts its ask, and the
-			// older read would drop that ask as closed (Over sets Paused
-			// before budgetTrip asks).
-			p.ses.actMu.Lock()
-			paused := p.ses.spend.Paused
-			p.ses.actMu.Unlock()
-			v.Mine, v.Paused = true, paused
+			v.Mine, v.Paused = true, p.paused
 			if p.ok {
 				v.Graph = &p.g
 			}

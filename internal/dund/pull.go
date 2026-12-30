@@ -261,7 +261,7 @@ func (s *session) personHead() bool { return len(s.queued) > 0 && personItem(s.q
 // rule for planHeld, flushQueued, pullOffer and answerNext: a pause (Stop
 // all) stops every item but the person's word.
 func (s *session) owedNow() bool {
-	return s.personHead() || len(s.queued) > 0 && s.spend.Paused == ""
+	return s.personHead() || len(s.queued) > 0 && s.spend.Paused == "" && !s.upgradeHeld()
 }
 
 // enqueue is the one way into ses.queued: a session a forget or

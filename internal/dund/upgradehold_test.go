@@ -94,8 +94,8 @@ func TestUpgradeQueuesAutomaticMessagesAndNotTheHumans(t *testing.T) {
 	}
 	recs, _ := (&Service{dir: dir}).loadRegistry()
 	for _, r := range recs {
-		if (r.ID == idle && !slices.Equal(r.Queued, []string{"from a program"})) || (r.ID == worker && !slices.Equal(r.Queued, []string{"build it"})) {
-			t.Fatalf("registry %s: %q", r.ID, r.Queued)
+		if (r.ID == idle && !slices.Equal(savedTexts(r), []string{"from a program"})) || (r.ID == worker && !slices.Equal(savedTexts(r), []string{"build it"})) {
+			t.Fatalf("registry %s: %q", r.ID, savedTexts(r))
 		}
 	}
 
@@ -378,8 +378,8 @@ func TestUpgradeKeepsUndeliveredQueuedMessages(t *testing.T) {
 	})
 	recs, _ := (&Service{dir: dir}).loadRegistry()
 	for _, r := range recs {
-		if r.ID == idle && !slices.Equal(r.Queued, []string{"one", "two"}) {
-			t.Fatalf("queued after a failed delivery: %q", r.Queued)
+		if r.ID == idle && !slices.Equal(savedTexts(r), []string{"one", "two"}) {
+			t.Fatalf("queued after a failed delivery: %q", savedTexts(r))
 		}
 	}
 }
@@ -468,4 +468,109 @@ func TestContinuedClearsOnAPersonsTurnEnd(t *testing.T) {
 	if ses.isContinued() {
 		t.Fatal("a turn that ended kept it")
 	}
+}
+
+// savedTexts is the words of the messages r's queue saved, in order:
+// Queued (an older dund's form) or Held (with their work ids; v0.25.0
+// reads both, queuedIn).
+func savedTexts(r record) []string {
+	var out []string
+	for _, c := range queuedIn(r.Queued, r.Held) {
+		if u, ok := c.Payload.(*proto.User); ok {
+			out = append(out, u.Content)
+		}
+	}
+	return out
+}
+
+// A pull session's automatic message while an upgrade is pending is held
+// as a push session's is: saved, told queued, and not handed at a Next;
+// the person's message goes past it. The upgrade failing hands it.
+func TestUpgrade_APullSessionsAutomaticMessageWaitsForTheRestart(t *testing.T) {
+	fastUpgrade(t)
+	svc, sp, _ := pullSvc(t, 1, 0)
+	root := pullRoot(t, svc)
+	busy := working(t, svc, false)
+	svc.SetUpgradeInstall(func(string, string) error { return errors.New("no room on disk") })
+	_ = svc.RequestUpgrade("/x/dun", "v2")
+	if held, err := svc.queueIfUpgrading(root, proto.NewCommand("", &proto.User{Content: "later", Auto: true})); !held || err != nil {
+		t.Fatalf("held %v, %v", held, err)
+	}
+	if err := svc.Send(alice, root.id, proto.NewCommand("", &proto.User{Content: "now"})); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, sp, "user "+root.id+": now")
+	testwait.Until(t, "the root back in its Next", 0, func() bool {
+		root.actMu.Lock()
+		defer root.actMu.Unlock()
+		return !root.inTurn && root.next != nil
+	})
+	if n := count(sp, "user "+root.id+": later"); n != 0 {
+		t.Fatalf("handed while the upgrade is pending: %q", sp.received())
+	}
+	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"})) // the install fails
+	waitRecord(t, sp, "user "+root.id+": later")
+}
+
+// i_1mb3qsrhb0grt03ercjjes: an automatic message while an upgrade is
+// pending is held before its engine's Ready says push or pull (setPull
+// takes an engine on stdio to pull until then). The hold reads no guess.
+func TestUpgradeHoldsAnAutomaticMessageBeforeTheEnginesReady(t *testing.T) {
+	fastUpgrade(t)
+	svc, sp, _ := newSvc(t)
+	busy := working(t, svc, false)
+	svc.SetUpgradeInstall(func(string, string) error { return errors.New("no room on disk") })
+	_ = svc.RequestUpgrade("/x/dun", "v2")
+	ses, _ := svc.Get(alice, busy)
+	ses.actMu.Lock()
+	ses.pull, ses.pullReadyOwed = true, true // as an engine on stdio before its Ready
+	ses.actMu.Unlock()
+	if held, err := svc.queueIfUpgrading(ses, proto.NewCommand("", &proto.User{Content: "later", Auto: true})); !held || err != nil {
+		t.Fatalf("held %v, %v", held, err)
+	}
+	ses.actMu.Lock()
+	ses.pull, ses.pullReadyOwed = false, false
+	ses.actMu.Unlock()
+	svc.offer(ses) // nothing it may push
+	engineSynced(t, svc, sp, busy)
+	if n := count(sp, "user "+busy+": later"); n != 0 {
+		t.Fatalf("delivered while pending: %q", sp.received())
+	}
+	endUpgrade(t, svc, sp, busy)
+}
+
+// The upgrade's hold is enqueue: a forgotten session refuses the message
+// and saves nothing.
+func TestUpgradeHoldRefusesAGoneSession(t *testing.T) {
+	fastUpgrade(t)
+	svc, sp, _ := newSvc(t)
+	busy := working(t, svc, false)
+	other, _ := svc.Create(alice, t.TempDir(), nil, "") // idle: the upgrade waits on busy alone
+	svc.SetUpgradeInstall(func(string, string) error { return errors.New("no room on disk") })
+	_ = svc.RequestUpgrade("/x/dun", "v2")
+	ses, _ := svc.Get(alice, other)
+	ses.mu.Lock()
+	ses.actMu.Lock()
+	ses.deleting = true
+	ses.actMu.Unlock()
+	ses.mu.Unlock()
+	if _, err := svc.queueIfUpgrading(ses, proto.NewCommand("", &proto.User{Content: "later", Auto: true})); !errors.Is(err, errDeleted) {
+		t.Fatalf("got %v, want %v", err, errDeleted)
+	}
+	ses.actMu.Lock()
+	n := len(ses.queued)
+	ses.actMu.Unlock()
+	if n != 0 {
+		t.Fatalf("queued %d, want 0", n)
+	}
+	endUpgrade(t, svc, sp, busy)
+}
+
+// endUpgrade ends a pending upgrade whose install fails (SetUpgradeInstall)
+// by letting busy's turn end, and waits for its loop's end: the hold
+// lifted on busy (failUpgrade). fastUpgrade's cleanup then races no loop.
+func endUpgrade(t *testing.T, svc *Service, sp *fakeSpawner, busy string) {
+	t.Helper()
+	_ = svc.Send(alice, busy, proto.NewCommand("", &proto.User{Content: "finish"}))
+	waitRecord(t, sp, "hold "+busy+": false")
 }

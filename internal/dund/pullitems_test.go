@@ -446,3 +446,56 @@ func TestSend_AFailedStartSavesTheItem(t *testing.T) {
 		t.Fatalf("read %q, want one then two, once each", order)
 	}
 }
+
+// A control to a paused root with no engine starts none: it waits with
+// the root's work for the person (Stop all), and is no error.
+func TestControl_ToAPausedRootStartsNoEngine(t *testing.T) {
+	svc, sp, _ := pullSvc(t, 1, 0)
+	root := stoppedRoot(t, svc)
+	root.actMu.Lock()
+	root.spend.Paused = plansvc.PausedStopped
+	root.actMu.Unlock()
+	sp.mu.Lock()
+	spawns := len(sp.spawns)
+	sp.mu.Unlock()
+	if err := root.send(proto.NewCommand("", &proto.ControlCmd{ID: "until", Action: "off"})); err != nil {
+		t.Fatalf("a control to a paused root: %v", err)
+	}
+	root.actMu.Lock()
+	n := len(root.queued)
+	root.actMu.Unlock()
+	sp.mu.Lock()
+	started := len(sp.spawns) != spawns
+	sp.mu.Unlock()
+	if started || root.loaded() || n != 1 {
+		t.Fatalf("started %v, loaded %v, queued %d: want no start and the control queued", started, root.loaded(), n)
+	}
+}
+
+// A control to a forgotten root is refused as any send to a gone
+// session, before a start is tried.
+func TestControl_ToAGoneRootIsRefusedBeforeAStart(t *testing.T) {
+	svc, sp, _ := pullSvc(t, 1, 0)
+	root := stoppedRoot(t, svc)
+	root.mu.Lock()
+	root.actMu.Lock()
+	root.deleting = true
+	root.actMu.Unlock()
+	root.mu.Unlock()
+	sp.mu.Lock()
+	spawns := len(sp.spawns)
+	sp.mu.Unlock()
+	err := root.send(proto.NewCommand("", &proto.ControlCmd{ID: "until", Action: "off"}))
+	if !errors.Is(err, errDeleted) {
+		t.Fatalf("got %v, want %v", err, errDeleted)
+	}
+	sp.mu.Lock()
+	started := len(sp.spawns) != spawns
+	sp.mu.Unlock()
+	root.actMu.Lock()
+	n := len(root.queued)
+	root.actMu.Unlock()
+	if started || n != 0 {
+		t.Fatalf("started %v, queued %d: want neither", started, n)
+	}
+}

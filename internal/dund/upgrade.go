@@ -124,6 +124,9 @@ type upgrader struct {
 	// passes counts upgradeLoop's passes: a test waits on it to know the
 	// loop has looked again (nothing else says so when nothing changed).
 	passes atomic.Int64
+	// pending is st != nil, read with no lock: owedNow reads it under a
+	// session's actMu, which upgradeLoop takes under mu.
+	pending atomic.Bool
 }
 
 func (u *upgrader) init() {
@@ -210,6 +213,7 @@ func (s *Service) RequestUpgrade(exe, version string) error {
 	if start {
 		s.up.gen++
 		s.up.st, s.up.since, s.up.now = &proto.UpgradeStatus{State: "pending"}, time.Now(), false
+		s.up.pending.Store(true)
 		s.up.st.Deadline = s.up.since.Add(upgradeGrace).Unix()
 	}
 	s.up.st.Exe, s.up.st.Version = exe, version
@@ -362,37 +366,26 @@ func (s *Service) failUpgrade(err error) {
 	s.up.mu.Lock()
 	st := *s.up.snapshot()
 	s.up.st = nil
+	s.up.pending.Store(false)
 	s.up.gen++
 	gen := s.up.gen
 	s.up.mu.Unlock()
 	st.State, st.Error, st.Waiting = "failed", err.Error(), nil
 	log.Printf("dund: the upgrade to %s failed, running on: %v", orBuild(st.Version), err)
 	s.notifyUpgrade(st)
-	s.holdEngines(false, gen) // what each engine held runs now
-	sent := false
+	s.holdEngines(false, gen)     // what each engine held runs now
 	for _, ses := range s.all() { // told to wrap up: told it is off
 		ses.actMu.Lock()
 		was := ses.noticed
 		ses.noticed, ses.resume, ses.heldWake = false, "", false
-		queued := ses.queued
-		ses.queued = nil
-		pull := ses.pull
-		if pull {
-			ses.queued, queued = queued, nil // its queue goes by Next (pull.go)
-		}
+		queued := len(ses.queued) > 0
 		ses.actMu.Unlock()
 		if was {
 			_ = ses.sendLoaded(proto.NewCommand("", &proto.ServiceNotice{Quiet: true, Text: "The dun upgrade you were told about did not happen (" +
 				err.Error() + "); dun keeps running as it was. Carry on."}))
 		}
-		if len(queued) > 0 { // the automatic messages it held go now
-			ses.keepQueued(ses.deliverQueued(queued))
-			sent = true
-		}
-	}
-	if sent {
-		if err := s.saveRegistry(); err != nil {
-			log.Printf("dund: registry: %v", err)
+		if queued { // the automatic messages it held go now (owedNow)
+			s.offer(ses)
 		}
 	}
 	s.sched.eng.Poke() // the held firings go now (schedule.go)
@@ -418,18 +411,6 @@ func (s *Service) holdGen() (bool, int64) {
 	return s.up.st != nil, s.up.gen
 }
 
-// deliverQueued sends the held automatic messages in order and returns the
-// ones not delivered, from the first that failed: kept for the next try.
-func (s *session) deliverQueued(queued []proto.Command) []proto.Command {
-	for i, c := range queued {
-		if err := s.send(c); err != nil {
-			log.Printf("dund: could not deliver a held message to %s: %v", s.id, err)
-			return queued[i:]
-		}
-	}
-	return nil
-}
-
 // queuedOut is the queue as the registry keeps it: as Queued when it is
 // only automatic messages (what an older dund reads), else as Held.
 func queuedOut(cs []proto.Command) (msgs []string, held []proto.Command) {
@@ -452,13 +433,6 @@ func queuedIn(msgs []string, held []proto.Command) []proto.Command {
 	return append(out, held...)
 }
 
-// keepQueued puts undelivered messages back ahead of any queued since.
-func (s *session) keepQueued(left []proto.Command) {
-	s.actMu.Lock()
-	s.queued = append(slices.Clone(left), s.queued...)
-	s.actMu.Unlock()
-}
-
 // queuedText is what the sender of an automatic message is told while an
 // upgrade is pending.
 const queuedText = "dund is upgrading; the message is kept and runs after the restart, on the new build"
@@ -469,19 +443,24 @@ const queuedText = "dund is upgrading; the message is kept and runs after the re
 // message that could not be kept, and was not.
 func (s *Service) queueIfUpgrading(ses *session, c proto.Command) (bool, error) {
 	u, ok := c.Payload.(*proto.User)
-	if !ok || s.UpgradeStatus() == nil || !automatic(u) || ses.adoptable() || ses.pulls() {
-		return false, nil // a pull session's queue is kept as it is (pull.go)
+	if !ok || !s.up.pending.Load() || !automatic(u) || ses.adoptable() {
+		return false, nil
 	}
-	ses.actMu.Lock()
-	ses.queued = append(ses.queued, proto.NewCommand("", &proto.User{Content: u.Content, Auto: true}))
-	ses.actMu.Unlock()
-	if err := s.saveRegistry(); err != nil {
-		ses.actMu.Lock()
-		ses.queued = ses.queued[:len(ses.queued)-1]
-		ses.actMu.Unlock()
-		return true, fmt.Errorf("dund is upgrading and could not keep the message for after the restart: %w", err)
+	// Push or pull, and before the engine's Ready says which: an item
+	// (enqueue), not owed while the upgrade is pending (owedNow).
+	return true, s.enqueue(ses, proto.NewCommand("", &proto.User{Content: u.Content, Auto: true}), false)
+}
+
+// upgradeHeld reports whether the head item waits for the pending
+// upgrade's restart: an automatic message (queueIfUpgrading, or one queued
+// for a slot before). The caller locks actMu. An adopted engine's, too:
+// it reads it after the restart.
+func (s *session) upgradeHeld() bool {
+	if s.svc == nil || !s.svc.up.pending.Load() || len(s.queued) == 0 {
+		return false
 	}
-	return true, nil
+	u, ok := s.queued[0].Payload.(*proto.User)
+	return ok && u.Auto
 }
 
 // automatic: no person typed u, as its sender says (proto.User.Auto: dun

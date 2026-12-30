@@ -360,12 +360,16 @@ build must not cut work short, and no one should have to coordinate it.
 - Automatic launches wait for the new build (USER 2026-11-17). A message no
   person typed (`User.Auto`: dun mcp's `dun_start`/`dun_send`) is kept in the
   registry and sent after the restart (at least once);
-  the sender gets `ack {queued}` and dun mcp returns `queued: …`. A message a
-  person types starts its turn at once. Each engine is held
+  the sender gets `ack {queued}` and dun mcp returns `queued: …`. Push or
+  pull, and before the engine's Ready says which, it is an item in the
+  session's queue (`enqueue`: a gone session refuses it); no Next and no
+  flush hands it while the upgrade is pending (`owedNow`, `upgradeHeld`).
+  A message a person types starts its turn at once: it goes ahead of it. Each engine is held
   (`upgrade_hold`): its own wakes — a finished job, a peer's `dun_msg`, a
   server's wake, an escalated aside — start no turn; the news goes into the
   conversation and `wake_held` tells dund, which wakes the session after the
-  restart. A failed upgrade lifts the hold and sends what was kept.
+  restart. A failed upgrade lifts the hold and offers each session what
+  was kept (`offer`).
 - The TUI re-execs into its own binary when that is dund's new build; the web
   app reloads on a new build.
 

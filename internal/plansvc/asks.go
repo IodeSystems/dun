@@ -418,6 +418,10 @@ type PlanView struct {
 	Known, Mine bool
 	Graph       *taskgraph.Graph
 	Paused      string
+	// Newer: the ask was put after this view was read, so the view may
+	// not show what opened it (a step blocked, a budget paused). It stays
+	// open; the next view judges it.
+	Newer bool
 }
 
 // StillOpen is whether ask r still waits, its session's plan as v: its
@@ -427,6 +431,8 @@ type PlanView struct {
 // step is blocked.
 func StillOpen(r Rec, v PlanView) bool {
 	switch {
+	case v.Newer:
+		return true
 	case !v.Known:
 		return false
 	case !v.Mine:

@@ -196,9 +196,21 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 	if ses.pulls() {
 		if _, ctl := c.Payload.(*proto.ControlCmd); ctl && !ses.loaded() && !ses.inQueue() {
 			// A control is no send to save: one that no engine can answer
-			// is its sender's error (a deadline's switch escalates).
-			if err := ses.ensureRunning(); err != nil {
-				return true, err
+			// is its sender's error (a deadline's switch escalates). A gone
+			// session refuses it as any send (refuseGone); a paused root
+			// (Stop all) is not started: the control waits for the person.
+			ses.actMu.Lock()
+			gone, paused := ses.deleting, ses.spend.Paused != ""
+			ses.actMu.Unlock()
+			if gone {
+				return true, s.refuseGone(ses, c)
+			}
+			if !paused {
+				if err := ses.ensureRunning(); errors.Is(err, errDeleted) {
+					return true, s.refuseGone(ses, c)
+				} else if err != nil {
+					return true, err
+				}
 			}
 		}
 		return true, s.enqueue(ses, c, false) // handed at a Next (answerNext)

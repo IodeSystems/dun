@@ -380,3 +380,42 @@ func TestQueuedOutIn(t *testing.T) {
 		t.Fatalf("back: %+v", back)
 	}
 }
+
+// An ask put while a plan listing reads the plans is not judged by
+// those reads, which may come from before what opened it: a budget
+// pause, a step blocked. The listing keeps it (plansvc.PlanView Newer).
+func TestPlanList_AnAskPutDuringItsReadsIsKept(t *testing.T) {
+	planCaps(t, 3, 0)
+	svc, sp, from := planSvc(t)
+	one := 1.0
+	id := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir(), Budget: &one}).ID
+	testwait.Until(t, "the kickoff", 0, func() bool { return kickedOff(sp, id) })
+	ses, _ := svc.Get(alice, id)
+	for _, kind := range []string{"budget", "step"} {
+		var put proto.StepAsk
+		read := func(r *session) planRead {
+			rd := readPlan(r) // read first: it shows the step open and no pause
+			if r.id == id && put.ID == "" {
+				if kind == "budget" {
+					r.actMu.Lock()
+					r.spend.Paused = plansvc.PausedBudget
+					b := r.spend
+					r.actMu.Unlock()
+					put = svc.asks.AskPerson(alice, b.Ask(id, "ship it", time.Now()))
+				} else {
+					put = svc.asks.AskPerson(alice, proto.StepAsk{Session: id, Step: "1", Question: "which?", Kind: proto.AskChoose,
+						Options: []proto.StepAskOption{{Label: "a"}, {Label: "b"}}, At: time.Now().UTC().Format(time.RFC3339)})
+				}
+			}
+			return rd
+		}
+		svc.planList(alice, read)
+		if !slices.ContainsFunc(svc.asks.All(), func(r plansvc.Rec) bool { return r.ID == put.ID }) {
+			t.Fatalf("%s: the ask put during the listing's reads was dropped", kind)
+		}
+		ses.actMu.Lock()
+		ses.spend.Paused = ""
+		ses.actMu.Unlock()
+		svc.asks.Take(alice, put.ID)
+	}
+}
