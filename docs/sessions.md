@@ -872,6 +872,13 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   kind and undoes what a failed write undid, under mu and only while its
   engine is still the session's: a late failure of the last engine
   leaves the next one's marks alone.
+  Once a stop has put its `stop` line, a user message or a loop firing
+  would go after it and be lost. It is refused ("the engine is stopping:
+  not sent; send again"); the scheduler's act retries an error, so a
+  firing that races a stop goes again `schedRetry` later. An answer then
+  is held for the next engine (`heldAnswers`). Other commands (a notice,
+  a peer report, a tell) are still lost then: docs/notes/work-queue-pull.md
+  is the design that ends this.
   An upgrade's Detach first closes every adoptable session's input: a
   send from then on is refused ("dund is restarting: the command was not
   sent"), never shown sent and lost with the engine handed on (the next

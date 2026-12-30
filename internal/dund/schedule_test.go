@@ -768,6 +768,12 @@ func TestSchedToAnotherSession(t *testing.T) {
 	if _, err := svc.Get(alice, b); err != nil {
 		t.Fatalf("a session with a message on its way was forgotten: %v", err)
 	}
+	// The scheduler's own look may have fired it during the stop: refused
+	// (errEngineStopping), it is put back schedRetry later. Brought
+	// forward here, once that firing is over; delivered, it is gone.
+	id := rep.Sched.Entry.ID
+	testwait.Until(t, "the firing under way", 0, func() bool { return !svc.sched.eng.InFlight(id) })
+	_, _ = svc.sched.push(alice, id, time.Now(), 0)
 	svc.sched.fireDue()
 	got := waitRecord(t, sp, "user "+b+": [scheduled ")
 	if !strings.Contains(got, "from session ") || !strings.HasSuffix(got, "] rebase on main") {
@@ -775,6 +781,25 @@ func TestSchedToAnotherSession(t *testing.T) {
 	}
 	if rep := schedReq(t, svc, sp, a, proto.SchedReq{Action: "add", At: time.Now(), To: "nobody", Text: "x"}); !strings.Contains(rep.Error, `no agent "nobody": an address is`) {
 		t.Errorf("unknown target: %+v", rep)
+	}
+}
+
+// A user message put after a stop's stop line would be lost: the engine
+// that reads the stop never reads it. It is refused, not told sent.
+func TestSendWhileStoppingIsRefused(t *testing.T) {
+	svc, sp, _ := newSvc(t)
+	b, _ := svc.Create(alice, t.TempDir(), nil, "")
+	ses, _ := svc.Get(alice, b)
+	// The engine reads the stop and goes on (stuck): the window stays
+	// open. Ended, the next send would start the next engine, rightly.
+	sp.stuck.Store(true)
+	t.Cleanup(func() { sp.stuck.Store(false) })
+	ses.mu.Lock()
+	ses.stopping = true
+	_ = ses.writer().put(engLine{b: []byte(`{"type":"stop"}` + "\n"), kind: "Stop"})
+	ses.mu.Unlock()
+	if err := ses.send(proto.NewCommand("", &proto.User{Content: "x"})); err == nil {
+		t.Error("a user message after the stop line was told sent")
 	}
 }
 

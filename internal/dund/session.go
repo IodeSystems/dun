@@ -1348,7 +1348,26 @@ func (s *session) sendNow(c proto.Command) error {
 		go func() { <-done; _ = s.ensureRunning() }() // a stop with no restart after: the answer starts one
 		return nil
 	}
+	if s.stopping && !s.deleting && workCmd(c) {
+		// The stop line is put: a line now goes after it, and the engine
+		// that reads the stop never reads it. Refused, not told sent: the
+		// sender sends again (the scheduler's act retries an error).
+		return errEngineStopping
+	}
 	return s.write(c)
+}
+
+// errEngineStopping refuses a workCmd to an engine whose stop is put.
+var errEngineStopping = errors.New("the engine is stopping: not sent; send again")
+
+// workCmd reports whether c is work for a turn the stopping engine would
+// lose: a user message, a loop firing.
+func workCmd(c proto.Command) bool {
+	switch c.Payload.(type) {
+	case *proto.User, *proto.LoopFire:
+		return true
+	}
+	return false
 }
 
 // maxHeldAnswers bounds heldAnswers: an engine takes only its question's.
@@ -1470,7 +1489,7 @@ func (s *session) stop() {
 		// Put, never written here: an engine not reading its input would
 		// block the stop before its timer (enginewriter.go). A full queue
 		// skips it: the kill below ends the engine.
-		_ = s.writer().put(engLine{b: []byte(`{"type":"stop"}` + "\n")})
+		_ = s.writer().put(engLine{b: []byte(`{"type":"stop"}` + "\n"), kind: "Stop"})
 	}
 	s.mu.Unlock()
 	if eng == nil {
