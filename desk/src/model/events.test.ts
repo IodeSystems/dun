@@ -9,14 +9,16 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { onModelChange, onModelNote, readModel, resetModels } from "./store";
-import { refreshPlans } from "../plans/plans";
+import { refreshPlans, resetPlansForTest, STALE_GAP_MS } from "../plans/plans";
 import { chatRec } from "./testrecs";
 
 const H = "laptop";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   resetModels();
+  resetPlansForTest();
 });
 
 describe("a host's model changing", () => {
@@ -41,13 +43,17 @@ describe("a host's model changing", () => {
         return new Response(JSON.stringify({ plans: [], asks: [] }), { status: 200 });
       }),
     );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); // a stale read waits out STALE_GAP_MS (plansStale)
+    const plansRead = () => reads.filter((r) => r === "plans").length;
     await refreshPlans(H, true);
     await readModel(H, true);
-    await vi.waitFor(() => expect(reads.filter((r) => r === "plans")).toHaveLength(2)); // the snapshot is a change
+    await vi.advanceTimersByTimeAsync(STALE_GAP_MS);
+    expect(plansRead()).toBe(2); // the snapshot is a change
     onModelNote(H, { epoch: "e1", seq: 2, deltas: [{ seq: 2, put: chatRec("s1", "/w") }] });
-    await vi.waitFor(() => expect(reads.filter((r) => r === "plans")).toHaveLength(3));
+    await vi.advanceTimersByTimeAsync(STALE_GAP_MS);
+    expect(plansRead()).toBe(3);
     onModelNote("other", { epoch: "e9", seq: 1, snapshot: true, records: [] });
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.advanceTimersByTimeAsync(STALE_GAP_MS);
     expect(reads.filter((r) => r === "plans")).toHaveLength(3); // a host whose plans no one read: none
   });
 });

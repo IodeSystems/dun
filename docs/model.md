@@ -281,4 +281,10 @@ The lists the other views still read (`/plans`, `/sessions`,
 Your asks, the notifications) are read again when the host's model
 changes (store.ts `onModelChange`: a push applied, an event), not on a
 timer; a host whose model no one has read is followed once one of them
-is read (`followModel`). Proof: desk model/events.test.ts.
+is read (`followModel`). Proof: desk model/events.test.ts. `/plans`
+is read at most once per second on a busy model (plans.ts `plansStale`,
+`STALE_GAP_MS`): a push marks the host stale, one read runs at a time,
+one more is owed after it, and the owed one starts a second after the
+last started. A push every 100 ms read it 600 times a minute; now 60
+(plans/plansrate.test.ts). A person's read (an ask opened, an answer)
+does not wait.
