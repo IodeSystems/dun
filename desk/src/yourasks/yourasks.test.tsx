@@ -18,6 +18,7 @@ import { YourAsksLink } from "../plans/ChatAsks";
 import { askRows } from "../Switcher";
 import { resetFolds } from "../nav/fold";
 import { resetPlansForTest, setPlansForTest } from "../plans/plans";
+import { resetGql } from "../gql/client";
 import { applyNotes, newSession } from "../session";
 
 import { bySession, dotOf, inChat, inView, journalDays, leftOf, marks, matches, metaOf, openCount, resetYoursForTest, setYoursForTest, toYourAsk, yoursNow } from "./yourasks";
@@ -211,6 +212,65 @@ describe("the list", () => {
     expect(host.querySelector('[aria-label="homelab · Relay"] .yaFold')!.textContent).toBe("Answered 1");
     act(() => (rows[2] as HTMLButtonElement).click());
     expect((store.get().wins[store.PLANS_WIN] as any).view).toEqual({ host: "hz", ask: "pa18" });
+  });
+  it("each root session's Decided for you: the calls made for you in its tree, folded, newest first; a row opens to its reasoning, and Reverse sends your words (docs/asks.md \"Decided for you\")", async () => {
+    const decision = (id: string, session: string, at: string, more: object = {}) => ({
+      id, session, agent: "dun", sessionId: session, cwd: "/w/api", name: "parser", question: "Q " + id, choice: "C " + id, why: "W " + id, at, source: "agent", ...more,
+    });
+    const listing = {
+      plans: [{ session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/api", goal: "Write the parser", closed: 0, total: 1, spawnedBy: "", steps: [] },
+        { session: "d4", agent: "dun", sessionId: "d4", cwd: "/w/api", goal: "lexer", closed: 0, total: 1, spawnedBy: "d1", steps: [] }],
+      asks: [],
+      closed: [{ id: "pa18", session: "d1", agent: "dun", sessionId: "d1", cwd: "/w/api", step: "18", goal: "Write the parser", kind: "choose", question: "cards or a list?", spawnedBy: "", status: "decided", account: "cards" }],
+      decisions: [
+        decision("pad3", "d4", "2026-12-18T15:00:00Z", { step: "2", evidence: ["internal/export/csv.go"] }), // a session d1 spawned
+        decision("pad2", "d1", "2026-12-18T14:00:00Z", { source: "ask", ask: "pa18", step: "18", question: "cards or a list?", choice: "cards", why: "" }),
+        decision("pad1", "d1", "2026-12-18T13:00:00Z", { reversed: { by: "unix:1000", at: "2026-12-18T13:30:00Z", words: "use US dates" } }),
+        decision("pad9", "d9", "2026-12-18T12:00:00Z", { cwd: "/w/homelab", name: "Relay" }), // a root with nothing open in Your asks
+      ],
+    };
+    setPlansForTest("hz", listing);
+    act(() => root.render(<PlansWin view={{ yours: "open" }} />));
+    const api = host.querySelector('[aria-label="api · Write the parser"]')!;
+    const fold = [...api.querySelectorAll<HTMLButtonElement>(".yaFold")];
+    expect(fold.map((b) => b.textContent)).toEqual(["Decided for you 3"]); // the decided question is not in Answered too
+    act(() => fold[0].click());
+    const rows = [...api.querySelectorAll<HTMLButtonElement>('[aria-label="Decided for you"] .yaRow')];
+    expect(rows.map((r) => [r.querySelector(".yaWords")!.textContent, r.querySelector(".yaRes")!.textContent])).toEqual([["Q pad3", "C pad3"], ["cards or a list?", "cards"], ["Q pad1", "reversed"]]);
+    expect(rows[0].querySelector(".yaMeta")!.textContent).toBe("step 2 · Fri 18 Dec, 15:00");
+    expect(host.querySelector('[aria-label="homelab · Relay"] .yaFold')!.textContent).toBe("Decided for you 1");
+    act(() => rows[2].click());
+    expect(api.querySelector('[aria-label="Its reasoning"]')!.textContent).toContain('You reversed it Fri 18 Dec, 13:30: "use US dates"');
+    act(() => rows[0].click()); // one open at a time
+    const why = api.querySelector('[aria-label="Its reasoning"]')!;
+    expect([...why.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Chose: C pad3", "Why: W pad3", "Went by: internal/export/csv.go", "parser: its own call"]);
+    const reverse = [...why.querySelectorAll("button")].find((b) => b.textContent === "Reverse")!;
+    expect(reverse.disabled).toBe(true); // your words first
+    let sent: any;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/api/graphql")) {
+        sent = JSON.parse(String(init!.body));
+        return new Response(JSON.stringify({ data: { dun: { v1: { reverseDecision: { sent: "[dun] The person reverses decision pad3 (step 2)." } } } } }), { status: 200 });
+      }
+      if (String(url).endsWith("/plans")) { // the host's next read: the record, reversed
+        const ds = listing.decisions.map((d) => (d.id === "pad3" ? { ...d, reversed: { by: "unix:1000", at: "2026-12-18T16:00:00Z", words: "use US dates" } } : d));
+        return new Response(JSON.stringify({ ...listing, decisions: ds }), { status: 200 });
+      }
+      return new Response("", { status: 404 });
+    }) as any;
+    resetGql();
+    const input = why.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "use US dates");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => reverse.click());
+    await flush();
+    expect(sent.variables).toEqual({ body: { id: "pad3", words: "use US dates" } });
+    const now = api.querySelector('[aria-label="Its reasoning"]')!;
+    expect(now.textContent).toContain('You reversed it Fri 18 Dec, 16:00: "use US dates"');
+    expect(now.querySelector("input")).toBeNull();
+    expect(rows[0].querySelector(".yaRes")!.textContent).toBe("reversed");
   });
   it("a group's Archive answered names its root session, though its first item was heard in a child", async () => {
     setYoursForTest("hz", [answered("ya5", { session: "d1.2", chain: ["d1"], created: "2026-12-18T15:01:00Z", open: { agent: "dun", sessionId: "d1.2", cwd: "/w/api" } }), answered("ya1")]);

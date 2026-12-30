@@ -1059,7 +1059,8 @@ mitigation/change"; "each node gets its own agent".
   it and says nothing about that.
 - **In the desk.** Your asks has a folded "Answered" section per root
   session: the asks put to the person in that session's tree that
-  closed, newest first, one line each (step, question, the answer's
+  closed (a decided one with its decision record is under "Decided for
+  you" instead, below), newest first, one line each (step, question, the answer's
   words, when). A row opens the ask's full view, which shows its record
   directly under the question, the page's first section: who answered,
   when, the words, and the outcome; Discuss, its one action, on the
@@ -1136,6 +1137,18 @@ docs/graphs/decisions.yaml. Note: docs/notes/decisions.md.
   what changed. Then the record is marked `reversed` (`by`: the
   principal, `at`, `words`). Nothing is marked when the message does not
   go.
+- **In the desk.** Your asks has a folded "Decided for you N" line per
+  root session, above Answered: the decisions of that session's tree,
+  newest first, one row each (the question; step and when; the choice on
+  the right, or "reversed"). A row opens to its reasoning under it, on a
+  quiet background, one open at a time: "Chose:", "Why:", "Went by:",
+  and who decided with how it came to be ("parser: its own call"; "the
+  agent" when the listing names no session). Then
+  a box, "What to do instead", and Reverse on the right, enabled once
+  there are words. A reversed one says "You reversed it <when>: "<their
+  words>"" instead. A decided question with its record is listed here,
+  not in Answered; one from a host that keeps no records stays in
+  Answered. Walk: ux/walks/desk-decided.json.
 - **Refused**, nothing sent or marked: from a process inside a session
   (its environment, an ancestor's, or its engine's process tree: as an
   approval, insession.go); for a decision of another principal's tree

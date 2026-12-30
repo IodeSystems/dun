@@ -44,6 +44,7 @@ export const OPTIONAL: Record<string, string> = {
   "DunV1MutationNamespace.pokeLiving": "its old route (orOld)",
   "DunV1MutationNamespace.refreshAgents": "its old route (orOld)",
   "DunV1MutationNamespace.resolveRefs": "its old route (orOld)",
+  "DunV1MutationNamespace.reverseDecision": "none: a host before it keeps no decisions, so the desk lists none to reverse (gql's Lacks, said under the row)",
   "DunV1MutationNamespace.rollbackSelf": "its old route (orOld)",
   "DunV1MutationNamespace.setDefaultAgent": "its old route (orOld)",
   "DunV1MutationNamespace.setMCPGlobal": "its old route (orOld)",

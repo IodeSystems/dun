@@ -24,7 +24,7 @@ import { subOf } from "../address";
 import { folderName, hostPath, sessionKey, setPlanTitle } from "../hosts";
 import { gwFetch } from "../net";
 import { GqlError, gql, long, orOld, toLong } from "../gql/client";
-import { AnswerPlanDocument, DiscussReviewDocument, WithdrawPlanDocument } from "../gql/graphql";
+import { AnswerPlanDocument, DiscussReviewDocument, ReverseDecisionDocument, WithdrawPlanDocument } from "../gql/graphql";
 import { track } from "../model/changes";
 import { followModel, onModelChange } from "../model/store";
 import { touch } from "../nav/tiers";
@@ -468,6 +468,35 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x) : []);
 
+/** A call an agent made for the person (the listing's decisions; docs/asks.md "Decided for you", F13): who (its session, step), what (question, choice), why, the evidence, when, its source; reversed once the person reversed it. */
+export interface Decision extends PlanSession {
+  host: string;
+  id: string;
+  session: string;
+  spawnedBy: string;
+  step: string;
+  question: string;
+  choice: string;
+  why: string;
+  evidence: string[];
+  at: string;
+  source: "ask" | "brief" | "deadline" | "agent";
+  /** The closed ask it was, for source ask. */
+  ask: string;
+  reversed?: { by: string; at: string; words: string };
+}
+
+const sources = ["ask", "brief", "deadline", "agent"] as const;
+
+export function toDecision(host: string, r: any): Decision | undefined {
+  const s = toSession(r);
+  if (!s || !str(r.id) || !str(r.session) || !str(r.question) || !str(r.choice) || !sources.includes(r.source)) return undefined;
+  const d: Decision = { ...s, host, id: r.id, session: r.session, spawnedBy: str(r.spawnedBy) ?? "", step: str(r.step) ?? "", question: r.question, choice: r.choice,
+    why: str(r.why) ?? "", evidence: strs(r.evidence), at: str(r.at) ?? "", source: r.source, ask: str(r.ask) ?? "" };
+  if (r.reversed && str(r.reversed.at)) d.reversed = { by: str(r.reversed.by) ?? "", at: r.reversed.at, words: str(r.reversed.words) ?? "" };
+  return d;
+}
+
 function toSession(r: any): PlanSession | undefined {
   if (!r || typeof r !== "object" || !str(r.agent) || !str(r.sessionId)) return undefined;
   const s: PlanSession = { agent: r.agent, sessionId: r.sessionId, cwd: str(r.cwd) ?? "" };
@@ -815,6 +844,7 @@ let asks: Record<string, PlanAsk[]> = {}; // by host
 let askSteps: Record<string, AskStepItem[]> = {}; // by host: the ask steps whose owner stopped or ended
 let closed: Record<string, PlanAsk[]> = {}; // by host: the proposals withdrawn or dropped, shown on their step
 let finished: Record<string, Plan[]> = {}; // by host: the plans every step of which is closed, apart from plans
+let decisions: Record<string, Decision[]> = {}; // by host: the calls agents made for the person, newest first
 let fetched: Record<string, number> = {};
 // The asks the person answered from this page, by host and id, and when:
 // gone from the queue at once, and kept as "closing" while the step that
@@ -843,8 +873,9 @@ export interface Snap {
   answered: PlanAsk[];
   closed: PlanAsk[];
   finished: Plan[];
+  decisions: Decision[];
 }
-let snap: Snap = { plans: [], asks: [], elsewhere: [], askSteps: [], answered: [], closed: [], finished: [] };
+let snap: Snap = { plans: [], asks: [], elsewhere: [], askSteps: [], answered: [], closed: [], finished: [], decisions: [] };
 const subs = new Set<() => void>();
 const FRESH_MS = 20_000;
 
@@ -869,7 +900,7 @@ function emit() {
     else delete answered[k];
   }
   const open = sortAsks(Object.values(asks).flat());
-  snap = { plans: all, asks: open.filter((a) => !a.to), elsewhere: open.filter((a) => !!a.to), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat(), finished: Object.values(finished).flat() };
+  snap = { plans: all, asks: open.filter((a) => !a.to), elsewhere: open.filter((a) => !!a.to), askSteps: steps, answered: done.sort((x, y) => answered[keyOf(y)].n - answered[keyOf(x)].n), closed: Object.values(closed).flat(), finished: Object.values(finished).flat(), decisions: Object.values(decisions).flat() };
   for (const f of subs) f();
 }
 
@@ -922,6 +953,7 @@ async function readPlans(host: string): Promise<void> {
         delete askSteps[host];
         delete closed[host];
         delete finished[host];
+        delete decisions[host];
         emit();
       }
       return;
@@ -931,6 +963,7 @@ async function readPlans(host: string): Promise<void> {
     asks = { ...asks, [host]: (Array.isArray(j?.asks) ? j.asks : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x) };
     finished = { ...finished, [host]: (Array.isArray(j?.finished) ? j.finished : []).map((x: unknown) => toPlan(host, x)).filter((x: Plan | undefined): x is Plan => !!x).map((x: Plan) => ({ ...x, finished: true })) };
     closed = { ...closed, [host]: (Array.isArray(j?.closed) ? j.closed : []).map((x: unknown) => toAsk(host, x)).filter((x: PlanAsk | undefined): x is PlanAsk => !!x && !!x.status) };
+    decisions = { ...decisions, [host]: (Array.isArray(j?.decisions) ? j.decisions : []).map((x: unknown) => toDecision(host, x)).filter((x: Decision | undefined): x is Decision => !!x) };
     askSteps = { ...askSteps, [host]: (Array.isArray(j?.askSteps) ? j.askSteps : []).map((x: unknown) => toAskStep(host, x)).filter((x: AskStepItem | undefined): x is AskStepItem => !!x) };
     // Still open in a read made after it was marked: the answer did not take (an engine that queued the message).
     for (const a of asks[host]) if ((answered[keyOf(a)]?.n ?? Infinity) <= before) delete answered[keyOf(a)];
@@ -1099,6 +1132,26 @@ async function sendAnswer(host: string, body: AnswerBody): Promise<string> {
   return sent;
 }
 
+/** The person reverses decision id with their words (the mutation reverseDecision): the words go to the deciding session as a work item naming it, and the record is marked reversed. The host's refusal is the error, in its words. */
+export async function reverseDecision(host: string, id: string, words: string): Promise<string> {
+  const d = await gql(host, ReverseDecisionDocument, { body: { id, words } });
+  void refreshPlans(host, true); // the record, reversed
+  return d.dun.v1.reverseDecision?.sent ?? "reversed";
+}
+
+/** The decisions by root session (host and root, as Your asks keys its groups), newest first in each; a root archived (hidden) is left out. */
+export function decisionsByRoot(ds: Decision[], plans: Pick<Plan, "host" | "session" | "spawnedBy">[], hidden: (host: string, root: string) => boolean = () => false): Map<string, Decision[]> {
+  const out = new Map<string, Decision[]>();
+  for (const d of ds) {
+    const root = rootOfAsk(d, plans);
+    if (hidden(d.host, root)) continue;
+    const k = d.host + "\n" + root;
+    out.set(k, [...(out.get(k) ?? []), d]);
+  }
+  for (const l of out.values()) l.sort((x, y) => y.at.localeCompare(x.at));
+  return out;
+}
+
 /** The person withdraws pending proposal id, with a one-line reason (POST /plans/withdraw): its step is dropped and its agent told. One of the desk's changes until the host answers, as answerAsk. */
 export function withdrawAsk(host: string, id: string, reason: string, from?: PlanSession): Promise<string> {
   askUsed(host, id, from);
@@ -1192,12 +1245,13 @@ setPlanTitle((host, session) => {
 });
 
 /** For tests: host's plans and asks, as a /plans answer would set them. */
-export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[]; finished?: unknown[]; closed?: unknown[] }) {
+export function setPlansForTest(host: string, j: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[]; finished?: unknown[]; closed?: unknown[]; decisions?: unknown[] }) {
   plans = { ...plans, [host]: (j.plans ?? []).map((x) => toPlan(host, x)).filter((x): x is Plan => !!x) };
   finished = { ...finished, [host]: (j.finished ?? []).map((x) => toPlan(host, x)).filter((x): x is Plan => !!x).map((x) => ({ ...x, finished: true })) };
   asks = { ...asks, [host]: (j.asks ?? []).map((x) => toAsk(host, x)).filter((x): x is PlanAsk => !!x) };
   askSteps = { ...askSteps, [host]: (j.askSteps ?? []).map((x) => toAskStep(host, x)).filter((x): x is AskStepItem => !!x) };
   closed = { ...closed, [host]: (j.closed ?? []).map((x) => toAsk(host, x)).filter((x): x is PlanAsk => !!x && !!x.status) };
+  decisions = { ...decisions, [host]: (j.decisions ?? []).map((x) => toDecision(host, x)).filter((x): x is Decision => !!x) };
   fetched = { ...fetched, [host]: Date.now() };
   emit();
 }
@@ -1206,6 +1260,7 @@ export function resetPlansForTest() {
   plans = {};
   finished = {};
   closed = {};
+  decisions = {};
   settled.clear();
   asks = {};
   askSteps = {};

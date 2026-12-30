@@ -1,0 +1,127 @@
+{
+  "name": "desk-decided",
+  "kind": "desk",
+  "stub": "play",
+  "scenario": "desk-decided",
+  "fixtures": [
+    "horizon",
+    "yourasks",
+    "decided"
+  ],
+  "role": "the owner of homelab-horizon, at the desk in your browser; you have used it before",
+  "goal": "See what the assistant decided for me, read why, and reverse the date format with my words.",
+  "sizes": [
+    "390x844",
+    "1440x900"
+  ],
+  "about": "Your asks' Decided for you (F13, docs/asks.md \"Decided for you\"): the folded line per root session, a row opened to its reasoning (the choice, why, what it went by, how it came to be), Reverse on the right after the person's words, and the record shown reversed.",
+  "steps": [
+    {
+      "id": "list",
+      "promise": "Your asks shows a line \"Decided for you 2\" under the session.",
+      "actions": [
+        {
+          "open": "/",
+          "say": "opened the desk"
+        },
+        {
+          "wait_for": "Nothing open",
+          "optional": true,
+          "timeout_ms": 8000
+        },
+        {
+          "click": {
+            "name": "Skip",
+            "role": "button"
+          },
+          "optional": true
+        },
+        {
+          "click": {
+            "name": "Menu",
+            "role": "button"
+          },
+          "if": "phone",
+          "say": "opened the menu"
+        },
+        {
+          "click": {
+            "name": "Your asks 3",
+            "role": "button",
+            "exact": true
+          },
+          "say": "clicked Your asks 3"
+        },
+        {
+          "wait_for": {
+            "name": "Decided for you 2",
+            "role": "button"
+          }
+        }
+      ]
+    },
+    {
+      "id": "rows",
+      "promise": "The line opens to one row per decision, newest first: the question, and on the right what was chosen.",
+      "actions": [
+        {
+          "click": {
+            "name": "Decided for you 2",
+            "role": "button"
+          },
+          "say": "opened Decided for you"
+        },
+        {
+          "wait_for": "ISO 8601: 2026-12-23"
+        }
+      ]
+    },
+    {
+      "id": "reasoning",
+      "promise": "A row opens to its reasoning under it: what was chosen, why, what it went by, and that it was its own call; a box for my words and Reverse on the right.",
+      "actions": [
+        {
+          "click": "Which date format on the launch banner?",
+          "say": "opened the date format decision"
+        },
+        {
+          "wait_for": "Why: the site's other dates are ISO"
+        },
+        {
+          "wait_for": {
+            "name": "Reverse",
+            "role": "button"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reversed",
+      "promise": "I say what to do instead and Reverse: the decision then says I reversed it, with my words.",
+      "actions": [
+        {
+          "click": {
+            "name": "What to do instead",
+            "role": "textbox"
+          }
+        },
+        {
+          "type": "use US dates: 12/23/2026",
+          "say": "typed what to do instead"
+        },
+        {
+          "click": {
+            "name": "Reverse",
+            "role": "button",
+            "exact": true
+          },
+          "say": "reversed it"
+        },
+        {
+          "wait_for": "You reversed it",
+          "timeout_ms": 30000
+        }
+      ]
+    }
+  ]
+}

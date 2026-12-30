@@ -15181,3 +15181,16 @@ deciding session as a work item naming the decision (PeerMsg
   that path changes nothing.
 - **The mutation only.** No REST route beside it: the desk's calls are
   GraphQL (docs/notes/api-stack.md).
+
+## Decided for you is a fold in Your asks, opened in place (F13, 2026-12-29)
+
+Your asks gets a "Decided for you N" line per root session, above
+Answered (docs/asks.md "Decided for you").
+
+- **Opened in place, not a page.** A row opens its reasoning under it:
+  four plain lines and one box. A page per decision would be a second
+  view to learn for the same few lines.
+- **Reverse needs words.** The deciding session acts on them; a bare
+  "reversed" tells it nothing to do.
+- **A decided question leaves Answered** once it has its record; a host
+  that keeps none leaves it there.

@@ -1,0 +1,28 @@
+{
+  "next": 2,
+  "asks": [],
+  "decisions": [
+    {
+      "owner": "unix:1000",
+      "id": "pad1",
+      "session": "20261222-181804",
+      "question": "Your ask left out done-when: fill it in, or ask you first?",
+      "choice": "Filled in done-when and started work on the completed brief",
+      "why": "nothing left out blocked the work, so it started without a question to you",
+      "evidence": ["@HOME@/.dun/sessions/homelab-horizon-ae4995/ask-rewrite.md"],
+      "at": "2026-12-22T18:20:02Z",
+      "source": "brief"
+    },
+    {
+      "owner": "unix:1000",
+      "id": "pad2",
+      "session": "20261222-181804",
+      "question": "Which date format on the launch banner?",
+      "choice": "ISO 8601: 2026-12-23",
+      "why": "the site's other dates are ISO",
+      "evidence": ["homelab-horizon/index.html"],
+      "at": "2026-12-22T18:40:00Z",
+      "source": "agent"
+    }
+  ]
+}

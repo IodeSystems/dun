@@ -1,5 +1,6 @@
 # The asks' writes (plans/plans.ts): POST /plans/answer, /plans/withdraw
-# and /reviews/discuss as gat mutations, where the path serves /api/.
+# and /reviews/discuss as gat mutations, where the path serves /api/; a
+# decision's reversal (reverseDecision), a mutation only.
 
 mutation AnswerPlan($body: dun_PlanAnswerInput!) {
   dun {
@@ -15,6 +16,16 @@ mutation WithdrawPlan($body: dun_ProposalWithdrawInput!) {
   dun {
     v1 {
       withdrawPlan(body: $body) {
+        sent
+      }
+    }
+  }
+}
+
+mutation ReverseDecision($body: dun_DecisionReverseInput!) {
+  dun {
+    v1 {
+      reverseDecision(body: $body) {
         sent
       }
     }

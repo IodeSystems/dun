@@ -149,7 +149,7 @@ nodes:
     status: changed
     group: "Desk"
     title: "Your asks: Answered"
-    summary: "Closed asks per root; a decided one is listed here today. Now only answered and taken back; decisions go to their own section."
+    summary: "Closed asks per root; a decided one is listed here today. Now a decided one with its record goes to Decided for you; one from a host with no records stays."
     source:
       - {file: desk/src/yourasks/YourAsksView.tsx, symbol: AnsweredFold}
     artifacts:
@@ -161,6 +161,9 @@ nodes:
     group: "Desk"
     title: "Your asks: Decided for you"
     summary: "Per root session, a row each: the question, the choice, when; a reversed one says so. Opens the decision."
+    source:
+      - {file: desk/src/yourasks/YourAsksView.tsx, symbol: DecidedFold}
+      - {file: desk/src/plans/plans.ts, symbol: decisionsByRoot}
     artifacts:
       - {type: doc, target: "docs/product.md#tenets", title: "Less is more on screen",
          relevance: "itemized signal, low visual load", implies: "a row each, folded, no chip"}
@@ -170,6 +173,9 @@ nodes:
     group: "Desk"
     title: "A decision: its reasoning, Reverse"
     summary: "Who decided, what, why, the evidence, its source; a box for the person's words and Reverse on the right."
+    source:
+      - {file: desk/src/yourasks/YourAsksView.tsx, symbol: DecisionReasoning}
+      - {file: desk/src/plans/plans.ts, symbol: reverseDecision}
     artifacts:
       - {type: doc, target: "docs/product.md", title: "docs/product.md: F13",
          relevance: "a decision opens to its reasoning", implies: "Reverse on the right"}
@@ -183,8 +189,8 @@ edges:
   - {from: listing, to: askStore, kind: reads, status: current}
   - {from: listing, to: decisionStore, kind: reads, status: added}
   - {from: answeredFold, to: listing, kind: reads, status: current}
-  - {from: decidedFold, to: listing, kind: reads, status: added}
+  - {from: decidedFold, to: listing, kind: reads, status: added, wire: [{file: desk/src/plans/plans.ts, text: "j?.decisions"}, {file: internal/acpgw/plans.go, text: '"decisions": decisions'}]}
   - {from: decidedFold, to: decisionView, kind: uses, status: added}
-  - {from: decisionView, to: reverse, kind: calls, status: added}
+  - {from: decisionView, to: reverse, kind: calls, status: added, wire: [{file: desk/src/plans/plans.graphql, text: "reverseDecision(body: $body)"}, {file: internal/acpgw/apiops.go, text: '"reverseDecision"'}]}
   - {from: reverse, to: decisionStore, kind: uses, status: added}
   - {from: reverse, to: reversalItem, kind: calls, status: added, wire: [{file: internal/dund/decisions.go, text: "reverses: ref"}, {file: cmd/dun/peers.go, text: "m.Reverses != nil"}]}

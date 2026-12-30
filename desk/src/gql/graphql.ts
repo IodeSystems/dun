@@ -18,6 +18,11 @@ export type Dun_BlessRequestInput = {
   provider?: string | null | undefined;
 };
 
+export type Dun_DecisionReverseInput = {
+  id: string;
+  words: string;
+};
+
 export type Dun_DiscussReviewRequestInput = {
   id: string;
   start?: boolean | null | undefined;
@@ -322,6 +327,13 @@ export type WithdrawPlanMutationVariables = Exact<{
 
 
 export type WithdrawPlanMutation = { dun: { v1: { withdrawPlan: { sent: string } | null } } };
+
+export type ReverseDecisionMutationVariables = Exact<{
+  body: Dun_DecisionReverseInput;
+}>;
+
+
+export type ReverseDecisionMutation = { dun: { v1: { reverseDecision: { sent: string } | null } } };
 
 export type DiscussReviewMutationVariables = Exact<{
   body: Dun_DiscussReviewRequestInput;
@@ -1681,6 +1693,17 @@ export const WithdrawPlanDocument = new TypedDocumentString(`
   }
 }
     `) as unknown as TypedDocumentString<WithdrawPlanMutation, WithdrawPlanMutationVariables>;
+export const ReverseDecisionDocument = new TypedDocumentString(`
+    mutation ReverseDecision($body: dun_DecisionReverseInput!) {
+  dun {
+    v1 {
+      reverseDecision(body: $body) {
+        sent
+      }
+    }
+  }
+}
+    `) as unknown as TypedDocumentString<ReverseDecisionMutation, ReverseDecisionMutationVariables>;
 export const DiscussReviewDocument = new TypedDocumentString(`
     mutation DiscussReview($body: dun_DiscussReviewRequestInput!) {
   dun {

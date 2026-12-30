@@ -17,7 +17,7 @@
 import { useState } from "react";
 import { folderName } from "../hosts";
 import * as store from "../store";
-import { answeredByRoot, usePlans, type PlanAsk } from "../plans/plans";
+import { answeredByRoot, decisionsByRoot, reverseDecision, usePlans, type Decision, type PlanAsk } from "../plans/plans";
 import { whenText } from "../plans/AskFullView";
 import { loggedNow } from "../recent";
 import { queueOf } from "../plans/waitqueue";
@@ -53,8 +53,13 @@ export function YourAsksView({ view, of, kept }: { view: YView; of?: string; kep
   const answered = scoped.filter((it) => !it.archived && it.state === "answered");
   // The asks put to the person that closed, by root session (docs/asks.md "Closed asks"); a root archived is left out.
   const archivedRoot = (host: string, root: string) => !!loggedNow()[host]?.find((r) => r.sessionId === root)?.archived;
-  const closedAll = answeredByRoot(plans.closed, [...plans.plans, ...plans.finished], archivedRoot);
-  const closedHere = of ? new Map([...closedAll].filter(([k]) => k === of.split("/")[0] + "\n" + of.split("/").slice(2).join("/"))) : closedAll;
+  // A question decided for the person that has its decision record is listed under Decided for you, not Answered (docs/asks.md "Decided for you").
+  const recorded = new Set(plans.decisions.filter((d) => d.ask).map((d) => d.host + "\n" + d.ask));
+  const closedAll = answeredByRoot(plans.closed.filter((a) => !(a.status === "decided" && recorded.has(a.host + "\n" + a.id))), [...plans.plans, ...plans.finished], archivedRoot);
+  const ofKey = of ? of.split("/")[0] + "\n" + of.split("/").slice(2).join("/") : "";
+  const closedHere = of ? new Map([...closedAll].filter(([k]) => k === ofKey)) : closedAll;
+  const decidedAll = decisionsByRoot(plans.decisions, [...plans.plans, ...plans.finished], archivedRoot);
+  const decidedHere = of ? new Map([...decidedAll].filter(([k]) => k === ofKey)) : decidedAll;
   const archiveAnswered = (items: YourAsk[], of?: string) => {
     for (const host of new Set(items.map((i) => i.host))) void actOn(host, { op: "archive_answered", of }).catch(() => {});
   };
@@ -104,7 +109,7 @@ export function YourAsksView({ view, of, kept }: { view: YView; of?: string; kep
         <Journal items={list.journal} at={list.at} q={q} now={now} onOpen={openOne} />
       ) : (
         <>
-          <OpenList items={list.open} all={all} q={q} now={now} onArchive={archiveAnswered} onOpen={openOne} closed={closedHere} />
+          <OpenList items={list.open} all={all} q={q} now={now} onArchive={archiveAnswered} onOpen={openOne} closed={closedHere} decided={decidedHere} />
           {view === "all" && <Journal items={list.journal} at={list.at} q={q} now={now} onOpen={openOne} />}
         </>
       )}
@@ -124,9 +129,9 @@ export function YourAsksView({ view, of, kept }: { view: YView; of?: string; kep
   );
 }
 
-function OpenList({ items, all, q, now, onArchive, onOpen, closed }: { items: YourAsk[]; all: YourAsk[]; q: string; now: number; onArchive: (items: YourAsk[], of?: string) => void; onOpen: (it: YourAsk) => void; /** The closed asks put to the person, by group key. */ closed: Map<string, PlanAsk[]> }) {
+function OpenList({ items, all, q, now, onArchive, onOpen, closed, decided }: { items: YourAsk[]; all: YourAsk[]; q: string; now: number; onArchive: (items: YourAsk[], of?: string) => void; onOpen: (it: YourAsk) => void; /** The closed asks put to the person, by group key. */ closed: Map<string, PlanAsk[]>; /** The calls made for the person, by group key. */ decided: Map<string, Decision[]> }) {
   const groups = bySession(items);
-  const alone = [...closed].filter(([k]) => !groups.some((g) => g.key === k));
+  const alone = [...new Set([...closed.keys(), ...decided.keys()])].filter((k) => !groups.some((g) => g.key === k));
   return (
     <>
       {groups.map((g) => {
@@ -159,22 +164,109 @@ function OpenList({ items, all, q, now, onArchive, onOpen, closed }: { items: Yo
                 </li>
               ))}
             </ul>
+            {decided.get(g.key) && <DecidedFold ds={decided.get(g.key)!} />}
             {closed.get(g.key) && <AnsweredFold asks={closed.get(g.key)!} />}
           </section>
         );
       })}
-      {alone.map(([k, l]) => (
-        <section key={k} className="yaGroup" aria-label={rootLabel(l[0])}>
-          <h3 className="yaSess">{rootLabel(l[0])}</h3>
-          <AnsweredFold asks={l} />
-        </section>
-      ))}
+      {alone.map((k) => {
+        const l = closed.get(k), ds = decided.get(k);
+        const label = l ? rootLabel(l[0]) : decisionRootLabel(ds![0]);
+        return (
+          <section key={k} className="yaGroup" aria-label={label}>
+            <h3 className="yaSess">{label}</h3>
+            {ds && <DecidedFold ds={ds} />}
+            {l && <AnsweredFold asks={l} />}
+          </section>
+        );
+      })}
     </>
   );
 }
 
 /** A root's label for its closed asks alone: the asking session's folder and name. */
 const rootLabel = (a: PlanAsk) => [folderName(a.cwd), a.goal].filter(Boolean).join(" · ") || a.sessionId;
+
+/** A root's label for its decisions alone: the deciding session's folder and name. */
+const decisionRootLabel = (d: Decision) => [folderName(d.cwd), d.name].filter(Boolean).join(" · ") || d.sessionId;
+
+/** How a decision came to be made, in plain words (proto.Decision's source). */
+const sourceWords: Record<Decision["source"], string> = {
+  ask: "it closed your question without your answer",
+  brief: "your ask, completed before work started",
+  deadline: "a deadline passed: it switched to the fallback",
+  agent: "its own call",
+};
+
+/** What agents decided for the person in the root's tree (docs/asks.md "Decided for you"): folded to one line, "Decided for you N"; open, a row each, newest first: the question, the choice. A row opens to its reasoning and Reverse. */
+function DecidedFold({ ds }: { ds: Decision[] }) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState("");
+  return (
+    <div className="yaAnswered">
+      <button type="button" className="yaLink yaFold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Decided for you {ds.length}
+      </button>
+      {open && (
+        <ul className="yaRows" aria-label="Decided for you">
+          {ds.map((d) => {
+            const k = d.host + "\n" + d.id;
+            return (
+              <li key={k}>
+                <button type="button" className={"yaRow" + (d.reversed ? " was" : "")} aria-expanded={shown === k} onClick={() => setShown(shown === k ? "" : k)}>
+                  <span className="yaDot" aria-hidden />
+                  <span>
+                    <span className="yaWords">{d.question}</span>
+                    <span className="yaMeta">{[d.step && "step " + d.step, whenText(d.at)].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="yaRes">{d.reversed ? "reversed" : d.choice}</span>
+                </button>
+                {shown === k && <DecisionReasoning d={d} />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A decision opened: who decided, what, why, what it went by, how it came to be; Reverse on the right, the person's words for the deciding session. A reversed one says what they said. */
+function DecisionReasoning({ d }: { d: Decision }) {
+  const [words, setWords] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [sent, setSent] = useState("");
+  const go = () => {
+    setBusy(true);
+    setErr("");
+    reverseDecision(d.host, d.id, words.trim()).then(
+      (s) => setSent(s),
+      (e: unknown) => setErr(e instanceof Error ? e.message : String(e)),
+    ).finally(() => setBusy(false));
+  };
+  return (
+    <div className="yaDecision" aria-label="Its reasoning">
+      <p className="yaProse">{"Chose: " + d.choice}</p>
+      {d.why && <p className="yaRel">{"Why: " + d.why}</p>}
+      {d.evidence.length > 0 && <p className="yaRel">{"Went by: " + d.evidence.join(", ")}</p>}
+      <p className="yaRel">{[d.name || folderName(d.cwd) || "the agent", sourceWords[d.source]].join(": ")}</p>
+      {d.reversed ? (
+        <p className="yaRel">{`You reversed it ${whenText(d.reversed.at)}: "${d.reversed.words}"`}</p>
+      ) : sent ? (
+        <p className="yaRel" role="status">{"Sent: " + sent}</p>
+      ) : (
+        <div className="yaEdit">
+          <input value={words} onChange={(e) => setWords(e.target.value)} placeholder="What to do instead" aria-label="What to do instead" disabled={busy} />
+          <button type="button" className="primary" disabled={busy || !words.trim()} onClick={go}>
+            Reverse
+          </button>
+        </div>
+      )}
+      {err && <p className="yaErr">{err}</p>}
+    </div>
+  );
+}
 
 /** What closed of what the root's tree asked the person: folded to one line, "Answered N"; open, a row each, newest first, opening the ask's record. */
 function AnsweredFold({ asks }: { asks: PlanAsk[] }) {

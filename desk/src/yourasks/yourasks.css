@@ -47,6 +47,9 @@
 .yaEdit { display: flex; gap: 10px; align-items: center; }
 .yaEdit.yaCol { flex-direction: column; align-items: flex-start; gap: 6px; }
 .yaEdit input, .yaEdit textarea { flex: 1; background: var(--panel); color: var(--text); border: 0; font: inherit; padding: 9px 12px; border-radius: var(--r-2); }
+/* A decision opened under its row: its reasoning and Reverse, on a quiet background. */
+.yaDecision { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-4); background: var(--bar); }
+.yaDecision > p { margin: 0; }
 .yaActs { display: flex; gap: 10px; align-items: center; }
 .yaActs .yaQuiet { padding: 8px 12px; color: var(--muted); }
 
