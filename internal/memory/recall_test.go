@@ -555,6 +555,7 @@ func TestFinderFindDoesNotConsultRemoteWhenDundIsUp(t *testing.T) {
 
 // An ingest that runs past its bound (dund slow: a first ingest opens its
 // index, and a starved disk took a minute) leaves the index behind: the
+// result says dund did not answer, not that it is not reachable, and the
 // next call that reaches dund syncs the note, as after dund was down.
 func TestMemRecall_AnIngestPastItsBoundIsSyncedLater(t *testing.T) {
 	f := &fakeRag{}
@@ -571,7 +572,9 @@ func TestMemRecall_AnIngestPastItsBoundIsSyncedLater(t *testing.T) {
 	f.ingestErr = context.DeadlineExceeded
 	f.mu.Unlock()
 	out, err := m.apply(toolArgs{Action: "add", Content: "The walrus job runs at night.", Question: "when does walrus run?"}, NoteMeta{})
-	if err != nil || !strings.HasPrefix(out, "saved ") {
+	if err != nil || !strings.HasPrefix(out, "saved ") ||
+		!strings.Contains(out, "dund did not answer within 10s: the note is on disk, and it is indexed when dund answers") ||
+		strings.Contains(out, "not reachable") {
 		t.Fatalf("add past the bound: %q %v", out, err)
 	}
 	f.mu.Lock()

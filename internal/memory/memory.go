@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -263,6 +264,10 @@ func (m *Store) scopeDir(scope string) (string, error) {
 // reached: said, so the model does not retry a write that happened.
 const downNote = " — dund is not reachable: the note is on disk, and it is indexed when dund is"
 
+// slowNote is downNote for a call past ragCallTimeout: dund is there and
+// did not answer (a first call on an index waits for its open).
+var slowNote = fmt.Sprintf(" — dund did not answer within %s: the note is on disk, and it is indexed when dund answers", ragCallTimeout)
+
 // apply runs one memory call. The error is for the model to read: a bad call
 // is answered, never fatal.
 func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
@@ -373,6 +378,8 @@ func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
 		if m.forget != nil {
 			if err := m.forget(path); errors.Is(err, ErrDown) {
 				down = " — dund is not reachable: it leaves the index when dund is"
+			} else if errors.Is(err, context.DeadlineExceeded) {
+				down = fmt.Sprintf(" — dund did not answer within %s: it leaves the index when dund answers", ragCallTimeout)
 			} else if err != nil {
 				return "", fmt.Errorf("not voided: the index refused it: %w", err)
 			}
@@ -418,7 +425,7 @@ func (m *Store) apply(a toolArgs, meta NoteMeta) (string, error) {
 }
 
 // write writes the note and indexes it. down is downNote when the index
-// could not be reached, else "".
+// could not be reached, slowNote when dund did not answer in time, else "".
 func (m *Store) write(path string, a toolArgs, meta NoteMeta) (down string, err error) {
 	// A rewritten note keeps when and where it was first written; refined
 	// and confirmed say what has happened to it since.
@@ -472,6 +479,8 @@ func (m *Store) write(path string, a toolArgs, meta NoteMeta) (down string, err 
 	if index != nil {
 		if err := index(path); errors.Is(err, ErrDown) {
 			return downNote, nil
+		} else if errors.Is(err, context.DeadlineExceeded) {
+			return slowNote, nil
 		} else if err != nil {
 			// The file is the record; the index can be rebuilt from it. Say so
 			// rather than fail the call, or the model retries a write that

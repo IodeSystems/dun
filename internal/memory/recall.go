@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -278,8 +279,8 @@ func (l *Link) raglitForget(path, layerPath string) {
 func (l *Link) saw(m *Store, err error) {
 	// A call past its bound (dund slow, not gone) leaves the index behind
 	// too: the next call that reaches dund syncs.
-	if errors.Is(err, ErrDown) || errors.Is(err, context.DeadlineExceeded) {
-		l.down()
+	if slow := errors.Is(err, context.DeadlineExceeded); slow || errors.Is(err, ErrDown) {
+		l.down(slow)
 		return
 	}
 	l.mu.Lock()
@@ -293,7 +294,9 @@ func (l *Link) saw(m *Store, err error) {
 	}
 }
 
-func (l *Link) down() {
+// down marks the index behind and says once that recall is degraded:
+// slow when dund did not answer in time, else not reachable.
+func (l *Link) down(slow bool) {
 	l.mu.Lock()
 	l.synced = false
 	say := !l.said
@@ -301,6 +304,9 @@ func (l *Link) down() {
 	l.mu.Unlock()
 	if say {
 		msg := "memory: dund is not reachable — notes, strategies and constraints are saved on disk and recalled by a plain word search of them; they are indexed when dund is back"
+		if slow {
+			msg = fmt.Sprintf("memory: dund did not answer within %s — notes, strategies and constraints are saved on disk and recalled by a plain word search of them; they are indexed when dund answers", ragCallTimeout)
+		}
 		log.Printf("dun: %s", msg)
 		if l.notice != nil {
 			l.notice(msg)
@@ -363,8 +369,8 @@ func (l *Link) syncOnce(m *Store) bool {
 		r, err := l.rag.Sync(ctx, q)
 		cancel()
 		switch {
-		case errors.Is(err, ErrDown):
-			l.down()
+		case errors.Is(err, ErrDown), errors.Is(err, context.DeadlineExceeded):
+			l.down(errors.Is(err, context.DeadlineExceeded))
 			return false
 		case err != nil:
 			log.Printf("dun: memory: sync of %s: %v", sc.dir, err)
@@ -455,7 +461,7 @@ func (f *Finder) Find(ctx context.Context, texts []string) ([]agent.DocHit, erro
 		}
 	}
 	if !reached {
-		f.l.down()
+		f.l.down(false)
 		if f.l.raglitClient != nil && f.l.raglitReg.Private != "" {
 			ctx2, cancel2 := context.WithTimeout(context.Background(), ragCallTimeout)
 			hits, err := f.l.raglitClient.Search(ctx2, f.l.raglitReg.Private, q, memSearchLimit)

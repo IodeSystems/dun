@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"time"
 
@@ -31,7 +32,8 @@ type RagLink interface {
 }
 
 // ErrRagDown is a RagLink's error when dund cannot be reached, or answers
-// that it runs no retrieval. It is memory.ErrDown: the notes degrade on
+// that it runs no retrieval. A call past its deadline is
+// context.DeadlineExceeded instead: dund is there, and slow. It is memory.ErrDown: the notes degrade on
 // the same error the code and session indexes do.
 var ErrRagDown = memory.ErrDown
 
@@ -71,8 +73,14 @@ func (d dundRag) call(ctx context.Context, payload, out any) error {
 	for {
 		var ev proto.Event
 		if err := dec.Decode(&ev); err != nil {
+			// A read past its deadline is dund slow, not gone. The conn
+			// deadline is ctx's, so the read can fail before ctx.Err() is
+			// set: the timeout is checked on the error too.
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				return fmt.Errorf("%w: %v", context.DeadlineExceeded, err)
 			}
 			return fmt.Errorf("%w: %v", ErrRagDown, err)
 		}

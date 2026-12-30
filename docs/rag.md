@@ -405,6 +405,13 @@ sync), `internal/memory/memory.go` (the tool).
   ahead and says the same. Recall is a word search of the note files
   (question, tags, text; stop words left out), under the coverage rule.
   The session says once that it is degraded.
+- **dund slow** (a memory call past its 10s bound, or any rag call past
+  its read deadline: the first call on an index waits for its open, and a
+  starved disk took over 20s in CI): the same as down, but the result
+  says "dund did not answer within 10s: the note is on disk, and it is
+  indexed when dund answers". "not reachable" is said only when the dial
+  fails or dund runs no retrieval. The RagLink returns a timeout as
+  `context.DeadlineExceeded`, never as ErrRagDown.
 - **Sync.** The first call that reaches dund (at start, and after any
   failure) sends `rag_sync` with every note and every voided note. dund
   queues a note it lacks, or holds with another source hash (or, without
