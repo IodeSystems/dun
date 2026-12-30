@@ -76,6 +76,8 @@ func AskNotice(r proto.StepAsk, who string) Notice {
 // --reject with what is missing; a choice's --choice; else the words.
 func askFlag(r proto.StepAsk) string {
 	switch {
+	case r.Kind == proto.AskApprove && r.Doc != "":
+		return " --approve --hash " + DocHash(r.DocText) + " (done: the hash of the text you read), or --reject"
 	case r.Kind == proto.AskApprove:
 		return " --approve (done), or --reject"
 	case len(r.Options) > 0:

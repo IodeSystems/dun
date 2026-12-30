@@ -420,6 +420,7 @@ var Verbs = []Verb{
 			{Name: "choice", Type: "string", Desc: "the option chosen", Show: `"<option>"`},
 			{Name: "note", Type: "string", Desc: "the answer in words, or a rejection's reason", Show: `"<words>"`},
 			{Name: "forward", Type: "string", Desc: "why it goes up unanswered", Show: `"<why>"`},
+			{Name: "hash", Type: "string", Desc: "an approval of a document: the hash of the text you read, as the ask's notice names it; another is refused, the text changed", Show: "<sha256:…>"},
 		},
 		Example: `dunctl answer pa7 --reject --note "the changelog is missing"`},
 	{Name: "revise", Method: "revise", Help: "Revise a pending proposal or question in place: the same item, the next version (never a second item beside it). " +

@@ -63,6 +63,8 @@ export type Dun_PlanAnswerInput = {
   approve?: boolean | null | undefined;
   ask?: string | null | undefined;
   choice?: string | null | undefined;
+  /** An approval of a document: the hash of the text the client showed (sha256:<hex>). */
+  docHash?: string | null | undefined;
   id: string;
   items?: Array<string> | null | undefined;
   note?: string | null | undefined;

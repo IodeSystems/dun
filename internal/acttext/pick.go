@@ -142,3 +142,17 @@ func clip(s string, n int) string {
 	}
 	return s
 }
+
+// CheckPicks refuses a pick text that lists a finding twice: the person
+// would approve two fixes, or the second line would be dropped unread.
+func CheckPicks(ps []Pick) error {
+	seen := map[string]bool{}
+	for _, p := range ps {
+		id := strings.ToLower(p.Finding)
+		if seen[id] {
+			return fmt.Errorf("%s is listed twice", p.Finding)
+		}
+		seen[id] = true
+	}
+	return nil
+}

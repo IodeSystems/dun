@@ -27,7 +27,7 @@ import { AskCard } from "./AskCard";
 import { ArtifactWin } from "../artifact/ArtifactWin";
 import { lineDiff, setDiff } from "../artifact/diff";
 import { changedLines, resetSeenForTest } from "./ProposalDoc";
-import { answerBody, asksFrom, kindOf, filePath, markOf, plansNow, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, usePlans, type PlanStep } from "./plans";
+import { answerBody, asksFrom, docHash, kindOf, filePath, markOf, plansNow, progressText, resetPlansForTest, runText, setPlansForTest, sortPlans, spendText, stateOf, toAsk, toPlan, usePlans, type PlanStep } from "./plans";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -163,10 +163,16 @@ describe("the steps", () => {
     expect(asksFrom([a], "hz/dun/d1")).toHaveLength(0);
   });
 
+  it("hashes a document's text as dund does (plansvc.DocHash: sha256 of its UTF-8 bytes)", async () => {
+    expect(await docHash("v1 é")).toBe("sha256:45788c15042fca1385134d09ec70790aff1cddec71b72994859c12e374041ec6");
+  });
+
   it("builds the answer's body by kind, or says what is missing", () => {
     expect(answerBody({ id: "a", kind: "choose" }, {})).toMatch(/Pick an option/);
     expect(answerBody({ id: "a", kind: "choose" }, { choice: "B", note: " also x " })).toEqual({ id: "a", choice: "B", note: "also x" });
     expect(answerBody({ id: "a", kind: "approve" }, { approve: true })).toEqual({ id: "a", approve: true });
+    // A document's approval carries the text shown: its hash goes, the text never (sendAnswer).
+    expect(answerBody({ id: "a", kind: "approve", docText: "v1 é" }, { approve: true })).toEqual({ id: "a", approve: true, shown: "v1 é" });
     // Reject, on every kind, its reason optional: with one the body
     // carries it; with none there is no note at all — no kind demands one.
     const rejectKinds = [
@@ -672,7 +678,8 @@ describe("an ask full screen", () => {
     const approve = [...host.querySelectorAll<HTMLButtonElement>(".plFullBar button")].find((b) => b.textContent === "Approve")!;
     await act(async () => approve.click());
     await flush();
-    expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true });
+    // The hash of the text on screen goes with it (dund refuses another: it changed since it was read), never the text.
+    expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true, doc_hash: "sha256:6d7deec9a836decc0d03b7a257b0fbe08d747421b62ea9eafca673b939183d70" });
     expect([...host.querySelectorAll(".plRecord p")].map((p) => p.textContent)).toEqual(["Sent", "step 8: you approved mail.txt"]);
     const rec = { ...mail(), status: "answered", answer: { by: "", at: "2026-12-29T14:02:00Z", words: "step 8: you approved mail.txt" }, outcome: { status: "done", account: "sent to 212 people" } };
     listed = { plans: [plan8], asks: [], closed: [rec] } as any;

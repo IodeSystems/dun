@@ -153,13 +153,17 @@ func (s *Service) byIDName(id string) string {
 
 // askAnswer is op ask_answer: from's answer to, or forward of, ask p.ID,
 // which must wait on from. A proposal's approval is refused: only the
-// person approves an irreversible act.
+// person approves an irreversible act. An ask that makes acts takes no
+// answer of a session's at all (plansvc.MakesActs).
 func (s *Service) askAnswer(from *session, p proto.PlanAnswer) (string, error) {
 	principal := from.owner
 	s.PlanList(principal) // the step must still wait on it: PlanList drops what does not
 	r, ok := s.asks.Get(principal, p.ID)
 	if !ok {
 		return "", fmt.Errorf("ask:%s: %w", p.ID, errNoAsk)
+	}
+	if plansvc.MakesActs(r.StepAsk) { // the person's only: never a session's answer of any kind
+		return "", fmt.Errorf("ask:%s starts work from its text: only the person answers it, from their own client (the desk)", r.ID)
 	}
 	names := s.sessionNames(principal)
 	if r.To != from.id {

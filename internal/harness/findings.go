@@ -225,6 +225,9 @@ func (h *Harness) findingsPick(ctx context.Context, id string) (string, error) {
 		briefs[f.ID] = h.completeBrief(ctx, acttext.FixBrief(inv, sub.Folder, f))
 	}
 	text := acttext.PickText(inv, sub, briefs)
+	if err := acttext.CheckPicks(acttext.ParsePicks(text)); err != nil { // dund refuses it too: the person never sees it
+		return "", err
+	}
 	if err := writePlanFile(file, text); err != nil {
 		return "", err
 	}
@@ -268,7 +271,7 @@ func (h *Harness) findingsPick(ctx context.Context, id string) (string, error) {
 
 // picksEdited is the person's edit of inv's pick file on step: asked again
 // as it is, so the card shows it. A pick no longer waiting on the person
-// is not asked again.
+// is not asked again, nor one that lists a finding twice.
 func (h *Harness) picksEdited(ctx context.Context, id, step string) {
 	if n := h.currentPlan().Get(step); n == nil || n.Status != taskgraph.Blocked {
 		return
@@ -278,6 +281,10 @@ func (h *Harness) picksEdited(ctx context.Context, id, step string) {
 		return
 	}
 	file := filepath.Join(h.sessionDir(), pickFile(id))
+	if err := acttext.CheckPicks(acttext.ParsePicks(readOr(file))); err != nil { // never asked: the ask before stays
+		h.notify("Fixes for " + proto.KindAsk + ":" + id + ": not asked again: " + err.Error() + " in " + file + ".")
+		return
+	}
 	_ = h.planEdit(func(g *taskgraph.Graph) error {
 		if nd := g.Get(step); nd != nil {
 			planfile.SetMeta(nd, planfile.MetaAsk, pickQuestion(readOr(file), inv.Words))
@@ -298,7 +305,11 @@ func (h *Harness) findingsAnswered(c proto.PlanAnswerCtl) bool {
 	if inv == "" && key == "" {
 		return false
 	}
-	approved, ask := approvalOf(c)
+	approved, ask, ok := approvalOf(c)
+	if !ok {
+		h.notify("Step " + c.Step + ": " + errNotDunds.Error() + ".")
+		return true
+	}
 	if inv != "" {
 		_ = h.planEdit(func(g *taskgraph.Graph) error {
 			if !approved {

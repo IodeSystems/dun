@@ -1,6 +1,8 @@
 package yourasks
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -75,27 +77,106 @@ func Act(it *proto.YourAsk, approval, line string) *proto.Act {
 	return nil
 }
 
+// same: a and b are the same item, as the store writes them.
+func same(a, b proto.YourAsk) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return bytes.Equal(x, y)
+}
+
+// Remove takes item id out (an ask an act made, taken back with it).
+func (t *Tx) Remove(id string) {
+	t.items = slices.DeleteFunc(t.items, func(it *proto.YourAsk) bool { return it.ID == id && it.Owner == t.owner })
+}
+
 // Acts runs f on the owner's items under the store's lock, and keeps what
 // it changed, or nothing and its error.
 func (s *Store) Acts(owner string, f func(t *Tx) error) error {
+	_, err := s.ActsUndo(owner, f)
+	return err
+}
+
+// Undo is what one Acts call changed: each item as it was before and as
+// the call left it, and the items it added; Store.Undo takes it back.
+type Undo struct {
+	before, after []proto.YourAsk
+	added         []proto.YourAsk
+}
+
+// ActsUndo is Acts, and what it changed, to take back (Store.Undo).
+func (s *Store) ActsUndo(owner string, f func(t *Tx) error) (*Undo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := &Tx{owner: owner, next: s.next, At: s.Now()}
+	was := map[string]proto.YourAsk{}
 	for i := range s.items {
 		c := clone(s.items[i])
 		t.items = append(t.items, &c)
+		was[c.ID] = s.items[i]
 	}
 	if err := f(t); err != nil {
-		return err
+		return nil, err
 	}
+	u := &Undo{}
 	items := make([]proto.YourAsk, len(t.items))
+	kept := map[string]bool{}
 	for i, it := range t.items {
 		items[i] = *it
+		kept[it.ID] = true
+		switch b, ok := was[it.ID]; {
+		case !ok:
+			u.added = append(u.added, clone(*it))
+		case !same(b, *it):
+			u.before, u.after = append(u.before, clone(b)), append(u.after, clone(*it))
+		}
+	}
+	for id, b := range was {
+		if !kept[id] { // removed: put back by Undo
+			u.before, u.after = append(u.before, clone(b)), append(u.after, proto.YourAsk{})
+		}
 	}
 	prev, prevNext := s.items, s.next
 	s.items, s.next = items, t.next
 	if err := s.saveLocked(); err != nil {
 		s.items, s.next = prev, prevNext
+		return nil, fmt.Errorf("your asks: not kept: %w", err)
+	}
+	return u, nil
+}
+
+// Undo takes back what an Acts call changed (u), in one save: each item it
+// changed as it was before, each it added gone, each it removed back. An
+// item changed again since is left as it is now, but for the acts of
+// approval, which go: the decision they were of was taken back.
+func (s *Store) Undo(u *Undo, approval string) error {
+	if u == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev := slices.Clone(s.items)
+	at := func(id string) int {
+		return slices.IndexFunc(s.items, func(x proto.YourAsk) bool { return x.ID == id })
+	}
+	for _, a := range u.added {
+		if i := at(a.ID); i >= 0 && same(s.items[i], a) {
+			s.items = slices.Delete(s.items, i, i+1)
+		}
+	}
+	for k, b := range u.before {
+		i := at(b.ID)
+		switch {
+		case i < 0 && u.after[k].ID == "":
+			s.items = append(s.items, clone(b))
+		case i < 0:
+		case same(s.items[i], u.after[k]):
+			s.items[i] = clone(b)
+		default:
+			s.items[i].Acts = slices.DeleteFunc(slices.Clone(s.items[i].Acts), func(a proto.Act) bool { return a.Approval == approval })
+		}
+	}
+	if err := s.saveLocked(); err != nil {
+		s.items = prev
 		return fmt.Errorf("your asks: not kept: %w", err)
 	}
 	return nil

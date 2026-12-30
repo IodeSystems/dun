@@ -700,3 +700,38 @@ func TestActs_AreDundsAndKept(t *testing.T) {
 		t.Fatalf("recorded: %+v", r)
 	}
 }
+
+// Undo takes an Acts call back in one save: the item it changed as it
+// was, the ask it added gone; an item changed since keeps its change, and
+// loses only the approval's acts.
+func TestActs_UndoTakesTheCallBack(t *testing.T) {
+	st := memState{}
+	s := Open(st)
+	clock(s)
+	w := main1()
+	inv := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why", Message: msg}}, nil)[0]
+	other := mustRecord(t, s, w, []proto.YourAskAdd{{Kind: proto.YoursRequest, Words: "other", Message: msg, DoneWhen: "x"}}, nil)[0]
+	var made string
+	u, err := s.ActsUndo(w.Owner, func(tx *Tx) error {
+		it := tx.Find(inv.ID)
+		made = tx.Add(proto.YourAsk{Session: it.Session, Kind: proto.YoursRequest, Words: "fix", Message: msg, From: inv.ID, DoneWhen: "x"})
+		it.Acts = []proto.Act{{Approval: "pa1", Line: "f1", Kind: proto.ActFix, Ask: made, State: proto.ActRecorded}}
+		tx.Find(other.ID).Acts = []proto.Act{{Approval: "pa1", Line: "2", Kind: proto.ActRefine, Ask: other.ID, State: proto.ActRecorded}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRecord(t, s, w, nil, []proto.YourAskSet{{ID: other.ID, Progress: "half"}}) // changed since
+	if err := s.Undo(u, "pa1"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get(w.Owner, inv.ID)
+	o, _ := s.Get(w.Owner, other.ID)
+	if _, ok := s.Get(w.Owner, made); ok || len(got.Acts) != 0 || len(o.Acts) != 0 || o.Progress != "half" {
+		t.Fatalf("after Undo: made %v, acts %+v %+v, progress %q", ok, got.Acts, o.Acts, o.Progress)
+	}
+	if got, _ := Open(st).Get(w.Owner, inv.ID); len(got.Acts) != 0 {
+		t.Fatalf("not saved: %+v", got.Acts)
+	}
+}

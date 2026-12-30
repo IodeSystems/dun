@@ -84,6 +84,9 @@ type ProposalDecision struct {
 	// Subject is the ask's subject (StepAsk.Subject), as dund checked it
 	// at the ask: the item the approval is for, and its folder.
 	Subject *proto.AskSubject `json:"subject,omitempty"`
+	// Person: the answer came from the person's own client (AnswerTo.Person),
+	// never a session's: the only answer an ask that makes acts takes.
+	Person bool `json:"person,omitempty"`
 	// Edits are its revisions, and its withdrawal (revise.go).
 	Edits []proto.ProposalEdit `json:"edits,omitempty"`
 	// Interpreted is what its chat took the person's words to mean, each
@@ -710,14 +713,43 @@ type AnswerTo struct {
 	// on (StepAsk.To), by its name, which the words name in place of
 	// "you" (owner first). The host sets it, never the answer.
 	By string
-	// Decided is the host's hook on the person's decision on an ask whose
-	// subject names a kind of acts (proto.AskSubject.Acts): given the
-	// decision and the text shown, it records the acts (dund), after the
-	// decision is kept and before the control goes. An error takes the
-	// answer back, as a control not sent does. start, called once the
-	// control went, starts what the acts spawn, off the caller: nothing
-	// spawns under this answer's call. nil: no acts.
-	Decided func(d ProposalDecision, shown string) (start func(), err error)
+	// Person: the answer is the person's own, from their client (the desk,
+	// the TUI, the gateway; never a session's op, a message or a reading
+	// of their words). The host sets it, never the answer. An ask that
+	// makes acts (MakesActs) takes no other answer.
+	Person bool
+	// Decided is the host's hook on the person's decision on an ask that
+	// makes acts (MakesActs): given the decision and the text shown, it
+	// records the acts (dund), after the decision is kept and before the
+	// control goes. An error takes the answer back, as a control not sent
+	// does. Start, called once the control went, starts what the acts
+	// spawn, off the caller: nothing spawns under this answer's call. Undo,
+	// called when the control did not go, takes the acts back with the
+	// decision, so an answer again makes its own. nil: no acts.
+	Decided func(d ProposalDecision, shown string) (DecidedActs, error)
+}
+
+// DecidedActs are what the host does once an answer's control went
+// (Start) or did not (Undo); nil, nothing.
+type DecidedActs struct {
+	Start, Undo func()
+}
+
+// MakesActs: ask r's subject names a kind of acts (proto.AskSubject.Acts):
+// the host makes work from its approved text, so only the person answers
+// it, from their own client (docs/notes/improve-process.md "What is
+// trusted").
+func MakesActs(r proto.StepAsk) bool { return r.Subject != nil && r.Subject.Acts != "" }
+
+// ErrTextChanged: the text the person approved is not the ask's text now
+// (a revision since they read it, or a client that does not say which
+// text it showed).
+var ErrTextChanged = errors.New("the text changed since you read it")
+
+// errPersonOnly: an answer to an ask that makes acts not from the
+// person's own client.
+func errPersonOnly(r Rec) error {
+	return fmt.Errorf("ask:%s starts work from its text: only the person answers it, from their own client (the desk); no session answers it, forwards it or reads it from their words", r.ID)
 }
 
 // Answer delivers the person's answer to their ask p.ID, whose record is
@@ -739,6 +771,9 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	if err != nil {
 		return proto.PlanAnswered{}, err
 	}
+	if MakesActs(shown) && (to.By != "" || !to.Person) {
+		return proto.PlanAnswered{}, errPersonOnly(r)
+	}
 	if to.By != "" { // every answer's words start "you …"
 		what = to.By + strings.TrimPrefix(what, "you")
 	}
@@ -754,6 +789,21 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 		a.Restore(r)
 		return proto.PlanAnswered{}, staleErr(r.StepAsk, v)
 	}
+	// An approval of a document binds the text shown: the client says the
+	// hash of the text it showed (PlanAnswer.DocHash); another hash is a
+	// revision since. A client that says none (an older desk) is taken at
+	// the ask's text, except on an ask that makes acts.
+	docHash := ""
+	if r.Kind == proto.AskApprove && r.Doc != "" && !Rejected(p) {
+		docHash = DocHash(r.DocText)
+		if got := strings.TrimSpace(p.DocHash); got != "" && got != docHash || got == "" && MakesActs(r.StepAsk) {
+			a.Restore(r)
+			if got == "" {
+				return proto.PlanAnswered{}, fmt.Errorf("%w, or your client did not say which text it showed (an older desk): update it, read ask:%s again and answer what you see", ErrTextChanged, r.ID)
+			}
+			return proto.PlanAnswered{}, fmt.Errorf("%w: read ask:%s again and answer what you see", ErrTextChanged, r.ID)
+		}
+	}
 	given, extra := "", ""
 	if to.PlanDir != nil {
 		given, extra = AnswerCopy(shown, to.PlanDir(r.Session), p)
@@ -766,29 +816,29 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 	// before the control goes, so the engine that acts on the control finds
 	// it, and taken back when the control does not go.
 	decided := len(r.Artifacts) > 0 || r.Kind == proto.AskApprove
-	var start func()
+	var acts DecidedActs
 	if decided {
 		st := proto.ProposalApproved
 		if Rejected(p) {
 			st = proto.ProposalRejected
 		}
 		d := ProposalDecision{ID: r.ID, Session: r.Session, Step: r.Step, By: to.By, Owner: r.Owner, Status: st,
-			Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts, Subject: r.Subject}
-		if r.Kind == proto.AskApprove && r.Doc != "" && !Rejected(p) {
-			d.DocHash = DocHash(r.DocText)
-		}
+			Note: strings.TrimSpace(p.Note), Use: r.Use, Artifacts: r.Artifacts, Subject: r.Subject, DocHash: docHash, Person: to.Person && to.By == ""}
 		a.decide(d)
-		if r.Subject != nil && r.Subject.Acts != "" && to.Decided != nil {
-			s, err := to.Decided(d, r.DocText)
+		if MakesActs(r.StepAsk) && to.Decided != nil {
+			got, err := to.Decided(d, r.DocText) // the text whose hash the client said (above)
 			if err != nil {
 				a.undecide(r.ID)
 				a.Restore(r)
 				return proto.PlanAnswered{}, fmt.Errorf("the acts of your answer were not recorded (kept, answer again): %w", err)
 			}
-			start = s
+			acts = got
 		}
 	}
 	if err := to.Writer.WriteCommands(r.Session, AnswerCommands(r, what, extra, p)...); err != nil {
+		if acts.Undo != nil {
+			acts.Undo() // the acts go with the decision: an answer again makes its own
+		}
 		if decided {
 			a.undecide(r.ID)
 		}
@@ -801,8 +851,8 @@ func (a *Asks) answer(principal string, r Rec, p proto.PlanAnswer, to AnswerTo, 
 		}
 		return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach session %s (kept, answer again): %w", name, err)
 	}
-	if start != nil {
-		start()
+	if acts.Start != nil {
+		acts.Start()
 	}
 	sent := what
 	if strings.TrimSpace(r.Step) != "" {
@@ -844,6 +894,13 @@ func (a *Asks) decide(d ProposalDecision) {
 // Approved: the person's decision on ask id is kept, an approval (dund
 // starts an act of it only then: an answer whose control did not go was
 // taken back).
+// Known: a decision on ask id is kept (not pruned: decidedKeep).
+func (a *Asks) Known(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.ContainsFunc(a.decided, func(d ProposalDecision) bool { return d.ID == id })
+}
+
 func (a *Asks) Approved(id string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()

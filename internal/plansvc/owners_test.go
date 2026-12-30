@@ -1073,10 +1073,12 @@ func TestQueue_LogsQueuedAndStarted(t *testing.T) {
 	}
 }
 
-// An ask whose subject names acts: the host's hook gets the decision and
-// the text shown, after the decision is kept; its start runs once the
-// control went. A hook error takes the answer back; a control not sent
-// starts nothing.
+// An ask that makes acts: only the person's own client answers it (a
+// session's answer, owner first or a reading of words, is refused before
+// anything); its approval names the hash of the text shown (none, or
+// another, is refused: the text changed); the hook records the acts after
+// the decision; a hook error, or a control not sent, takes the decision
+// and the acts back (Undo); Start runs once the control went.
 func TestAsks_AnswerActsHook(t *testing.T) {
 	dir := t.TempDir()
 	a := OpenAsks(DirState(dir), dir)
@@ -1084,27 +1086,66 @@ func TestAsks_AnswerActsHook(t *testing.T) {
 		Subject: &proto.AskSubject{Item: "ya3", Folder: "/w", Acts: proto.ActsPick}})
 	r, _ := a.Get("alice", k.ID)
 	yes := true
+	v1 := DocHash("v1")
 	ok := writerFunc(func(string, ...proto.Command) error { return nil })
-	hook := func(err error, started *int) func(ProposalDecision, string) (func(), error) {
-		return func(d ProposalDecision, shown string) (func(), error) {
-			if !a.Approved(d.ID) || shown != "v1" || d.Subject.Acts != proto.ActsPick {
+	var started, undone int
+	hook := func(err error) func(ProposalDecision, string) (DecidedActs, error) {
+		return func(d ProposalDecision, shown string) (DecidedActs, error) {
+			if !a.Approved(d.ID) || shown != "v1" || d.Subject.Acts != proto.ActsPick || d.DocHash != v1 || !d.Person || d.By != "" {
 				t.Errorf("the hook got %+v %q", d, shown)
 			}
-			return func() { *started++ }, err
+			return DecidedActs{Start: func() { started++ }, Undo: func() { undone++ }}, err
 		}
 	}
-	n := 0
-	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: ok, Decided: hook(errors.New("disk full"), &n)}); err == nil || !strings.Contains(err.Error(), "disk full") {
+	person := func(w Writer, err error) AnswerTo { return AnswerTo{Writer: w, Person: true, Decided: hook(err)} }
+	approve := proto.PlanAnswer{ID: k.ID, Approve: &yes, DocHash: v1}
+	for name, to := range map[string]AnswerTo{
+		"a session owner first":   {Writer: ok, By: "parent", Person: true, Decided: hook(nil)},
+		"not the person's client": {Writer: ok, Decided: hook(nil)},
+	} {
+		if _, err := a.Answer("alice", r, approve, to); err == nil || !strings.Contains(err.Error(), "only the person answers it") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := a.Interpret("alice", "s1", k.ID, proto.Interpretation{As: proto.InterpretApproved, Words: "yes", Message: "m1"}, person(ok, nil)); err == nil || !strings.Contains(err.Error(), "only the person answers it") {
+		t.Fatalf("read from words: %v", err)
+	}
+	for name, h := range map[string]string{"no hash (an older desk)": "", "another text": DocHash("v0")} {
+		p := approve
+		p.DocHash = h
+		if _, err := a.Answer("alice", r, p, person(ok, nil)); !errors.Is(err, ErrTextChanged) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := a.Answer("alice", r, approve, person(ok, errors.New("disk full"))); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("a hook error: %v", err)
 	}
-	if _, kept := a.Get("alice", k.ID); !kept || a.Approved(k.ID) || n != 0 {
-		t.Fatalf("taken back: kept %v approved %v started %d", kept, a.Approved(k.ID), n)
+	if _, kept := a.Get("alice", k.ID); !kept || a.Approved(k.ID) || started != 0 {
+		t.Fatalf("taken back: kept %v approved %v started %d", kept, a.Approved(k.ID), started)
 	}
 	fail := writerFunc(func(string, ...proto.Command) error { return errors.New("gone") })
-	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: fail, Decided: hook(nil, &n)}); err == nil || n != 0 {
-		t.Fatalf("a control not sent: %v, started %d", err, n)
+	if _, err := a.Answer("alice", r, approve, person(fail, nil)); err == nil || started != 0 || undone != 1 || a.Known(k.ID) {
+		t.Fatalf("a control not sent: %v, started %d, undone %d, known %v", err, started, undone, a.Known(k.ID))
 	}
-	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: ok, Decided: hook(nil, &n)}); err != nil || n != 1 {
-		t.Fatalf("answered: %v, started %d", err, n)
+	if _, err := a.Answer("alice", r, approve, person(ok, nil)); err != nil || started != 1 || undone != 1 {
+		t.Fatalf("answered: %v, started %d, undone %d", err, started, undone)
+	}
+}
+
+// An approval of a document binds the text shown, whatever the ask: a
+// revision since (the same id, the next version) is refused; a client that
+// says no hash is taken at the ask's text, on an ask that makes no acts.
+func TestAsks_ADocsApprovalBindsTheTextShown(t *testing.T) {
+	dir := t.TempDir()
+	a := OpenAsks(DirState(dir), dir)
+	k := a.Put("alice", proto.StepAsk{Session: "s1", Step: "3", Kind: proto.AskApprove, Question: "ok?", Doc: filepath.Join(dir, "d.md"), DocText: "v2"})
+	r, _ := a.Get("alice", k.ID)
+	yes := true
+	ok := writerFunc(func(string, ...proto.Command) error { return nil })
+	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes, DocHash: DocHash("v1")}, AnswerTo{Writer: ok, Person: true}); !errors.Is(err, ErrTextChanged) {
+		t.Fatalf("v1 approved while v2 is the text: %v", err)
+	}
+	if _, err := a.Answer("alice", r, proto.PlanAnswer{ID: k.ID, Approve: &yes}, AnswerTo{Writer: ok, Person: true}); err != nil || !a.Approved(k.ID) {
+		t.Fatalf("no hash, no acts: %v", err)
 	}
 }

@@ -625,6 +625,8 @@ input dun_PlanAnswerInput {
   approve: Boolean
   ask: String
   choice: String
+  """An approval of a document: the hash of the text the client showed (sha256:<hex>)."""
+  docHash: String
   id: String!
   items: [Long!]
   note: String

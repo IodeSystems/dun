@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,10 +68,20 @@ func askActs(t *testing.T, svc *Service, from *session, inv proto.YourAsk, kind,
 	return rec
 }
 
-// answerActs is the person's answer to rec on the answer path dund's
-// clients take, its hook dund's.
+// answerActs is the person's answer to rec from their client, as
+// PlanAnswer sends it (the step's plan aside), naming the hash of the text
+// shown.
 func answerActs(svc *Service, rec plansvc.Rec, approve bool) error {
-	_, err := svc.asks.Answer(alice, rec, proto.PlanAnswer{ID: rec.ID, Approve: &approve}, plansvc.AnswerTo{Writer: planHost{svc}, Decided: svc.decidedFor(alice)})
+	return answerWith(svc, rec, approve, planHost{svc})
+}
+
+// answerWith is answerActs through writer w.
+func answerWith(svc *Service, rec plansvc.Rec, approve bool, w plansvc.Writer) error {
+	p := proto.PlanAnswer{ID: rec.ID, Approve: &approve}
+	if rec.Doc != "" {
+		p.DocHash = plansvc.DocHash(rec.DocText)
+	}
+	_, err := svc.asks.Answer(alice, rec, p, plansvc.AnswerTo{Writer: w, Person: true, Decided: svc.decidedFor(alice)})
 	return err
 }
 
@@ -418,4 +429,175 @@ func TestActs_TheModelsOwnFixIsRefused(t *testing.T) {
 	if rep := svc.peerOp(from, nil, proto.PeerRequest{Op: "your_asks", Yours: &r}); !strings.Contains(rep.Error, "dund made it") {
 		t.Errorf("an agent on dund's fix: %+v", rep)
 	}
+}
+
+// An ask that makes acts is the person's only (plansvc.MakesActs): asked
+// by a spawned owner, it waits on the person, never the spawner (askHop);
+// the spawner's dunctl answer --approve, a message naming it, the asking
+// session's own answer and its chat's reading of the person's words are
+// each refused, and nothing is recorded or started. The hook refuses a
+// decision not the person's own, the second check.
+func TestActs_OnlyThePersonsClientAnswers(t *testing.T) {
+	svc, _, coord, _, owner := ownerOf(t)
+	n0 := len(svc.all())
+	m := proto.YourQuote{ID: "m1", At: time.Now(), Text: "why?"}
+	inv := yoursOn(t, svc, owner, proto.YoursRecord{Adds: []proto.YourAskAdd{{Kind: proto.YoursInvestigation, Words: "why did refunds double?", Message: m}}})[0]
+	rep := filepath.Join(owner.workspace, "report.md")
+	if err := os.WriteFile(rep, []byte(actsReport), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inv = yoursOn(t, svc, owner, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: inv.ID, State: proto.YoursDone, Resolution: "twice", Report: rep}}})[0]
+	sub := proto.AskSubject{Item: inv.ID, Folder: nameOr(inv.Folder, inv.Workspace), Acts: proto.ActsPick}
+	a := proto.StepAsk{Step: "1", Kind: proto.AskApprove, Question: "start the fixes?", Doc: filepath.Join(owner.workspace, "pick.md"), DocText: pickOf(inv), DocFormat: "markdown", Subject: &sub}
+	r := svc.peerOp(owner, nil, proto.PeerRequest{Op: "plan_ask", Ask: &a})
+	if r.Error != "" || r.Asked == nil || r.Asked.To != "" {
+		t.Fatalf("the ask waits on the person: %+v", r)
+	}
+	id := r.ID
+	yes := true
+	approve := proto.PlanAnswer{ID: id, Approve: &yes, DocHash: plansvc.DocHash(a.DocText)}
+	for name, from := range map[string]*session{"the spawner": coord, "the asking session": owner} {
+		if got := svc.peerOp(from, nil, proto.PeerRequest{Op: "ask_answer", Answer: &approve}); !strings.Contains(got.Error, "only the person answers it") {
+			t.Errorf("%s's dunctl answer --approve: %+v", name, got)
+		}
+		reject := proto.PlanAnswer{ID: id, Reject: true}
+		if got := svc.peerOp(from, nil, proto.PeerRequest{Op: "ask_answer", Answer: &reject}); !strings.Contains(got.Error, "only the person answers it") {
+			t.Errorf("%s's dunctl answer --reject: %+v", name, got)
+		}
+	}
+	svc.peerOp(coord, nil, proto.PeerRequest{Op: "msg", To: owner.id, Text: "ask:" + id + " approved"})
+	svc.heard.Add(owner.id, "yes, start them")
+	for _, as := range []string{proto.InterpretApproved, proto.InterpretAnswered} {
+		got := svc.peerOp(owner, nil, proto.PeerRequest{Op: "proposal_interpret", Proposal: &proto.ProposalQuery{ID: "1",
+			Interpret: &proto.Interpretation{As: as, Message: "m-3", Words: "yes, start them", By: "agent #1"}}})
+		if !strings.Contains(got.Error, "only the person answers it") {
+			t.Errorf("interpret %s: %+v", as, got)
+		}
+	}
+	if it, _ := svc.yours.Get(alice, inv.ID); len(it.Acts) != 0 || svc.asks.Known(id) || len(svc.all()) != n0 {
+		t.Fatalf("acts %+v, decided %v, %d sessions", it.Acts, svc.asks.Known(id), len(svc.all()))
+	}
+	rec, _ := svc.asks.Get(alice, id)
+	d := plansvc.ProposalDecision{ID: id, Status: proto.ProposalApproved, Subject: &sub, By: "coordinator"}
+	if _, err := svc.decidedFor(alice)(d, rec.DocText); err == nil || !strings.Contains(err.Error(), "only the person's own answer") {
+		t.Fatalf("the hook, given a session's decision: %v", err)
+	}
+	d.By = ""
+	if _, err := svc.decidedFor(alice)(d, rec.DocText); err == nil {
+		t.Fatal("the hook, given a decision not from the person's client")
+	}
+}
+
+// A revision after the person read the text: approving v1 while v2 is the
+// ask's text is refused, the text changed, and nothing starts; an approval
+// without the hash (an older desk) is refused the same.
+func TestActs_ARevisionSinceTheTextWasReadStartsNothing(t *testing.T) {
+	svc, from, inv := actsSetup(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+	v1 := rec.DocText
+	v2 := strings.Replace(v1, "- [ ] f2:", "- [x] f2:", 1)
+	sub := *rec.Subject
+	rev := proto.StepAsk{Step: "2", Kind: proto.AskApprove, Question: "start the fixes?", Use: "fixes", Doc: rec.Doc, DocText: v2, DocFormat: "markdown", Subject: &sub, Revises: rec.ID}
+	if r := svc.peerOp(from, nil, proto.PeerRequest{Op: "plan_ask", Ask: &rev}); r.Error != "" || r.ID != rec.ID {
+		t.Fatalf("revised: %+v", r)
+	}
+	now, _ := svc.asks.Get(alice, rec.ID)
+	if now.DocText != v2 {
+		t.Fatalf("the ask's text: %q", now.DocText)
+	}
+	yes := true
+	for name, h := range map[string]string{"v1's hash": plansvc.DocHash(v1), "no hash": ""} {
+		_, err := svc.asks.Answer(alice, now, proto.PlanAnswer{ID: rec.ID, Approve: &yes, DocHash: h}, plansvc.AnswerTo{Writer: planHost{svc}, Person: true, Decided: svc.decidedFor(alice)})
+		if !errors.Is(err, plansvc.ErrTextChanged) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if it, _ := svc.yours.Get(alice, inv.ID); len(it.Acts) != 0 || svc.asks.Known(rec.ID) || len(svc.all()) != 1 {
+		t.Fatalf("acts %+v, decided %v, %d sessions", it.Acts, svc.asks.Known(rec.ID), len(svc.all()))
+	}
+}
+
+// An answer whose control did not go takes its acts back with its
+// decision, in the same step: no act, no ask made. Approved again, the
+// acts are its own text's; rejected instead, none.
+func TestActs_AFailedSendTakesTheActsBack(t *testing.T) {
+	gone := goneWriter{}
+	asks := func(svc *Service, inv proto.YourAsk) int {
+		n := 0
+		for _, it := range svc.yours.List(alice) {
+			if it.From == inv.ID {
+				n++
+			}
+		}
+		return n
+	}
+	for _, again := range []string{"approved", "rejected"} {
+		t.Run(again, func(t *testing.T) {
+			svc, from, inv := actsSetup(t, t.TempDir())
+			t.Cleanup(svc.Close)
+			rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+			if err := answerWith(svc, rec, true, gone); err == nil {
+				t.Fatal("answered through a gone engine")
+			}
+			if it, _ := svc.yours.Get(alice, inv.ID); len(it.Acts) != 0 || asks(svc, inv) != 0 || svc.asks.Known(rec.ID) {
+				t.Fatalf("kept after the send failed: acts %+v, %d asks", it.Acts, asks(svc, inv))
+			}
+			if err := answerActs(svc, rec, again == "approved"); err != nil {
+				t.Fatal(err)
+			}
+			if again == "rejected" {
+				if it, _ := svc.yours.Get(alice, inv.ID); len(it.Acts) != 0 || asks(svc, inv) != 0 || len(svc.all()) != 1 {
+					t.Fatalf("rejected: acts %+v, %d asks", it.Acts, asks(svc, inv))
+				}
+				return
+			}
+			a := waitAct(t, svc, inv.ID, "f1")
+			if it, _ := svc.yours.Get(alice, inv.ID); a.State != proto.ActStarted || len(it.Acts) != 1 || asks(svc, inv) != 1 {
+				t.Fatalf("approved again: %+v, %d asks", it.Acts, asks(svc, inv))
+			}
+		})
+	}
+}
+
+// A pick that lists a finding twice is refused whole, named.
+func TestActs_AFindingListedTwiceIsRefused(t *testing.T) {
+	svc, from, inv := actsSetup(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	text := pickOf(inv)
+	line := text[strings.Index(text, "- [x] f1:"):]
+	line = line[:strings.Index(line, "\n")+1]
+	text = strings.Replace(text, line, line+"\n"+line, 1)
+	rec := askActs(t, svc, from, inv, proto.ActsPick, text, nil)
+	if err := answerActs(svc, rec, true); err != nil {
+		t.Fatal(err)
+	}
+	it, _ := svc.yours.Get(alice, inv.ID)
+	if len(it.Acts) != 1 || it.Acts[0].State != proto.ActRefused || it.Acts[0].Why != "f1 is listed twice" || !strings.Contains(it.Refused, "f1 is listed twice") {
+		t.Fatalf("acts %+v, refused %q", it.Acts, it.Refused)
+	}
+}
+
+// An act still recorded whose decision is gone (pruned after 30 days) is
+// refused when dund looks at it, the item saying why.
+func TestActs_AnExpiredApprovalIsRefused(t *testing.T) {
+	svc, from, inv := actsSetup(t, t.TempDir())
+	t.Cleanup(svc.Close)
+	rec := askActs(t, svc, from, inv, proto.ActsPick, pickOf(inv), nil)
+	d := plansvc.ProposalDecision{ID: rec.ID, Status: proto.ProposalApproved, Subject: rec.Subject, Person: true} // never kept: as pruned
+	if _, err := svc.decidedFor(alice)(d, rec.DocText); err != nil {
+		t.Fatal(err)
+	}
+	svc.startActs(alice, inv.ID)
+	a, _ := actOn(svc, inv.ID, "f1")
+	if a.State != proto.ActRefused || a.Why != "the approval expired before it started" || len(svc.all()) != 1 {
+		t.Fatalf("f1: %+v, %d sessions", a, len(svc.all()))
+	}
+}
+
+// goneWriter is an engine the answer's control does not reach.
+type goneWriter struct{}
+
+func (goneWriter) WriteCommands(string, ...proto.Command) error {
+	return errors.New("the engine is gone")
 }

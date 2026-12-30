@@ -684,6 +684,12 @@ type PlanAnswer struct {
 	// (StepAsk.Version): an approval of another is refused, with what
 	// changed. 0, a surface from before versions, is taken as 1.
 	Version int `json:"version,omitempty"`
+	// DocHash is the hash of an approve ask's document as the client
+	// showed it (plansvc.DocHash of StepAsk.DocText, "sha256:<hex>"): an
+	// approval of another text is refused, the text changed since the
+	// person read it. "" a client from before it: refused on an ask that
+	// makes acts (StepAsk.Subject.Acts), else taken at the ask's text.
+	DocHash string `json:"doc_hash,omitempty"`
 	// Forward, from the session an ask waits on (StepAsk.To), is why it
 	// hands the ask up its chain unanswered: To becomes the next hop, the
 	// person at the top. Nothing is copied.

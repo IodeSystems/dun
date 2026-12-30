@@ -88,3 +88,14 @@ func TestIntake_ReadsItsLinesAndBriefs(t *testing.T) {
 		t.Fatalf("parsed %+v from:\n%s", got, text)
 	}
 }
+
+// A pick that lists a finding twice is refused, named.
+func TestPick_AFindingTwiceIsRefused(t *testing.T) {
+	ps := ParsePicks("- [x] f1: a | fix: b | measure: `true`\n- [ ] F1: a | fix: c | measure: `true`\n")
+	if err := CheckPicks(ps); err == nil || err.Error() != "f1 is listed twice" {
+		t.Fatalf("%v", err)
+	}
+	if err := CheckPicks(ps[:1]); err != nil {
+		t.Fatal(err)
+	}
+}

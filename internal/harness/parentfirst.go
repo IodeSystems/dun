@@ -38,11 +38,12 @@ func (h *Harness) answerHandler(srv *ctl.Server) {
 			Reject  bool   `json:"reject"`
 			Note    string `json:"note"`
 			Forward string `json:"forward"`
+			Hash    string `json:"hash"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		p := proto.PlanAnswer{ID: strings.TrimPrefix(strings.TrimSpace(a.ID), "ask:"), Choice: a.Choice, Note: a.Note, Reject: a.Reject, Forward: a.Forward}
+		p := proto.PlanAnswer{ID: strings.TrimPrefix(strings.TrimSpace(a.ID), "ask:"), Choice: a.Choice, Note: a.Note, Reject: a.Reject, Forward: a.Forward, DocHash: strings.TrimSpace(a.Hash)}
 		if a.Approve {
 			yes := true
 			p.Approve = &yes

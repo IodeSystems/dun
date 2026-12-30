@@ -2253,9 +2253,12 @@ across hosts as it does sessions.
   the desk opens them; `dund: false` when dund is not running; each plan's `tracked`
   rows, below; `finished`, the plans every step of which is closed, apart), `POST
   /plans/answer {id, choice | pick | approve | reject | ask | result,
-  note}` (404 when the ask is gone; `reject` on any kind, `note` its
+  note, doc_hash}` (404 when the ask is gone; `reject` on any kind, `note` its
   optional reason; `ask` a clarify route, whom to ask; `result` a live
-  ask's), `GET /plans/image?ask=&n=` (image
+  ask's; `doc_hash` an approval of a document: `sha256:<hex>` of the text
+  the desk showed, refused "the text changed since you read it" when it
+  is not the ask's text now; none is refused only on an ask that makes
+  acts), `GET /plans/image?ask=&n=` (image
   n, only from the ask's roots: the session's workspace and its plan
   dir). There is no `/plans/fork` (since 2026-12-17: discussing an ask is
   its session's chat).

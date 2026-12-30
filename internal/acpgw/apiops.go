@@ -149,7 +149,7 @@ func (s *Server) registerOps(api huma.API, g *gat.Gateway) {
 				result, _ = json.Marshal(b.Result) // a value gat decoded from JSON marshals
 			}
 			sent, e := s.answerPlan(ctx, liveAnswer{PlanAnswer: proto.PlanAnswer{ID: b.ID, Choice: b.Choice, Pick: b.Pick, Approve: b.Approve,
-				Note: b.Note, Reject: b.Reject, Ask: b.Ask, Version: b.Version}, Result: result, Items: b.Items, Report: b.Report})
+				Note: b.Note, Reject: b.Reject, Ask: b.Ask, Version: b.Version, DocHash: b.DocHash}, Result: result, Items: b.Items, Report: b.Report})
 			return answer(planSent{sent}, e)
 		})
 	register(api, g, "withdrawPlan", post, "Withdraw the person's pending proposal (POST /plans/withdraw).", false,
@@ -501,6 +501,7 @@ type planAnswer struct {
 	Reject  bool   `json:"reject,omitempty"`
 	Ask     string `json:"ask,omitempty"`
 	Version int    `json:"version,omitempty"`
+	DocHash string `json:"docHash,omitempty" doc:"An approval of a document: the hash of the text the client showed (sha256:<hex>)."`
 	// Result is any JSON value; the op marshals it for answerPlan.
 	Result any           `json:"result,omitempty"`
 	Items  []int         `json:"items,omitempty"`

@@ -42,7 +42,7 @@ func askRoots(workspace, id string) []string {
 
 // planAsk keeps an engine's ask on a step of its session's plan,
 // addressed owner first (askup.go): to its spawner, past the hops that
-// are gone, else the person. A revision waits where its ask did; an ask
+// are gone, else the person; an ask that makes acts, the person. A revision waits where its ask did; an ask
 // step's owner's (Owner set) asks the person: handing it the step was its
 // spawner's forward.
 func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, error) {
@@ -54,7 +54,9 @@ func (s *Service) planAsk(from *session, ask *proto.StepAsk) (proto.PeerReply, e
 		return proto.PeerReply{}, err
 	}
 	a.To, a.ToName, a.ToWhy = "", "", ""
-	if strings.TrimSpace(a.Revises) == "" && a.Owner == nil {
+	// An ask that makes acts waits on the person only (plansvc.MakesActs):
+	// no session answers it, owner first or not.
+	if strings.TrimSpace(a.Revises) == "" && a.Owner == nil && !plansvc.MakesActs(a) {
 		a.To, a.ToWhy = s.askHop(from.id)
 	}
 	got, err := s.asks.PutAsk(from.owner, a)
@@ -317,6 +319,7 @@ func (s *Service) PlanAnswer(principal string, p proto.PlanAnswer) (proto.PlanAn
 			return ""
 		},
 		Name:    func(id string) string { return s.sessionNames(principal)[id] },
+		Person:  true, // the person's own client: the gateway, the TUI (PlanAnswerFrom refuses one inside a session)
 		Decided: s.decidedFor(principal),
 	})
 }

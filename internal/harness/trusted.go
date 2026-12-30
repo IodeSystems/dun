@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -43,30 +42,37 @@ func subjectOf(it proto.YourAsk) proto.AskSubject {
 	return proto.AskSubject{Item: it.ID, Folder: nameOr(it.Folder, it.Workspace)}
 }
 
-// The approval in dund's plan-answer control's line: the copy dund wrote
-// of an approve ask's version answered ("(the version answered:
-// <plan dir>/answers/<ask>-r0-<file> sha256:<hex>)"), or a proposal's
-// words ("you approved proposal <ask> (…").
+// dund's plan-answer control's line for an approval (plansvc
+// AnswerCommands, AnswerWords, AnswerCopy), whole: `(asked "<question>"):
+// you approved <file>[, with a note: <note>] (the version answered:
+// <plan dir>/answers/<ask>-r0-<file> sha256:<hex>).`, or `(asked
+// "<question>"): you approved proposal <ask> (<use>): <artifacts>.`
 var (
-	versionAnswered  = regexp.MustCompile(`the version answered: (\S+?)(?: sha256:[0-9a-f]{64})?\)`)
-	proposalApproved = regexp.MustCompile(regexp.QuoteMeta(plansvc.ApprovedWords) + `proposal (\S+) \(`)
+	docApproved = regexp.MustCompile(`^\(asked "(?:[^"\\]|\\.)*"\): ` + regexp.QuoteMeta(plansvc.ApprovedWords) +
+		`\S+(?:, with a note: .*)? \(the version answered: \S+/answers/([a-z]+[0-9]+)-r0-\S+ sha256:[0-9a-f]{64}\)\.$`)
+	proposalApproved = regexp.MustCompile(`^\(asked "(?:[^"\\]|\\.)*"\): ` + regexp.QuoteMeta(plansvc.ApprovedWords) + `proposal ([a-z]+[0-9]+) \(`)
 )
 
-// approvalOf reads dund's plan-answer control: approved or not, and the
-// ask approved ("" not named), the key of dund's acts of it.
-func approvalOf(c proto.PlanAnswerCtl) (approved bool, ask string) {
-	approved = strings.Contains(c.Line, "): "+plansvc.ApprovedWords) || proposalApproved.MatchString(c.Line)
-	if ms := versionAnswered.FindAllStringSubmatch(c.Line, -1); len(ms) > 0 {
-		a, _, ok := strings.Cut(filepath.Base(ms[len(ms)-1][1]), "-r0-")
-		if ok {
-			return approved, a
-		}
+// rejectedLine is dund's control's line for a rejection, its start.
+var rejectedLine = regexp.MustCompile(`^\(asked "(?:[^"\\]|\\.)*"\): ` + regexp.QuoteMeta(plansvc.RejectedWords))
+
+// approvalOf reads dund's plan-answer control: ok when its line is dund's
+// approval or rejection, whole; approved or not; and the ask approved, the
+// key of dund's acts of it. Any other line is neither (ok false).
+func approvalOf(c proto.PlanAnswerCtl) (approved bool, ask string, ok bool) {
+	line := strings.TrimSpace(c.Line)
+	if m := docApproved.FindStringSubmatch(line); m != nil {
+		return true, m[1], true
 	}
-	if m := proposalApproved.FindStringSubmatch(c.Line); m != nil {
-		return approved, m[1]
+	if m := proposalApproved.FindStringSubmatch(line); m != nil {
+		return true, m[1], true
 	}
-	return approved, ""
+	return false, "", rejectedLine.MatchString(line)
 }
+
+// errNotDunds: a plan-answer control whose line is not dund's approval or
+// rejection: the step stays as it is.
+var errNotDunds = errors.New("the answer's line is not dund's approval or rejection: nothing changed, answer it again")
 
 // showActs tells the person what dund made of approval (its acts, on the
 // item they are on, dund's record): false when dund made none (a dund

@@ -40,6 +40,9 @@ func (a *Asks) Interpret(principal, session, id string, in proto.Interpretation,
 		return "", errors.New("interpret needs the person's words, quoted from their message, and the message")
 	}
 	in.At = time.Now().UTC().Format(time.RFC3339)
+	if r, ok := a.anyOf(session, id); ok && MakesActs(r.StepAsk) { // never read from words: the person answers it on its card
+		return "", errPersonOnly(r)
+	}
 	switch in.As {
 	case proto.InterpretApproved:
 		r, ok := a.pendingOf(session, id)
@@ -208,4 +211,16 @@ func heardNorm(s string) string {
 		return ' '
 	}, s)
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// anyOf is session's open ask id (its id or its step), any kind.
+func (a *Asks) anyOf(session, id string) (Rec, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, r := range a.asks {
+		if (r.ID == id || r.Step == id) && r.Session == session {
+			return r, true
+		}
+	}
+	return Rec{}, false
 }

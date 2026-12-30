@@ -216,15 +216,31 @@ nodes:
     artifacts:
       - {type: decision, target: "docs/decisions.md#an-approval-names-its-subject-the-engine-runs-no-command-of-its-own-2026-12-30", title: "An approval names its subject",
          relevance: "the shared cause of three rounds", implies: "the engine joins nothing it does not own"}
+  - id: personOnly
+    kind: service
+    status: added
+    group: "dund"
+    title: "The answer path: the person's client only, the text read"
+    summary: "An ask that makes acts (MakesActs) waits on the person, never a spawner (planAsk), and takes an answer only from the person's own client (AnswerTo.Person, dund's PlanAnswer): a session's dunctl answer of any kind, a message naming it and a reading of words (Interpret) are refused. An approval of a document names the hash of the text the client showed (PlanAnswer.DocHash): another is refused, the text changed since you read it; none, on an ask that makes acts only."
+    source:
+      - {file: internal/plansvc/asks.go, symbol: MakesActs}
+      - {file: internal/plansvc/asks.go, symbol: ErrTextChanged}
+      - {file: internal/dund/askup.go, symbol: askAnswer}
+      - {file: internal/plansvc/interpret.go, symbol: anyOf}
+      - {file: desk/src/plans/plans.ts, symbol: docHash}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dunds-acts-only-the-persons-client-answers-the-approval-binds-the-text-read-2026-12-30", title: "Only the person's client answers",
+         relevance: "the review's two reproduced findings", implies: "parent-has-full-control stays for ordinary asks"}
   - id: decided
     kind: service
     status: added
     group: "dund"
     title: "dund's acts: the decision records them"
-    summary: "plansvc.AnswerTo.Decided, on the person's decision on an ask whose subject names a kind of acts: the text shown read with that kind's parser; under the Your asks store's lock, per line, the act recorded with its ask (from the item, fixes the finding, its done when from the text, done_when_by the person) and its child's task; then the hook returns. A parse failure refuses every act, the item's refused line naming why. A second live act for a line is refused."
+    summary: "plansvc.AnswerTo.Decided, on the person's decision on an ask whose subject names a kind of acts: the text shown read with that kind's parser; under the Your asks store's lock, per line, the act recorded with its ask (from the item, fixes the finding, its done when from the text, done_when_by the person) and its child's task; then the hook returns. A parse failure refuses every act, the item's refused line naming why (a finding listed twice included). A second live act for a line is refused. A decision not the person's own is refused. A control not sent takes the acts back with the decision (Undo)."
     source:
       - {file: internal/dund/acts.go, symbol: recordActs}
-      - {file: internal/plansvc/asks.go, text: "Decided func(d ProposalDecision, shown string) (start func(), err error)"}
+      - {file: internal/plansvc/asks.go, text: "Decided func(d ProposalDecision, shown string) (DecidedActs, error)"}
+      - {file: internal/yourasks/acts.go, symbol: Undo}
     artifacts:
       - {type: decision, target: "docs/decisions.md#dund-makes-each-act-from-the-persons-decision-the-engine-only-proposes-2026-12-30", title: "dund makes each act",
          relevance: "no session op can make an act", implies: "the model's dunctl and the engine share a pipe"}
@@ -257,7 +273,7 @@ nodes:
     status: added
     group: "dund"
     title: "Replay: the child by the act's key"
-    summary: "At dund's start, each act still recorded: a child with its key on its registry record is the act's (started, no second child); none, it is started now; unknown only when the key cannot be checked (the spawner gone from the registry, a child whose registry save failed)."
+    summary: "At dund's start, each act still recorded: a child with its key on its registry record is the act's (started, no second child); none, it is started now; unknown only when the key cannot be checked (the spawner gone from the registry, a child whose registry save failed); its decision pruned (30 days), refused: the approval expired before it started."
     source:
       - {file: internal/dund/acts.go, symbol: replayActs}
       - {file: internal/dund/acts.go, symbol: actChildLocked}
@@ -308,11 +324,12 @@ edges:
   - {from: lessonPropose, to: store, kind: uses, status: added}
   - {from: pick, to: subject, kind: calls, status: added, wire: [{file: internal/harness/intake.go, text: "ask.Goal, ask.Subject = cur.Goal, &sub"}, {file: internal/dund/planasks.go, text: "s.askSubject(from, a.Subject)"}]}
   - {from: subject, to: store, kind: calls, status: added}
-  - {from: subject, to: decided, kind: calls, status: added}
+  - {from: subject, to: personOnly, kind: calls, status: added}
+  - {from: personOnly, to: decided, kind: calls, status: added}
   - {from: decided, to: approvedText, kind: calls, status: added}
   - {from: decided, to: act, kind: calls, status: added}
   - {from: decided, to: store, kind: calls, status: added}
-  - {from: decided, to: startActs, kind: calls, status: added, wire: [{file: internal/plansvc/asks.go, text: "start()"}, {file: internal/dund/acts.go, text: "s.bg.Go(func() { s.startActs(principal, item) })"}]}
+  - {from: decided, to: startActs, kind: calls, status: added, wire: [{file: internal/plansvc/asks.go, text: "acts.Start()"}, {file: internal/dund/acts.go, text: "s.bg.Go(func() { s.startActs(principal, item) })"}]}
   - {from: startActs, to: spawnOwner, kind: calls, status: added, wire: [{file: internal/dund/acts.go, text: "s.spawnOwner(principal, from.id, g, args, req, a.Key())"}]}
   - {from: startActs, to: act, kind: calls, status: added}
   - {from: replay, to: startActs, kind: calls, status: added}

@@ -75,15 +75,23 @@ func (r *actRuns) release(item string) bool {
 }
 
 // decidedFor is the answer path's hook for principal's answers
-// (plansvc.AnswerTo.Decided): it records the acts, and its start spawns
-// them off the caller.
-func (s *Service) decidedFor(principal string) func(plansvc.ProposalDecision, string) (func(), error) {
-	return func(d plansvc.ProposalDecision, shown string) (func(), error) {
-		item, err := s.recordActs(principal, d, shown)
-		if err != nil || item == "" {
-			return nil, err
+// (plansvc.AnswerTo.Decided): it records the acts; Start spawns them off
+// the caller, Undo takes them back when the answer's control did not go.
+func (s *Service) decidedFor(principal string) func(plansvc.ProposalDecision, string) (plansvc.DecidedActs, error) {
+	return func(d plansvc.ProposalDecision, shown string) (plansvc.DecidedActs, error) {
+		item, undo, err := s.recordActs(principal, d, shown)
+		if err != nil {
+			return plansvc.DecidedActs{}, err
 		}
-		return func() { s.bg.Go(func() { s.startActs(principal, item) }) }, nil
+		out := plansvc.DecidedActs{Undo: func() {
+			if err := s.yours.Undo(undo, d.ID); err != nil {
+				log.Printf("dund: the acts of ask:%s not taken back (an answer again replaces them): %v", d.ID, err)
+			}
+		}}
+		if item != "" {
+			out.Start = func() { s.bg.Go(func() { s.startActs(principal, item) }) }
+		}
+		return out, nil
 	}
 }
 
@@ -91,14 +99,19 @@ func (s *Service) decidedFor(principal string) func(plansvc.ProposalDecision, st
 var actKind = map[string]string{proto.ActsPick: proto.ActFix, proto.ActsLesson: proto.ActRule, proto.ActsIntake: proto.ActNew}
 
 // recordActs records the acts of decision d on the text shown, on its
-// subject item: the item, when one waits to start ("" none).
-func (s *Service) recordActs(principal string, d plansvc.ProposalDecision, shown string) (string, error) {
+// subject item: the item, when one waits to start ("" none), and what it
+// changed, to take back. Only the person's own answer makes acts (the
+// answer path refuses any other first: plansvc.MakesActs).
+func (s *Service) recordActs(principal string, d plansvc.ProposalDecision, shown string) (string, *yourasks.Undo, error) {
 	sub := d.Subject
 	if sub == nil || sub.Acts == "" {
-		return "", nil
+		return "", nil, nil
+	}
+	if d.By != "" || !d.Person {
+		return "", nil, fmt.Errorf("ask:%s: only the person's own answer, from their client, makes acts", d.ID)
 	}
 	starts := false
-	err := s.yours.Acts(principal, func(t *yourasks.Tx) error {
+	undo, err := s.yours.ActsUndo(principal, func(t *yourasks.Tx) error {
 		it := t.Find(sub.Item)
 		if it == nil {
 			return fmt.Errorf("ask:%s, what the approval is for, is not in Your asks", sub.Item)
@@ -109,10 +122,13 @@ func (s *Service) recordActs(principal string, d plansvc.ProposalDecision, shown
 			}
 			return nil
 		}
-		if slices.ContainsFunc(it.Acts, func(a proto.Act) bool { return a.Approval == d.ID }) {
-			starts = true // recorded at an answer taken back: this answer starts them
+		if slices.ContainsFunc(it.Acts, func(a proto.Act) bool {
+			return a.Approval == d.ID && (a.State == proto.ActStarted || a.State == proto.ActSent || a.State == proto.ActUnknown)
+		}) {
+			starts = true // begun at an answer whose acts were not taken back: this answer goes on with them
 			return nil
 		}
+		dropActs(t, it, d.ID) // left by an answer not taken back, none begun: this answer's text makes its own
 		var acts []proto.Act
 		var err error
 		switch sub.Acts {
@@ -136,10 +152,33 @@ func (s *Service) recordActs(principal string, d plansvc.ProposalDecision, shown
 		it.Acts = append(it.Acts, acts...)
 		return nil
 	})
-	if err != nil || !starts {
-		return "", err
+	if err != nil {
+		return "", nil, err
 	}
-	return sub.Item, nil
+	if !starts {
+		return "", undo, nil
+	}
+	return sub.Item, undo, nil
+}
+
+// dropActs takes approval's acts off it, none begun, with the asks they
+// made (no child on them yet) and the refusal they set.
+func dropActs(t *yourasks.Tx, it *proto.YourAsk, approval string) {
+	for _, a := range it.Acts {
+		if a.Approval != approval || a.Ask == "" || !spawns(a.Kind) {
+			continue
+		}
+		if x := t.Find(a.Ask); x != nil && len(x.Agents) == 0 {
+			t.Remove(a.Ask)
+			it.Items = slices.DeleteFunc(it.Items, func(addr string) bool { return addr == proto.KindAsk+":"+a.Ask })
+		}
+	}
+	if n := len(it.Acts); n > 0 {
+		it.Acts = slices.DeleteFunc(it.Acts, func(a proto.Act) bool { return a.Approval == approval })
+		if len(it.Acts) < n {
+			it.Refused = ""
+		}
+	}
 }
 
 // liveAct is it's act of kind on line not refused, nil none: a finding has
@@ -172,6 +211,9 @@ func pickActs(t *yourasks.Tx, it *proto.YourAsk, sub proto.AskSubject, shown str
 	picks := acttext.ParsePicks(shown)
 	if len(picks) == 0 {
 		return nil, errors.New("the text approved has no finding line (- [x] f1: <claim> | fix: <fix> | measure: `<command>`)")
+	}
+	if err := acttext.CheckPicks(picks); err != nil {
+		return nil, err
 	}
 	var acts []proto.Act
 	for _, p := range picks {
@@ -338,6 +380,8 @@ func (s *Service) startActs(principal, item string) {
 		if it, ok := s.yours.Get(principal, item); ok {
 			for _, a := range it.Acts {
 				switch {
+				case a.State == proto.ActRecorded && !s.asks.Known(a.Approval): // its decision pruned (plansvc decidedKeep)
+					s.setAct(principal, item, a, proto.ActRefused, "", "the approval expired before it started")
 				case a.State != proto.ActRecorded || !s.asks.Approved(a.Approval):
 				case spawns(a.Kind):
 					state, child, why := s.spawnAct(principal, it, a)

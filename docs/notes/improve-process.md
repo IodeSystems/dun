@@ -52,6 +52,25 @@ The design:
 - **Replay is dund's.** At dund's start, an act still `recorded` with a child of its key is
   `started`; one with none is started then. `unknown` is only for a key dund cannot check (the
   spawner gone from the registry, a child made whose registry save failed).
+- **Only the person answers it.** An ask that makes acts (`plansvc.MakesActs`) waits on the
+  person, never on the asking session's spawner, and takes an answer only from the person's own
+  client (`AnswerTo.Person`): a session's `dunctl answer` of any kind, a message naming it and a
+  chat's reading of the person's words (`interpret`) are refused. dund's hook refuses a decision
+  not the person's own too (`ProposalDecision.Person`, `By` empty).
+- **The approval binds the text read.** The desk sends the hash of the document it showed
+  (`doc_hash`, `sha256:<hex>`; `dunctl answer --hash`, named in the ask's notice); a revision
+  since (the same ask, the next text) is refused, "the text changed since you read it", and
+  nothing starts. The decision keeps that hash; dund parses those bytes. No hash (an older desk)
+  is refused on an ask that makes acts only.
+- **A control not sent takes the acts back.** When the answer's control does not reach the
+  engine, the acts it recorded go with the decision, in the same step (`yourasks.Store.Undo`):
+  an answer again parses its own text; a rejection then makes none.
+- **A pick lists each finding once.** A text with a finding twice is refused whole, "f1 is
+  listed twice", by dund, and never asked by the engine (findingsPick, picksEdited).
+- **An approval that expired starts nothing.** An act still `recorded` whose decision was
+  pruned (30 days) is `refused`, "the approval expired before it started", on the item.
+- **The engine reads dund's line whole.** An approval is dund's control line exactly
+  (`approvalOf`); a question or a note that reads "you approved" is not.
 - **What sessions cannot do.** `record()` refuses `fixes` on every peer op, and `agents` on an
   ask that has an act. A done when set by the person (`done_when_by` the person) is changed only
   by the person. "Started" is an act with a child, as dund recorded it.

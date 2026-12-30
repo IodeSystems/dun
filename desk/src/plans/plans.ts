@@ -448,6 +448,8 @@ export interface AnswerBody {
   items?: number[];
   /** A harness review's: the report the person sent (Report a bug), which approves the items. */
   report?: { issue: string; url?: string };
+  /** An approval of a document: the text shown, whose hash (sha256:<hex>) goes as doc_hash; never sent itself. dund refuses an approval of another text: it changed since the person read it. */
+  shown?: string;
 }
 
 /** What the person did with an ask, before answerBody checks it. */
@@ -792,7 +794,7 @@ export function asksOf(asks: PlanAsk[], p: Pick<Plan, "host" | "session">): Plan
 }
 
 /** The body an ask's answer posts, or why it cannot go yet. */
-export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAsk, "picks" | "options" | "decides" | "version">>, v: AnswerInput): AnswerBody | string {
+export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAsk, "picks" | "options" | "decides" | "version" | "docText">>, v: AnswerInput): AnswerBody | string {
   const note = v.note?.trim() || undefined;
   const b: AnswerBody = { id: a.id };
   if (a.version) b.version = a.version;
@@ -813,6 +815,7 @@ export function answerBody(a: Pick<PlanAsk, "id" | "kind"> & Partial<Pick<PlanAs
       return b;
     case "approve":
       b.approve = true;
+      if (a.docText !== undefined) b.shown = a.docText;
       if (v.items) {
         if (v.items.length === 0) return "Pick at least one item";
         b.items = v.items;
@@ -1095,8 +1098,16 @@ function refusedOp(host: string, id: string, gone: string) {
   };
 }
 
+/** The hash of a document's text as dund names it (plansvc.DocHash): "sha256:<hex>" of its UTF-8 bytes; undefined where the browser has no digest. */
+export async function docHash(text: string): Promise<string | undefined> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return undefined;
+  const sum = new Uint8Array(await subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return "sha256:" + Array.from(sum, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
 /** POST /plans/answer's body, as the mutation answerPlan takes it: the known fields only. */
-const answerInput = (b: AnswerBody) => ({
+const answerInput = (b: AnswerBody & { doc_hash?: string }) => ({
   id: b.id,
   version: b.version == null ? undefined : toLong(b.version),
   choice: b.choice,
@@ -1108,9 +1119,13 @@ const answerInput = (b: AnswerBody) => ({
   result: b.result,
   items: b.items?.map(toLong),
   report: b.report,
+  docHash: b.doc_hash,
 });
 
-async function sendAnswer(host: string, body: AnswerBody): Promise<string> {
+async function sendAnswer(host: string, shownBody: AnswerBody): Promise<string> {
+  const { shown, ...rest } = shownBody;
+  const body: AnswerBody & { doc_hash?: string } = rest;
+  if (shown !== undefined) body.doc_hash = await docHash(shown);
   const gone = "already answered or cancelled";
   const sent = await orOld(
     host,

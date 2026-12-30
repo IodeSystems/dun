@@ -454,14 +454,18 @@ func (l intakeList) subject() proto.AskSubject {
 // person hears to update dund, and the list is asked again. False when
 // step is no waiting list's.
 func (h *Harness) intakeAnswered(c proto.PlanAnswerCtl) bool {
-	approved, ask := approvalOf(c)
+	approved, ask, dunds := approvalOf(c)
 	l, ok := h.editIntakeStep(c.Step, func(l *intakeList) bool {
-		if l.State != intakeAsked {
+		if l.State != intakeAsked || !dunds {
 			return false
 		}
 		l.State = map[bool]string{true: intakeApproved, false: intakeRejected}[approved]
 		return true
 	})
+	if !ok && !dunds && slices.ContainsFunc(h.readIntake().Lists, func(x intakeList) bool { return x.Step == c.Step && x.State == intakeAsked }) {
+		h.notify("Step " + c.Step + ": " + errNotDunds.Error() + ".")
+		return true
+	}
 	if !ok {
 		return false
 	}

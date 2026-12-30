@@ -15471,3 +15471,33 @@ Decided:
   approval asking for the same line is refused, naming the first's ask.
 - **The child's brief is the act's** (`proto.Act.Task`), from the text
   approved: dund never reads the session's copy of it.
+
+## dund's acts: only the person's client answers; the approval binds the text read (2026-12-30)
+
+The adversarial review of dund's acts reproduced two ways work started
+without the person: a peer's or the spawner's `dunctl answer --approve`
+on a doc ask (the peer refusal was for proposals only), and a chat's
+reading of quoted words (`interpret`); and a revision after the person
+read the text (the version check was for proposals only). Decided:
+
+- **An ask that makes acts is the person's only**, at the owner (the
+  answer path, `plansvc.Asks.answer`): it waits on the person, never on
+  a spawner (askHop), and any answer not from the person's own client
+  (`AnswerTo.Person`, set by dund's PlanAnswer only) is refused, of any
+  kind, as is a reading of their words. recordActs refuses a decision not
+  the person's, the second check. Ordinary asks keep owner first.
+- **An approval of a document names the hash of the text shown**
+  (`PlanAnswer.DocHash`), from every client that shows it (the desk;
+  `dunctl answer --hash`). Another hash is refused, "the text changed
+  since you read it", for every approve ask with a document. None is
+  refused on an ask that makes acts only, so an older desk still answers
+  the rest.
+- **A control not sent takes its acts back** with the decision, in the
+  same step: the store's Undo puts each item the hook changed back,
+  removes the asks it made, and drops the approval's acts from an item
+  changed since. An answer again parses its own text.
+- **A duplicate finding line** is refused by the parser and never
+  proposed. **An expired approval** (its decision pruned) refuses its
+  recorded acts with the reason. **The engine reads dund's control line
+  whole**, never a substring.
+
