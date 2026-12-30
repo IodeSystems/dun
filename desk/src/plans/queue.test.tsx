@@ -304,13 +304,16 @@ describe("stale items", () => {
 });
 
 describe("answering from the queue", () => {
-  // The gateway's /plans as the test serves it, and how often it was read.
+  // The gateway's /plans as the test serves it, and how often /plans was
+  // read: only that path, since other lists read on their own clocks (the
+  // background's kick after a session's running state changes, KICK_MS
+  // and AGAIN_MS later) and land in a step at load.
   let served: { plans?: unknown[]; asks?: unknown[]; askSteps?: unknown[] } = {};
   let reads = 0;
   beforeEach(() => {
     reads = 0;
-    globalThis.fetch = (async () => {
-      reads++;
+    globalThis.fetch = (async (url: string) => {
+      if (new URL(String(url), "http://x").pathname.endsWith("/plans")) reads++;
       return new Response(JSON.stringify(served), { status: 200 });
     }) as any;
   });
