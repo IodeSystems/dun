@@ -3,7 +3,6 @@ package ragd
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -127,31 +126,41 @@ func (h *Host) branch(project, index, root, main string, create bool) (*raglit.S
 
 // openBranch opens the branch name over its parent with raglit.OpenBranch
 // and gives it what open gives an index.
+// Both opens run off h.mu (openOnce).
 func (h *Host) openBranch(name, root, main string) (*raglit.Store, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
-		return nil, errors.New("rag: dund is stopping")
+	for {
+		// Over dund's own handle on the parent, so the process holds one per
+		// index file. The branch's Close leaves it open; closeStores closes
+		// branches before parents.
+		parent, err := h.open(parentOf(name))
+		if err != nil {
+			return nil, fmt.Errorf("rag: open branch %s: %w", name, err)
+		}
+		gone := false
+		st, err := h.openOnce(name, func() (*raglit.Store, error) {
+			st, err := raglit.OpenBranchOn(parent, raglit.Home(filepath.Join(h.root, name)), root, main)
+			if err != nil {
+				return nil, fmt.Errorf("rag: open branch %s: %w", name, err)
+			}
+			return st, nil
+		}, func(st *raglit.Store) {
+			// The parent closed meanwhile (the caps): the branch is over a
+			// closed handle; open both again.
+			if h.stores[parentOf(name)] != parent {
+				gone = true
+				return
+			}
+			h.meterLocked(name, st)
+			h.attachEmbed(name, st)
+			st.SetIdentifier(h.ident)
+			h.stores[name] = st
+		})
+		if gone {
+			_ = st.Close()
+			continue
+		}
+		return st, err
 	}
-	if st, ok := h.stores[name]; ok {
-		return st, nil
-	}
-	// Over dund's own handle on the parent, so the process holds one per
-	// index file. The branch's Close leaves it open; closeStores closes
-	// branches before parents.
-	parent, err := h.openLocked(parentOf(name))
-	if err != nil {
-		return nil, fmt.Errorf("rag: open branch %s: %w", name, err)
-	}
-	st, err := raglit.OpenBranchOn(parent, raglit.Home(filepath.Join(h.root, name)), root, main)
-	if err != nil {
-		return nil, fmt.Errorf("rag: open branch %s: %w", name, err)
-	}
-	h.meterLocked(name, st)
-	h.attachEmbed(name, st)
-	st.SetIdentifier(h.ident)
-	h.stores[name] = st
-	return st, nil
 }
 
 // branchHomes is every branch home under the rag root:

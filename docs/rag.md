@@ -989,8 +989,10 @@ would be great (configurable of course within a /rag tui)". Decisions for
 Carl are marked **D1..D5**, each with a recommendation.
 
 **Today.** Only a root session's workspace is indexed unprompted, at start
-and turn end (above). `Host.openLocked` keeps every Store it opens until
-dund stops (`closeStores`): no cap, no idle close. Search ranks
+and turn end (above). `Host.open` keeps every Store it opens until
+dund stops (`closeStores`): no cap, no idle close. The open itself (sqlite
+schema, fsync) runs off `h.mu`, one per index name (`openOnce`): a slow
+one blocks no call for another index, and Close waits for it off the lock. Search ranks
 by raglit's score only; the session's reads and writes do not count.
 `/close` removes the session's folds (`ForgetSessionFolds`). `fetch` and
 `web` results are not indexed.

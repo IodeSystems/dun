@@ -106,6 +106,12 @@ type Host struct {
 	// opens counts each index's opens: a reopened one is named anew to the
 	// runners (runName).
 	opens map[string]int
+	// opening is the opens in flight, by index name, each closed when it
+	// ends: a store's open (sqlite schema, fsync) runs off h.mu, one per
+	// name; a caller for the same name waits on its channel, others on
+	// nothing. inflight counts them for Close.
+	opening  map[string]chan struct{}
+	inflight sync.WaitGroup
 
 	// The caps (caps.go): the limits, each open project set's use, and the
 	// counters.
@@ -155,7 +161,7 @@ func openHost(root string, r Roles, logf func(string, ...any), run bool) (*Host,
 	if m.Channels == nil {
 		m.Channels = raglit.NewChannels()
 	}
-	h := &Host{root: root, models: m, code: newCodeSeg(), logf: logf, stores: map[string]*raglit.Store{},
+	h := &Host{root: root, models: m, code: newCodeSeg(), logf: logf, stores: map[string]*raglit.Store{}, opening: map[string]chan struct{}{},
 		stale: map[string]string{}, filling: map[string]bool{}, trees: map[string]string{}, roots: map[string]string{},
 		meters: map[string]*meter{}, meterOf: map[*raglit.Store]*meter{}, now: time.Now,
 		caps: DefaultCaps(), sets: map[string]*setUse{},
@@ -384,24 +390,69 @@ func (h *Host) store(name string, create bool) (*raglit.Store, error) {
 	return h.open(name)
 }
 
+// openHome is raglit.OpenHome: a test holds an open at a gate.
+var openHome = raglit.OpenHome
+
+// errStopping refuses an open once Close has begun.
+var errStopping = errors.New("rag: dund is stopping")
+
 func (h *Host) open(name string) (*raglit.Store, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.openLocked(name)
+	return h.openOnce(name, func() (*raglit.Store, error) {
+		st, err := openHome(raglit.Home(filepath.Join(h.root, name)))
+		if err != nil {
+			return nil, fmt.Errorf("rag: open %s: %w", name, err)
+		}
+		return st, nil
+	}, func(st *raglit.Store) { h.addStoreLocked(name, st) })
 }
 
-// openLocked is open under h.mu.
-func (h *Host) openLocked(name string) (*raglit.Store, error) {
-	if h.closed {
-		return nil, errors.New("rag: dund is stopping")
+// openOnce opens name with do, off h.mu: an open writes the index (sqlite
+// schema, fsync), and a starved disk held one in fsync for over a minute,
+// with every rag call, the runners and Close waiting on h.mu (CI
+// 52731307182). One open per name is in flight: a caller for the same name
+// waits for it and looks again; one for another name does not wait. add,
+// under h.mu, takes the store in. Once Close has begun, an open that ends
+// closes its store.
+func (h *Host) openOnce(name string, do func() (*raglit.Store, error), add func(*raglit.Store)) (*raglit.Store, error) {
+	for {
+		h.mu.Lock()
+		if h.closed {
+			h.mu.Unlock()
+			return nil, errStopping
+		}
+		if st, ok := h.stores[name]; ok {
+			h.mu.Unlock()
+			return st, nil
+		}
+		if ch, ok := h.opening[name]; ok {
+			h.mu.Unlock()
+			<-ch
+			continue
+		}
+		ch := make(chan struct{})
+		h.opening[name] = ch
+		h.inflight.Add(1)
+		h.mu.Unlock()
+		st, err := do()
+		h.mu.Lock()
+		delete(h.opening, name)
+		close(ch)
+		switch {
+		case err != nil:
+		case h.closed:
+			_ = st.Close()
+			st, err = nil, errStopping
+		default:
+			add(st)
+		}
+		h.mu.Unlock()
+		h.inflight.Done()
+		return st, err
 	}
-	if st, ok := h.stores[name]; ok {
-		return st, nil
-	}
-	st, err := raglit.OpenHome(raglit.Home(filepath.Join(h.root, name)))
-	if err != nil {
-		return nil, fmt.Errorf("rag: open %s: %w", name, err)
-	}
+}
+
+// addStoreLocked takes a just-opened index in (h.mu held).
+func (h *Host) addStoreLocked(name string, st *raglit.Store) {
 	// Both before the runner can see the store: search embeds queries through
 	// the embedder, and the caption queue drains only where an identifier is.
 	h.meterLocked(name, st)
@@ -416,7 +467,6 @@ func (h *Host) openLocked(name string) (*raglit.Store, error) {
 		h.useLocked(p)
 		h.sweepLocked(p, h.stats.rssSource(), h.stats.ramSource())
 	}
-	return st, nil
 }
 
 // attachEmbed gives st the embedder when its record matches the embed role,
@@ -535,7 +585,7 @@ func (h *Host) Reembed(q proto.RagReembed) (*proto.RagReembedding, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return nil, errors.New("rag: dund is stopping")
+		return nil, errStopping
 	}
 	n, err := st.DropVectors()
 	if err != nil {
@@ -1017,6 +1067,16 @@ func (h *Host) Close(grace time.Duration) bool {
 			h.logf("dund: rag: a runner did not stop within %s; the indexes are left open", stopWait)
 			return false
 		}
+	}
+	// An open in flight (openOnce) is waited for off h.mu, as long as the
+	// runners are; it closes its own store, closed having begun.
+	opened := make(chan struct{})
+	go func() { h.inflight.Wait(); close(opened) }()
+	select {
+	case <-opened:
+	case <-wait:
+		h.logf("dund: rag: an index open did not end within %s; it closes its index when it does", stopWait)
+		ok = false
 	}
 	h.closeStores()
 	return ok
