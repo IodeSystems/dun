@@ -15514,3 +15514,17 @@ read the text (the version check was for proposals only). Decided:
   open is marked "revised" and Approve waits until the person opens what
   changed or scrolls it.
 
+
+## Approvals: passkey and TOTP where they are asked today; no per-approval signing (2026-12-30)
+
+- **Decided by Carl:** "I recommend isolation and the trust systems before
+  'every approval' I don't want to fatigue the user."
+- A proposal's approve or reject, an ask's answer, a withdraw and a
+  reversal carry the gateway's token, and nothing more. dun does not sign
+  each one with the device's passkey.
+- Passkey or TOTP stays where it is asked today: membership, system
+  changes, root runs, sandbox loosenings, scripts on any site.
+- A process running as the person's uid can read the gateway's token. That
+  is system security and out of dun's scope. Isolation (exec in a sandbox)
+  and the trust systems close it, not dun's approval path.
+- Declined: device-signed decide ops (aw4 i_1mb365byx6y5fmfctsbzsh).
