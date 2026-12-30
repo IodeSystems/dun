@@ -257,7 +257,18 @@ type ProposalStatus struct {
 type AskSubject struct {
 	Item   string `json:"item"`
 	Folder string `json:"folder"`
+	// Acts is the kind of acts dund makes of the person's approval of the
+	// text shown (ActsPick, ActsLesson, ActsIntake; "" none): it reads the
+	// text with that kind's parser and makes one Act per line.
+	Acts string `json:"acts,omitempty"`
 }
+
+// The kinds of acts an approval makes (AskSubject.Acts).
+const (
+	ActsPick   = "pick"   // a ticked finding: its fix ask and child
+	ActsLesson = "lesson" // the rule line: its fix ask and child
+	ActsIntake = "intake" // each line: a new or investigate ask and child, an extend or refine
+)
 
 // Brief is an ask's briefing (docs/asks.md, Carl 2026-12-17: "tldr;
 // pros/cons/risks recommendations, relevant links and files"): what the

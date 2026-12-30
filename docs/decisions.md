@@ -15415,3 +15415,34 @@ Decided:
 - **A lesson file with a symlink under the folder is not proposed**: the
   person never approves a write through a link. The child writes the file
   through its own tools, so its sandbox is the limit on where.
+
+## dund makes each act from the person's decision; the engine only proposes (2026-12-30)
+
+F20 (docs/notes/improve-process.md "What is trusted",
+docs/graphs/improve-process.yaml). The fourth round found the same class
+again: a fix child could set its own done when, add itself to an ask's
+agents, add a fix of its own. The architecture review traced all four
+rounds to one cause: the model's `dunctl` reaches dund on the engine's
+own pipe, through the same `RecordAsks` the engine's acts use, so any
+guard keyed on "which session" gets the engine's answer for the model
+too. The pipe is no boundary either: the engine is dumpable, so a tool at
+the same uid can open its file descriptors (filed separately). Decided:
+
+- **No session op makes an act.** On the person's approval of an ask
+  whose subject names a kind of acts (pick, lesson, intake), dund reads
+  the text shown and, under the Your asks store's lock, per line records
+  the act (keyed by approval and line), makes the ask, spawns the child
+  under the item's session and records the child.
+- **The proposal is complete**: every line's fix, done when and brief is
+  in the text the person approves (the F22 check before the ask), so the
+  hash covers them. Nothing is completed after the approval.
+- **Replay is dund's**: lines with no act start after a restart; an act
+  with no child is unknown, never started twice.
+- **Sessions cannot** set `fixes` on any op, or `agents` on an ask with an
+  act. Started is an act with a child.
+- **The engine keeps** findings, the pick, lesson counting and its
+  proposal, the intake list, and shows the acts. findings.json, its fix
+  spawns and the dedupe by words go. Intake's extend and refine are acts
+  too.
+- **An older dund makes no acts**; the engine says "update dund to start
+  these". F20 is held whole until this lands.

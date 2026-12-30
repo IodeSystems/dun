@@ -63,7 +63,7 @@ nodes:
     status: added
     group: "The engine"
     title: "intakeAnswered: the control's approval"
-    summary: "PlanAnswered on a list's step: approved with dund's copy of the version shown (the version answered: …), or rejected (the step dropped). The lines start off the control."
+    summary: "PlanAnswered on a list's step: approved with dund's copy of the version shown (the version answered: …), or rejected (the step dropped). The engine starts no line: it shows the acts dund made of the decision (dundActs), or update dund to start these."
     source:
       - {file: internal/harness/intake.go, symbol: intakeAnswered}
       - {file: internal/harness/planask.go, text: "h.intakeAnswered(c)"}
@@ -72,9 +72,9 @@ nodes:
          relevance: "only the control starts work", implies: "a message that looks like an approval starts nothing"}
   - id: intakeStart
     kind: service
-    status: added
+    status: removed
     group: "The engine"
-    title: "intakeStart: one line at a time"
+    title: "intakeStart: the engine's acts (removed: dund acts)"
     summary: "The copy approved, compared with the file (changed: asked again), and checked against dund's decision (dundApproved: the approval, its hash and its subject, the meeting, this session's, named in the file); a line's ask in dund's record already starts no second child (intakeExisting). Each line's state in intake.json before and after its act; a line found starting after a restart is marked unknown. The meeting's items; the step done; one line to the person."
     source:
       - {file: internal/harness/intake.go, symbol: intakeStart}
@@ -183,16 +183,29 @@ nodes:
       - {type: doc, target: "docs/product.md#tenets", title: "Less is more on screen",
          relevance: "plain lines, no chips", implies: "items are text lines with links"}
 
+  - id: dundActs
+    kind: service
+    status: added
+    group: "dund"
+    title: "dund's acts: each line of the list approved"
+    summary: "The decision of the list's ask (its subject the meeting, acts: intake) makes the acts in dund (improve-process.yaml's decided): per line, the act recorded first, keyed by approval and line; a new or investigate line's ask and its child under the meeting's session, its brief from the text (its F22 check run before the ask); an extend or refine line a refinement of the target ask, told to its session. Lines with no act after a restart are made; an act with no child is unknown."
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dund-makes-each-act-from-the-persons-decision-the-engine-only-proposes-2026-12-30", title: "dund makes each act",
+         relevance: "intake's extend and refine are acts too", implies: "no dunctl msg from the engine for a line"}
 edges:
   - {from: turn, to: intakeList, kind: calls, status: added}
   - {from: turn, to: intakeEdited, kind: calls, status: added}
   - {from: intakeList, to: yours, kind: uses, status: added}
   - {from: intakeList, to: askRoots, kind: uses, status: added}
   - {from: answerFrom, to: intakeAnswered, kind: calls, status: added}
-  - {from: intakeAnswered, to: intakeStart, kind: calls, status: added}
-  - {from: intakeStart, to: completeBrief, kind: calls, status: added}
-  - {from: intakeStart, to: spawn, kind: calls, status: added}
-  - {from: intakeStart, to: msg, kind: calls, status: added}
-  - {from: intakeStart, to: yours, kind: uses, status: added}
+  - {from: intakeAnswered, to: intakeStart, kind: calls, status: removed}
+  - {from: intakeStart, to: completeBrief, kind: calls, status: removed}
+  - {from: intakeStart, to: spawn, kind: calls, status: removed}
+  - {from: intakeStart, to: msg, kind: calls, status: removed}
+  - {from: intakeStart, to: yours, kind: uses, status: removed, wire: [{file: internal/harness/intake.go, text: "link.RecordAsks(ctx, proto.YoursRecord{Sets: []proto.YourAskSet{{ID: l.Meeting, State: proto.YoursWorking, Items: items}}})"}, {file: internal/dund/yourasks.go, text: "s.yours.Record(w, r.Adds, r.Sets)"}]}
   - {from: report, to: yours, kind: uses, status: added}
   - {from: deskItem, to: yours, kind: reads, status: added}
+  - {from: answerFrom, to: dundActs, kind: calls, status: added}
+  - {from: dundActs, to: yours, kind: uses, status: added}
+  - {from: dundActs, to: spawn, kind: calls, status: added}
+  - {from: intakeList, to: completeBrief, kind: calls, status: added}

@@ -5,7 +5,8 @@ docs/product.md F20. Builds on F19's `investigation` (docs/notes/intake.md). Gra
 docs/graphs/improve-process.yaml. Code: internal/findings, internal/yourasks,
 internal/harness/findings.go.
 
-Built: increments 1 to 4, then the subject-bound design (What is trusted).
+Built: increments 1 to 4, then the subject-bound design. Designed, not built: dund makes the acts
+(What is trusted).
 
 Today (before F20): an investigation closes with `--report <file>`; dun checks the file exists
 and is not empty, and the item shows it. Its findings are the report's prose and the chat's
@@ -13,41 +14,50 @@ text. Nothing picks one, nothing runs its measure again, nothing sees a lesson t
 
 ## What is trusted
 
-Three review rounds found one class of bug (docs/decisions.md "An approval names its subject").
-The shared cause: the engine, inside the model's reach, put together "approved for what" at each
-act by joining three records it does not own. The approval named no subject. The item's steps
-and folder were written by any agent through dund's ops (`asks set B --step <A's step>`, a fix
-child's `--report`). Its own files (findings.json, intake.json, answers/) are the model's to
-write. Each round closed one join, and the next found another.
+**No session op can make an act.** dund makes each act from the person's decision; the engine
+only proposes. (Designed 2026-12-30, docs/decisions.md "dund makes each act from the person's
+decision"; the build follows this design. Until it lands, the sections below describe the engine's
+acts as built, and F20 is held whole: a pick approved that starts nothing would confuse the
+person.)
 
-The design now:
+Four review rounds found one class of bug. The shared cause: the model's `dunctl` reaches dund
+on the engine's own pipe, through the same `RecordAsks` the engine's acts use. A guard keyed on
+"which session" gets the engine's answer for both, so every rule of the form "only the item's own
+session may" let the model through. The pipe is not a boundary either: the engine process is
+dumpable, so a tool at the same uid can open its file descriptors (filed separately).
 
-- **The approval names its subject.** The pick ask, the lesson proposal and the intake list ask
-  carry a subject: the item (`ask:<id>`) and its folder. dund checks it when the ask is made (the
-  item is the asking session's, the folder the item's; else the ask is refused) and copies it onto
-  its decision when the person answers. The ask's text names both, so the hash the person
-  approved covers them.
-- **The engine reads the subject from dund's decision**, never from the item's steps, its
-  folder as set later, or its own files (`dundApproved`, internal/harness/trusted.go). The
-  version run is dund's copy, its hash dund's.
-- **The subject is frozen once decided.** dund refuses a change to a decided item's steps, an
-  agent's change to its done when or that of an ask from it, and the person's merge of it. A
-  report is set once, by the item's own session or the agent on it; its findings and folder
-  come with it, so they never change after the pick.
-- **The engine runs no command of its own.** A pick or a lesson becomes a fix ask whose done when
-  is the check: the existing done check runs it in the child's folder, and the ask is not done
-  until it passes.
-- **Who started what is the item's own session's.** dund accepts a change to an item's `agents`
-  only from its own session, which spawns them; a fix of a finding (`fixes`) only from an
-  investigation whose pick the person decided. A child's claim never reads as started.
+The design:
 
-findings.json and intake.json say only where this engine got to. Before each spawn, dund's record
-of asks made from the item is read (`dundFrom`), so a reset record never starts a second child.
-A start dun refuses is told to the person and put on the item (`refused`, shown in the desk). A
-decision with its step and hash and no subject (recorded by a dund before subjects, or one rolled
-back to it) is asked again, once: "dund was rolled back; approve again". A second such decision,
-or one with no step or hash, is named ("dund is too old to check this approval; update dund");
-nothing starts until it is updated.
+- **The proposal is complete.** The pick file, the lesson proposal and the intake list carry
+  every input of every act, in the text the person sees: per line its fix, its measure (the
+  done when) and its child's brief, the brief's F22 check run before the ask. The ask names its
+  subject and the kind of acts (`proto.AskSubject`: item, folder, `acts`). The hash the person
+  approves covers all of it. Nothing is completed or read from the engine after the approval.
+- **The decision makes the acts.** When the person approves, dund, on its answer path
+  (`plansvc.AnswerTo.Decided`), reads the text shown with that kind's parser and, under the Your
+  asks store's lock, for each picked line:
+  - records the act first (`proto.Act`, keyed by the approval and the line), on the subject item;
+  - makes the ask: `from` the item, `fixes` the finding, its done when from the approved text,
+    `done_when_by` the person;
+  - spawns the child under the item's session (`createSpawn`), its brief from the approved text,
+    in the subject's folder, and records the child on the act.
+  An extend or refine line of an intake list is an act too: dund adds the refinement to the
+  target ask and tells its session.
+- **Replay is dund's.** After a restart dund starts only the lines of a decision with no act. An
+  act recorded with no child is `unknown`, for the person to check, never started again.
+- **What sessions cannot do.** `record()` refuses `fixes` on every peer op, and `agents` on an
+  ask that has an act. A done when set by the person (`done_when_by` the person) is changed only
+  by the person. "Started" is an act with a child, as dund recorded it.
+- **The engine keeps** the report's findings (dund parses them), the pick ask, the lesson
+  counting and its proposal, and the intake list; it shows the acts it reads from dund. It
+  writes no findings.json and spawns no fix. `pickExisting`, `trustedPick`, `dundFrom`'s
+  matching and `lessonFix` go.
+- **An older dund** makes no acts: the engine sees a decision with no acts and shows "update dund
+  to start these".
+
+Kept from the rounds before: the approval names its subject, checked by dund at the ask; a
+decided subject's steps are frozen and it is never merged; a report is set once; a lesson file
+with a symlink under the folder is not proposed.
 
 ## The findings format (increment 1)
 
@@ -161,7 +171,8 @@ nothing starts until it is updated.
   proposed` (then `its rule's fix: ask:ya9`, or `you rejected its rule`); the proposal is the
   existing proposal card.
 
-Gaps: no before/after number (needs dund to run the measure); a lesson's rule is checked by grep,
-not written by dun, so the lesson's child writes the file through its own tools and its sandbox
-is the limit on where; the rule's draft is fixed words; a prompt file is not a rule file here; a lesson is
-matched by its exact key, never by meaning.
+Gaps: no before/after number (needs dund to run the measure); a fix child's done check runs in a
+folder its model writes to, so it can edit the measure's test (out of scope here); a lesson's rule
+is checked by grep, not written by dun, so the lesson's child writes the file through its own
+tools and its sandbox is the limit on where; the rule's draft is fixed words; a prompt file is not
+a rule file here; a lesson is matched by its exact key, never by meaning.

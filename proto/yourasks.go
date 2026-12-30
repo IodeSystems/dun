@@ -125,6 +125,10 @@ type YourAsk struct {
 	// Lessons are an investigation's: each rule change proposed for a
 	// finding whose lesson was found before, and its outcome (F20 lessons).
 	Lessons []LessonOutcome `json:"lessons,omitempty"`
+	// Acts are what dund made of the person's decisions on asks whose
+	// subject is this item, one per line, as dund recorded them: set by
+	// dund only, never by a session's op (Act).
+	Acts []Act `json:"acts,omitempty"`
 	// Refused is why dun refused to start the work the person approved on
 	// it (an investigation's picks, a meeting's list): dund's record of
 	// the approval did not match the session's ("" none).
@@ -183,6 +187,43 @@ type FindingSeen struct {
 	Claim   string `json:"claim"`
 	Fix     string `json:"fix"`
 }
+
+// Act is one act dund made of the person's decision, keyed by Approval
+// (the decided ask, pa3) and Line (a finding, f1; a lesson's key; an
+// intake line's number): its Kind (an ActFix…), the ask it made or
+// changed (ya9), the child dund spawned on it ("" none), its state (an
+// Act… state), why when it did not start, and when. Recorded before the
+// ask and the spawn: after a restart a line with an act is never made
+// again (docs/notes/improve-process.md "What is trusted").
+type Act struct {
+	Approval string    `json:"approval"`
+	Line     string    `json:"line"`
+	Kind     string    `json:"kind"`
+	Ask      string    `json:"ask,omitempty"`
+	Child    string    `json:"child,omitempty"`
+	State    string    `json:"state"`
+	Why      string    `json:"why,omitempty"`
+	At       time.Time `json:"at"`
+}
+
+// An Act's kinds.
+const (
+	ActFix         = "fix"         // a picked finding's fix ask
+	ActRule        = "rule"        // a lesson's rule line, a fix ask
+	ActNew         = "new"         // an intake line: a request
+	ActInvestigate = "investigate" // an intake line: an investigation
+	ActExtend      = "extend"      // an intake line: told to the ask's session
+	ActRefine      = "refine"      // an intake line: a refinement of the ask
+)
+
+// An Act's states. Started is an act with its child, as dund recorded it.
+const (
+	ActRecorded = "recorded" // written before its ask and spawn
+	ActStarted  = "started"  // its child spawned (Child)
+	ActSent     = "sent"     // an extend or refine, told to the ask's session
+	ActUnknown  = "unknown"  // recorded, no child after a restart: the person checks
+	ActRefused  = "refused"  // not made: Why
+)
 
 // LessonOutcome is a rule change proposed for an investigation's finding
 // whose lesson was found before: its key, the finding, the fix it names,

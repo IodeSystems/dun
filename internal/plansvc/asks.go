@@ -710,6 +710,11 @@ type AnswerTo struct {
 	// on (StepAsk.To), by its name, which the words name in place of
 	// "you" (owner first). The host sets it, never the answer.
 	By string
+	// Decided is the host's hook on the person's approval of an ask whose
+	// subject names a kind of acts (proto.AskSubject.Acts): given the
+	// decision and the text shown, it makes the acts (dund), after the
+	// decision is kept and before the control goes. nil: no acts.
+	Decided func(d ProposalDecision, shown string) error
 }
 
 // Answer delivers the person's answer to their ask p.ID, whose record is

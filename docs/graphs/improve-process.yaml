@@ -1,6 +1,6 @@
 name: improve-process
 kind: structure
-title: "Improve the process (F20): findings, picks, fixes checked by their measure, lessons"
+title: "Improve the process (F20): findings, picks, dund's acts, lessons"
 summary: >-
   Today (current): an investigation (F19) closes on --report <file>; dun
   checks the file exists and is not empty, Your asks shows it, and its
@@ -10,10 +10,14 @@ summary: >-
   report with none; the person picks findings on one approve ask (the
   intake shape: a raw artifact with a box per finding, dund's copy of the
   version approved, its subject the investigation, checked by dund and
-  frozen once decided); each pick becomes an ask whose done when is
-  its measure, so the existing done check runs it; a lesson key found in
-  a second investigation becomes a proposal of a rule change, a fix ask
-  checked by grep only after the person approves it.
+  frozen once decided); dund makes each act from the person's decision:
+  per picked line it records the act (keyed by approval and line), makes
+  the fix ask (its done when the measure) and spawns the child under the
+  item's session; the engine only proposes and shows the acts. A lesson
+  key found in a second investigation is a proposal of a rule change,
+  whose approval dund makes a fix ask checked by grep. The engine's own
+  acts (findingsStart, pickAct, lessonFix) are removed: no session op
+  can make an act.
 
 nodes:
   # ---- the engine
@@ -46,7 +50,7 @@ nodes:
     status: changed
     group: "dund"
     title: "Your asks: an investigation's findings"
-    summary: "A report set on an investigation is read, once, by its own session or the agent on it: no findings, more than 20, or one that lacks a part, refused with the format; the findings and the setter's folder go on the item, kept in your-asks-findings.json (an older dund rewrites your-asks.json without them). A decided subject's steps stay, no agent changes its done when or that of an ask from it, and it is never merged (Decided)."
+    summary: "A report set on an investigation is read, once, by its own session or the agent on it: no findings, more than 20, or one that lacks a part, refused with the format; the findings and the setter's folder go on the item, kept in your-asks-findings.json (an older dund rewrites your-asks.json without them). A decided subject's steps stay, no agent changes its done when or that of an ask from it, and it is never merged (Decided). No peer op sets fixes, or agents on an ask with an act."
     source:
       - {file: internal/yourasks/yourasks.go, text: "findings.ParseFile(rep)"}
       - {file: internal/yourasks/yourasks.go, text: "a report is set once"}
@@ -101,7 +105,7 @@ nodes:
     status: added
     group: "The engine"
     title: "findingsPick: one approve ask, a box per finding"
-    summary: "findings-<item>.md: Item: ask:<id>, Folder: <folder>, then - [x] f1: <claim> | fix: … | measure: `…`, every box ticked; a [!] step whose approve ask's doc is the file, its raw artifact (docBlock, intake's), its subject the investigation and its folder (docAsk)."
+    summary: "findings-<item>.md: Item: ask:<id>, Folder: <folder>, then - [x] f1: <claim> | fix: … | measure: `…`, every box ticked; a [!] step whose approve ask's doc is the file, its raw artifact (docBlock, intake's), its subject the investigation, its folder and acts: pick (docAsk). Each line's child brief is in the file, its F22 check run before the ask, so the hash covers it."
     source:
       - {file: internal/harness/findings.go, symbol: findingsPick}
       - {file: internal/harness/findings.go, symbol: pickText}
@@ -115,8 +119,8 @@ nodes:
     kind: service
     status: added
     group: "The engine"
-    title: "findingsAnswered: the control's approval"
-    summary: "PlanAnswered on a pick step: dund's copy the same as the file (answeredCopy, sameAsShown, intake's) starts the picks; another asks again; a rejection drops the step."
+    title: "findingsAnswered: the control's approval, shown"
+    summary: "PlanAnswered on a pick step: the engine starts nothing; it shows the acts dund made of the decision (YourAsk.acts), or, from a dund that makes none, update dund to start these. A file changed since is asked again; a rejection drops the step."
     source:
       - {file: internal/harness/findings.go, symbol: findingsAnswered}
       - {file: internal/harness/planask.go, text: "h.findingsAnswered(c)"}
@@ -126,9 +130,9 @@ nodes:
          relevance: "only the control starts work", implies: "the picks are read from the copy approved"}
   - id: start
     kind: service
-    status: added
+    status: removed
     group: "The engine"
-    title: "findingsStart, pickAct: an ask per picked finding"
+    title: "findingsStart, pickAct: the engine's act (removed: dund acts)"
     summary: "Every input from dund's decision (trusted.go): the version approved, its hash, and its subject, the investigation (this session's) and its folder, named in the text (pickTrusted, dundApproved); never the item's steps or findings.json. Before each spawn, dund's record of a fix for the finding (pickExisting): never a second child. Each pick's state in findings.json before and after its act, the fix's ask before its child. A request from the investigation, fixes f1, its done when <fix>; `<measure>` passes, so the existing done check is the measure; a child in the folder, its brief completed by the F22 check."
     source:
       - {file: internal/harness/findings.go, symbol: findingsStart}
@@ -143,10 +147,10 @@ nodes:
          relevance: "the F22 check on each brief", implies: "no hold: the pick was the person's judgment"}
   - id: completeBrief
     kind: service
-    status: current
+    status: changed
     group: "The engine"
-    title: "completeBrief: F22 on an approved brief, no hold"
-    summary: "The one completeness call, as intake's."
+    title: "completeBrief: F22 on each brief, before the ask"
+    summary: "The one completeness call, run on each line's brief when the pick (or intake list) is made, so the person approves the completed brief; never after the approval."
     source:
       - {file: internal/harness/intake.go, symbol: completeBrief}
     artifacts:
@@ -168,7 +172,7 @@ nodes:
     status: changed
     group: "Desk"
     title: "Your asks: an investigation's findings"
-    summary: "Each finding a plain line (f1: claim), its fix and measure, the fix: done · `<measure>` passed, or the fix: not done · its progress (a link to the fix's ask), and a lesson found before. The fixes are under led to too."
+    summary: "Each finding a plain line (f1: claim), its fix and measure, and its act as dund recorded it: the fix: done · `<measure>` passed, not done · its progress, or unknown, see whether it started (a link to the fix's ask); a lesson found before."
     source:
       - {file: desk/src/yourasks/AskItemView.tsx, text: "it.findings.map((f) => {"}
       - {file: desk/src/yourasks/yourasks.ts, symbol: fixWords}
@@ -215,9 +219,9 @@ nodes:
          relevance: "the existing proposal shape", implies: "no new card kind"}
   - id: lessonAnswered
     kind: service
-    status: added
+    status: removed
     group: "The engine"
-    title: "lessonAnswered, lessonFix: the rule a fix ask"
+    title: "lessonAnswered, lessonFix: the engine's rule fix (removed: dund acts)"
     summary: "The proposal's control (answeredCopy's words): approved, a fix ask from the investigation, its brief the line approved, its done when grep -qxF '<line>' '<file>'; the line, file and investigation from dund's decision (lessonApproved: the revision approved, its subject); the child writes the file. Rejected, nothing. Resumed after a restart; never twice (dundFrom); the outcome on the item. Its wake runs no turn."
     source:
       - {file: internal/harness/findings.go, symbol: lessonAnswered}
@@ -233,7 +237,7 @@ nodes:
     status: added
     group: "dund"
     title: "askSubject, Decided: what an approval is for"
-    summary: "An ask's subject (an item of the asking session's, its folder) checked at the ask; copied onto the decision at the person's answer (ProposalStatus.Subject); a decided subject's steps stay and it is never merged."
+    summary: "An ask's subject (an item of the asking session's, its folder, the kind of acts) checked at the ask; copied onto the decision at the person's answer (ProposalStatus.Subject); a decided subject's steps stay and it is never merged."
     source:
       - {file: internal/dund/planasks.go, symbol: askSubject}
       - {file: internal/plansvc/asks.go, symbol: Decided}
@@ -241,6 +245,57 @@ nodes:
     artifacts:
       - {type: decision, target: "docs/decisions.md#an-approval-names-its-subject-the-engine-runs-no-command-of-its-own-2026-12-30", title: "An approval names its subject",
          relevance: "the shared cause of three rounds", implies: "the engine joins nothing it does not own"}
+  - id: decided
+    kind: service
+    status: added
+    group: "dund"
+    title: "dund's acts: the decision makes them"
+    summary: "plansvc.AnswerTo.Decided, on the person's approval of an ask whose subject names a kind of acts: the text shown read with that kind's parser; under the Your asks store's lock, per line, the act recorded first, then the ask (from the item, fixes the finding, its done when from the text, done_when_by the person), then the child spawned under the item's session, its brief from the text; the child on the act. Before the control goes."
+    source:
+      - {file: internal/plansvc/asks.go, text: "Decided func(d ProposalDecision, shown string) error"}
+    artifacts:
+      - {type: decision, target: "docs/decisions.md#dund-makes-each-act-from-the-persons-decision-the-engine-only-proposes-2026-12-30", title: "dund makes each act",
+         relevance: "no session op can make an act", implies: "the model's dunctl and the engine share a pipe"}
+  - id: act
+    kind: store
+    status: added
+    group: "dund"
+    title: "The act record"
+    summary: "proto.Act on the subject item, keyed by (approval, line): its kind, the ask, the child, its state (recorded, started, sent, unknown, refused); set by dund only, kept in your-asks-findings.json."
+    source:
+      - {file: proto/yourasks.go, symbol: Act}
+    artifacts:
+      - {type: doc, target: "docs/notes/improve-process.md#what-is-trusted", title: "What is trusted",
+         relevance: "started is an act with a child", implies: "no session's claim reads as started"}
+  - id: replay
+    kind: service
+    status: added
+    group: "dund"
+    title: "Replay: lines with no act"
+    summary: "At dund's start, each approved decision with acts: the lines with no act are made; an act recorded with no child is unknown, for the person to check, never made again."
+    artifacts:
+      - {type: doc, target: "docs/notes/improve-process.md#what-is-trusted", title: "What is trusted",
+         relevance: "a restart between record and spawn", implies: "never a second child"}
+  - id: approvedText
+    kind: service
+    status: added
+    group: "dund"
+    title: "The approved text's parsers, dund's"
+    summary: "The pick file's lines (fix, measure, brief), the lesson's rule line and file, the intake list's lines: parsed by dund from the text the person saw (in internal/findings and intake's package), never from the engine."
+    artifacts:
+      - {type: doc, target: "docs/notes/improve-process.md#what-is-trusted", title: "What is trusted",
+         relevance: "the proposal is complete", implies: "nothing is completed after the approval"}
+  - id: createSpawn
+    kind: service
+    status: current
+    group: "dund"
+    title: "createSpawn: a spawn under a session"
+    summary: "dund's spawn of a child under a session's process tree: the fix's child, under the item's session."
+    source:
+      - {file: internal/dund/clientrun.go, symbol: createSpawn}
+    artifacts:
+      - {type: doc, target: "docs/sessions.md#sub-agents-are-sessions", title: "Sub-agents are sessions",
+         relevance: "a child is a session", implies: "dund spawns it, not the engine"}
 edges:
   - from: reportFile
     to: store
@@ -254,18 +309,27 @@ edges:
   - {from: store, to: tell, kind: calls, status: added}
   - {from: tell, to: turn, kind: calls, status: added, wire: [{file: internal/dund/yourasks.go, text: "(planHost{s}).Tell(from.owner, to, from.id, n)"}, {file: internal/harness/completeask.go, text: "h.intakeNoticesTurn, h.findingsTurn"}]}
   - {from: turn, to: pick, kind: calls, status: added}
-  - {from: answered, to: start, kind: calls, status: added}
-  - {from: start, to: completeBrief, kind: calls, status: added}
-  - {from: start, to: spawn, kind: calls, status: added}
-  - {from: start, to: store, kind: uses, status: added}
+  - {from: answered, to: start, kind: calls, status: removed}
+  - {from: start, to: completeBrief, kind: calls, status: removed}
+  - {from: start, to: spawn, kind: calls, status: removed}
+  - {from: start, to: store, kind: uses, status: removed}
   - {from: deskItem, to: store, kind: reads, status: added}
   - {from: store, to: seen, kind: calls, status: added}
   - {from: pick, to: lessonPropose, kind: calls, status: added}
   - {from: lessonPropose, to: propose, kind: calls, status: added}
-  - {from: answered, to: lessonAnswered, kind: calls, status: added}
-  - {from: lessonAnswered, to: propose, kind: uses, status: added}
-  - {from: lessonAnswered, to: store, kind: uses, status: added}
+  - {from: answered, to: lessonAnswered, kind: calls, status: removed}
+  - {from: lessonAnswered, to: propose, kind: uses, status: removed}
+  - {from: lessonAnswered, to: store, kind: uses, status: removed}
   - {from: lessonPropose, to: store, kind: uses, status: added}
   - {from: pick, to: subject, kind: calls, status: added, wire: [{file: internal/harness/intake.go, text: "ask.Goal, ask.Subject = cur.Goal, &sub"}, {file: internal/dund/planasks.go, text: "s.askSubject(from, a.Subject)"}]}
-  - {from: start, to: subject, kind: reads, status: added}
+  - {from: start, to: subject, kind: reads, status: removed}
   - {from: subject, to: store, kind: calls, status: added}
+  - {from: subject, to: decided, kind: calls, status: added}
+  - {from: decided, to: approvedText, kind: calls, status: added}
+  - {from: decided, to: act, kind: calls, status: added}
+  - {from: decided, to: store, kind: calls, status: added}
+  - {from: decided, to: createSpawn, kind: calls, status: added}
+  - {from: replay, to: decided, kind: calls, status: added}
+  - {from: answered, to: act, kind: reads, status: added}
+  - {from: deskItem, to: act, kind: reads, status: added}
+  - {from: pick, to: completeBrief, kind: calls, status: added}
