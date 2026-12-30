@@ -383,6 +383,13 @@ func (s *Service) answerNext(ses *session) {
 	if c != nil {
 		answer = *c // c points into ses.queued, which may change once actMu goes
 	}
+	if c == nil && !n.Mid && held {
+		// Its slot goes back (below): "this once" ends with it, decided
+		// under the same actMu as the pause it read, so a "this once" the
+		// person says after this is the next slot's
+		// (i_1mb462a2592tt56c6bsaa7).
+		ses.spend.Released()
+	}
 	ses.actMu.Unlock()
 	defer ses.mu.Unlock()
 	// The raw answers first, in order, each through the push cursor

@@ -583,8 +583,11 @@ func (q *Queue) start(id string) {
 		delete(q.held, id)
 	}
 	q.mu.Unlock()
+	// A kick while it started passed it over (decide skips one starting):
+	// its engine may have stopped meanwhile with work owed (a budget's
+	// pause and its answer), and that kick was the last. Look again.
+	q.Poke()
 	if err != nil {
-		q.Poke()
 		return
 	}
 	if !held {

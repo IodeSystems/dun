@@ -373,6 +373,29 @@ func TestPlanSlots_BudgetOnce(t *testing.T) {
 	budgetAsk(ask.ID)
 }
 
+// The paused yield's mark ends with its engine: a new engine that
+// replaced the paused one before its exit was read starts a slot of its
+// own, and "this once" ends when that slot is given back.
+func TestPlanSlots_StopPausedEndsAtTheNextStart(t *testing.T) {
+	planCaps(t, 3, 0)
+	svc, sp, from := planSvc(t)
+	one := 1.0
+	id := spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir(), Budget: &one}).ID
+	testwait.Until(t, "the kickoff", 0, func() bool { return kickedOff(sp, id) })
+	ses, _ := svc.Get(alice, id)
+	ses.actMu.Lock()
+	ses.stopPaused, ses.spend.Once = true, true // the paused engine's yield, then "this once"
+	ses.actMu.Unlock()
+	svc.planHeld(ses, true) // the new engine's start; the old one's exit never read
+	svc.planHeld(ses, false)
+	ses.actMu.Lock()
+	once, mark := ses.spend.Once, ses.stopPaused
+	ses.actMu.Unlock()
+	if once || mark {
+		t.Fatalf("after the new engine's slot: once %v, stopPaused %v; want both off", once, mark)
+	}
+}
+
 // The registry keeps a queue of only automatic messages as Queued (what
 // an older dund reads), and anything more as Held.
 func TestQueuedOutIn(t *testing.T) {

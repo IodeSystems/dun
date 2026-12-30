@@ -205,6 +205,11 @@ type session struct {
 	// restart, a question to ask again (wakeToStart). The plans loop
 	// starts it (mayStart); the next engine's attach clears it.
 	engineOwed bool
+	// stopPaused: the engine's stop is the queue's yield of it paused at
+	// its budget (stopEngine): its exit is the pause's, and leaves a "this
+	// once" said since the yield for the next slot (planHeld). The yield
+	// is decided while paused and may run after the person's answer.
+	stopPaused bool
 	// waitingOther: the last turn ended on the model's signal that it waits
 	// on something else (proto.PhaseWaitingOther). No turn runs, so it is
 	// not inTurn (not busy: a message to it wakes it, and lists say it is
@@ -1572,12 +1577,20 @@ func (s *session) sayStuck() {
 // killed process not exiting, after one more stopGrace: then, dund
 // closing, the reader is told to drop its exit writes, so nothing of the
 // engine writes past Service.Close.
-func (s *session) stop() {
+func (s *session) stop() { s.stopEngine(false) }
+
+// stopEngine is stop; paused: the queue's yield of an owner paused at its
+// budget (StopOwner, plansvc.YieldPaused), decided while it was paused,
+// whenever this runs (stopPaused).
+func (s *session) stopEngine(paused bool) {
 	s.mu.Lock()
 	eng, done := s.eng, s.engDone
 	s.stopping = true
 	s.actMu.Lock()
 	s.engineOwed = false // a crash's restart owed is not made after a stop
+	if eng != nil && paused {
+		s.stopPaused = true
+	}
 	s.actMu.Unlock()
 	if eng != nil {
 		// Put, never written here: an engine not reading its input would

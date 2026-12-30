@@ -141,6 +141,7 @@ func (s *Service) planLoad() {
 // (it gives it back). An owner gone with work still queued, or a /until
 // run still owed, waits again; "this once" past its budget ends with it.
 func (s *Service) planHeld(ses *session, on bool) {
+	_, holds := s.plans.HeldSince()[ses.id] // the queue's before actMu
 	ses.actMu.Lock()
 	owner, pull := ses.inQueue(), ses.pull
 	again := ses.owedNow() // the person's message goes past a pause
@@ -149,9 +150,19 @@ func (s *Service) planHeld(ses *session, on bool) {
 		// (below) its slot go with it, the one place they are dropped.
 		ses.pull, ses.next, ses.handed, ses.pushing = false, nil, "", nil
 	}
-	if !on && owner {
+	if !on && owner && holds && !ses.stopPaused {
+		// "This once" ends with the slot it was given in. Not here: a slot
+		// given back at a Next (answerNext) ended it there, and an engine
+		// that exits after that holds none; the queue's yield of it paused
+		// at its budget is the pause's, though it may run after the answer.
+		// A "this once" said since either is the next slot's
+		// (i_1mb462a2592tt56c6bsaa7).
 		ses.spend.Released()
 	}
+	// The yield's mark is its engine's: cleared at each start too, as an
+	// engine that replaced the paused one before its exit was read
+	// (exited returns early for it) starts a slot of its own.
+	ses.stopPaused = false
 	if on {
 		ses.untilOwed = false // its engine runs the run
 	}
@@ -479,7 +490,7 @@ func (h planHost) StopOwner(id, why string) {
 		return
 	}
 	ses.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: why}))
-	ses.stop()
+	ses.stopEngine(why == plansvc.YieldPaused)
 }
 
 // WriteCommands delivers cmds to session id, in order, through send (an
@@ -689,7 +700,7 @@ func (s *Service) budgetAnswer(principal string, r plansvc.Rec, p proto.PlanAnsw
 		cmds = append(cmds, &proto.ControlCmd{ID: "until", Action: until})
 	}
 	ses.actMu.Lock()
-	root, limit := ses.spawnedBy == "", ses.spend.Limit
+	root, limit, owner := ses.spawnedBy == "", ses.spend.Limit, ses.inQueue()
 	ses.actMu.Unlock()
 	if root && limit > 0 {
 		// A root's budget is its engine's /budget cost (rootBudget): it
@@ -697,8 +708,19 @@ func (s *Service) budgetAnswer(principal string, r plansvc.Rec, p proto.PlanAnsw
 		cmds = append(cmds, &proto.ControlCmd{ID: "budget", Action: "cost $" + plansvc.Money(limit)})
 	}
 	cmds = append(cmds, &proto.User{Content: out.Message})
+	send := ses.send
+	if owner {
+		// An owner's go on goes through its queue, in order: the pause's
+		// yield may be stopping its engine now (decided while paused, run
+		// after this answer), and a send straight to it races that exit (a
+		// control written after the stop line is lost, or refused once the
+		// engine is gone). The queue hands them to the engine running, or
+		// the next one (i_1mb462a2592tt56c6bsaa7).
+		send = func(c proto.Command) error { return s.enqueue(ses, c, false) }
+		ses.touch() // as send does: the person's answer is activity
+	}
 	for _, c := range cmds {
-		if err := ses.send(proto.NewCommand("", c)); err != nil {
+		if err := send(proto.NewCommand("", c)); err != nil {
 			s.asks.Restore(r)
 			return proto.PlanAnswered{}, fmt.Errorf("the answer did not reach session %s (kept, answer again): %w", ses.id, err)
 		}

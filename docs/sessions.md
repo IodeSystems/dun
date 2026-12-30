@@ -2441,7 +2441,10 @@ budgetAnswer):
   with: the budget grows by it and the plan goes on), **Stop the plan** (it
   does no more work, its run ends, its steps stay as they are, and its
   originator is told), **Keep going this once** (it goes on until it next
-  gives its slot back; past the budget, its next start asks again).
+  gives its slot back; past the budget, its next start asks again). Said
+  after its slot went back for the pause (its engine paused at a Next, or
+  stopped by the queue's yield, which may end after the answer), it is
+  the next slot's.
 - **The desk** shows a plan row's run in plain words after its progress:
   "queued", "paused" (or "stopped"), "spend unknown"; the spend against
   the budget in its tooltip.
