@@ -185,6 +185,9 @@ type askRow struct {
 	// its step now (docs/asks.md "Closed asks").
 	Answer  *proto.AskAnswer  `json:"answer,omitempty"`
 	Outcome *proto.AskOutcome `json:"outcome,omitempty"`
+	// Trimmed: GET /plans left the closed ask's docText out; GET
+	// /plans/ask?id= has it.
+	Trimmed bool `json:"trimmed,omitempty"`
 	// Live is a live ask's request (liveasks.go): an agent's
 	// session/request_permission or elicitation/create, held open now.
 	Live *liveRow `json:"live,omitempty"`
@@ -283,7 +286,22 @@ func (s *Server) planOpener(ctx context.Context) func(id, name, cwd string) plan
 	}
 }
 
-// servePlans serves GET /plans.
+// plansReply is GET /plans' answer.
+type plansReply struct {
+	Host      string        `json:"host"`
+	Dund      bool          `json:"dund"`
+	Plans     []planRow     `json:"plans"`
+	Finished  []planRow     `json:"finished"`
+	Asks      []askRow      `json:"asks"`
+	Closed    []askRow      `json:"closed"`
+	Decisions []decisionRow `json:"decisions"`
+	AskSteps  []askStepRow  `json:"askSteps"`
+}
+
+// servePlans serves GET /plans. A closed ask comes without its document
+// (docText; trimmed set): the closed asks are most of a listing (2000
+// at most, each with its document: 4 of 4.4 MB on a busy host), and one
+// is read when it is opened, from GET /plans/ask.
 func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.gate(w, r); !ok {
 		return
@@ -293,10 +311,51 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "GET", http.StatusMethodNotAllowed)
 		return
 	}
-	l, err := s.dundPlans(r.Context())
-	if errors.Is(err, errDundSlow) {
+	out, err := s.plansOf(r)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable) // the desk keeps the listing it has
 		return
+	}
+	for i := range out.Closed {
+		if out.Closed[i].DocText != "" {
+			out.Closed[i].DocText, out.Closed[i].Trimmed = "", true
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// servePlansAsk serves GET /plans/ask?id=: one ask as GET /plans lists
+// it, open or closed, with its document. A window that opens an ask
+// reads it here, not the whole listing (404: neither open nor closed).
+func (s *Server) servePlansAsk(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.gate(w, r); !ok {
+		return
+	}
+	id := r.URL.Query().Get("id")
+	if r.Method != http.MethodGet || id == "" {
+		http.Error(w, "GET ?id=<ask>", http.StatusBadRequest)
+		return
+	}
+	out, err := s.plansOf(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	for _, a := range append(out.Asks, out.Closed...) {
+		if a.ID == id {
+			writeJSON(w, http.StatusOK, map[string]any{"ask": a})
+			return
+		}
+	}
+	http.Error(w, "no such ask", http.StatusNotFound)
+}
+
+// plansOf is the listing GET /plans and GET /plans/ask answer from
+// (errDundSlow: dund did not answer in time).
+func (s *Server) plansOf(r *http.Request) (plansReply, error) {
+	l, err := s.dundPlans(r.Context())
+	if errors.Is(err, errDundSlow) {
+		return plansReply{}, err
 	}
 	up := err == nil
 	dundOpen := s.planOpener(r.Context())
@@ -441,7 +500,7 @@ func (s *Server) servePlans(w http.ResponseWriter, r *http.Request) {
 	if steps == nil {
 		steps = []askStepRow{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"host": s.Name, "dund": up, "plans": plans, "finished": finished, "asks": asks, "closed": closed, "decisions": decisions, "askSteps": steps})
+	return plansReply{Host: s.Name, Dund: up, Plans: plans, Finished: finished, Asks: asks, Closed: closed, Decisions: decisions, AskSteps: steps}, nil
 }
 
 // servePlansAnswer serves POST /plans/answer: the person's answer to an

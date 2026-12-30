@@ -2274,7 +2274,12 @@ across hosts as it does sessions.
   rows, below; `finished`, the plans every step of which is closed, apart;
   503 "dund did not answer within 5s" when dund's `plan_list` is late, never
   a listing without dund's part: the desk keeps its last lists and says
-  "<host> is slow to answer; showing what it last said"), `POST
+  "<host> is slow to answer; showing what it last said"; a closed ask
+  without its `docText`, `trimmed` set: the closed asks were 4 of a busy
+  host's 4.4 MB), `GET /plans/ask?id=` (one ask as `/plans` lists it, open
+  or closed, with its document; 404 none: a window that opens an ask
+  shows what the lists have at once and reads it here, never waiting on a
+  whole listing), `POST
   /plans/answer {id, choice | pick | approve | reject | ask | result,
   note, doc_hash}` (404 when the ask is gone; `reject` on any kind, `note` its
   optional reason; `ask` a clarify route, whom to ask; `result` a live

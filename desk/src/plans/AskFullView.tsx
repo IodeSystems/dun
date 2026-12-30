@@ -38,15 +38,19 @@ import { AskAnswerBar } from "./AskAnswerBar";
 import { askHead, useShownCopy } from "./askcopy";
 import { ProposalDoc } from "./ProposalDoc";
 import { ItemDiscussion, useQuote } from "./Discussion";
-import { askMissing, filePath, readMark, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
+import { askMissing, filePath, readMark, useAsk, isProposal, MARK_GLYPH, markOf, picksImages, refreshPlans, stateOf, stepOfAsk, usePlans, waitingOn, type Plan, type PlanAsk, type PlanStep } from "./plans";
 
 export function AskFullView({ host, id }: { host: string; id: string }) {
   const hosts = store.useStore((s) => s.hosts);
   const { plans, finished, asks, elsewhere, closed } = usePlans({ hosts });
   const yours = useYours({ hosts });
   // Open: listed as waiting on the person, or on a session (owner first). Only a read that lists it in neither closes it.
-  const live = [...asks, ...elsewhere].find((a) => a.host === host && a.id === id);
-  const rec = closed.find((a) => a.host === host && a.id === id);
+  const listed = [...asks, ...elsewhere].find((a) => a.host === host && a.id === id);
+  const recListed = closed.find((a) => a.host === host && a.id === id);
+  // Read by itself (GET /plans/ask) when the lists lack it or its document: shown at once, never after a whole listing.
+  const one = useAsk(host, id, !listed && (!recListed || !!recListed.trimmed));
+  const live = listed ?? (!recListed && one && !one.status ? one : undefined);
+  const rec = recListed?.trimmed && one?.status ? { ...recListed, docText: one.docText, trimmed: undefined } : recListed ?? (!listed && one?.status ? one : undefined);
   const last = useRef<PlanAsk | undefined>(live ?? rec);
   if (live) last.current = live;
   else if (rec) last.current = rec;

@@ -28,7 +28,7 @@ import { useShownCopy } from "../plans/askcopy";
 import { ItemDiscussion, toItem, useAway, useItemChat } from "../plans/Discussion";
 import { ProposalDoc } from "../plans/ProposalDoc";
 import { closedLine } from "../plans/ProposalEdits";
-import { askMissing, editChanges, isProposal, picksImages, usePlans, type PlanAsk, type PlanSession } from "../plans/plans";
+import { askMissing, useAsk, editChanges, isProposal, picksImages, usePlans, type PlanAsk, type PlanSession } from "../plans/plans";
 import { PreviewTile } from "../preview/PreviewTile";
 import { ago } from "../recent";
 import { status } from "../session";
@@ -93,7 +93,9 @@ function ResourceTab({ win }: { win: ResWin }) {
   const owner = store.useStore((st) => st.sessions[win.of]);
   const hosts = store.useStore((st) => st.hosts);
   const { asks, answered, closed } = usePlans({ hosts });
-  const live = win.ask ? [...asks, ...closed, ...answered].find((a) => a.host === win.host && a.id === win.ask) : undefined;
+  const found = win.ask ? [...asks, ...closed, ...answered].find((a) => a.host === win.host && a.id === win.ask) : undefined;
+  const one = useAsk(win.host, win.ask ?? "", !!found?.trimmed); // a closed ask's document, read by itself
+  const live = found?.trimmed && one ? { ...found, docText: one.docText, trimmed: undefined } : found;
   const last = useRef<PlanAsk | undefined>(live);
   if (live) last.current = live;
   const a = last.current;

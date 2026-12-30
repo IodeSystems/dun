@@ -338,3 +338,39 @@ func TestPlans_SlowDundIsAnErrorNotAnEmptyListing(t *testing.T) {
 		t.Fatalf("/plans with dund slow: %d %q", resp.StatusCode, body)
 	}
 }
+
+// A closed ask is listed without its document; GET /plans/ask has it,
+// and an open ask, one by one.
+func TestPlans_ClosedAskDocumentIsReadByItself(t *testing.T) {
+	l := proto.PlanListing{
+		Plans: []proto.OpenPlan{{Session: "d-own", Name: "site", Workspace: "/w/site", Goal: "launch", Total: 1,
+			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Mail", Status: "blocked", BlockedBy: "you", Ask: proto.AskApprove}}}},
+		Asks:   []proto.StepAsk{{ID: "pa2", Session: "d-own", Step: "1", Kind: proto.AskApprove, Question: "Send?", DocText: "Hi, the beta"}},
+		Closed: []proto.StepAsk{{ID: "pa1", Session: "d-own", Step: "1", Kind: proto.AskApprove, Question: "Send?", DocText: "Hi, the alpha", Status: proto.AskAnswered}},
+	}
+	var mu sync.Mutex
+	var answers []proto.PlanAnswer
+	srv, hs := newTestServer(t)
+	sock := fakeDundPlans(t, l, &answers, &mu)
+	srv.msg.dund = func() string { return sock }
+
+	_, out := call(t, hs, "GET", "/plans", nil)
+	closed, _ := out["closed"].([]any)
+	asks, _ := out["asks"].([]any)
+	if len(closed) != 1 || closed[0].(map[string]any)["docText"] != nil || closed[0].(map[string]any)["trimmed"] != true {
+		t.Fatalf("closed in the listing: %v", closed)
+	}
+	if len(asks) != 1 || asks[0].(map[string]any)["docText"] != "Hi, the beta" {
+		t.Fatalf("an open ask keeps its document: %v", asks)
+	}
+	for id, doc := range map[string]string{"pa1": "Hi, the alpha", "pa2": "Hi, the beta"} {
+		c, out := call(t, hs, "GET", "/plans/ask?id="+id, nil)
+		a, _ := out["ask"].(map[string]any)
+		if c != 200 || a["docText"] != doc || a["trimmed"] != nil {
+			t.Fatalf("/plans/ask?id=%s: %d %v", id, c, out)
+		}
+	}
+	if c, _ := call(t, hs, "GET", "/plans/ask?id=pa9", nil); c != 404 {
+		t.Fatalf("/plans/ask of none: %d", c)
+	}
+}

@@ -228,6 +228,8 @@ export interface PlanAsk extends PlanSession {
   recommend?: string;
   doc?: string;
   docText?: string;
+  /** GET /plans left a closed ask's docText out: readAsk has it. */
+  trimmed?: boolean;
   docFormat?: "markdown" | "text";
   picks: string[];
   at?: string;
@@ -634,6 +636,7 @@ export function toAsk(host: string, r: any): PlanAsk | undefined {
     blocks: num(r.blocks),
   };
   for (const k of ["recommend", "doc", "docText", "at", "why", "plan"] as const) if (str(r[k])) a[k] = r[k];
+  if (r.trimmed === true) a.trimmed = true;
   const b = toBrief(r.brief);
   if (b) a.brief = b;
   if (r.owner && typeof r.owner === "object") {
@@ -1041,6 +1044,45 @@ export function askMissing(host: string, reachable: boolean, since?: number): "g
   return !reachable || settled.has(host) ? "unread" : "reading";
 }
 
+// The asks read one by one (GET /plans/ask), by keyOf: null, none there
+// (or an older gateway). A window that opens an ask shows what the lists
+// have at once and reads it by itself, never waiting on a whole listing.
+let byOne: Record<string, PlanAsk | null> = {};
+let byOneReading: Record<string, Promise<void>> = {};
+
+/** Reads ask id on host by itself (GET /plans/ask): one read at a time per ask. */
+export function readAsk(host: string, id: string): Promise<void> {
+  const k = keyOf({ host, id });
+  const busy = byOneReading[k];
+  if (busy) return busy;
+  const p = (async () => {
+    try {
+      const r = await gwFetch(hostPath(host, "plans/ask") + "?id=" + encodeURIComponent(id), { credentials: "same-origin" });
+      if (r.status === 503) return; // slow: what the lists have stands
+      const j = r.ok ? await r.json() : undefined;
+      byOne = { ...byOne, [k]: (j?.ask && toAsk(host, j.ask)) || null };
+      emit();
+    } catch {
+      /* unreachable: as it was */
+    } finally {
+      delete byOneReading[k];
+    }
+  })();
+  byOneReading[k] = p;
+  return p;
+}
+
+/**
+ * Ask id on host as read by itself, read when need is set (undefined: not
+ * read yet, null: none there). A window merges it over what the lists
+ * have: the lists' copy is the newer once a listing comes after it.
+ */
+export function useAsk(host: string, id: string, need: boolean): PlanAsk | null | undefined {
+  useSyncExternalStore(subscribe, () => snap);
+  useEffect(() => void (need && readAsk(host, id)), [host, id, need]);
+  return byOne[keyOf({ host, id })];
+}
+
 /** What is known now, without reading again (a window that only shows it). */
 export function usePlansNow(): Snap {
   return useSyncExternalStore(subscribe, () => snap);
@@ -1302,6 +1344,8 @@ export function resetPlansForTest() {
   started = {};
   ended = {};
   slow = new Set();
+  byOne = {};
+  byOneReading = {};
   asks = {};
   askSteps = {};
   fetched = {};

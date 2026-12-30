@@ -189,7 +189,7 @@ edges:
   - {from: listing, to: askStore, kind: reads, status: current}
   - {from: listing, to: decisionStore, kind: reads, status: added}
   - {from: answeredFold, to: listing, kind: reads, status: current}
-  - {from: decidedFold, to: listing, kind: reads, status: added, wire: [{file: desk/src/plans/plans.ts, text: "j?.decisions"}, {file: internal/acpgw/plans.go, text: '"decisions": decisions'}]}
+  - {from: decidedFold, to: listing, kind: reads, status: added, wire: [{file: desk/src/plans/plans.ts, text: "j?.decisions"}, {file: internal/acpgw/plans.go, text: 'Decisions: decisions'}]}
   - {from: decidedFold, to: decisionView, kind: uses, status: added}
   - {from: decisionView, to: reverse, kind: calls, status: added, wire: [{file: desk/src/plans/plans.graphql, text: "reverseDecision(body: $body)"}, {file: internal/acpgw/apiops.go, text: '"reverseDecision"'}]}
   - {from: reverse, to: decisionStore, kind: uses, status: added}

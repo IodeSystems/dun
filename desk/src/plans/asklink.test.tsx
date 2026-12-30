@@ -17,8 +17,10 @@ import { refreshPlans, resetPlansForTest, setPlansForTest } from "./plans";
 
 // GET /plans: each read waits for the test to answer it (a number: that status, no list).
 let pending: ((j: object | number) => void)[] = [];
+let one: ((j: object | number) => void)[] = []; // GET /plans/ask, the same way
 globalThis.fetch = (async (url: string) => {
   if (String(url).endsWith("/api/graphql")) return new Response("404", { status: 404 });
+  if (String(url).includes("/plans/ask?id=")) return new Promise((res) => one.push((j) => res(typeof j === "number" ? new Response("", { status: j }) : new Response(JSON.stringify(j), { status: 200 }))));
   if (String(url).endsWith("/plans")) return new Promise((res) => pending.push((j) => res(typeof j === "number" ? new Response("dund did not answer within 5s", { status: j }) : new Response(JSON.stringify(j), { status: 200 }))));
   return new Response("", { status: 404 });
 }) as any;
@@ -31,6 +33,7 @@ let root: Root;
 beforeEach(() => {
   vi.useFakeTimers();
   pending = [];
+  one = [];
   resetPlansForTest();
   store.set({ host: "hz", hosts: [{ name: "hz", self: true, reachable: true, agents: [{ name: "dun", running: true }] } as any], conns: {}, sessions: {}, wins: {}, layout: wm.empty, phone: false, popout: null, sidenav: true, switcher: false, pendingQ: {} });
   host = document.createElement("div");
@@ -103,5 +106,28 @@ describe("an ask opened from a link", () => {
     await settle();
     await answer({ plans: [], asks: [ask] });
     expect(host.textContent).toBe("No record of this ask.");
+  });
+
+  it("a new ask shows from its own read, before the listing ends", async () => {
+    setPlansForTest("hz", { plans: [], asks: [] });
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa85" }} />));
+    await settle();
+    expect(one.length).toBe(1);
+    one.shift()!({ ask });
+    await settle();
+    expect(host.querySelector(".plBigQ")!.textContent).toBe("Which one?"); // the listing is still under way
+    expect(pending.length).toBe(1);
+  });
+
+  it("a closed ask listed without its document shows its head at once, then the document", async () => {
+    const rec = { ...ask, id: "pa70", kind: "approve", question: "Send it?", status: "answered", answer: { by: "you", at: "2026-12-29T09:30:00Z", words: "you approved it" } };
+    setPlansForTest("hz", { plans: [], asks: [], closed: [{ ...rec, trimmed: true }] });
+    act(() => root.render(<PlansWin view={{ host: "hz", ask: "pa70" }} />));
+    await settle();
+    expect(host.querySelector(".plBigQ")!.textContent).toBe("Send it?");
+    expect(host.querySelector(".docText")).toBeNull();
+    one.shift()!({ ask: { ...rec, docText: "Hi,\nthe beta is open." } });
+    await settle();
+    expect(host.querySelector(".docText")!.textContent).toBe("Hi,\nthe beta is open.");
   });
 });
