@@ -63,6 +63,14 @@ func personItem(c proto.Command) bool { return strings.HasPrefix(c.WorkItem, per
 // personHead reports whether the head item is the person's (actMu held).
 func (s *session) personHead() bool { return len(s.queued) > 0 && personItem(s.queued[0]) }
 
+// owedNow reports whether the head item may go now: the person's own, or
+// any while the session is not paused (the caller locks actMu). The one
+// rule for planHeld, flushQueued, pullOffer and answerNext: a pause (Stop
+// all) stops every item but the person's word.
+func (s *session) owedNow() bool {
+	return s.personHead() || len(s.queued) > 0 && s.spend.Paused == ""
+}
+
 // pullPersonGate is the person's message to a pull session: an item, kept
 // before it returns, ahead of every item but the person's own earlier
 // ones. It is handed at the next Next past the cap (Take) and past a
@@ -137,10 +145,10 @@ func (s *Service) pullGate(ses *session, c proto.Command) error {
 func (s *Service) pullOffer(ses *session) {
 	if !ses.loaded() {
 		ses.actMu.Lock()
-		inQ, paused, n, person := ses.inQueue(), ses.spend.Paused != "", len(ses.queued), ses.personHead()
+		inQ, owed, person := ses.inQueue(), ses.owedNow(), ses.personHead()
 		ses.actMu.Unlock()
 		switch {
-		case n == 0 || paused && !person:
+		case !owed:
 		case inQ && !person:
 			s.plans.Wait(ses.id)
 			s.plans.Poke()
@@ -151,7 +159,7 @@ func (s *Service) pullOffer(ses *session) {
 	}
 	ses.mu.Lock()
 	ses.actMu.Lock()
-	pending, due := ses.next != nil, ses.inTurn && len(ses.queued) > 0 && (ses.spend.Paused == "" || ses.personHead())
+	pending, due := ses.next != nil, ses.inTurn && ses.owedNow()
 	ses.actMu.Unlock()
 	if !pending && due && ses.eng != nil {
 		_ = ses.write(proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextDue}))
@@ -219,16 +227,17 @@ func (s *Service) answerNext(ses *session) {
 	paused := ses.spend.Paused != ""
 	inQ = ses.inQueue()
 	person = ses.personHead()
+	owed := ses.owedNow()
 	// paused: it waits on the person, not a slot; the person's own message
 	// is their word, and goes.
-	want := (len(ses.queued) > 0 || n.OwnWake) && (!paused || person)
+	want := owed || n.OwnWake && !paused
 	held := inQ && holds
 	var c *proto.Command
 	switch {
 	case n.Mid:
 		none := proto.NewCommand("", &proto.ControlCmd{ID: proto.NextCtl, Action: proto.NextNone})
 		c = &none
-		if len(ses.queued) > 0 && !paused {
+		if owed {
 			c = &ses.queued[0]
 		}
 	case !want || (inQ && !held) || (held && over && !person):

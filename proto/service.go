@@ -93,8 +93,9 @@ type Next struct {
 	// one it answered: the engine sent it before reading that answer.
 	Seq  int64 `json:"n"`
 	Prev int64 `json:"prev,omitempty"`
-	// Last is the last work item the engine committed: dund drops its
-	// head item when it is this.
+	// Last is the last work item the engine committed: dund drops the item
+	// it names, wherever it is in the queue (the person's message goes in
+	// ahead of one already handed).
 	Last string `json:"last,omitempty"`
 	// OwnWake: the engine has a turn of its own to run (a job's end, an
 	// /until turn, a question asked again, news left pending).

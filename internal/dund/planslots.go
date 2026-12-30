@@ -141,8 +141,8 @@ func (s *Service) planLoad() {
 // run still owed, waits again; "this once" past its budget ends with it.
 func (s *Service) planHeld(ses *session, on bool) {
 	ses.actMu.Lock()
-	owner, paused, pull := ses.inQueue(), ses.spend.Paused != "", ses.pull
-	again := len(ses.queued) > 0 && !paused
+	owner, pull := ses.inQueue(), ses.pull
+	again := ses.owedNow() // the person's message goes past a pause
 	if !on {
 		ses.pull, ses.next = false, nil // its engine is gone: so is its Next
 	}
@@ -242,7 +242,7 @@ func (ses *session) flushQueued() {
 	sent := false
 	for {
 		ses.actMu.Lock()
-		if len(ses.queued) == 0 || ses.spend.Paused != "" {
+		if !ses.owedNow() {
 			ses.flushing = false
 			ses.actMu.Unlock()
 			break

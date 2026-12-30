@@ -2256,9 +2256,17 @@ tasks that need resolving". `plansvc.Queue`, dund's `planslots.go`.)
   person's own earlier ones. It is handed at the next Next past the cap
   (Take) and past a pause, as their word written straight in was; mid-turn
   it rides the turn (`next-due`). A failed save or start is the person's
-  error, and nothing is kept. A root with no engine is started by the
+  error, and the item is dropped. A root with no engine is started by the
   send, as before; a root paused (Stop all) is started only by the
-  person's message.
+  person's message. One rule decides whether the head item may go now
+  (`owedNow`): the person's own, or any with no pause. The engine's end,
+  its start, its Next and the push to an engine without CapPull
+  (flushQueued) each ask it, so a message sent while Stop all's stop line
+  is read starts the next engine when that one exits.
+- **One sender per queue after a restart.** resumeFlagged sends no copy
+  of a session's queue: on pull its Next takes it; an engine without
+  CapPull is pushed by flushQueued, which its Ready runs too. Two senders
+  sent a loop's firing twice.
 - **The folder lock counts work, not waits.** An owner holds its folder
   while it has a slot or a job or sub-agent of its own running; a turn
   ended waiting on another session holds none.

@@ -111,7 +111,10 @@ more. Graph: docs/graphs/work-queue.yaml.
   earlier ones, and answerNext hands it past the cap (Take, then
   givesBack at the next Next) and past a pause. nextIn drops the item a
   Next names wherever it is in the queue: one handed may now sit behind
-  the person's.
+  the person's. Past a pause on every path: planHeld, flushQueued,
+  pullOffer and answerNext ask one predicate, owedNow (the person's item
+  at the head, or work with no pause). Found in review: a send during
+  Stop all's stop line was saved, and nothing started the next engine.
 - **A full queue refuses.** An item past the session's cap is an error
   to its sender ("this session has N items waiting: not sent; send
   again"), never queued and dropped later. No silent cap.

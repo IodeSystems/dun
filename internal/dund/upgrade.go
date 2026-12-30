@@ -965,17 +965,17 @@ func (s *Service) resumeFlagged() {
 			ses.actMu.Unlock()
 			sent++
 		}
-		if len(queued) > 0 && ses.pulls() {
-			s.pullOffer(ses) // its queue goes by Next (pull.go)
-			continue
-		}
-		if len(queued) > 0 || quiet {
-			// What could not be sent stays for the next start.
-			ses.actMu.Lock()
-			ses.queued = ses.queued[min(len(queued), len(ses.queued)):]
-			ses.actMu.Unlock()
-			ses.keepQueued(ses.deliverQueued(queued))
-			sent++
+		// The queue has one owner that sends it, never this copy: by Next
+		// on pull (pull.go); pushed by flushQueued for an engine without
+		// CapPull, which its Ready runs too (planHeld), so a second push
+		// from here would send it twice. A client's engine not running
+		// waits for its client.
+		switch {
+		case len(queued) == 0:
+		case ses.pulls():
+			s.pullOffer(ses) // starts it when one may go
+		case ses.loaded():
+			s.bg.Go(ses.flushQueued) // Remove after v0.27.x: an engine with no CapPull
 		}
 	}
 	if sent > 0 {
