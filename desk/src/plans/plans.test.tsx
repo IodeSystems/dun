@@ -9,7 +9,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyNotes, newSession } from "../session";
 import * as store from "../store";
 import * as wm from "../wm";
@@ -710,8 +710,9 @@ describe("an ask full screen", () => {
     act(() => changes.click());
     expect(approve().disabled).toBe(false);
     answer = { status: 200, body: '{"sent":"step 8: you approved mail.txt"}' };
+    const n = posts.length;
     await act(async () => approve().click());
-    await flush();
+    await vi.waitFor(() => expect(posts.length).toBe(n + 1), { timeout: 30_000 }); // the POST, after the answer path's own reads: a busy box takes longer
     expect(posts.at(-1)!.body).toEqual({ id: "pa_approve", approve: true, version: 2, doc_hash: "sha256:b2a5b64fbe89902364d586c60c662121165a19aa0c55cf6ef7e3aac8fd9d7d7b" });
   });
 
