@@ -26,41 +26,17 @@ export interface Layout {
   focus: string | null; // a leaf id
   last: string | null; // the leaf focused before, for Tab
   zoom: string | null; // a leaf id
-  // Set while the zoom is a window's own (lendZoom: the queue's), not the
-  // person's Maximize: was is the zoom before it. Focus on another tile,
-  // closing the zoomed one, or the person's Maximize/Restore ends it and
-  // puts was back.
-  lent?: { was: string | null };
   // While the desk is folded (view): the tab each folded tile shows, by
   // its leaf id, when that tab came from a tile folded into it (remember).
   shown?: Record<string, string>;
 }
 
-/** l without its lent zoom's mark (the zoom is the person's, or none). */
-function own(l: Layout): Layout {
-  if (!l.lent) return l;
-  const { lent: _, ...rest } = l;
-  return rest;
-}
-
-/**
- * Zooms the tile of window w for w (the queue): w its active tab, the tile
- * focused and zoomed. The person's zoom before it comes back when the
- * focus goes to another tile or the tile closes (focus, close).
- */
-export function lendZoom(l: Layout, w: string): Layout {
-  const leaf = leafOf(l, w);
-  if (!leaf) return l;
-  const was = l.lent ? l.lent.was : l.zoom;
-  return { ...own(activate(l, w)), zoom: leaf.id, lent: { was } };
-}
-
 /** Whether window w's tile is the zoomed one. */
 export const zoomed = (l: Layout, w: string) => !!l.zoom && leafOf(l, w)?.id === l.zoom;
 
-/** No zoom: the person's ended, a lent one ended without putting the one before back (the window gives its room up). */
+/** No zoom: the person's ended (the window gives its room up). */
 export function unzoom(l: Layout): Layout {
-  return l.zoom === null && !l.lent ? l : { ...own(l), zoom: null };
+  return l.zoom === null ? l : { ...l, zoom: null };
 }
 
 /** shown without leaf id's entry. */
@@ -192,7 +168,7 @@ export function leftmost(l: Layout): Leaf | undefined {
 /** Window w as the active tab of tile id, focused. */
 function tabIn(l: Layout, id: string, w: string): Layout {
   const root = mapNode(l.root!, (n) => (n.t === "leaf" && n.id === id ? { ...n, tabs: [...n.tabs, w], active: n.tabs.length } : n));
-  return focus({ ...own(l), root, zoom: null, shown: unshow(l.shown, id) }, id);
+  return focus({ ...l, root, zoom: null, shown: unshow(l.shown, id) }, id);
 }
 
 /**
@@ -228,7 +204,7 @@ export function place(l: Layout, w: string, how: How, fit?: Fit): { layout: Layo
         { ...cols, kids: [fresh, ...cols.kids], sizes: Array(n + 1).fill(1 / (n + 1)) },
       ]
     : [{ t: "split", id: newId("s"), dir: "row", sizes: [0.5, 0.5], kids: [fresh, top] }];
-  for (const root of tries) if (!fit || fits(root, fit)) return { layout: { ...own(l), root, focus: fresh.id, last: l.focus, zoom: null }, fell: false };
+  for (const root of tries) if (!fit || fits(root, fit)) return { layout: { ...l, root, focus: fresh.id, last: l.focus, zoom: null }, fell: false };
   return { layout: tabIn(l, leftmost(l)!.id, w), fell: false };
 }
 
@@ -278,7 +254,7 @@ export function view(l: Layout, fit: Fit): Layout {
     const i = w ? n.tabs.indexOf(w) : -1;
     return i >= 0 && findLeaf(l, n.id)?.tabs.length !== n.tabs.length ? { ...n, active: i } : n;
   });
-  return { root, focus: out.focus, last: out.last, zoom: out.zoom, ...(l.lent ? { lent: l.lent } : {}) };
+  return { root, focus: out.focus, last: out.last, zoom: out.zoom };
 }
 
 /**
@@ -317,7 +293,7 @@ function merge(l: Layout, from: string, to: string): Layout {
     from,
   );
   const focusId = had ? to : l.focus;
-  return { root, focus: focusId, last: l.last === from ? null : l.last, zoom: l.zoom === from ? to : l.zoom, ...(l.lent ? { lent: l.lent } : {}) };
+  return { root, focus: focusId, last: l.last === from ? null : l.last, zoom: l.zoom === from ? to : l.zoom };
 }
 
 /** The leaf next to `from` in direction d, by geometry; null at the edge. */
@@ -355,8 +331,6 @@ export function neighbor(l: Layout, from: string, d: Dir): string | null {
 
 export function focus(l: Layout, id: string | null): Layout {
   if (!id || id === l.focus || !findLeaf(l, id)) return l;
-  // A lent zoom stays on its own tile: the focus elsewhere ends it, the person's zoom before it back (it follows the focus, as theirs does).
-  if (l.lent) return { ...own(l), focus: id, last: l.focus, zoom: l.lent.was ? id : null };
   return { ...l, focus: id, last: l.focus, zoom: l.zoom ? id : null };
 }
 
@@ -420,7 +394,7 @@ function remove(n: Node | null, id: string): Node | null {
 export function open(l: Layout, w: string, how: How = "tab"): Layout {
   if (how === "new" && l.root && l.focus) return place(l, w, "new").layout;
   const fresh: Leaf = { t: "leaf", id: newId("t"), tabs: [w], active: 0 };
-  if (!l.root || !l.focus) return { ...own(l), root: fresh, focus: fresh.id, last: l.focus, zoom: null };
+  if (!l.root || !l.focus) return { ...l, root: fresh, focus: fresh.id, last: l.focus, zoom: null };
   if (how === "tab") {
     const root = mapNode(l.root, (n) => (n.t === "leaf" && n.id === l.focus ? { ...n, tabs: [...n.tabs, w], active: n.tabs.length } : n));
     return { ...l, root, shown: unshow(l.shown, l.focus) };
@@ -429,7 +403,7 @@ export function open(l: Layout, w: string, how: How = "tab"): Layout {
   const root = mapNode(l.root, (n) =>
     n.t === "leaf" && n.id === l.focus ? { t: "split", id: newId("s"), dir, sizes: [0.5, 0.5], kids: [n, fresh] } : n,
   );
-  return { ...own(l), root: normalize(root), focus: fresh.id, last: l.focus, zoom: null };
+  return { ...l, root: normalize(root), focus: fresh.id, last: l.focus, zoom: null };
 }
 
 /** Closes window w; a tile left with no tabs goes, and focus moves to a neighbour. */
@@ -449,10 +423,9 @@ export function close(l: Layout, w: string): Layout {
   const next = neighbor(l, leaf.id, "h") ?? neighbor(l, leaf.id, "l") ?? neighbor(l, leaf.id, "k") ?? neighbor(l, leaf.id, "j");
   const root = remove(l.root, leaf.id);
   const f = l.focus === leaf.id ? (l.last && l.last !== leaf.id && findLeaf({ ...l, root }, l.last) ? l.last : next) : l.focus;
-  // The zoomed tile closing ends its zoom; a lent one puts the person's back, on the tile the focus goes to.
-  const zoom = l.zoom !== leaf.id ? l.zoom : l.lent?.was && root ? f : null;
-  const lent = l.lent && l.zoom !== leaf.id ? { lent: l.lent } : {};
-  return { root, focus: root ? f : null, last: null, zoom, ...lent, shown: unshow(l.shown, leaf.id) };
+  // The zoomed tile closing ends its zoom.
+  const zoom = l.zoom !== leaf.id ? l.zoom : null;
+  return { root, focus: root ? f : null, last: null, zoom, shown: unshow(l.shown, leaf.id) };
 }
 
 /**
@@ -484,7 +457,7 @@ export function cycleTab(l: Layout, step: 1 | -1, fit?: Fit): Layout {
 
 export function toggleZoom(l: Layout): Layout {
   if (!l.focus) return l;
-  return { ...own(l), zoom: l.zoom ? null : l.focus };
+  return { ...l, zoom: l.zoom ? null : l.focus };
 }
 
 /**
@@ -517,7 +490,7 @@ export function move(l: Layout, d: Dir, fit?: Fit): Layout {
   const sizes = first ? [share, 1 - share] : [1 - share, share];
   const root = normalize({ t: "split", id: newId("s"), dir, sizes, kids });
   if (fit && !fits(root, fit)) return l; // no room along that edge
-  return { ...own(l), root, zoom: null };
+  return { ...l, root, zoom: null };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activate, close, commit, cycleTab, drag, empty, focus, focusDir, focusedTab, focusLast, fold, leafOf, lendZoom, leaves, leftmost, MIN_W, move, moveTab, open, place, placeTab, pxRects, rects, remember, resize, toggleZoom, view, type Layout } from "./wm";
+import { activate, close, commit, cycleTab, drag, empty, focus, focusDir, focusedTab, focusLast, fold, leafOf, leaves, leftmost, MIN_W, move, moveTab, open, place, placeTab, pxRects, rects, remember, resize, toggleZoom, view, type Layout } from "./wm";
 
 // hosts | chat | (perm / stack), as in the mockup.
 function mockup(): Layout {
@@ -103,26 +103,6 @@ describe("tiling", () => {
     expect(l.zoom).toBe(l.focus);
     l = toggleZoom(l);
     expect(l.zoom).toBeNull();
-  });
-
-  // Carl 2026-12-28: "when dealing with asks, and then clicking on a pane, it full screens the pane".
-  it("a lent zoom (the queue's) stays on its tile: focus elsewhere or closing it puts the zoom before it back", () => {
-    let l = lendZoom(mockup(), "perm");
-    expect(l.zoom).toBe(leafOf(l, "perm")!.id); // a leaf id, not the window's
-    expect(at(l)).toBe("perm");
-    const off = activate(l, "chat");
-    expect(off.zoom).toBeNull();
-    expect(off.lent).toBeUndefined();
-    expect(at(off)).toBe("chat");
-    // The person had maximized: the queue's goes, theirs comes back (it follows the focus).
-    l = lendZoom(toggleZoom(mockup()), "perm");
-    expect(activate(l, "chat").zoom).toBe(leafOf(l, "chat")!.id);
-    expect(close(l, "perm").zoom).toBe(close(l, "perm").focus);
-    expect(close(lendZoom(mockup(), "perm"), "perm").zoom).toBeNull();
-    // The person's Maximize/Restore on it makes the zoom theirs.
-    l = toggleZoom(toggleZoom(lendZoom(mockup(), "perm")));
-    expect(l.lent).toBeUndefined();
-    expect(activate(l, "chat").zoom).toBe(leafOf(l, "chat")!.id);
   });
 });
 
