@@ -134,6 +134,9 @@ export function treeCount(items: TreeItem[]): number {
   return items.reduce((n, it) => n + 1 + treeCount(it.children), 0);
 }
 
+/** A step's ask in the listing (plans.ts stepAskOf), by its plan's owner id and its id. */
+const findStepAsk = (host: string, plan: string, step: string) => stepAskOf({ host, session: plan }, { id: step });
+
 /**
  * Where an item's click goes: a step whose move is the person's, its ask
  * (plans.ts stepAskOf, the plan view's rule: by step, across the listed
@@ -142,7 +145,7 @@ export function treeCount(items: TreeItem[]): number {
  * else its place in its plan. find: the ask lookup (the listing's).
  */
 export type TreeOpen = { ask: string } | { agent: string } | { plan: string; step: string };
-export function treeOpens(it: TreeItem, find: (host: string, plan: string, step: string) => PlanAsk | undefined = (host, plan, step) => stepAskOf({ host, session: plan }, { id: step })): TreeOpen | undefined {
+export function treeOpens(it: TreeItem, find: (host: string, plan: string, step: string) => PlanAsk | undefined = findStepAsk): TreeOpen | undefined {
   if (it.move === "you" && it.plan && it.step && it.status !== "done" && it.status !== "dropped") {
     const a = find(it.host, it.plan, it.step);
     return a ? { ask: a.id } : { plan: it.plan, step: it.step };
@@ -165,9 +168,18 @@ export function stepActivity(it: Pick<TreeItem, "status" | "move" | "activity" |
 
 const moveWords: Partial<Record<Move, string>> = { you: "you", someone: "someone", checking: "checking", scheduled: "scheduled" };
 
-/** The quiet word at a step's right: whose move it is, when it is not the agent's and the step is open. */
-export function moveWord(it: Pick<TreeItem, "status" | "move">): string {
+/**
+ * The quiet word at a step's right: whose move it is, when it is not the
+ * agent's and the step is open. A "you" step whose ask waits on a session
+ * (owner first) names that session instead (Carl 2026-12-30): its ask by
+ * the plan view's lookup (plans.ts stepAskOf); find: that lookup.
+ */
+export function moveWord(it: Pick<TreeItem, "status" | "move" | "host" | "plan" | "step">, find: (host: string, plan: string, step: string) => PlanAsk | undefined = findStepAsk): string {
   if (!it.move || it.status === "done" || it.status === "dropped") return "";
+  if (it.move === "you" && it.plan && it.step) {
+    const a = find(it.host, it.plan, it.step);
+    if (a?.to && !a.status) return a.toName || a.to;
+  }
   return moveWords[it.move] ?? "";
 }
 

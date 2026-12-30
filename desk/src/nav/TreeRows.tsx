@@ -144,6 +144,7 @@ export function TreeList({ tkey, items, depth = 1, onOpen }: { tkey: string; ite
 }
 
 const moveTips: Record<string, string> = { you: "waiting on you", someone: "waiting on someone", checking: "a check watches it", scheduled: "scheduled" };
+const moveTip = (w: string) => moveTips[w] ?? "waiting on " + w; // a session's name: its ask waits on it
 
 function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (it: TreeItem) => void }) {
   const word = moveWord(it);
@@ -155,7 +156,7 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
   const kindWord = it.kind === "step" ? it.status : ""; // a child's row says no kind: one agent kind (6a)
   // A step its own child works in another folder: the child's row under it names the folder, so the step's title gets the room (the tip still says whose).
   const folder = it.folder && !(it.kind === "step" && it.children.some((c) => c.kind === "agent" && c.folder === it.folder)) ? it.folder : "";
-  const tip = [it.folder && it.kind === "step" ? it.full + " · by " + it.folder : it.full, it.was && "was " + it.was, kindWord, ...(it.about ?? []), word && moveTips[word], box?.text, it.retargeted && "retargeted from " + it.retargeted, it.critic, whose].filter(Boolean).join(" · ");
+  const tip = [it.folder && it.kind === "step" ? it.full + " · by " + it.folder : it.full, it.was && "was " + it.was, kindWord, ...(it.about ?? []), word && moveTip(word), box?.text, it.retargeted && "retargeted from " + it.retargeted, it.critic, whose].filter(Boolean).join(" · ");
   return (
     <li className="navTreeItem" style={{ ["--depth" as string]: depth }}>
       <div className="navTreeLine">
@@ -166,7 +167,7 @@ function TreeRow({ it, depth, onOpen }: { it: TreeItem; depth: number; onOpen: (
             {folder && it.title ? " " : ""}
             {it.title}
           </span>
-          {word ? <span className={"navM" + (it.move === "you" ? " navAsks" : "")}>{word}</span> : box && <span className={"navM" + (box.past ? " navPast" : "")}>{box.text}</span>}
+          {word ? <span className={"navM" + (it.move === "you" && word === "you" ? " navAsks" : "")}>{word}</span> : box && <span className={"navM" + (box.past ? " navPast" : "")}>{box.text}</span>}
         </button>
         {it.retargeted && <div className="navTreeNote">retargeted from {it.retargeted}</div>}
         {it.critic && <div className="navTreeNote">{it.critic}</div>}

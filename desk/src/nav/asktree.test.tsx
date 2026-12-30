@@ -351,7 +351,7 @@ describe("what needs you opens its ask", () => {
   const treeRow = (t: string) => [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")].find((b) => b.querySelector(".navT")!.textContent === t)!;
 
   it("the row's needs-you words open the step's ask, waiting on a session (owner first) as on you; the row's Open too", async () => {
-    setPlansForTest(H, { plans: [], asks: [listedAsk({ to: "s7", to_name: "site:0912" })] });
+    setPlansForTest(H, { plans: [], asks: [listedAsk({ to: "s7", toName: "site:0912" })] });
     await show();
     const words = rowItem().querySelector<HTMLElement>(".navStateGo")!;
     expect(words.textContent).toBe("needs you");
@@ -359,6 +359,15 @@ describe("what needs you opens its ask", () => {
     expect(pane()?.view).toEqual({ host: H, ask: "pa4" });
     expect(store.get().wins[Object.keys(store.get().wins).find((k) => store.get().wins[k].kind === "session") ?? ""]).toBeUndefined(); // not the chat
     expect(rowItem().querySelector(".navRowAct button")!.textContent).toBe("Open");
+  });
+
+  it("a tree step whose ask waits on a session names that session, not you", async () => {
+    setPlansForTest(H, { plans: [], asks: [listedAsk({ to: "s7", toName: "site:0912" })] });
+    await show();
+    const word = (t: string) => treeRow(t).querySelector(".navM")!.textContent;
+    expect(word("Proposal: Push branch fix-login")).toBe("site:0912");
+    expect(treeRow("Proposal: Push branch fix-login").getAttribute("aria-label")).toContain("waiting on site:0912");
+    expect(word("Proposal: Push branch docs")).toBe("you"); // no ask listed for it: the step's own word
   });
 
   it("a tree step whose move is yours opens its ask; two steps of one three-word title are told apart", async () => {

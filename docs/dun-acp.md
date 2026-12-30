@@ -2324,7 +2324,8 @@ across hosts as it does sessions.
   scrolled to that step and marked. A step whose move is the person's
   (! and "you") opens its ask instead, by the plan view's rule
   (`plans.ts stepAskOf`, below; Carl 2026-12-30), else its place, which
-  says why no ask shows; the host's asks are read again. Siblings whose
+  says why no ask shows; the host's asks are read again. Its word names
+  the session its ask waits on (owner first), not "you". Siblings whose
   three words match (two "Proposal: Push branch" steps) show their whole
   titles, and the step's id ("· step 4") when those match too
   (`tree.ts distinctTitles`).
