@@ -197,6 +197,9 @@ func RunTUI(o TuiOpts) error {
 // keeps two (Bubble Tea keeps the one Update returns). newTUIModel fills them
 // with zero values, which is what a closed screen read before.
 type tuiModel struct {
+	// asksShown is the hash of each ask's document /asks show printed, by
+	// ask id: what /asks approve names (asksview.go).
+	asksShown map[string]string
 	proc      *dunProc
 	workspace string
 	vp        convoPane

@@ -688,6 +688,21 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refresh()
 		return m, nil
 
+	case asksMsg:
+		if msg.shown != "" && msg.at != "" {
+			if m.asksShown == nil {
+				m.asksShown = map[string]string{}
+			}
+			m.asksShown[msg.shown] = msg.at
+		}
+		if msg.err {
+			m.append(StErr.Render(msg.text))
+		} else {
+			m.append(msg.text)
+		}
+		m.refresh()
+		return m, nil
+
 	case dundPeerMsg:
 		if msg.err {
 			m.append(StErr.Render(msg.text))

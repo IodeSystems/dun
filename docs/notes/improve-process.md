@@ -58,7 +58,9 @@ The design:
   chat's reading of the person's words (`interpret`) are refused. dund's hook refuses a decision
   not the person's own too (`ProposalDecision.Person`, `By` empty).
 - **The approval binds the text read.** The desk sends the hash of the document it showed
-  (`doc_hash`, `sha256:<hex>`; `dunctl answer --hash`, named in the ask's notice); a revision
+  (`doc_hash`, `sha256:<hex>`; the TUI's `/asks approve`, of the text `/asks show` printed, and
+  a document not shown there is not approved there; `dunctl answer --hash`, named in the ask's
+  notice); a revision
   since (the same ask, the next text) is refused, "the text changed since you read it", and
   nothing starts. The decision keeps that hash; dund parses those bytes. No hash (an older desk)
   is refused on an ask that makes acts only.

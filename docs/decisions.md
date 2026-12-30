@@ -15488,7 +15488,8 @@ read the text (the version check was for proposals only). Decided:
   the person's, the second check. Ordinary asks keep owner first.
 - **An approval of a document names the hash of the text shown**
   (`PlanAnswer.DocHash`), from every client that shows it (the desk;
-  `dunctl answer --hash`). Another hash is refused, "the text changed
+  the TUI's `/asks`, which approves a document only after `/asks show`
+  printed it; `dunctl answer --hash`). Another hash is refused, "the text changed
   since you read it", for every approve ask with a document. None is
   refused on an ask that makes acts only, so an older desk still answers
   the rest.
