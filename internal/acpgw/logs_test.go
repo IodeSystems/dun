@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -457,30 +458,52 @@ func TestColdLoadWaiterWindowed(t *testing.T) {
 	writeLogFixture(t, home, sid, entries...)
 	g1.stop()
 
-	g2 := newHomeServer(t, home, nil)
+	// The restore's own process waits on gate (a FIFO made after the
+	// desks' init) before it answers, so the restore stays under way until
+	// the test lets it go. Without it the restore could start and end
+	// between two looks, and the wait for it ran to the deadline (twice in
+	// parallel runs at load 31-40, 2026-12-31).
+	gate := filepath.Join(t.TempDir(), "gate")
+	g2 := newHomeServer(t, home, map[string]string{fakeGateEnv: gate})
 	d1 := dial(t, g2.hs)
 	d1.init()
 	d2 := dial(t, g2.hs)
 	d2.init()
-	// d1's cold load is under way when d2's arrives (testwait holds the
-	// order): d2 queues as a waiter with a window of its own.
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// d1's cold load is under way when d2's arrives: d2 queues as a
+	// waiter with a window of its own.
 	a := g2.s.agent("fake")
-	id1 := d1.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}},
-		map[string]any{windowMetaKey: 4})
-	testwait.Until(t, "the restore to start", 0, func() bool {
+	state := func() (restoring bool, waiters []waiter, info bool) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		sess := a.sessions[sid]
-		return sess != nil && sess.restoring != nil
-	})
+		if sess := a.sessions[sid]; sess != nil {
+			if sess.restoring != nil {
+				return true, append([]waiter(nil), sess.restoring.waiters...), sess.info != nil
+			}
+			return false, nil, sess.info != nil
+		}
+		return false, nil, false
+	}
+	id1 := d1.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}},
+		map[string]any{windowMetaKey: 4})
+	if !testwait.Eventually(t, func() bool { r, _, _ := state(); return r }) {
+		r, _, info := state()
+		t.Fatalf("the restore did not start: restoring %v, session held %v", r, info)
+	}
 	id2 := d2.requestMeta("session/load", map[string]any{"sessionId": sid, "cwd": cwd, "mcpServers": []any{}},
 		map[string]any{windowMetaKey: 6})
 	testwait.Until(t, "the second load to queue as a waiter with its window", 0, func() bool {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		sess := a.sessions[sid]
-		return sess != nil && sess.restoring != nil && len(sess.restoring.waiters) == 1 && sess.restoring.waiters[0].win == 6
+		r, w, _ := state()
+		return r && len(w) == 1 && w[0].win == 6
 	})
+	f, err := os.OpenFile(gate, os.O_WRONLY, 0) // the restore's process goes on
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	_ = os.Remove(gate)
 	g1r, seen1 := d1.until("the asker's windowed answer", isResponse(id1))
 	g2r, seen2 := d2.until("the waiter's windowed answer", isResponse(id2))
 	if g1r.Error != nil || g2r.Error != nil {
