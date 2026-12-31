@@ -1711,11 +1711,18 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 	if err != errEpoch && !errors.Is(err, proto.ErrGap) && !errors.Is(err, proto.ErrFuture) {
 		return nil, nil, nil, err
 	}
-	// The conversation and the seq it is current to, read so they agree: a
-	// read during which the engine wrote an event is read again. What the
-	// snapshot sends is then dropped from the replay after it
-	// (afterSnapshot), so an entry is never in both, nor in neither.
-	last, h := s.historyAt(recAfter, recMax)
+	// The ordered load (docs/dun-acp.md "The incremental load", R3): the
+	// log's last seq first, then the conversation (the record's tail after
+	// recAfter, or the whole history) up to the record's line R. The
+	// engine sends an entry's event after its write, so an entry the read
+	// has (at or below R) has its event at or below last, or after it and
+	// dropped from the replay by its seq (afterRecord); an entry after R
+	// has its event after last.
+	last := s.log.Last()
+	if f := afterLast; f != nil {
+		f()
+	}
+	h := s.historyRead(recAfter, recMax)
 	// Last before State: a state event newer than last is sent twice (once
 	// here, once replayed); the copy here is marked replayed, so a client
 	// shows no note for it. One older than the state read would otherwise
@@ -1732,24 +1739,12 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 		slices.SortFunc(state, func(a, b proto.Event) int { return cmp.Compare(a.Seq, b.Seq) })
 	}
 	s.actMu.Unlock()
-	// By record seq, the replay starts after W's committed event, not at
-	// last: an entry whose event went out before its record write (a tool
-	// result, a user echo) and that the read missed is then replayed,
-	// not lost behind a W that passes it (afterW keeps of the events up to
-	// last only such entries' and their commits).
-	from := last
-	var below map[string]bool
-	if h.recOK {
-		if c, keys, ok := s.committedAt(recAfter); ok && c <= last {
-			from, below = c, keys
-		}
-	}
-	replay, sub, err = s.log.Subscribe(from, subBuffer)
+	replay, sub, err = s.log.Subscribe(last, subBuffer)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	replay = afterW(afterSnapshot(h.sent, replay), recAfter, last, below)
-	sn := &proto.Snapshot{After: from, Items: historyItems(h.sent), State: state}
+	replay = afterRecord(h.sent, replay, h.r)
+	sn := &proto.Snapshot{After: last, Items: historyItems(h.sent), State: state}
 	if h.recOK {
 		sn.RecordAfter, sn.OpenCalls = recAfter, h.tail.Open
 		for _, d := range h.tail.Dropped {
@@ -1763,113 +1758,81 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 
 // snapshotHistory is what a snapshot sends of the conversation: sent,
 // the record's entries after recAfter when recOK (tail), else the whole
-// history.
+// history; r is the record's line the read reached (R).
 type snapshotHistory struct {
 	sent  []harness.HistoryItem
 	tail  harness.RecordTail
 	recOK bool
+	r     uint64
 }
 
-// afterHistoryRead, when set, runs after historyAt's read and before its
-// check of the log (a test's: an entry written while dund read).
-var afterHistoryRead func()
+// afterLast, when set, runs after the snapshot takes the log's last seq
+// and before it reads the conversation (a test's: an entry written then).
+var afterLast func()
 
-// historyAt reads the conversation and the log's last seq so that they
-// agree: when an event was written while the files were read, it reads
-// again (a few times; a session that never pauses is read as it is, and
-// afterSnapshot drops what repeats). With recAfter it reads the record's
-// tail after it (harness.HistoryAfter) and, when the record can say it,
-// not the whole history: what the snapshot sends is the one read that
-// agrees with last, and afterSnapshot drops by it.
-func (s *session) historyAt(recAfter uint64, recMax int) (uint64, snapshotHistory) {
+// historyRead reads the conversation for a snapshot: with recAfter the
+// record's tail after it (harness.HistoryAfter) when the record can say
+// it, else the whole history; and R. One read: what the engine writes
+// during it is dropped from the replay by seq (afterRecord).
+func (s *session) historyRead(recAfter uint64, recMax int) snapshotHistory {
 	file := harness.SessionFile(s.workspace, s.id)
-	for try := 0; ; try++ {
-		last := s.log.Last()
-		var h snapshotHistory
-		if recAfter > 0 {
-			if h.tail, h.recOK = harness.HistoryAfter(file, recAfter, recMax); h.recOK {
-				h.sent = h.tail.Items
-			}
-		}
-		if !h.recOK {
-			h.sent = harness.SessionHistory(file)
-		}
-		if f := afterHistoryRead; f != nil {
-			f()
-		}
-		if s.log.Last() == last || try == 4 {
-			return last, h
+	var h snapshotHistory
+	if recAfter > 0 {
+		if h.tail, h.recOK = harness.HistoryAfter(file, recAfter, recMax); h.recOK {
+			h.sent, h.r = h.tail.Items, h.tail.Last
 		}
 	}
-}
-
-// committedAt is the log seq of the committed event of record seq w, and
-// the entries (commitKey) the kept log says committed at or below w.
-func (s *session) committedAt(w uint64) (seq uint64, below map[string]bool, ok bool) {
-	below = map[string]bool{}
-	s.log.Each(func(ev proto.Event) {
-		c, is := ev.Payload.(*proto.Committed)
-		if !is || ev.RecordSeq == 0 || ev.RecordSeq > w {
-			return
-		}
-		if k := commitKey(c.Kind, c.ID, c.CallID); k != "" {
-			below[k] = true
-		}
-		if ev.RecordSeq == w {
-			seq, ok = ev.Seq, true
-		}
-	})
-	return seq, below, ok
-}
-
-// commitKey names a committed entry by its event's id: a user message or
-// reply by id, a tool call or result by call id; "" for one with none.
-func commitKey(kind, id, callID string) string {
-	switch kind {
-	case "user", "assistant":
-		if id != "" {
-			return kind + " " + id
-		}
-	case "tool_call", "tool_result":
-		if callID != "" {
-			return kind + " " + callID
-		}
+	if !h.recOK {
+		h.sent, h.r = harness.SessionHistoryAt(file)
 	}
-	return ""
+	return h
 }
 
-// afterW is a replay by record seq that starts before last (at W's
-// committed event): of the events up to last it keeps only the entries'
-// (a user echo, a reply, a tool call or result) the snapshot did not
-// send (afterSnapshot dropped those) and that were not committed at or
-// below w (below, by commitKey), and the commits above w. The rest up
-// to last (deltas, state, a turn's done) the snapshot stands for:
-// replayed, an old done would end a call the tail shows running. Every
-// event after last is kept, but those of entries at or below w.
-func afterW(replay []proto.Event, w, last uint64, below map[string]bool) []proto.Event {
-	if w == 0 {
-		return replay
-	}
-	out := replay[:0:0]
-	for _, ev := range replay {
-		k := ""
-		entry := false
+// afterRecord is the replay after a snapshot whose read reached record
+// line r: every event after last but the entry events the read has (a
+// record seq at or below r), each with the deltas (token, reasoning)
+// since the entry event before it, and a delivered's echoes, by id. The
+// deltas of a turn no entry took (an interrupt's) and an echo whose
+// message is not in the read (queued) stay. An entry event with no seq
+// (an older engine's) and an echo are dropped by the items (sentBy).
+func afterRecord(items []harness.HistoryItem, replay []proto.Event, r uint64) []proto.Event {
+	drop := make([]bool, len(replay))
+	var deltas []int
+	echoes := map[string]int{}
+	for i, ev := range replay {
 		switch p := ev.Payload.(type) {
-		case *proto.Committed:
-			if ev.RecordSeq > 0 && ev.RecordSeq <= w {
-				continue
-			}
-			entry = true
+		case *proto.Token, *proto.Reasoning:
+			deltas = append(deltas, i)
 		case *proto.UserEcho:
-			k, entry = commitKey("user", p.ID, ""), true
-		case *proto.Message:
-			k, entry = commitKey("assistant", p.ID, ""), true
-		case *proto.ToolCall:
-			k, entry = commitKey("tool_call", "", p.CallID), true
-		case *proto.ToolResult:
-			k, entry = commitKey("tool_result", "", p.CallID), true
+			if p.ID != "" {
+				echoes[p.ID] = i
+			}
+		case *proto.Done:
+			deltas = deltas[:0]
+		case *proto.Delivered, *proto.Message, *proto.ToolCall, *proto.ToolResult:
+			if ev.RecordSeq == 0 {
+				continue // byItems
+			}
+			if ev.RecordSeq <= r {
+				drop[i] = true
+				for _, j := range deltas {
+					drop[j] = true
+				}
+				if d, ok := p.(*proto.Delivered); ok {
+					for _, id := range d.IDs {
+						if j, ok := echoes[id]; ok {
+							drop[j] = true
+						}
+					}
+				}
+			}
+			deltas = deltas[:0]
 		}
-		if (k != "" && below[k]) || (ev.Seq <= last && !entry) {
+	}
+	has := sentBy(items)
+	out := replay[:0:0]
+	for i, ev := range replay {
+		if drop[i] || (byItems(ev) && has(ev)) {
 			continue
 		}
 		out = append(out, ev)
@@ -1877,11 +1840,22 @@ func afterW(replay []proto.Event, w, last uint64, below map[string]bool) []proto
 	return out
 }
 
-// afterSnapshot drops from the replay after a snapshot the events whose
-// entries the snapshot's items already hold: a user message by its id, a
-// tool call or result by its call_id, a reply by its id. The engine writes an entry and sends its event apart
-// (either may come first), so without this an entry could show twice.
-func afterSnapshot(items []harness.HistoryItem, replay []proto.Event) []proto.Event {
+// byItems: ev is dropped by the snapshot's items when they have its
+// entry (sentBy): an entry event with no seq, or an echo.
+func byItems(ev proto.Event) bool {
+	switch ev.Payload.(type) {
+	case *proto.UserEcho:
+		return true
+	case *proto.Delivered, *proto.Message, *proto.ToolCall, *proto.ToolResult:
+		return ev.RecordSeq == 0
+	}
+	return false
+}
+
+// sentBy says whether the items hold ev's entry: a user message by its
+// id, a tool call or result by its call_id, a reply by its id. For the
+// events with no record seq: an echo, an older engine's entry event.
+func sentBy(items []harness.HistoryItem) func(proto.Event) bool {
 	users, calls, results, replies := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	lastReply := ""
 	for _, it := range items {
@@ -1897,35 +1871,22 @@ func afterSnapshot(items []harness.HistoryItem, replay []proto.Event) []proto.Ev
 			lastReply = it.Content
 		}
 	}
-	out := replay[:0:0]
-	for _, ev := range replay {
+	return func(ev proto.Event) bool {
 		switch p := ev.Payload.(type) {
 		case *proto.UserEcho:
-			if users[p.ID] {
-				continue
-			}
+			return users[p.ID]
 		case *proto.ToolCall:
-			if calls[p.CallID] {
-				continue
-			}
+			return calls[p.CallID]
 		case *proto.ToolResult:
-			if results[p.CallID] {
-				continue
-			}
+			return results[p.CallID]
 		case *proto.Message:
-			if replies[p.ID] {
-				continue
-			}
 			// Fallback, for an engine older than reply ids: a reply equal to
 			// the last one in the items is taken for it (a repeated reply
 			// is dropped wrongly; ids fixed that).
-			if p.ID == "" && lastReply != "" && p.Content == lastReply {
-				continue
-			}
+			return replies[p.ID] || (p.ID == "" && lastReply != "" && p.Content == lastReply)
 		}
-		out = append(out, ev)
+		return false
 	}
-	return out
 }
 
 // errEpoch: a seq from another log than this one.

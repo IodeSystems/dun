@@ -693,12 +693,3 @@ func (s *sessionStore) catchUp(have recordHave) {
 	}
 	emitUnplaced(-1)
 }
-
-// Commit is an entry the record took: its kind, its id or its tool call's
-// id, and its record seq (Config.OnCommit).
-type Commit struct {
-	Kind      string
-	ID        string
-	CallID    string
-	RecordSeq uint64
-}

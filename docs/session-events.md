@@ -118,16 +118,17 @@ derive them from `turn`, tokens, tool calls or `done`.
   no line for it (a server's message, a branch line, an engine restart), so
   a reconnect does not repeat notes. `turn_state` is applied whole, queued
   rows included.
-- The snapshot's `items` and its `after` seq are read to agree: dund reads
-  the session file again when an event was written meanwhile (a few tries).
-  The engine writes an entry and sends its event apart, so dund also drops
-  from the replay after a snapshot what the items hold: a `user` event by
-  id, a `tool_call`/`tool_result` by `call_id`, a `message` by `id` (the
-  reply's entry; its `assistant` history item carries the same `id`). An
-  entry is in the snapshot or the replay, not both, and two identical
-  replies are two entries. Fallback, marked in dund, for an engine older
-  than reply ids: a `message` with no `id` equal to the last reply in the
-  items is dropped.
+- The snapshot's `after` is the log's last seq, taken before dund reads
+  the session file once, up to the record's line R. The engine sends an
+  entry's event after its write, so the replay after `after` drops each
+  entry event with a `record_seq` at or below R (the items have it), with
+  the deltas (`token`, `reasoning`) since the entry event before it and,
+  for a `delivered`, the `user` echoes of its ids. An entry is in the
+  snapshot or the replay, not both. An echo, and an entry event with no
+  `record_seq` (an older engine's), is dropped by the items: a `user` by
+  id, a `tool_call`/`tool_result` by `call_id`, a `message` by `id`; for
+  an engine older than reply ids, a `message` with no `id` equal to the
+  last reply in the items.
 - Each of the snapshot's `items` carries `record_seq`, its entry's seq in
   the engine's record (the entry's event carries the same seq live), and the
   record's text: a result a rehead stubbed or a clip cut since is whole.

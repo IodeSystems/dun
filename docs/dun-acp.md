@@ -4111,8 +4111,8 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         message included). The echoes stay live-only, with no seq: the
         turn's goes before CompleteAsk and Rephrase, which can call a
         model, and a held message writes no entry. The load drops an echo
-        with its delivered, by id. `committed` still follows each entry's
-        event until R2. A tool call shows at its write: a round's second
+        with its delivered, by id. `committed` followed each entry's
+        event until R3. A tool call shows at its write: a round's second
         call shows before the first ends. The bridge says one delivered
         per prompt (a steered message that started a turn gets the
         engine's too).
@@ -4123,10 +4123,15 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         ignores `committed`, which dund's replay from W's commit reads
         until R3. A tombstone whose seq is on a replayed user chunk
         removes that chunk only.
-      - R3, dund: last first; the record's tail after W to its last line
-        R; from the log after last, every event but the entry events at
-        or below R, their deltas and their echoes. Deleted: the replay
-        from W's commit, the retry.
+      - R3 (built), dund: last first; the record's tail after W to its
+        last line R (or the whole history and R, the newest seq of the
+        transcript's entries); from the log after last, every event but
+        the entry events at or below R, their deltas since the entry
+        event before and a delivered's echoes (`afterRecord`). An echo
+        and an older engine's entry event with no seq go by the items, by
+        id. The snapshot's `after` is last. Deleted: the replay from W's
+        commit, `committed`, the retry. `BenchmarkSessionLoadAfterW` at 8000 turns
+        after R3: 95 ms gateway CPU, held 17 ms (load 33).
       - R4, the gateway: a tombstone is a dropped entry's seq; the
         gateway removes the line that carries it and the message lines it
         names. No text match.
@@ -4186,23 +4191,6 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       nearest of its text: a turn's seqs come together at its end, after
       all its messages. The load's
       own `_meta` keys stay out of the header's `info`.
-    - dund reads the record's tail in the try that agrees with its log's
-      last seq (`historyAt`), and not the whole history: an entry written
-      during the read is read again, and the replay after the snapshot is
-      dropped by what the snapshot sends. Before, the tail was a second
-      read after that try and the replay was dropped by the whole
-      history: an entry written between the two showed twice.
-    - A tool result's and a user echo's events go out before the entry's
-      record write. A snapshot by record seq in that window has the entry
-      in neither its tail nor a replay from its last seq, and the commit
-      that follows moves W past it: a call shown running for good. So
-      the replay starts after W's committed event in dund's log, and up
-      to the snapshot's last seq it keeps only the entries' events the
-      snapshot did not send and that were not committed at or below W,
-      and the commits above W; deltas, state and a turn's done up to
-      there the snapshot stands for. After it, every event goes, but
-      those of entries at or below W. With no W commit in dund's log (a
-      dund restart), the replay starts at the last seq, as before.
     - A fold's entries are left out of the tail, not emitted live. A
       recap's summary replaces entries the desk has, and the bridge sends
       no update for it, so a commit for it would move W past an entry the

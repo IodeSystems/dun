@@ -85,9 +85,10 @@ type sessionStore struct {
 	// onToolResult sees each tool result once it is stored, outside mu:
 	// what records the messages it carried after it (delivery.go).
 	onToolResult func(agent.Entry)
-	// onCommit sees each entry appended to the record with its record seq
-	// (record.go), in the record's order, outside mu: the engine's commit
-	// event (docs/dun-acp.md "The incremental load"). commits are the ones
+	// onCommit is the after-write hook: it sees each entry appended to the
+	// record with its record seq (record.go), in the record's order,
+	// outside mu: where the entry's event goes from (recorded.go,
+	// docs/dun-acp.md "The incremental load"). commits are the ones
 	// not yet delivered; commitMu makes one caller deliver them at a time,
 	// so a later entry's commit never goes before an earlier one's.
 	onCommit func(e agent.Entry, recordSeq uint64)

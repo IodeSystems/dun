@@ -239,12 +239,6 @@ type emitter struct {
 
 func (e *emitter) emit(payload any) { e.emitSeq(payload, 0) }
 
-// emitCommit sends the committed event for an entry the record took, its
-// record seq on the envelope (docs/event-protocol.md "committed").
-func (e *emitter) emitCommit(c harness.Commit) {
-	e.emitSeq(&proto.Committed{Kind: c.Kind, ID: c.ID, CallID: c.CallID}, c.RecordSeq)
-}
-
 // emitRecorded sends an entry's event from its write, with its record
 // seq (docs/event-protocol.md "record_seq"): a user entry's delivered, a
 // reply's message, a tool call, a tool result with its dispatch's notes.

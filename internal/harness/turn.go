@@ -105,13 +105,26 @@ func (h *Harness) RoundUsages() []agent.EntryUsage {
 // harness: what a service sends a client that has fallen too far behind to
 // replay. A missing file is an empty conversation.
 func SessionHistory(sessionFile string) []HistoryItem {
+	items, _ := SessionHistoryAt(sessionFile)
+	return items
+}
+
+// SessionHistoryAt is SessionHistory and R, the newest record seq of the
+// entries it read (0: no record). The transcript is read before the
+// record, so an entry the record has after R was not read: its event
+// goes after the read (docs/dun-acp.md "The incremental load", R3).
+func SessionHistoryAt(sessionFile string) ([]HistoryItem, uint64) {
 	st, err := openSessionStore(sessionFile)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	plan := planFileOf(sessionFile)
 	seqs := st.withRecord(sessionFile) // recordhistory.go
-	return withBrief(systemBriefOf(sessionFile), attachEdits(withSpawns(historyItemsSeq(st.History(), newClientNames(plan), seqs), agentSpawns(sessionFile)), st.edits()))
+	var r uint64
+	for _, s := range seqs {
+		r = max(r, s)
+	}
+	return withBrief(systemBriefOf(sessionFile), attachEdits(withSpawns(historyItemsSeq(st.History(), newClientNames(plan), seqs), agentSpawns(sessionFile)), st.edits())), r
 }
 
 // withSpawns names the child on each agent call that spawned one: the call

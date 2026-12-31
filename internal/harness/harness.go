@@ -351,14 +351,10 @@ type Config struct {
 	// OnNotify fires when a plain notification (KindNotification) is injected
 	// into the conversation (e.g. a background job's completion).
 	OnNotify func(text string)
-	// OnCommit fires when an appended entry is in the session's record,
-	// with its record seq, in the record's order (record.go): the engine's
-	// commit event (docs/dun-acp.md "The incremental load").
-	OnCommit func(c Commit)
 	// OnRecorded fires for each entry the store writes to the record,
 	// after the write, in record order, with its seq and the items the
 	// history makes of it (recorded.go): where the engine sends an
-	// entry's event from. Before OnCommit's call for the same entry.
+	// entry's event from.
 	OnRecorded func(Recorded)
 	// OnMetaNote fires when a model-only note is injected (modelsNote: the
 	// turn-end check, an empty-reply or malformed-call repair) — the note
@@ -1078,14 +1074,8 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{},
 		procs: &procstat.Sampler{}}
 	store.onToolResult = h.deliverLifted
-	if cfg.OnRecorded != nil || cfg.OnCommit != nil {
-		on := cfg.OnCommit
-		store.onCommit = func(e agent.Entry, seq uint64) {
-			h.recorded(e, seq)
-			if on != nil {
-				on(Commit{Kind: string(e.Kind), ID: e.ID, CallID: e.ToolCallID, RecordSeq: seq})
-			}
-		}
+	if cfg.OnRecorded != nil {
+		store.onCommit = h.recorded
 	}
 	if cfg.StepOf != "" {
 		h.stepTrack = &track{}                                   // a step's child counts its own run (stepchild.go)

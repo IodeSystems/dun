@@ -1313,9 +1313,8 @@ func main() {
 		}
 	}
 	// An entry's event, from its write (recorded.go): a tool call and
-	// result, a reply, a user entry's delivered. Then its committed event.
+	// result, a reply, a user entry's delivered, with its record seq.
 	cfg.OnRecorded = em.emitRecorded
-	cfg.OnCommit = em.emitCommit // the entry's record seq (docs/event-protocol.md "committed")
 	// A model-only note (the turn-end check, a repair): the chip the TUI
 	// draws for it live, as the replay's history item draws it. The ACP
 	// bridge drops notification kinds it does not know, so the note stays

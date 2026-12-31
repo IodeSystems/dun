@@ -144,6 +144,10 @@ type RecordTail struct {
 	// ends them when no turn runs (internal/acp orphans.go), as it does
 	// for a full history's (Carl 2026-12-18: a call left running).
 	Open []string
+	// Last is the seq of the record's last line the read saw (R): an
+	// entry event with a seq at or below it is in Items, or was before
+	// the seq asked after.
+	Last uint64
 }
 
 // DroppedEntry is an entry dropped from the session (dropEntry: a
@@ -182,6 +186,7 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 		if broken {
 			return
 		}
+		tail.Last = seq
 		if m != nil {
 			switch {
 			case seq > after && (m.Mark == markGap || m.Mark == markCleared):

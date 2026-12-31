@@ -202,10 +202,10 @@ nodes:
     phase: "2"
     group: dund
     title: "historyAt: the snapshot's items and the log's seq"
-    summary: "Reads SessionHistory and the log's last seq until they agree; the snapshot carries them (proto.Snapshot). Phase 2: the span is unchanged (what the transcript holds), each item's text is the record's original (no stub, no clip). I2c: with record_after it reads the record's tail (HistoryAfter) in the same try instead, the whole history only when the record cannot say the tail; afterSnapshot drops the replay by what is sent. The replay starts after W's committed event (afterW), so an entry whose event went out before its record write is not lost."
+    summary: "The log's last seq first, then one read (SessionHistoryAt, or with record_after the record's tail, HistoryAfter) up to the record's line R; the snapshot carries them (proto.Snapshot, After: last). Phase 2: the span is unchanged (what the transcript holds), each item's text is the record's original (no stub, no clip). R3: the replay after last drops the entry events at or below R, their deltas and echoes (afterRecord); no retry, no replay from W's commit."
     source:
-      - {file: internal/dund/session.go, symbol: historyAt}
-      - {file: internal/dund/session.go, symbol: afterSnapshot}
+      - {file: internal/dund/session.go, symbol: historyRead}
+      - {file: internal/dund/session.go, symbol: afterRecord}
     artifacts:
       - {type: doc, target: "docs/sessions-and-dund.md#seq-snapshot-restart", title: "docs/sessions-and-dund.md: seq, snapshot, restart",
          relevance: "a snapshot replaces the scrollback", implies: "the span must stay the transcript's in phase 2: older history comes by paging, not in the snapshot"}
@@ -517,7 +517,7 @@ nodes:
       dropped, with the deltas (token, reasoning) since the entry event
       before it and, for a delivered, the echoes of its ids. Everything
       else goes. An entry event with no seq (an older engine) is dropped
-      by id against the items (afterSnapshot). Snapshot.After is last. No
+      by id against the items (sentBy). Snapshot.After is last. No
       retry: an entry written during the read has its event after last.
       Deleted: afterW, committedAt, proto.Log.Each, historyAt's retry.
     artifacts:
@@ -619,7 +619,7 @@ edges:
     kind: calls
     status: current
     wire:
-      - {file: internal/dund/session.go, text: "sn := &proto.Snapshot{After: from, Items: historyItems(h.sent), State: state}"}
+      - {file: internal/dund/session.go, text: "sn := &proto.Snapshot{After: last, Items: historyItems(h.sent), State: state}"}
       - {file: internal/acp/session.go, text: "case *proto.Snapshot:"}
   - from: bridgeReplay
     to: gwLog

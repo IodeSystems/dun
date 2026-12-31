@@ -44,7 +44,7 @@ func TestSnapshotStateIsMarkedReplayed(t *testing.T) {
 }
 
 // What a snapshot's items hold is not replayed after it again.
-func TestAfterSnapshotDropsWhatTheItemsHold(t *testing.T) {
+func TestAfterRecord_NoSeqDropsWhatTheItemsHold(t *testing.T) {
 	items := []harness.HistoryItem{
 		{Kind: "user", ID: "u1", Content: "hi"},
 		{Kind: "tool_call", CallID: "c1", Tool: "exec"},
@@ -60,7 +60,7 @@ func TestAfterSnapshotDropsWhatTheItemsHold(t *testing.T) {
 		proto.NewEvent(&proto.ToolCall{CallID: "c2", Tool: "exec"}),
 		proto.NewEvent(&proto.UserEcho{Content: "an old engine's, no id"}),
 	}
-	got := afterSnapshot(items, replay)
+	got := afterRecord(items, replay, 0)
 	if len(got) != 3 || got[0].Payload.(*proto.UserEcho).ID != "u2" || got[1].Payload.(*proto.ToolCall).CallID != "c2" {
 		var types []string
 		for _, ev := range got {
@@ -73,7 +73,7 @@ func TestAfterSnapshotDropsWhatTheItemsHold(t *testing.T) {
 // Two identical replies in a row both survive a reconnect: the one the
 // items hold is dropped by its id, the next one (same text, new id) is not.
 // An old engine's reply (no id) falls back to the text rule.
-func TestAfterSnapshotDedupesRepliesByID(t *testing.T) {
+func TestAfterRecord_NoSeqDedupesRepliesByID(t *testing.T) {
 	items := []harness.HistoryItem{
 		{Kind: "user", ID: "u1", Content: "ping"},
 		{Kind: "assistant", ID: "r1", Content: "pong"},
@@ -83,21 +83,20 @@ func TestAfterSnapshotDedupesRepliesByID(t *testing.T) {
 		proto.NewEvent(&proto.UserEcho{ID: "u2", Content: "ping"}),
 		proto.NewEvent(&proto.Message{Role: "assistant", Content: "pong", ID: "r2"}),
 	}
-	got := afterSnapshot(items, replay)
+	got := afterRecord(items, replay, 0)
 	if len(got) != 2 || got[1].Payload.(*proto.Message).ID != "r2" {
 		t.Fatalf("kept %d: %+v", len(got), got)
 	}
-	old := afterSnapshot(items, []proto.Event{proto.NewEvent(&proto.Message{Role: "assistant", Content: "pong"})})
+	old := afterRecord(items, []proto.Event{proto.NewEvent(&proto.Message{Role: "assistant", Content: "pong"})}, 0)
 	if len(old) != 0 {
 		t.Errorf("an old engine's repeat of the last reply was kept")
 	}
 }
 
 // A snapshot by record seq while the engine writes: an entry that enters
-// the record during dund's read, its event in the log after it, is sent
-// once, in the items or the replay, never both (the review of I2c: the
-// tail was read apart from the read that agreed with last, and the
-// replay was dropped by the whole history, not by what was sent).
+// the record after dund took the log's last seq and before its read, its
+// echo and its delivered in the log after last, is sent once: in the
+// items, its events dropped from the replay by its seq (R3).
 func TestSnapshotAfterRecordSeq_EntryWrittenDuringTheRead(t *testing.T) {
 	svc, _, _ := newSvc(t)
 	id, _ := svc.Create(alice, t.TempDir(), []string{"--model", "m"}, "")
@@ -114,8 +113,11 @@ func TestSnapshotAfterRecordSeq_EntryWrittenDuringTheRead(t *testing.T) {
 	}
 	u2 := `{"ID":"u2","Kind":"user","Content":"next","CreatedAt":3}` + "\n"
 	var once sync.Once
-	afterHistoryRead = func() {
+	var at uint64 // the log's last when the snapshot took it
+	afterLast = func() {
 		once.Do(func() {
+			at = ses.log.Last()
+			ses.log.Append(proto.NewEvent(&proto.UserEcho{ID: "u2", Content: "next"}))
 			for _, p := range []string{strings.TrimSuffix(f, ".jsonl") + ".record.jsonl", f} { // the record first, as the store writes
 				fh, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
 				if err != nil {
@@ -125,10 +127,12 @@ func TestSnapshotAfterRecordSeq_EntryWrittenDuringTheRead(t *testing.T) {
 				_, _ = fh.WriteString(u2)
 				fh.Close()
 			}
-			ses.log.Append(proto.NewEvent(&proto.UserEcho{ID: "u2", Content: "next"}))
+			ev := proto.NewEvent(&proto.Delivered{IDs: []string{"u2"}}) // after the write, as the engine sends it
+			ev.RecordSeq = 3
+			ses.log.Append(ev)
 		})
 	}
-	t.Cleanup(func() { afterHistoryRead = nil })
+	t.Cleanup(func() { afterLast = nil })
 	snap, replay, sub, err := ses.subscribeRecord(0, "an old epoch", 2, 10)
 	if err != nil || snap == nil {
 		t.Fatalf("no snapshot: %v", err)
@@ -144,67 +148,51 @@ func TestSnapshotAfterRecordSeq_EntryWrittenDuringTheRead(t *testing.T) {
 			n++
 		}
 	}
-	for _, ev := range replay {
-		if e, ok := ev.Payload.(*proto.UserEcho); ok && e.ID == "u2" {
-			n++
+	for _, ev := range replay { // the engine's own events (ready) may be there
+		switch p := ev.Payload.(type) {
+		case *proto.UserEcho, *proto.Delivered:
+			t.Fatalf("u2's event in the replay too: %s %+v", ev.Type, p)
 		}
 	}
 	if n != 1 {
-		t.Fatalf("u2 sent %d times (items %+v, replay %d events), want once", n, sn.Items, len(replay))
+		t.Fatalf("u2 in the items %d times, want once", n)
+	}
+	if sn.After != at {
+		t.Fatalf("snapshot after %d, want %d: the log's last seq when it was taken", sn.After, at)
 	}
 }
 
-// A tool result's event goes out before its record write (the engine
-// ends the call inside Dispatch, then appends it). A snapshot by record
-// seq in that window has the result in neither its items nor a replay
-// from last; the commit and done that follow move W past it, and the
-// call showed running for good (the re-review of the fixes). The replay
-// starts at W's commit instead, so the result is in it, once, and what
-// the client has (the call, at or below W) is not.
-func TestSnapshotAfterRecordSeq_ResultBeforeItsRecordWrite(t *testing.T) {
-	svc, _, _ := newSvc(t)
-	id, _ := svc.Create(alice, t.TempDir(), []string{"--model", "m"}, "")
-	ses, _ := svc.Get(alice, id)
-	f := harness.SessionFile(ses.workspace, id)
-	rec := strings.TrimSuffix(f, ".jsonl") + ".record.jsonl"
-	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
-		t.Fatal(err)
+// The replay after a snapshot whose read reached record line R (R3): an
+// entry event at or below R goes, with the deltas since the entry event
+// before it and a delivered's echo; one above R stays with its deltas.
+// A turn's deltas no entry took (an interrupt) stay; a queued echo whose
+// message is not in the read stays; an older engine's events with no
+// seq are dropped by the items.
+func TestAfterRecord(t *testing.T) {
+	ev := func(p any, seq uint64) proto.Event { e := proto.NewEvent(p); e.RecordSeq = seq; return e }
+	replay := []proto.Event{
+		ev(&proto.UserEcho{ID: "u1", Content: "go"}, 0),
+		ev(&proto.Delivered{IDs: []string{"u1"}}, 3),
+		ev(&proto.Reasoning{Text: "think"}, 0),
+		ev(&proto.Token{Text: "o"}, 0),
+		ev(&proto.Message{Role: "assistant", ID: "a1", Content: "ok"}, 4),
+		ev(&proto.ToolCall{CallID: "k1", Tool: "exec"}, 5), // R
+		ev(&proto.ToolResult{CallID: "k1", Tool: "exec"}, 6),
+		ev(&proto.Token{Text: "n"}, 0),
+		ev(&proto.Message{Role: "assistant", ID: "a2", Content: "next"}, 7),
+		ev(&proto.Token{Text: "cut"}, 0),
+		ev(&proto.Done{Reason: "interrupted"}, 0),
+		ev(&proto.UserEcho{ID: "q1", Content: "later", Queued: true}, 0),
+		ev(&proto.ToolCall{CallID: "k0", Tool: "exec"}, 0), // an older engine's, in the items
+		ev(&proto.ToolCall{CallID: "k9", Tool: "exec"}, 0), // an older engine's, not
 	}
-	lines := `{"ID":"u1","Kind":"user","Content":"go","CreatedAt":1}` + "\n" +
-		`{"ID":"k1","Kind":"tool_call","Content":"{\"command\":\"ls\"}","ToolName":"exec","ToolCallID":"k1","CreatedAt":2}` + "\n"
-	for _, p := range []string{f, rec} {
-		if err := os.WriteFile(p, []byte(lines), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	commit := func(kind, callID string, seq uint64) {
-		ev := proto.NewEvent(&proto.Committed{Kind: kind, CallID: callID})
-		ev.RecordSeq = seq
-		ses.log.Append(ev)
-	}
-	ses.log.Append(proto.NewEvent(&proto.ToolCall{CallID: "k1", Tool: "exec"}))
-	commit("tool_call", "k1", 2)                                                                 // W
-	ses.log.Append(proto.NewEvent(&proto.ToolResult{CallID: "k1", Tool: "exec", Result: "a b"})) // its record write is still to come
-	snap, replay, sub, err := ses.subscribeRecord(0, "an old epoch", 2, 10)
-	if err != nil || snap == nil {
-		t.Fatalf("no snapshot: %v", err)
-	}
-	sub.Close()
-	if sn := snap.Payload.(*proto.Snapshot); sn.RecordAfter != 2 || len(sn.Items) != 0 {
-		t.Fatalf("snapshot record_after %d items %+v, want 2 and none", sn.RecordAfter, sn.Items)
-	}
+	items := []harness.HistoryItem{{Kind: "user", ID: "u1"}, {Kind: "assistant", ID: "a1"}, {Kind: "tool_call", CallID: "k1"}, {Kind: "tool_call", CallID: "k0"}}
 	var got []string
-	for _, ev := range replay {
-		switch p := ev.Payload.(type) {
-		case *proto.ToolResult:
-			got = append(got, "result "+p.CallID)
-		case *proto.ToolCall:
-			got = append(got, "call "+p.CallID)
-		case *proto.Committed:
-			got = append(got, fmt.Sprintf("commit %d", ev.RecordSeq))
-		}
+	for _, e := range afterRecord(items, replay, 5) {
+		got = append(got, fmt.Sprintf("%s@%d", e.Type, e.RecordSeq))
 	}
-	if fmt.Sprint(got) != "[result k1]" {
-		t.Fatalf("replay %v, want [result k1]: the result once, not the call the client has", got)
+	want := "[tool_result@6 token@0 message@7 token@0 done@0 user@0 tool_call@0]"
+	if fmt.Sprint(got) != want {
+		t.Fatalf("replay %v, want %s", got, want)
 	}
 }

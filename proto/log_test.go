@@ -210,12 +210,12 @@ func TestLogRedactsEditorFsContent(t *testing.T) {
 	}
 }
 
-// A committed event's record seq is the engine's: it survives the JSON
+// An entry event's record seq is the engine's: it survives the JSON
 // line, a Log's numbering and a replay as it came; a decoder that knows
-// no committed event keeps it among the payload's fields, so it goes on
-// when the event is written again.
+// no record_seq keeps it among the payload's fields, so it goes on when
+// the event is written again.
 func TestLogKeepsTheRecordSeq(t *testing.T) {
-	ev := NewEvent(&Committed{Kind: "user", ID: "m1"})
+	ev := NewEvent(&Delivered{IDs: []string{"m1"}})
 	ev.RecordSeq = 42
 	b, err := json.Marshal(ev)
 	if err != nil {
