@@ -794,10 +794,12 @@ box, load the 1-minute average at start and end. Before: dev at
 |---|---:|---:|
 | wall, run 1 | 214 (load 55-73) | 34.6 (load 59-64) |
 | wall, run 2 | 157 (load 55-34) | 34.1 (load 64-67) |
-| -race wall | 717 reported (load 40) | 223 (load 67-95) |
+| -race wall | 717 reported (load 40) | 222 (load 55-59) |
 
 After: 340 tests parallel, 70 serial. Serial phase 15 s, parallel phase
-16 s. Under -race the serial phase is still the larger: 118 of 197 s.
+16 s. Under -race the serial phase is still the larger: 118 of 197 s
+(load 64-95). -race found one product race once tests ran side by side:
+/agents read an agent's config outside its lock (fixed).
 
 What changed:
 - t.Parallel on every test that, with the package funcs it calls, writes
