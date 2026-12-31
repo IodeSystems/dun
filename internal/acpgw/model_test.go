@@ -263,9 +263,10 @@ func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.startModel()
-	if err := logsWatchErr(s); err != nil {
-		t.Fatalf("the logs are not watched on this box (%v): this test is of the watch, not of its stand-in", err)
-	}
+	// This test is of the watch, not of its stand-in: a box out of
+	// inotify instances (this package's parallel tests make many) has the
+	// watch made at a later try (noWatchLook), and the log is written then.
+	testwait.Until(t, "the logs watched", 0, func() bool { return logsWatchErr(s) == nil })
 	testwait.Until(t, "the gateway source's first put", 0, func() bool {
 		s.model.mu.Lock()
 		defer s.model.mu.Unlock()
