@@ -539,6 +539,26 @@ nodes:
       - {type: doc, target: "docs/dun-acp.md", title: "docs/dun-acp.md: The incremental load",
          relevance: "the cut and the tombstone", implies: "a tombstone is a seq; the line names its message"}
 
+  - id: loadR5
+    kind: service
+    status: added
+    phase: "R5"
+    group: dund
+    title: "Change (R5): the incremental load only when idle"
+    summary: >-
+      The review of R1-R4 found live-only events (an echo, a held
+      message, stream tokens) racing the record again. dund's snapshot
+      carries record_after only when the session is idle: no turn, no
+      question, no queued or held message, read under the session's lock
+      with the log's last seq. Otherwise the bridge echoes no afterSeq and
+      the gateway loads in full. Also: the write's tool call is pending,
+      the dispatch's tool_started moves it to in_progress; a turn's own
+      message is named by delivered's entry, not its ids; a steered
+      message's tombstone matches its dunacp/steered id.
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md", title: "docs/dun-acp.md: The incremental load",
+         relevance: "the idle rule", implies: "a load of a busy session is the full path"}
+
   # ---- the desk
   - id: deskPages
     kind: store
@@ -689,3 +709,4 @@ edges:
   - {from: loadR2, to: bridgeReplay, kind: uses, status: added, phase: "R2"}
   - {from: loadR3, to: historyAt, kind: uses, status: added, phase: "R3"}
   - {from: loadR4, to: gwRestore, kind: uses, status: added, phase: "R4"}
+  - {from: loadR5, to: historyAt, kind: uses, status: added, phase: "R5"}

@@ -15,7 +15,8 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `ready` | The engine takes messages; servers still starting join later | `tools[]`, `servers[]`, `hint`, `startup` (`total_ms`, `phases[]` of `name`, `ms`: where the start's time went), `caps` (as `link_hello`'s: `private-tmp`) |
 | `server` | Server status changed (`/rag`, `/mcp`) | `id`, `action`, `message`, `tools[]`, `servers[]` |
 | `token` | Streaming assistant text | `text` (chunk) |
-| `tool_call` | A tool call is in the session's record (its write, before its dispatch: agentkit writes a round's calls before it runs the first). A call an earlier engine wrote and this one runs again (a replayed question) sends it again at the dispatch, with no `record_seq` | `call_id`, `tool`, `args`. A root's bash call that is only `dunctl ask …` (and shown to the user) is sent as `tool` `ask_user` with `args` `question`, `options[]`, `recommended[]`, `multi`, as are its `tool_result` and the `history` items: the ask panel and question row are its row, no bash row. Other bash calls are `exec` |
+| `tool_call` | A tool call is in the session's record (its write, before its dispatch: agentkit writes a round's calls before it runs the first). A call an earlier engine wrote and this one runs again (a replayed question) sends it again at the dispatch, with no `record_seq` | `call_id`, `tool`, `args`, `pending` (true from the write: not running yet; `tool_started` says it runs). A root's bash call that is only `dunctl ask …` (and shown to the user) is sent as `tool` `ask_user` with `args` `question`, `options[]`, `recommended[]`, `multi`, as are its `tool_result` and the `history` items: the ask panel and question row are its row, no bash row. Other bash calls are `exec` |
+| `tool_started` | A tool call's dispatch began; live only, no `record_seq` | `call_id` |
 | `tool_result` | A tool result is in the session's record (the dispatch's notes, `elapsed_ms`, `edits`, `ran`, kept by call id until the write) | `call_id`, `tool`, `result`, `is_error`, `elapsed_ms`, `edits[]` (see File edits), `ran` (the call as dun ran it, one line, `exec(command=…)`: dun's tool name and its arguments, clipped; only for a call its tool reported; `dun -p` prints it) |
 | `message` | A reply is in the session's record: each assistant entry with text, the prose before a tool call included. None at the turn's end | `role`, `content`, `id` (the reply's history item id) |
 | `suggestions` | Predicted next messages | `items[]` |
@@ -92,7 +93,9 @@ sidecar with the transcript.
 A message typed while a turn runs is echoed as `user {id, queued: true}`; the
 engine later sends `delivered {ids}` or `withdrawn {ids}` for it
 (`session-events.md`). `delivered` goes from the user entry's write, one
-per entry, with `record_seq`; a turn's own message gets one too.
+per entry, with `record_seq` and `entry` (the user entry's id); `ids` are
+the queued and lifted messages only, so a turn's own message's delivered
+has `entry` and no `ids`.
 
 ### Entry events and `record_seq`
 
