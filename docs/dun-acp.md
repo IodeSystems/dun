@@ -2463,8 +2463,7 @@ across hosts as it does sessions.
   bar's About menu), what its ask waits on, from its chat record's AskView: on
   the person, the wait dot and "Waiting on you · Approve PR #41 for
   merge" (the first item of the chat's and its sub-agents', "+2" for
-  more) with Review or Answer at the right, opening the queue at it
-  filtered to the chat; on work it started, "Waiting on fix-login · idle"
+  more) with Review or Answer at the right, opening its card; on work it started, "Waiting on fix-login · idle"
   (the deepest node of the AskView's `waits`, named by its folder when it
   works in another than its parent's, else its title, then its state
   word) with Open at the right, opening that node's chat. Nothing waits:
@@ -2472,11 +2471,17 @@ across hosts as it does sessions.
   drawing it (AskLayer): today's "N waiting on you", hidden when nothing
   waits. Every "waiting on you" there opens what waits (Carl 2026-12-30:
   "it's unclickable, so I'm unsure of what 'waiting on me' wants";
-  plans/stepask.ts `waitGo`): one item, its card in its chat (ChatAsks.tsx `openAsk`);
-  several, the queue filtered to the chat; the chat's own open request
-  (a permission, a question), counted as one, its ask; a step the ask's
-  model says needs the person, its ask by `stepAskOf`, else "Waiting on
-  you: <host> is reading" (while it reads) opening the step in its plan.
+  plans/stepask.ts `waitGo`): an item, the first's card in its chat
+  (ChatAsks.tsx `openAsk`); the chat's own open request (a permission, a
+  question), counted as one, its ask, else the chat's last message; an
+  ask the model counts that the queue does not list, that ask; a step
+  the ask's model says needs the person, its ask by `stepAskOf`, else
+  "Waiting on you · Reading…" (while it reads) opening the step in its
+  plan; a sub-agent waiting on the person, its ask, else "Waiting on you
+  · Reading…" opening its chat; the model's needs with nothing asked and
+  the turn ended, "Your turn", opening the chat's last message and its
+  composer. Never the queue: it opens from the switcher (docs/asks.md
+  "Where an ask renders").
   Its tip says what it wants: "Approve or reject: <title>", "Answer:
   <question>". The count and the words come from the one lookup. A
   session row's "waiting on you" (the session list, the host window, the

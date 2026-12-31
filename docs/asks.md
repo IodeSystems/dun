@@ -935,14 +935,32 @@ line said neither who answered nor that the turn ended.
   (askLineMark on the log's `.askLine.waiting`), so a card answered or
   added between clicks needs no index. When the log draws no open card
   (the chat not on screen, or the card older than the log's window), it
-  opens what waits (plans/stepask.ts `waitGo`): one item, that ask in
-  full; several, the queue filtered to the chat; none listed, "Waiting
-  on you: <host> is reading" and the step in its plan. Never
-  unclickable. The line's Review/Answer goes to that item's card
+  opens what waits. The word and its target are one lookup
+  (plans/stepask.ts `waitGo`), so they cannot disagree:
+  - an item in the chat's scope, the person's or a sub-agent's: "Waiting
+    on you · <it>", its ask (the first, with several);
+  - the chat's own request: its ask, else the chat's last message, where
+    its card is;
+  - an ask the host's model counts that the queue does not list (a stale
+    or closed listing): that ask;
+  - a step that needs the person: its ask, else "Waiting on you ·
+    Reading…" and the step in its plan;
+  - a sub-agent waiting on the person (its light asking), its ask not in
+    the chat's scope: that ask once listed, else "Waiting on you ·
+    Reading…" and the sub-agent's chat;
+  - the model says it needs the person, nothing is asked, the turn ended
+    (a request of theirs answered or done): "Your turn", the side bar's
+    word, no dot; a click scrolls the chat to its last message and puts
+    the caret in its composer;
+  - nothing waits: no word.
+  Never unclickable, and never the queue (Carl's beta, 2026-12-30: "When
+  I click waiting on you from the chat tab, I get the 'all done' thing?":
+  the model said needs, the queue filtered to the chat had nothing, and
+  the line opened it). The line's Review/Answer goes to that item's card
   (`toCard` by its key, the card's `data-ask`), marks it and opens it:
   the live question's form in place, any other's Full Ask View; with
-  the card not drawn, the Full Ask View (`openLineItem`). Nothing in a
-  chat opens the queue (Carl 2026-12-30): the queue opens from the
+  the card not drawn, the Full Ask View (`openLineItem`); the live
+  question, its card in its chat. Nothing in a chat's title bar opens the queue (Carl 2026-12-30): the queue opens from the
   switcher and the index. A `dunctl ask` or `dunctl propose` line whose ask the
   listing does not have yet reads "· Reading…", no act; its act comes
   with the ask.

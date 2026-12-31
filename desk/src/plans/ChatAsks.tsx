@@ -31,9 +31,9 @@ import type { Item, ToolCall } from "../session";
 import { callToPerson, outcomeOf, resolutionOf } from "./askcall";
 export { answerNotice, askOfCall, autoTrace, callToPerson, changesPlans, proposeOfCall, resolutionOf } from "./askcall";
 import { openCount, useYours } from "../yourasks/yourasks";
-import { openStepAsk, waitGo, type WaitGo } from "./stepask";
+import { toLatest } from "../tiles/chat";
+import { openNode, openStepAsk, waitGo, type WaitGo } from "./stepask";
 import { subCards, subOpen, subsCount } from "./subcards";
-import { stepNeedOf } from "../nav/askrows";
 
 /** A line of the chat for one of its items: where it goes (before log item anchor), what it says, and how it ended once it is no longer waiting. */
 export interface ChatAskLine {
@@ -167,17 +167,19 @@ function useAskWait(skey: string): (AskWait & { go?: WaitGo }) | undefined {
       if (!a) return undefined;
       const items = itemsOf(skey, st).map((x) => x.it);
       const w = askWait(a, items, byChat);
-      return w.on === "you" ? { ...w, go: waitGo(skey, items, sess, stepNeedOf(a)) } : w; // a node's wait as read: its parts are read as it draws
+      return w.on === "you" ? { ...w, go: waitGo(skey, items, sess, a, byChat) } : w; // a node's wait as read: its parts are read as it draws
     },
     undefined,
   );
 }
 
 /**
- * The ask's line in the slot (docs/notes/desk-asks.md phase d): "Waiting
- * on you · <the first item>" (+N) with Review or Answer, the queue at it;
- * "Waiting on fix-login · idle" with Open, the deepest node's chat; hidden
- * when nothing waits. The act at the right.
+ * The ask's line in the slot (docs/asks.md "Where an ask renders"): its
+ * words and its click are one lookup (stepask.ts waitGo). "Waiting on you
+ * · <the first item>" (+N) with Review or Answer, its card; "Waiting on
+ * you · Reading…", a wait not listed yet; "Your turn", the chat's
+ * composer; "Waiting on fix-login · idle" with Open, the deepest node's
+ * chat; hidden when nothing waits. The act at the right.
  */
 export function AskWaitLine({ skey }: { skey: string }) {
   const w = useAskWait(skey);
@@ -185,13 +187,15 @@ export function AskWaitLine({ skey }: { skey: string }) {
   if (w.on === "none") return null;
   if (w.on === "you") {
     const act = w.act;
-    const go = w.go ?? { n: 0, tip: "Open Waiting on you: this chat's asks and proposals, and its sub-agents'", open: () => openWaiting(skey) }; // its model says it needs you, nothing listed: the chat's own list
+    const go = w.go;
+    if (!go) return null; // nothing waits that the desk can name: no word (never an empty queue)
+    const turn = go.kind === "turn";
     return (
-      <span className="waitLine you">
-        <span className="waitDot" aria-hidden="true" />
-        {/* Every "waiting on you" opens what waits (stepask.ts waitGo; Carl 2026-12-30: it was unclickable). */}
-        <button type="button" className="waitWhat" title={go.tip} onClick={() => toCard(skey) || go.open()}>
-          <span className="waitName">{(go.words && !w.what ? go.words.replace(/^w/, "W") : "Waiting on you") + (w.what ? " · " + w.what : "")}</span>
+      <span className={turn ? "waitLine turn" : "waitLine you"}>
+        {!turn && <span className="waitDot" aria-hidden="true" />}
+        {/* Every "waiting on you" opens what waits (stepask.ts waitGo; Carl 2026-12-30: it was unclickable, then it opened an empty queue). */}
+        <button type="button" className="waitWhat" title={go.tip} onClick={() => (turn ? false : toCard(skey)) || go.open()}>
+          <span className="waitName">{go.words + (w.what ? " · " + w.what : "")}</span>
           {w.more > 0 && <span className="waitQuiet">{" +" + w.more}</span>}
         </button>
         {act && (
@@ -216,17 +220,11 @@ export function AskWaitLine({ skey }: { skey: string }) {
   );
 }
 
-/** Opens a node's chat as the model says to open it (its agent, session id and folder), else by its id. */
-function openNode(n: AskNode) {
-  if (n.open.agent && n.open.sessionId) store.resumeSession(n.host, n.open.agent, n.open.sessionId, n.open.cwd || n.cwd, store.besideHow());
-  else store.openAgent(n.host, n.id);
-}
-
 /**
  * Today's slot: a dot and "N waiting on you", hidden when nothing waits;
- * it opens what waits (stepask.ts waitGo): one item, that ask; several,
- * Waiting on you filtered to this chat and its sub-agents. The chat's own
- * open request counts, so the count and the chat's "waiting" agree.
+ * it opens what waits (stepask.ts waitGo): the first item's card, or the
+ * chat's own request. The chat's own open request counts, so the count and
+ * the chat's "waiting" agree.
  */
 function CountLink({ skey }: { skey: string }) {
   const hosts = store.useStore((s) => s.hosts);
@@ -237,7 +235,7 @@ function CountLink({ skey }: { skey: string }) {
   return (
     <button type="button" className="waitLink" onClick={() => toCard(skey) || go.open()} title={go.tip}>
       <span className="waitDot" aria-hidden="true" />
-      {go.words ?? `${go.n} waiting on you`}
+      {`${go.n} waiting on you`}
     </button>
   );
 }
@@ -423,16 +421,18 @@ export function SubsLine({ subs }: { subs: ChatAskLine[] }) {
 
 /**
  * Opens a chat line's item in full (the condensed card's expand): its ask
- * by its queue key (askKey: host and id) with openAskFull, else (a step
- * item) Waiting on you at it, filtered to the chat.
+ * by its queue key (askKey: host and id) with openAskFull; the live
+ * question, its card in its chat (openAsk); a step item, its step's ask
+ * (openStepAsk); none listed, the chat's last message. Never the queue.
  */
 export function openLineItem(skey: string, key: string) {
   const st = plansNow();
   const a = [...st.asks, ...st.elsewhere, ...st.closed].find((x) => askKey(x) === key);
   if (a && !a.live) return store.openAskFull(a.host, a.id);
   const step = st.askSteps.find((x) => x.host + "\n" + x.id === key);
+  if (a) return openAsk(a.host, a.id, "new", a);
   if (step) return openStepAsk(step.host, step.plan, step.step); // a step waiting on the person: its ask, else its place in its plan
-  openWaiting(skey, key);
+  toLatest(skey, "smooth");
 }
 
 /**

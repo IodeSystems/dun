@@ -200,7 +200,7 @@ describe("the chat", () => {
 });
 
 describe("the window's link", () => {
-  it("counts the session's own and every sub-agent's open items, not another session's; hidden at 0", () => {
+  it("counts the session's own and every sub-agent's open items, not another session's; opens the first, never the queue; hidden at 0", () => {
     hold(sess("d0"));
     setPlansForTest("hz", {
       plans: [{ session: "dd0", agent: "dun", sessionId: "d0", cwd: "/w/api", goal: "Write the parser", steps: [] }], // its plan's dund id: dd0
@@ -210,7 +210,7 @@ describe("the window's link", () => {
     act(() => root.render(<WaitingLink skey="hz/dun/d0" />));
     expect(host.textContent).toBe("5 waiting on you");
     act(() => host.querySelector<HTMLButtonElement>(".waitLink")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "", of: "hz/dun/d0" } });
+    expect((store.get().wins[store.PLANS_WIN] as any)?.view?.queue).toBeUndefined();
     act(() => root.render(<WaitingLink skey="hz/dun/d9" />));
     expect(host.textContent).toBe("1 waiting on you");
     act(() => root.render(<WaitingLink skey="hz/dun/d5" />));

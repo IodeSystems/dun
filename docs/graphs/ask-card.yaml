@@ -90,7 +90,7 @@ nodes:
     phase: c
     group: "The chat"
     title: "openWaiting: the queue filtered to a chat"
-    summary: "No chat line calls it (a, c, d: done). The title bar calls it only when the chat draws no open card and several items wait (stepask.ts waitGo). It goes in e with the queue's other openers."
+    summary: "No chat line and no title bar calls it (a, c, d: done; Carl's beta 2026-12-30: the title bar opened it empty, 'All dun!'). The title bar's word and target are one lookup (stepask.ts waitGo): an ask, its card; no ask and the turn ended, 'Your turn' and the composer. It goes in e with the queue's other openers."
     source:
       - {file: desk/src/plans/ChatAsks.tsx, symbol: openWaiting}
     artifacts:
@@ -310,7 +310,6 @@ edges:
   - {from: sessionTile, to: askLine, kind: uses, status: current, label: "an ask line at its anchor"}
   - {from: sessionTile, to: chatAsks, kind: reads, status: current, label: "the lines and anchors"}
   - {from: chatAsks, to: usePlans, kind: reads, status: current, label: "the items"}
-  - {from: waitLine, to: openWaiting, kind: calls, status: removed, phase: c, label: "Review / Answer: the queue filtered"}
   - {from: openWaiting, to: openQueue, kind: calls, status: current, label: "filtered to the chat"}
   - {from: plansWin, to: queueView, kind: uses, status: current, label: "view { queue, of }"}
   - {from: queueView, to: askCard, kind: uses, status: current, label: "the item, bare"}

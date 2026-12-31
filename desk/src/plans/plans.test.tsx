@@ -998,7 +998,7 @@ describe("on a phone", () => {
     expect(host.querySelectorAll("textarea")).toHaveLength(0);
   });
 
-  it("the thread shows no cards of its plans' asks: a line each, no link above it; the bar's About link opens the phone's queue filtered to it", () => {
+  it("the thread shows no cards of its plans' asks: a line each, no link above it; the bar's About link opens the first ask, never the queue", () => {
     setPlansForTest("hz", { plans: [planRow], asks: [askRow("text"), askRow("answer", { id: "pa_2" })] });
     act(() => root.render(<SessionTile skey="hz/dun/d0" />));
     expect(host.querySelector(".plOriginCards, .plAsk")).toBeNull();
@@ -1008,8 +1008,7 @@ describe("on a phone", () => {
     const link = host.querySelector<HTMLButtonElement>(".waitLink")!;
     expect(link.textContent).toBe("2 waiting on you");
     act(() => link.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "", of: "hz/dun/d0" } });
-    expect(wm.zoomed(store.get().layout, store.PLANS_WIN)).toBe(false); // the phone's window is the screen
+    expect((store.get().wins[store.PLANS_WIN] as any)?.view?.queue).toBeUndefined();
   });
 });
 

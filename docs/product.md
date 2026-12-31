@@ -539,7 +539,9 @@ box wherever it appears. The session's deadline stays the hard stop.
     asking chat. It shows the ask's revisions, each folded, and how it
     ended.
   - The title bar's "Waiting on you" scrolls the chat to its latest open
-    card; each further click steps to the next.
+    card; each further click steps to the next. Its word and its target
+    are one lookup: no ask behind it and the turn ended, "Your turn" and
+    the composer; nothing waits, no word; never the queue.
   - A sub-agent's ask: its conversation is the sub-agent's chat, and
     that is its Full Ask View. In the parent's chat its card is under its
     node in the plan card; a sub-agent that works no node, at the place

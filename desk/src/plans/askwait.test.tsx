@@ -32,7 +32,8 @@ const { newSession } = await import("../session");
 const store = await import("../store");
 const wm = await import("../wm");
 const { applyTo, resetModels } = await import("../model/store");
-const { chatRec, planRec } = await import("../model/testrecs");
+const { chatRec, planRec, questionRec } = await import("../model/testrecs");
+const { onLatest } = await import("../tiles/chat");
 const { resetPlansForTest, setPlansForTest } = await import("./plans");
 const { WaitingLink, resetChatAsksForTest } = await import("./ChatAsks");
 const { rec } = await import("../debug/recorder");
@@ -132,10 +133,11 @@ describe("the title bar's ask line", () => {
     expect(fullAsks(store.get())).toEqual([H + "\np1"]);
   });
 
-  it("needing the person with nothing in the queue: Waiting on you, no act (the chat is where it waits)", () => {
+  it("needing the person with nothing asked (its turn ended): Your turn, no dot, no act", () => {
     model({ state: "needs", tree: ["s1"] });
     draw();
-    expect(el.textContent).toBe("Waiting on you");
+    expect(el.textContent).toBe("Your turn");
+    expect(el.querySelector(".waitDot")).toBeNull();
     expect(act$()).toBeNull();
   });
 
@@ -204,12 +206,13 @@ describe("every waiting on you opens what waits", () => {
     expect(fullAsks(store.get())).toEqual([H + "\np1"]);
   });
 
-  it("several: Waiting on you, filtered to this chat", () => {
+  it("several, their cards not drawn: the first's ask in full, never the queue", () => {
     model({ state: "needs", tree: ["s1"] });
     setPlansForTest(H, { asks: [proposal("p1", "Approve PR #41 for merge"), proposal("p2", "Approve PR #42 for merge")] as any });
     draw();
     act(() => words().click());
-    expect(pane()).toMatchObject({ view: { queue: "", of: ask.key } });
+    expect(fullAsks(store.get())).toEqual([H + "\np1"]);
+    expect(pane()).toBeUndefined();
   });
 
   it("a step's ask waiting on a session (not in the queue): found by its step, opened in full", () => {
@@ -222,21 +225,103 @@ describe("every waiting on you opens what waits", () => {
     expect(fullAsks(store.get())).toEqual([H + "\npa4"]);
   });
 
-  it("none listed: says the host is reading, and opens the plan's step", () => {
+  it("none listed: Reading…, and opens the plan's step", () => {
     stepModel();
     draw(); // nothing read yet: the host reads
-    expect(words().textContent).toBe("Waiting on you: hz is reading");
+    expect(words().textContent).toBe("Waiting on you · Reading…");
     act(() => words().click());
     expect(pane()).toMatchObject({ view: { host: H, session: "s1", step: "4" } });
   });
 
-  it("a chat that is no ask, its own request open: counted, and opened; the count and the word agree", () => {
+  it("a chat that is no ask, its own request open and not listed: counted; opened at the chat's end, where its card is, never the queue", () => {
     store.set({ sessions: { ...store.get().sessions, [ask.key]: { ...ask, connected: true, ask: { method: "session/request_permission", params: { toolCall: { title: "Run rm -rf build" } }, answer: () => {} } } } });
+    const went: string[] = [];
+    const stop = onLatest(ask.key, (b) => void went.push(b));
     draw();
     expect(words().textContent).toBe("1 waiting on you");
     expect(words().getAttribute("title")).toBe("Approve or reject: Run rm -rf build");
     act(() => words().click());
-    expect(pane()).toMatchObject({ view: { queue: "", of: ask.key } });
+    stop();
+    expect(went).toEqual(["smooth"]);
+    expect(store.get().wins).toEqual({});
+  });
+});
+
+// Carl's beta, 2026-12-30: "vds-bogdan-daily +1" said "Waiting on you"; a
+// click opened Waiting on you filtered to the chat, "All dun!". The host's
+// ask said needs; the queue had nothing in the chat's scope; the line drew
+// the word from the one and opened the other. Now one lookup (stepask.ts
+// waitGo) gives both, and no title bar path opens the queue.
+describe("the word and its target are one lookup", () => {
+  const words = () => el.querySelector<HTMLButtonElement>("button.waitWhat, button.waitLink")!;
+  const noQueue = () => expect(store.get().wins[store.PLANS_WIN]).toBeUndefined();
+  /** s1 with five sub-agents, every one idle; extra records and its ask view's needs as given. */
+  const daily = (needs: string[] = [], kids: Record<string, any> = {}, recs: any[] = []) =>
+    applyTo(H, {
+      epoch: "e1",
+      seq: 1,
+      snapshot: true,
+      records: [
+        chatRec("s1", "/w/api", { title: "vds-bogdan-daily", ask: { state: "needs", tree: ["s1", "k1", "k2", "k3", "k4", "k5"], needs } }),
+        ...["k1", "k2", "k3", "k4", "k5"].map((k) => chatRec(k, "/w/api", { title: "child " + k, parent: { id: "s1" }, spawned: true, light: { run: "idle" }, ...(kids[k] ?? {}) })),
+        ...recs,
+      ],
+    });
+
+  it("Carl's case: the host says needs, nothing is asked, the turn ended: Your turn; its click goes to the chat's last message and composer, never the queue", () => {
+    daily();
+    setPlansForTest(H, { asks: [] });
+    const field = document.createElement("textarea");
+    field.dataset.chat = ask.key;
+    document.body.append(field);
+    const went: string[] = [];
+    const stop = onLatest(ask.key, (b) => void went.push(b));
+    draw();
+    expect(el.textContent).toBe("Your turn");
+    act(() => words().click());
+    stop();
+    expect(went).toEqual(["smooth"]);
+    expect(document.activeElement).toBe(field);
+    expect(store.get().wins).toEqual({});
+    field.remove();
+  });
+
+  it("a sub-agent waits on the person, its ask not listed: Reading…, and its chat opens; never the queue", () => {
+    daily([], { k3: { light: { run: "asking" } } });
+    setPlansForTest(H, { asks: [] });
+    draw();
+    expect(words().textContent).toBe("Waiting on you · Reading…");
+    act(() => words().click());
+    expect(Object.values(store.get().wins).some((w: any) => w.kind === "session" && w.sessionId === "k3")).toBe(true);
+    noQueue();
+  });
+
+  it("then listed: the word is its ask's, and the click its card", () => {
+    daily([], { k3: { light: { run: "asking" } } });
+    setPlansForTest(H, { asks: [{ ...proposal("pk3", "Push the branch?"), session: "k3", sessionId: "k3" }] as any });
+    draw();
+    expect(words().textContent).toBe("Waiting on you · Push the branch?");
+    act(() => words().click());
+    expect(fullAsks(store.get())).toEqual([H + "\npk3"]);
+    noQueue();
+  });
+
+  it("an open ask the host counts that the queue does not list (a stale or closed listing): that ask, never the queue", () => {
+    daily(["q:a1"], {}, [questionRec({ id: "a1", session: "s1", step: "3", kind: "clarify", question: "Which parser?" })]);
+    setPlansForTest(H, { asks: [], closed: [{ ...proposal("a1", "Which parser?"), kind: "clarify", status: "answered" }] } as any);
+    draw();
+    expect(words().textContent).toBe("Waiting on you");
+    expect(words().getAttribute("title")).toBe("Answer: Which parser?");
+    act(() => words().click());
+    expect(fullAsks(store.get())).toEqual([H + "\na1"]);
+    noQueue();
+  });
+
+  it("nothing waits: no word", () => {
+    applyTo(H, { epoch: "e1", seq: 1, snapshot: true, records: [chatRec("s1", "/w/api", { title: "vds-bogdan-daily", ask: { state: "done", tree: ["s1"] } })] });
+    setPlansForTest(H, { asks: [] });
+    draw();
+    expect(el.textContent).toBe("");
   });
 });
 
