@@ -33,7 +33,20 @@ a.refLink code { color: var(--accent); }
 .refText span { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .refLive { color: var(--ok, #3fb950); }
 
-/* A proposed HTML text, drawn (frame.tsx PageFrame): as tall as the page up to 70vh, then it scrolls inside; on a phone a fixed 60dvh, so one box scrolls. */
-.pgBox { margin: var(--sp-1) 0 var(--sp-2); }
+/* A proposed HTML text, drawn (frame.tsx PageFrame). Inline in a message:
+   as tall as the page up to 70vh, then it scrolls inside; a drag of the
+   grip at its bottom edge sets the height (.dragged), no higher cap, at
+   least 8rem. On a phone a fixed 60dvh, so one box scrolls; on a touch
+   screen no grip (a drag there fights the chat's scroll).
+   In a window whose content is the page, artifact.css fillPage fills the
+   free height instead. The page scrolls both ways inside the frame. */
+.pgBox { position: relative; margin: var(--sp-1) 0 var(--sp-2); }
 .pgFrame { display: block; width: 100%; height: var(--pg-h, 24rem); max-height: 70vh; border: 0; background: #fff; }
+.dragged > .pgFrame { height: var(--pg-drag); max-height: none; min-height: 8rem; }
+.dragging > .pgFrame { pointer-events: none; } /* the drag's moves reach the grip, not the page */
+.pgGrip { position: absolute; left: 0; right: 0; bottom: -4px; height: 8px; cursor: ns-resize; touch-action: none; }
+.pgGrip::after { content: ""; position: absolute; left: 50%; bottom: 3px; width: 40px; height: 2px; margin-left: -20px; border-radius: 1px; background: var(--faint); opacity: 0; transition: opacity 120ms; }
+.pgBox:hover .pgGrip::after, .pgGrip:focus-visible::after, .pgBox.dragging .pgGrip::after { opacity: 1; }
+.pgGrip:focus-visible { outline: 0; }
+@media (pointer: coarse) { .pgGrip { display: none; } }
 .phone .pgFrame { height: 60dvh; max-height: none; }

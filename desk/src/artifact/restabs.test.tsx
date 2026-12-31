@@ -252,6 +252,17 @@ describe("the resource tab", () => {
     expect(host.querySelector<HTMLTextAreaElement>(".resChat .composer textarea")!.placeholder).toBe("Ask about links.json… (queued while it replies)");
   });
 
+  it("on the desk an HTML file is its page, the window's main content: it fills the free height over its chat (fillPage); a text file does not", async () => {
+    store.openResource(MAIN, { key: "file:/w/site/page.html", kind: "file", name: "page.html", path: "/w/site/page.html", made: "refers to" });
+    await act(async () => root.render(<ArtifactWin win={store.get().wins[resWins()[0].id] as any} />));
+    expect(host.querySelector(".resWin.fillPage > .resTop > .pane.preview")).toBeTruthy();
+    await act(async () => root.render(<></>));
+    store.closeWin(resWins()[0].id);
+    await openFile();
+    expect(host.querySelector(".resWin")).toBeTruthy();
+    expect(host.querySelector(".fillPage")).toBeNull();
+  });
+
   it("on the desk beside its main chat: its composer's Send is the window's own, by role and name; a click starts its chat with the words, never the main chat's; each field its own id", async () => {
     store.openResource(MAIN, { key: "file:/w/site/links.json", kind: "file", name: "links.json", path: "/w/site/links.json", made: "refers to" });
     const w = resWins()[0];

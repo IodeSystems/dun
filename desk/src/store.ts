@@ -45,6 +45,7 @@ import * as hostless from "./relay/app";
 import { reasonLabel, type Archived, type Reason } from "./close/close";
 import { plansNow, refreshPlans, type PlanAsk, type SubTitle } from "./plans/plans";
 import { askName, type Res } from "./artifact/res";
+import { textKind } from "./artifact/kind";
 import { noteOpened } from "./artifact/opened";
 
 /**
@@ -2188,10 +2189,15 @@ export function itemPaneEmpty() {
  * beside the window it was opened from, its discussion left where it was;
  * its tile's pop-out takes it to its own browser window. n is the
  * proposal's artifact, -1 the ask's document. The phone has no room
- * beside: the ask in full, one column.
+ * beside: the ask in full, one column; a page (an HTML text, opened by
+ * its name, ProposalDoc) is its window, the whole screen as every phone
+ * window is (placed), the page filling it.
  */
 export function openArtifact(host: string, ask: string, n: number, name: string) {
-  if (state.phone) return openAskFull(host, ask);
+  if (state.phone) {
+    const x = n < 0 ? undefined : plansNow().asks.find((a) => a.host === host && a.id === ask)?.artifacts?.[n];
+    if (!x || x.link || textKind(x.name || x.label, x.mime, x.text) !== "html") return openAskFull(host, ask);
+  }
   const same = (w: Win) => w.kind === "artifact" && w.host === host && w.ask === ask && w.n === n;
   openOnce(same, () => {
     const id = Object.values(state.wins).find(same)?.id ?? wm.newId("art");

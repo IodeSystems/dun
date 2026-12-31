@@ -106,6 +106,44 @@ describe("a proposal's texts", () => {
     expect(box.style.getPropertyValue("--pg-h")).toBe("321px");
   });
 
+  it("inline its frame fits the page, no fillPage; a drag of its grip sets the height, and a later measurement does not snap it back", () => {
+    act(() => root.render(<ProposalDoc a={toAsk("hz", row({ artifacts: [{ label: "drag.html", name: "drag.html", text: PAGE }] }))!} />));
+    const f = host.querySelector<HTMLIFrameElement>("iframe.pgFrame")!;
+    const box = host.querySelector<HTMLElement>(".pgBox")!;
+    expect(box.closest(".fillPage")).toBeNull();
+    act(() => void window.dispatchEvent(new MessageEvent("message", { data: { dunPageHeight: 300 }, source: f.contentWindow })));
+    f.getBoundingClientRect = () => ({ height: 300 }) as DOMRect;
+    const grip = host.querySelector<HTMLElement>(".pgGrip")!;
+    act(() => void grip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientY: 100, pointerId: 1 })));
+    act(() => void grip.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientY: 350, pointerId: 1 })));
+    act(() => void grip.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientY: 350, pointerId: 1 })));
+    expect(box.classList.contains("dragged")).toBe(true);
+    expect(box.style.getPropertyValue("--pg-drag")).toBe("550px");
+    act(() => void window.dispatchEvent(new MessageEvent("message", { data: { dunPageHeight: 900 }, source: f.contentWindow })));
+    expect(box.style.getPropertyValue("--pg-drag")).toBe("550px"); // the drag wins
+    expect(box.classList.contains("dragged")).toBe(true);
+    // No lower than 8rem.
+    act(() => void grip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientY: 500, pointerId: 1 })));
+    act(() => void grip.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientY: 0, pointerId: 1 })));
+    expect(box.style.getPropertyValue("--pg-drag")).toBe("128px");
+    act(() => void grip.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 })));
+    // Drawn again (the chat scrolled it away and back): the drag is kept.
+    act(() => root.render(<></>));
+    act(() => root.render(<ProposalDoc a={toAsk("hz", row({ artifacts: [{ label: "drag.html", name: "drag.html", text: PAGE }] }))!} />));
+    expect(host.querySelector<HTMLElement>(".pgBox")!.style.getPropertyValue("--pg-drag")).toBe("128px");
+  });
+
+  it("on a phone the page's name opens its window, which the page fills", () => {
+    store.set({ phone: true });
+    setPlansForTest("hz", { asks: [row({ artifacts: [arts[0]] })] });
+    act(() => root.render(<ProposalDoc a={toAsk("hz", row({ artifacts: [arts[0]] }))!} />));
+    act(() => btn(host, "page.html")!.click());
+    const w = Object.values(store.get().wins).find((x) => x.kind === "artifact") as any;
+    expect(w).toMatchObject({ kind: "artifact", host: "hz", ask: "pa_1", n: 0 });
+    act(() => root.render(<ArtifactWin win={w} />));
+    expect(host.querySelector(".artWin.fillPage .pgBox iframe.pgFrame")).toBeTruthy();
+  });
+
   it("a review's proposal: each text folded, by its type", () => {
     act(() => root.render(<ProposalDoc a={toAsk("hz", row({ review: { kind: "skills", session: "s", items: arts.map((x, i) => ({ n: i + 1, title: x.name })) } }))!} />));
     expect(host.querySelectorAll("details > summary")).toHaveLength(4); // the review's form: each text folded under its name

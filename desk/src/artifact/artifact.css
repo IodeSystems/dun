@@ -50,6 +50,19 @@
 .resName { font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resTop { flex: 0 1 auto; max-height: 55%; min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-4); }
 .resTop > .pane.preview { height: 40vh; }
+/* fillPage: the window's main content is a page (an HTML file, an HTML
+   artifact). The page's frame fills the free height and the page scrolls
+   inside it, both ways; inline in a message it fits the page (preview.css
+   .pgFrame). A file's chat under its page takes what it says, at most half
+   the window, then its log scrolls. */
+.resWin.fillPage > .resTop { flex: 1 1 0; max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.resWin.fillPage > .resTop > .pane.preview { flex: 1 1 auto; height: auto; min-height: 0; }
+.resWin.fillPage > .resChat { flex: 0 1 auto; min-height: 0; max-height: 50%; }
+.artWin.fillPage { display: flex; flex-direction: column; overflow: hidden; }
+.artWin.fillPage > .docPane { flex: 1 1 auto; min-height: 0; max-width: none; display: flex; flex-direction: column; overflow: auto; }
+.fillPage .pgBox { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
+.fillPage .pgBox .pgFrame { flex: 1 1 auto; height: auto; min-height: 0; max-height: none; }
+.fillPage .pgGrip { display: none; } /* it fills: no drag */
 .resQ { margin: 0 0 var(--sp-2); font-size: var(--fs-body); }
 .resVer { flex: 0 0 auto; margin: 0; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); color: var(--faint); }
 .resChat { flex: 1 1 auto; min-height: 180px; display: flex; flex-direction: column; }

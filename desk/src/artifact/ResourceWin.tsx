@@ -217,8 +217,9 @@ function ResourceTab({ win }: { win: ResWin }) {
     );
   }
 
+  // An HTML file is its page, the window's main content: the page fills the free height over its chat (fillPage, artifact.css).
   return (
-    <div className="pane resWin" aria-label={name}>
+    <div className={"pane resWin" + (textKind(win.path) === "html" ? " fillPage" : "")} aria-label={name}>
       <ResTabs of={win.of} cur={win.id} />
       <p className="resHead">
         {up}

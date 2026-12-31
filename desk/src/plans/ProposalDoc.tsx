@@ -12,7 +12,8 @@
 // it is). Changed and the earlier version are the source's. Its earlier version is folded under it, one click
 // away; how it was made (the owner's tool calls, the discussion) is the
 // chat's and the discussion's, folded there. On a desktop a text has "Open
-// in a window": it alone, large, beside the discussion (store.openArtifact).
+// in a window": it alone, large, beside the discussion (store.openArtifact);
+// on a phone a page's name opens it, the whole screen.
 // A review's proposal (a.review) keeps its ticked items, each text folded:
 // its items are the list it leads with.
 
@@ -22,6 +23,7 @@ import * as store from "../store";
 import type { ArtifactView, PlanAsk } from "./plans";
 import { ProposalEdits } from "./ProposalEdits";
 import { TextShown } from "../artifact/TextShown";
+import { textKind } from "../artifact/kind";
 
 // The texts this page has seen proposed, by host, session and file, oldest
 // first: a later proposal of the same file is a revision of it. For this
@@ -135,7 +137,16 @@ export function ProposalDoc({ a, showWhy = true, picked, onPick }: { a: PlanAsk;
             mime={x.mime}
             host={a.host}
             cwd={a.cwd}
-            lead={texts.length > 1 && <span className="obName">{x.name || x.label}</span>}
+            lead={
+              phone && textKind(x.name || x.label, x.mime, x.text) === "html" ? (
+                // A phone's page: its frame has no grip (a drag fights the chat's scroll); its name opens it in its window, the whole screen.
+                <button type="button" className="plLink obName" title="Open the page, the whole screen" onClick={() => store.openArtifact(a.host, a.id, i, x.name || x.label)}>
+                  {x.name || x.label}
+                </button>
+              ) : (
+                texts.length > 1 && <span className="obName">{x.name || x.label}</span>
+              )
+            }
             trail={!phone && <OpenInWindow onOpen={() => store.openArtifact(a.host, a.id, i, x.name || x.label)} />}
           />
           {was !== undefined && (

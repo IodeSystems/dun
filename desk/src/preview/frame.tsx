@@ -38,10 +38,31 @@ export function SandboxFrame({ title, url, doc, className = "pvFrame" }: { title
   );
 }
 
-/** A proposed HTML text, drawn: the frame fits the page's height up to 70vh on a desktop, then the page scrolls inside it; on a phone it is 60dvh (preview.css). */
+/** The heights the person dragged frames to, by title and page: kept until the desk reloads. */
+const dragged = new Map<string, number>();
+
+/** The lowest a drag takes a frame: 8rem. */
+function lowest(): number {
+  return 8 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+}
+
+/**
+ * A proposed HTML text, drawn (preview.css .pgFrame). Inline in a message
+ * the frame starts at the page's measured height, up to 70vh, then the
+ * page scrolls inside it. Its bottom edge drags it taller or shorter (the
+ * grip; arrows step it), no higher cap, down to 8rem; the dragged height
+ * wins over every later measurement, for this page until the desk reloads.
+ * On a phone the frame is 60dvh; on a touch screen the grip is hidden
+ * (preview.css): a drag there fights the chat's scroll. In a window whose content is the page (artifact.css
+ * fillPage) the frame fills the free height.
+ */
 export function PageFrame({ title, html }: { title: string; html: string }) {
   const box = useRef<HTMLDivElement>(null);
+  const key = title + "\0" + html;
   const [h, setH] = useState(0);
+  const [drag, setDrag] = useState<number | undefined>(() => dragged.get(key));
+  const [dragging, setDragging] = useState(false);
+  const from = useRef({ y: 0, h: 0 });
   useEffect(() => {
     const on = (e: MessageEvent) => {
       const f = box.current?.querySelector("iframe");
@@ -52,9 +73,39 @@ export function PageFrame({ title, html }: { title: string; html: string }) {
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, []);
+  const frameH = () => box.current?.querySelector("iframe")?.getBoundingClientRect().height ?? 0;
+  const put = (v: number) => {
+    const n = Math.round(Math.max(lowest(), v));
+    dragged.set(key, n);
+    setDrag(n);
+  };
+  const style: Record<string, string> = {};
+  if (h > 0) style["--pg-h"] = h + "px";
+  if (drag !== undefined) style["--pg-drag"] = drag + "px";
   return (
-    <div ref={box} className="pgBox" style={h > 0 ? ({ "--pg-h": h + "px" } as CSSProperties) : undefined}>
+    <div ref={box} className={"pgBox" + (drag !== undefined ? " dragged" : "") + (dragging ? " dragging" : "")} style={style as CSSProperties}>
       <SandboxFrame className="pgFrame" title={title} doc={pageDoc(html)} />
+      <div
+        className="pgGrip"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label={"Drag to resize " + title}
+        tabIndex={0}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          from.current = { y: e.clientY, h: frameH() };
+          setDragging(true);
+        }}
+        onPointerMove={(e) => dragging && put(from.current.h + e.clientY - from.current.y)}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          e.preventDefault();
+          put((drag ?? frameH()) + (e.key === "ArrowDown" ? 32 : -32));
+        }}
+      />
     </div>
   );
 }

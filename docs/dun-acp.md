@@ -1066,7 +1066,9 @@ proposal or a question, and its own chat.
 
 - **Desktop, a file**: a line with the main chat's name › the
   resource's name; the file; its version line ("v1 · changed by the main
-  chat · 1 min ago"); its chat under it, with its composer.
+  chat · 1 min ago"); its chat under it, with its composer. An HTML file's
+  page fills the free height; its chat takes what it says, at most half
+  the window, then its log scrolls.
 - **A proposal or a question, desktop and phone** (Carl 2026-12-28: "all
   that vertical space is consumed by the question as opposed to being an
   item in the chat, scrollable"): the line with the main chat's name ›
@@ -2719,8 +2721,12 @@ across hosts as it does sessions.
   alike (`artifact/TextShown.tsx`): `.html`/`.htm` is drawn in the
   preview's sandboxed frame (`preview/frame.tsx`: the preview's sandbox,
   no allow-same-origin; srcdoc with a CSP that blocks network), as tall
-  as the page up to 70vh, then it scrolls inside; on a phone a fixed
-  60dvh. `.md` is rendered (raw HTML stays text), `.svg` is an `<img>` of
+  as the page up to 70vh, then it scrolls inside; a drag of its bottom
+  edge sets its height (no higher cap, at least 8rem; kept until the desk
+  reloads; no grip on a touch screen); on a phone a fixed 60dvh, and the
+  page's name opens its window, the whole screen. In a window whose
+  content is the page (a file's tab, the artifact window) the frame fills
+  the free height. `.md` is rendered (raw HTML stays text), `.svg` is an `<img>` of
   a data: URL. Each has Source (the text as it is) and back: Page, or
   Image. Any other type is the text as it is. Changed and the
   version before stay the source's. On a phone there is no room beside: the ask in full, one

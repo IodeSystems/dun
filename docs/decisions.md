@@ -12728,7 +12728,13 @@ desk's proposals".
   the desk takes a number only, only from that frame's window. The frame
   is that tall up to 70vh, then the page scrolls inside it; 24rem before
   the first message. On a phone a fixed 60dvh: one box scrolls, never a
-  frame that grows with the page under the finger.
+  frame that grows with the page under the finger. A drag of the frame's
+  bottom edge sets its height and wins over later measurements (Carl
+  2026-12-31): no higher cap, at least 8rem, kept for the page until the
+  desk reloads; no grip on a touch screen, where a drag fights the
+  chat's scroll; there the page's name opens its window. A window whose
+  content is the page fills its free height with it (artifact.css
+  fillPage), never the inline size.
 - **An SVG is an image**: an `<img>` of a data: URL, so its scripts do
   not run and it is never in the desk's DOM. Other images: an artifact
   carries text, not bytes, so they show as text.
