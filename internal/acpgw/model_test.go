@@ -644,3 +644,19 @@ func TestSideFactsAnOlderDundGetsNone(t *testing.T) {
 		t.Fatalf("/model of an older dund: %d %s", code, body)
 	}
 }
+
+// Close returns after the model's goroutines: the follower and the logs'
+// watch read the package's knobs (modelPutDelay) and log to the test, so
+// one still running races a test's cleanup.
+func TestCloseEndsTheModelGoroutines(t *testing.T) {
+	s, hs := newTestServer(t)
+	s.Home = t.TempDir()
+	s.startModel()
+	hs.Close()
+	s.Close()
+	select {
+	case <-s.model.done:
+	default:
+		t.Fatal("Close returned with the model's goroutines running")
+	}
+}

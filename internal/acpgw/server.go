@@ -511,6 +511,12 @@ func (s *Server) Close() {
 	s.browsers.closeAll()
 	s.mcpx.close()
 	s.msg.close()
+	s.model.mu.Lock()
+	modelDone := s.model.done
+	s.model.mu.Unlock()
+	if modelDone != nil {
+		<-modelDone // the follower and the logs' watch, ended by msg's stop
+	}
 	s.loops.close()
 	s.tasks.close()
 	s.push.close()

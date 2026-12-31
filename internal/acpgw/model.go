@@ -73,7 +73,8 @@ type modelHub struct {
 	// sock is the follower's watch of dund's socket (sockwatch.go), once
 	// it has one.
 	sock *sockWatch
-	// done is closed when the follower has returned (startModel made it).
+	// done is closed when the follower and the logs' watch have returned
+	// (startModel made it); Close waits for it.
 	done chan struct{}
 }
 
@@ -187,11 +188,20 @@ func (s *Server) startModel() {
 		s.model.done = make(chan struct{})
 		s.model.mu.Unlock()
 		lw := s.armModelLogs()
+		var wg sync.WaitGroup
+		wg.Add(2)
 		go func() {
-			defer close(s.model.done)
+			defer wg.Done()
 			s.followModel(s.msg.stop)
 		}()
-		go s.watchModelLogs(lw, s.msg.stop)
+		go func() {
+			defer wg.Done()
+			s.watchModelLogs(lw, s.msg.stop)
+		}()
+		go func() {
+			wg.Wait()
+			close(s.model.done)
+		}()
 	})
 }
 

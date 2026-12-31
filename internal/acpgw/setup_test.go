@@ -259,13 +259,13 @@ func setupGWAt(t *testing.T, sock string) (*Server, *httptest.Server) {
 	s.msg.dundAt = func() string { return sock }
 	s.requireDund()
 	hs := httptest.NewServer(s)
-	t.Cleanup(func() { hs.Close(); s.Close(); followerDone(t, s) })
+	t.Cleanup(func() { hs.Close(); s.Close() })
 	s.startModel()
 	return s, hs
 }
 
-// followerDone waits for the model follower to return after the server
-// closed: it logs to the test while it runs.
+// followerDone waits for the model follower to return after msg's stop
+// (Close waits for it itself): it logs to the test while it runs.
 func followerDone(t *testing.T, s *Server) {
 	t.Helper()
 	s.model.mu.Lock()
