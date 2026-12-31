@@ -22,7 +22,9 @@
 #   tools/nightly.sh walk OUT NAME      a walk (bin/ux or bin/ux-desk), then
 #                                       the personas on it (bin/ux-round)
 #   tools/nightly.sh e2e OUT            make e2e-systems
-#   tools/nightly.sh report OUT URL     OUT/summary.md; OUT/issue.md when a
+#   tools/nightly.sh report OUT URL     OUT/summary.md: each failed test
+#                                       with its first failure line, then
+#                                       the regressions; OUT/issue.md when a
 #                                       step failed or a threshold was passed
 #                                       (exit 1 then)
 #   tools/nightly.sh file RUN_ID        on a machine with aw4: the run's
@@ -257,8 +259,35 @@ e2e() {
 	status "$out" e2e $rc
 }
 
+# failed_tests OUT: from the go test logs, one line per failed test (a
+# subtest when it failed, not its parent too) with its first failure line
+# (t.Error's or t.Fatal's: test2json's OutputType "error"; else the first
+# file.go:N: line or panic), and one per package that failed with no
+# failed test (a build failure, a timeout) with its first such line.
+failed_tests() {
+	cat "$1"/gotest/*.json 2>/dev/null | jq -R -n -r '
+		reduce (inputs | fromjson? | select(type == "object")) as $e ({t: {}, p: {}};
+			($e.Package // "" | sub("^github.com/iodesystems/dun/"; "")) as $pkg |
+			($e.Output // "" | rtrimstr("\n")) as $o |
+			if $e.Test then ($pkg + " " + $e.Test) as $k |
+				if $e.Action == "fail" then .t[$k].s = ($e.Elapsed // 0)
+				elif $e.Action == "output" and $e.OutputType == "error" and .t[$k].err == null then .t[$k].err = ($o | sub("^\\s+"; ""))
+				elif $e.Action == "output" and .t[$k].line == null and ($o | test("^\\s+\\S+\\.go:[0-9]+: |^panic: ")) then .t[$k].line = ($o | sub("^\\s+"; ""))
+				else . end
+			elif $pkg == "" then .
+			elif $e.Action == "fail" then .p[$pkg].fail = true
+			elif $e.Action == "output" and .p[$pkg].line == null and ($o | test("^panic: |\\.go:[0-9]+:[0-9]+: |\\[setup failed\\]|^FAIL\\s.*\\[build failed\\]")) then .p[$pkg].line = $o
+			else . end)
+		| (.t | with_entries(select(.value.s != null))) as $f
+		| ($f | keys) as $ks
+		| ($ks[] | . as $k | select(any($ks[]; startswith($k + "/")) | not)
+			| "\($k) (\($f[$k].s) s): \($f[$k].err // $f[$k].line // "no failure line: read its log")"),
+		  (.p | to_entries[] | select(.value.fail) | .key as $pkg | select(any($ks[]; startswith($pkg + " ")) | not)
+			| "\($pkg): \(.value.line // "failed with no failed test: read its log")")'
+}
+
 report() {
-	local out=${1:?OUT} url=${2:-} bad=() f
+	local out=${1:?OUT} url=${2:-} bad=() f failed
 	for f in "$out"/status/*; do
 		[ -e "$f" ] || continue
 		[ "$(cat "$f")" = 0 ] || bad+=("$(basename "$f")")
@@ -270,6 +299,8 @@ report() {
 		echo
 		echo "Steps: $(for f in "$out"/status/*; do [ -e "$f" ] && printf '%s %s; ' "$(basename "$f")" "$([ "$(cat "$f")" = 0 ] && echo ok || echo FAILED)"; done)"
 		echo
+		failed=$(failed_tests "$out")
+		if [ -n "$failed" ]; then echo "## Failed tests"; echo; sed 's/^/- /' <<<"$failed"; echo; fi
 		if [ -s "$out/regressions.txt" ]; then echo "## Regressions"; echo; sed 's/^/- /' "$out/regressions.txt"; echo; fi
 		[ ! -s "$out/perf.md" ] || { cat "$out/perf.md"; echo; }
 		if [ -s "$out/cover.md" ]; then echo "## Coverage"; echo; grep '\*\*total' "$out/cover.md"; echo; echo "Per package: cover.md in the run's artifact."; echo; fi
