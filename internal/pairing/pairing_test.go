@@ -99,7 +99,7 @@ func TestPairHost(t *testing.T) {
 		defer wg.Done()
 		hello, done, ierr = issuerSide(t, is, secret, now)
 	}()
-	name, err := PairHost(context.Background(), rs.URL, is.Code, "box", h)
+	name, err := PairHost(context.Background(), rs.URL, is.Code, "box", h, nil)
 	wg.Wait()
 	if err != nil || ierr != nil {
 		t.Fatalf("host: %v; issuer: %v", err, ierr)
@@ -140,7 +140,7 @@ func TestWrongCodeKillsIt(t *testing.T) {
 		errc <- ch.Recv(&h)
 	}()
 	h, _ := acpsys.OpenHost(t.TempDir())
-	_, herr := PairHost(context.Background(), rs.URL, wrong, "box", h)
+	_, herr := PairHost(context.Background(), rs.URL, wrong, "box", h, nil)
 	if err := <-errc; !errors.Is(err, ErrWrongCode) {
 		t.Fatalf("the issuer: %v, want ErrWrongCode", err)
 	}
@@ -187,7 +187,7 @@ func TestRefusedByIssuer(t *testing.T) {
 		_ = ch.Send(Join{T: "refuse", Error: "the person said no"})
 	}()
 	h, _ := acpsys.OpenHost(t.TempDir())
-	if _, err := PairHost(context.Background(), rs.URL, is.Code, "box", h); err == nil || !strings.Contains(err.Error(), "said no") {
+	if _, err := PairHost(context.Background(), rs.URL, is.Code, "box", h, nil); err == nil || !strings.Contains(err.Error(), "said no") {
 		t.Fatalf("refused: %v", err)
 	}
 }
@@ -271,7 +271,7 @@ func TestPairHostWithTheLog(t *testing.T) {
 		}
 		ierr = ch.Recv(&done)
 	}()
-	name, err := PairHost(context.Background(), rs.URL, is.Code, "box", h)
+	name, err := PairHost(context.Background(), rs.URL, is.Code, "box", h, nil)
 	wg.Wait()
 	if err != nil || ierr != nil {
 		t.Fatalf("host: %v; issuer: %v", err, ierr)

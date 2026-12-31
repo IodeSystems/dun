@@ -24,7 +24,7 @@ nodes:
     status: changed
     group: "D1: the device already in"
     title: "relay/ui.tsx: Add a device, Join this system, the arrival dialog"
-    summary: "Add a device shows `<origin>/#join=N-w-w-w`, its QR, the address and code apart; Join this system runs joinAsDevice; the arrival dialog runs issuerPending and Approve. Change: Add a device gets Scan its code; the approval of a reverse join says This device showed you its code."
+    summary: "Add a device shows `<origin>/#join=N-w-w-w`, its QR, the address and code apart; Join this system runs joinAsDevice; the arrival dialog runs issuerPending and Approve. Change: Add a device and Add a host get Scan its code; the approval of a reverse join says This device showed you its code; a first host's number goes before the authenticator's code."
     source:
       - {file: desk/src/relay/ui.tsx, symbol: DeviceLink}
       - {file: desk/src/shell/systems.ts, symbol: joinLink}
@@ -132,9 +132,11 @@ nodes:
     status: changed
     group: "D2: the new device or host"
     title: "dun-acp pair --relay URL (a host)"
-    summary: "With a code: claims it, runs CPace, sends the host's hello. Change: with no code, prints the reverse QR, waits on the slot, asks Join <system> at <origin>? [y/N], then claims N (increment c); prints the number (increment d)."
+    summary: "With a code: claims it, runs CPace, sends the host's hello. Change: with no code (increment c, built 2026-12-31), checks pair_for, prints the reverse QR and link (a new one when the slot dies), asks Join <system> at <origin>? [y/N] (a terminal only), then claims N with number: true and prints the number; with a code, the number too (increment d)."
     source:
       - {file: cmd/dun-acp/main.go, symbol: pair}
+      - {file: cmd/dun-acp/pairshow.go, symbol: pairShow}
+      - {file: internal/pairing/reverse.go, symbol: ReverseHost}
       - {file: internal/pairing/relay.go, symbol: PairHost}
     artifacts:
       - {type: doc, target: "docs/relay.md#the-app-hostless-and-adding-hosts", title: "Add a host",
@@ -197,3 +199,10 @@ edges:
   - {from: landing, to: showCode, kind: uses, status: added}
   - {from: takeJoin, to: landing, kind: uses, status: added}
   - {from: showCode, to: joinAsDevice, kind: uses, status: added}
+  - from: pairCmd
+    to: servePair
+    kind: calls
+    status: added
+    wire:
+      - {file: internal/pairing/slot.go, text: '"t": "wait"'}
+      - {file: internal/relay/relay.go, text: 'case r.URL.Path == "/relay/pair":'}

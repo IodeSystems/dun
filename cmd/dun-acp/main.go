@@ -749,7 +749,8 @@ func serveHostless(gw gateway, addr, desk string, origins, apexes []string, publ
 	return err
 }
 
-// pair is dun-acp pair CODE --relay URL: join this host to a system.
+// pair is dun-acp pair CODE --relay URL: join this host to a system. With
+// no code it shows one for the device already in to scan (pairShow).
 func pair(dir string, args []string) error {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
 	relayURL := fs.String("relay", "", "the relay the app is on (its address)")
@@ -762,12 +763,17 @@ func pair(dir string, args []string) error {
 	if code == "" && fs.NArg() > 0 {
 		code = fs.Arg(0)
 	}
-	if code == "" || *relayURL == "" {
-		return errors.New("usage: dun-acp pair CODE --relay URL [--name NAME]")
+	if *relayURL == "" {
+		return errors.New("usage: dun-acp pair [CODE] --relay URL [--name NAME]")
 	}
-	c, err := pairing.ParseCode(code)
-	if err != nil {
-		return err
+	var c pairing.Code
+	var err error
+	if code != "" {
+		if c, err = pairing.ParseCode(code); err != nil {
+			return err
+		}
+	} else if !fromTerminal() {
+		return errNoTerminal
 	}
 	if *name == "" {
 		if *name, err = acpgw.DefaultName(); err != nil {
@@ -781,10 +787,15 @@ func pair(dir string, args []string) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("dun-acp: pairing as %q through %s; confirm it in the app with the authenticator code", *name, *relayURL)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	sys, err := pairing.PairHost(ctx, *relayURL, c, *name, h)
+	var sys string
+	if code == "" {
+		sys, err = pairShow(ctx, os.Stdout, os.Stdin, *relayURL, *name, h)
+	} else {
+		log.Printf("dun-acp: pairing as %q through %s; confirm it in the app with the authenticator code", *name, *relayURL)
+		sys, err = pairing.PairHost(ctx, *relayURL, c, *name, h, nil)
+	}
 	if err != nil {
 		return fmt.Errorf("pairing: %w", err)
 	}

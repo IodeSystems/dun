@@ -86,7 +86,7 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if _, err := pairing.PairHost(ctx, relayURL, code, "gohost", h); err != nil {
+	if _, err := pairing.PairHost(ctx, relayURL, code, "gohost", h, nil); err != nil {
 		_ = out.Encode(map[string]string{"error": err.Error()})
 		return
 	}

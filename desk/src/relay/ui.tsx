@@ -1029,7 +1029,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
     }
     if (!sameRelay(p.relay, sys.relay)) {
       const name = (r: string, other: string) => (relayOf(r).host === relayOf(other).host ? `${relayOf(r).scheme}//${relayOf(r).host}` : relayOf(r).host); // the scheme only when it is the difference
-      setScanErr(`This code is for the relay at ${name(p.relay, sys.relay)}. This system is on ${name(sys.relay, p.relay)}, so it can't add that device.`);
+      setScanErr(`This code is for the relay at ${name(p.relay, sys.relay)}. This system is on ${name(sys.relay, p.relay)}, so it can't add that ${kind}.`);
       return false;
     }
     const sysOrigin = systemAt(app.get().relaySys, sys.relay);
@@ -1077,24 +1077,24 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           {!iss && <p className="muted">Asking the relay for a code…</p>}
           {iss && (
             <>
-              {(replaces || kind === "host") && <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : "On the machine to add, run:"}</p>}
+              {(replaces || (kind === "host" && !reverse)) && <p className="small">{replaces ? `On ${replaces}, run one of these (it joins the system again as a new host; then remove the old entry):` : "On the machine to add, run:"}</p>}
               {replaces ? (
                 repairLines(iss.code, origin).map((c) => <CommandBlock key={c.line} c={c} />)
-              ) : kind === "host" ? (
-                <pre className="sysLine mono" aria-label="The install line">
-                  {line}
-                </pre>
               ) : reverse === "scan" ? (
                 <ScanCode onLink={scanned} />
               ) : reverse ? (
                 <p className="small" role="status">
-                  {reverse === "sending" ? "Sending this system's address to the new device…" : "Sent. On the new device, choose Join."}
+                  {reverse === "sending" ? `Sending this system's address to the new ${kind}…` : kind === "host" ? "Sent. On the host, answer y." : "Sent. On the new device, choose Join."}
                 </p>
+              ) : kind === "host" ? (
+                <pre className="sysLine mono" aria-label="The install line">
+                  {line}
+                </pre>
               ) : (
                 <DeviceLink code={iss.code} />
               )}
               {scanErr && <p className="err">{scanErr}</p>}
-              {kind === "host" && (
+              {kind === "host" && !reverse && (
                 <details className="small">
                   <summary>Download and check it first</summary>
                   <p>
@@ -1112,12 +1112,12 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           )}
           <Buttons>
             <button onClick={close}>Cancel</button>
-            {kind === "device" && !replaces && iss && !reverse && <button onClick={() => (setScanErr(null), setReverse("scan"))}>Scan its code</button>}
+            {!replaces && iss && !reverse && <button onClick={() => (setScanErr(null), setReverse("scan"))}>Scan its code</button>}
             {reverse === "scan" && <button onClick={() => (setScanErr(null), setReverse(null))}>Show this device's code</button>}
           </Buttons>
         </>
       )}
-      {phase === "confirm" && pending && !pending.first && pending.needsNumber && !numberOK && (
+      {phase === "confirm" && pending && pending.needsNumber && !numberOK && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -1183,7 +1183,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           )}
         </Approve>
       )}
-      {(phase === "confirm" || phase === "working") && pending && pending.first && (
+      {(phase === "confirm" || phase === "working") && pending && pending.first && (!pending.needsNumber || numberOK) && (
         <form
           onSubmit={(e) => {
             e.preventDefault();

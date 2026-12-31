@@ -1034,7 +1034,7 @@ desk's system flows change.
 
 ### Either side shows the code (Carl 2026-12-31)
 
-Proposed; increments a (the relay) and b (the desk) built 2026-12-31. Flow F18; tenet 2 (the typed number and the
+Proposed; increments a (the relay), b (the desk) and c (a host shows the code) built 2026-12-31. Flow F18; tenet 2 (the typed number and the
 approval are the only steps that need the person). The graph:
 `docs/graphs/join-either-side.yaml`. Revised the same day after the
 architecture review: one pairing mechanism (`/relay/pair`), the scanner
@@ -1075,15 +1075,28 @@ carries a sealed join link from D1 to D2; the second is today's join.
    server. A browser: Show a code to scan, on the landing page's Join one
    I have (built, `shell/ShowCode.tsx`), and on a system origin's Welcome
    (not yet). A host: `dun-acp pair --relay URL
-   [--name NAME]` with no code prints the QR in the terminal and the link
-   under it.
+   [--name NAME]` with no code prints "Adding <name> to a system on
+   <relay>. On the device already in, open Add a host, choose Scan its
+   code, and scan this:", the QR (half blocks, `skip2/go-qrcode`) and the
+   link under it (built,
+   `cmd/dun-acp/pairshow.go`, `internal/pairing/reverse.go`). It needs a
+   terminal to ask in: with no TTY on stdin it refuses before it reads
+   `/relay/info`, "dun-acp pair with no code asks you to confirm the join:
+   run it in a terminal, or run dun-acp pair CODE --relay URL with the code
+   the device already in shows". Without `pair_for` it says "This relay
+   can't take a code from this host. On the device already in, choose Add
+   a host, then run dun-acp pair CODE --relay URL with the code it shows".
 2. D2 opens `/relay/pair` and sends `{"t":"wait","slot":<hex(SHA-256(
    "dun-pair-slot-v1\n" ‖ S)[:16])>}`. It must wait before it shows the
    QR. R answers `waiting` with the expiry. The slot dies or expires
    unopened: while the page is visible D2 waits on a new slot and draws
    its QR at once; on a hidden page it shows "This code expired." with New
-   code, so an unattended screen gets no fresh code.
-3. D1, at its system's origin: Add a device, **Scan its code**: an
+   code, so an unattended screen gets no fresh code. A host's terminal
+   prints "This code expired. A new one:" and the new QR and link at once,
+   until Ctrl-C; the relay's 8 slot records per address end a loop that
+   fails at once.
+3. D1, at its system's origin: Add a device or Add a host, **Scan its
+   code** (Add a host's for a host's terminal, its first host included): an
    in-page camera scan (`BarcodeDetector` where the browser has it, jsQR
    only where it has not, loaded only for a scan: `relay/scan.ts`). It refuses
    a link for another relay: "This code is for the relay at <host>. This
@@ -1114,15 +1127,19 @@ carries a sealed join link from D1 to D2; the second is today's join.
    unsigned, as it opens a code there (`memberKey`). A relay error (the slot
    used or expired) shows in R's words, and the camera scans again.
 5. D2 opens the frame. It shows "Join <system>?", Cancel left, Join
-   right; a host's terminal asks `Join <system> at <origin>? [y/N]`. D2
-   first checks the origin is `<label>.<its relay's host>` (`systemAt`) and
-   the link a code; else "The other device sent a link that is not its
-   system's address on this relay. Nothing was joined." On Join a browser
+   right; a host's terminal asks `Join <system> at <origin>? [y/N]` on
+   stdin: `y` or `yes` joins; anything else, or the end of input, says
+   "not joined: nothing changed. The other device's code expires unused".
+   D2 first checks the origin is `<label>.<its relay's host>` (`systemAt`;
+   the host's `pairing.CheckDrop`) and the link a code; else "The other
+   device sent a link that is not its system's address on this relay.
+   Nothing was joined." On Join a browser
    keeps the name and origin in the landing page's list and navigates to
    `<origin>/#join=N-w-w-w&scan=1&number=1`: it joins at once (the person
    pressed Join already), and `number=1` sets the hello's `number`. Cancel
    keeps nothing; D1's code expires unused. A host claims N as
-   `dun-acp pair CODE` does.
+   `dun-acp pair CODE` does, its hello with `number: true`. D1's Add a
+   host says "Sent. On the host, answer y." meanwhile.
 6. Today's join from its step 3: CPace keyed by the code, the hello. The
    hello is today's, with `number: true`. A reverse join requires the
    number: once D1 has sent the frame, a hello without `number: true`, of
@@ -1133,7 +1150,8 @@ carries a sealed join link from D1 to D2; the second is today's join.
    reads the frame (a planted QR, a racer) claims N with a plain hello and
    skips O3.
 7. The number, as in the forward flow below: D2 shows "Type this number
-   on the other device: 42" in place of its key, D1 asks "This device
+   on the other device: 42" in place of its key (a host's terminal prints
+   that line), D1 asks "This device
    showed you its code. Type the number shown on <name>.", Refuse left,
    Next right. One try: a wrong number sends `refuse` with "The number did
    not match." and closes the pairing; D1 says "The number did not match.
@@ -1199,7 +1217,11 @@ step to the forward flow.
   `pair_for` in `/relay/info`. Nothing uses it yet.
 - b. The desk: Scan its code in Add a device, Show a code on D2, the
   reverse join, the number for a hello with `number: true`.
-- c. `dun-acp pair --relay URL` with no code shows the QR.
+- c. `dun-acp pair --relay URL` with no code shows the QR (built
+  2026-12-31). The host answers D1's `number` as the desk's D2 does: a
+  32-byte key shows the number, anything else is passed over. Add a host
+  gets Scan its code; a first host's number goes before the
+  authenticator's code.
 - d. The forward number, gated by the hello's `number: true` (Carl may
   veto).
 

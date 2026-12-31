@@ -143,6 +143,29 @@ type vectors struct {
 	System      systemVec `json:"system"`
 	Log         logVec    `json:"log"`
 	TOTP        totpVec   `json:"totp"`
+	JoinNumber  numberVec `json:"joinNumber"`
+}
+
+// numberVec is the join number (docs/relay.md "Either side shows the
+// code"): the CPace key 00..1f, D1's key 32×01, D2's 32×02, N 7.
+type numberVec struct {
+	Key    hexb   `json:"key"`
+	D1     hexb   `json:"d1"`
+	D2     hexb   `json:"d2"`
+	N      int    `json:"n"`
+	Number string `json:"number"`
+}
+
+func makeNumber(t *testing.T) numberVec {
+	v := numberVec{Key: make([]byte, 32), D1: bytes.Repeat([]byte{1}, 32), D2: bytes.Repeat([]byte{2}, 32), N: 7}
+	for i := range v.Key {
+		v.Key[i] = byte(i)
+	}
+	v.Number = JoinNumber(v.Key, v.D1, v.D2, v.N)
+	if v.Number != "77" { // the doc's vector
+		t.Fatalf("the join number vector is %s, the doc says 77", v.Number)
+	}
+	return v
 }
 
 // logVec is the membership log's bytes (docs/relay.md "The bytes"): a
@@ -314,7 +337,7 @@ func makeCPace(t *testing.T) cpaceVec {
 		_, _ = io.ReadFull(hkdf.Expand(sha256.New, v.Key, []byte(d.info)), k)
 		*d.out = k
 	}
-	ch, err := newChannel(nil, append([]byte(nil), v.Key...), false)
+	ch, err := newChannel(nil, append([]byte(nil), v.Key...), false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +392,7 @@ func makeTOTP() totpVec {
 func makeVectors(t *testing.T) vectors {
 	sys := makeSystem(t)
 	ws := sha256.Sum256([]byte(strings.Join(codeWords[:], "\n")))
-	return vectors{WordsSHA256: hex.EncodeToString(ws[:]), Noise: makeNoise(t), CPace: makeCPace(t), System: sys, Log: makeLog(t, sys), TOTP: makeTOTP()}
+	return vectors{WordsSHA256: hex.EncodeToString(ws[:]), Noise: makeNoise(t), CPace: makeCPace(t), System: sys, Log: makeLog(t, sys), TOTP: makeTOTP(), JoinNumber: makeNumber(t)}
 }
 
 func TestVectors(t *testing.T) {

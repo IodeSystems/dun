@@ -197,13 +197,20 @@ type Hello struct {
 	Name string `json:"name"`
 	Sign []byte `json:"sign"` // Ed25519 public key
 	DH   []byte `json:"dh"`   // X25519 public key
+	// Number: this side shows the join number (docs/relay.md "Either side
+	// shows the code"), so the issuer answers with its key (Join's "number")
+	// and asks the person to type it before the approval.
+	Number bool `json:"number,omitempty"`
 }
 
 // Join takes the claimer in: the list ending with the entry adding it, or
 // the membership log with an entry adding it (Log, which a host prefers);
-// to a host, also the TOTP secret and a code to check it with.
+// to a host, also the TOTP secret and a code to check it with. Before it,
+// to a hello with Number, the issuer sends T "number" with its Ed25519 key
+// in Sign.
 type Join struct {
-	T          string          `json:"t"` // "join", or "refuse" with Error
+	T          string          `json:"t"` // "join"; "refuse" with Error; "number" with Sign
+	Sign       []byte          `json:"sign,omitempty"`
 	Entries    []acpsys.Entry  `json:"entries,omitempty"`
 	Log        *acpsys.LogCopy `json:"log,omitempty"`
 	TOTPSecret []byte          `json:"totp_secret,omitempty"`
@@ -223,8 +230,10 @@ type Done struct {
 
 // PairHost is `dun-acp pair`: the host claims code at relayURL, says who it
 // is, and joins the system the issuing device sends (checking its TOTP
-// code). It returns the system's name.
-func PairHost(ctx context.Context, relayURL string, code Code, name string, h *acpsys.Host) (string, error) {
+// code). It returns the system's name. numbered non-nil sets the hello's
+// number: it is told the join number once the issuer sends its key, as
+// the desk's joinAsDevice shows it.
+func PairHost(ctx context.Context, relayURL string, code Code, name string, h *acpsys.Host, numbered func(string)) (string, error) {
 	ch, err := Claim(ctx, relayURL, code)
 	if err != nil {
 		return "", err
@@ -238,12 +247,23 @@ func PairHost(ctx context.Context, relayURL string, code Code, name string, h *a
 		<-ctx.Done()
 		_ = ch.Close()
 	}()
-	if err := ch.Send(Hello{T: "hello", Kind: acpsys.KindHost, Name: name, Sign: h.Keys.SignPub(), DH: h.Keys.DHPub()}); err != nil {
+	if err := ch.Send(Hello{T: "hello", Kind: acpsys.KindHost, Name: name, Sign: h.Keys.SignPub(), DH: h.Keys.DHPub(), Number: numbered != nil}); err != nil {
 		return "", err
 	}
 	var j Join
-	if err := ch.Recv(&j); err != nil {
-		return "", err
+	for {
+		j = Join{}
+		if err := ch.Recv(&j); err != nil {
+			return "", err
+		}
+		if j.T != "number" {
+			break
+		}
+		// As the desk's joinAsDevice: a key to a hello that asked shows the
+		// number; any other is passed over.
+		if numbered != nil && len(j.Sign) == ed25519.PublicKeySize {
+			numbered(ch.Number(j.Sign, h.Keys.SignPub()))
+		}
 	}
 	if j.T != "join" {
 		if j.Error == "" {

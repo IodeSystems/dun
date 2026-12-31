@@ -316,6 +316,41 @@ describe("D1: Add a device, Scan its code", () => {
   });
 });
 
+describe("D1: Add a host, Scan its code (increment c: dun-acp pair with no code)", () => {
+  /** A host's hello with number, as dun-acp pair sends it; the number it shows once D1 sends its key. */
+  async function hostJoins(code: string) {
+    const { keys } = await generate();
+    const ch = await pair.claim(RELAY, (await import("./system")).parseCode(code)!);
+    await ch.send({ t: "hello", kind: "host", name: "box", sign: btoa(String.fromCharCode(...keys.sign.pub)), dh: btoa(String.fromCharCode(...keys.dh.pub)), number: true });
+    const said = ch.recv<{ t: string; sign?: string }>().then(async (m) => (m.t === "number" ? await ch.number(Uint8Array.from(atob(m.sign!), (c) => c.charCodeAt(0)), keys.sign.pub) : ""));
+    return { number: said, next: () => ch.recv() };
+  }
+
+  it("the first host: the scan, the number, then the authenticator's code", async () => {
+    app.testSet({ sys: { ...sys, members: sys.members.filter((m) => m.kind !== "host") }, hosts: [] });
+    const w = await waitSlot(RELAY);
+    const drop = w.recv();
+    app.openDialog({ kind: "addHost" });
+    await shown(<Dialogs />);
+    await until(() => !!button("Scan its code"));
+    await click("Scan its code");
+    expect(el.querySelector('[aria-label="The install line"]')).toBeNull();
+    await act(async () => void expect(show(w.link)).toBe(true));
+    const d = await drop;
+    await until(() => text().includes("Sent. On the host, answer y."));
+    const h = await hostJoins(d.link.slice("#join=".length));
+    const n = await h.number;
+    expect(n).toMatch(/^\d\d$/);
+    await until(() => !!el.querySelector("#joinNumber"));
+    expect(text()).toContain("This device showed you its code. Type the number shown on box.");
+    expect(el.querySelector("#addTotp")).toBeNull();
+    await type("#joinNumber", n);
+    await submit();
+    await until(() => !!el.querySelector("#addTotp"));
+    expect(text()).toContain("Host box wants to join Work: its first host.");
+  });
+});
+
 describe("D2: the join at the system's origin shows the number", () => {
   it("in place of the key; a wrong number on D1 shows here", async () => {
     app.testSet({ sys: null, label: HERE, relaySys: "", hosts: [] });

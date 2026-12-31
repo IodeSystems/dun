@@ -110,6 +110,10 @@ type MsgConn = tunnel.Conn
 type Channel struct {
 	c      MsgConn
 	issuer bool
+	// numberKey is CPace's key, for the join number only (Number);
+	// nameplate the pairing's N.
+	numberKey []byte
+	nameplate int
 
 	wmu  sync.Mutex
 	send cipher.AEAD
@@ -140,13 +144,15 @@ func keys(key []byte) (toClaimer, toIssuer cipher.AEAD, err error) {
 	return toClaimer, toIssuer, err
 }
 
-func newChannel(c MsgConn, key []byte, issuer bool) (*Channel, error) {
+func newChannel(c MsgConn, key []byte, issuer bool, nameplate int) (*Channel, error) {
 	toC, toI, err := keys(key)
+	nk := append([]byte(nil), key...)
 	clear(key)
 	if err != nil {
+		clear(nk)
 		return nil, err
 	}
-	ch := &Channel{c: c, issuer: issuer}
+	ch := &Channel{c: c, issuer: issuer, numberKey: nk, nameplate: nameplate}
 	if issuer {
 		ch.send, ch.recv = toC, toI
 	} else {
@@ -203,8 +209,32 @@ func (ch *Channel) Recv(v any) error {
 	return json.Unmarshal(p, v)
 }
 
-// Close closes the connection.
+// Close closes the connection. The number key stays until the channel is
+// dropped: Number may run after a close, the reads and the close racing.
 func (ch *Channel) Close() error { return ch.c.Close() }
+
+// Number is this pairing's 2-digit join number (JoinNumber): d1 the
+// issuer's Ed25519 key, d2 the claimer's.
+func (ch *Channel) Number(d1, d2 []byte) string {
+	return JoinNumber(ch.numberKey, d1, d2, ch.nameplate)
+}
+
+// numberInfo labels the join number's HKDF.
+const numberInfo = "dun-join-number-v1\n"
+
+// JoinNumber is the join number (docs/relay.md "Either side shows the
+// code", the forward diff): HKDF-SHA256(the CPace key, no salt, info
+// "dun-join-number-v1\n" ‖ D1's Ed25519 key ‖ D2's ‖ N in decimal digits),
+// its first 4 bytes big-endian, mod 100, two digits. The desk's is
+// desk/src/relay/pair.ts joinNumber.
+func JoinNumber(key, d1, d2 []byte, nameplate int) string {
+	info := append(append(append([]byte(numberInfo), d1...), d2...), strconv.Itoa(nameplate)...)
+	out := make([]byte, 4)
+	if _, err := io.ReadFull(hkdf.New(sha256.New, key, nil, info), out); err != nil {
+		panic(err) // 4 bytes: HKDF-SHA256 gives up to 8160
+	}
+	return fmt.Sprintf("%02d", binary.BigEndian.Uint32(out)%100)
+}
 
 // IssuerExchange runs the issuer's side of CPace on c (its peer has
 // arrived) and returns the channel.
@@ -224,7 +254,7 @@ func IssuerExchange(c MsgConn, code Code) (*Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newChannel(c, key, true)
+	return newChannel(c, key, true, code.Nameplate)
 }
 
 // ClaimerExchange runs the claimer's side of CPace on c.
@@ -240,5 +270,5 @@ func ClaimerExchange(c MsgConn, code Code) (*Channel, error) {
 	if err := c.WriteMessage(msgB); err != nil {
 		return nil, err
 	}
-	return newChannel(c, key, false)
+	return newChannel(c, key, false, code.Nameplate)
 }

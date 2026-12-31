@@ -297,6 +297,7 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     },
     async confirmFirst(code: string, name?: string) {
       try {
+        if (!numberOK) throw new Error("Type the number the new device shows first.");
         if (!first) throw new Error("the system has hosts: approve it at one of them");
         if (hello.kind === "device") throw new Error("add a host first: a host checks the authenticator code for every change");
         if (!sys.totpPending) throw new Error("this app has no authenticator secret to give the host");

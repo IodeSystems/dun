@@ -1,7 +1,7 @@
 // The desk's relay crypto against the vectors Go makes
 // (internal/pairing/vectors_test.go): the Noise handshake and transport,
 // rekey, session and stream frames, CPace, the pairing keys, the system's
-// signed entries and mailbox ids, TOTP, and the word list.
+// signed entries and mailbox ids, TOTP, the word list, and the join number.
 
 import { describe, expect, it } from "vitest";
 import { ed25519 } from "@noble/curves/ed25519.js";
@@ -11,7 +11,7 @@ import { dhFromPrivate, signFromSeed, verify } from "./devkey";
 import { CipherState, Initiator, PROLOGUE, Transport } from "./noise";
 import { encodeFrame, encodeStreamFrame } from "./session";
 import { contextInfo, exchange, generator, start } from "./cpace";
-import { pairContext } from "./pair";
+import { joinNumber, pairContext } from "./pair";
 import { entryHash, fromBase32, hotp, mailboxID, otpauthURI, parseCode, signedBytes, totpCounter, verifyList, type Entry } from "./system";
 import { WORDS } from "./words";
 
@@ -146,6 +146,12 @@ describe("totp and codes", () => {
     expect(WORDS.length).toBe(256);
     expect(new Set(WORDS).size).toBe(256);
     expect(hex(await sha256(utf8(WORDS.join("\n"))))).toBe(V.wordsSHA256);
+  });
+
+  it("makes Go's join number", async () => {
+    const J = V.joinNumber;
+    expect(await joinNumber(fromHex(J.key), fromHex(J.d1), fromHex(J.d2), J.n)).toBe(J.number);
+    expect(J.number).toBe("77"); // docs/relay.md "Either side shows the code"
   });
 
   it("parses typed codes", () => {
