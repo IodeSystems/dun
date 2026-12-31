@@ -23,7 +23,8 @@ import (
 //
 //  1. Mark: each is stopped as a plan is at its budget's Stop (its plan
 //     paused "stopped", plansvc.PausedStopped), its queued commands
-//     dropped, out of the queue. Paused, the queue starts none of them,
+//     dropped; once all are marked, out of the queue (a slot one gives
+//     back starts no sibling not yet marked). Paused, the queue starts none of them,
 //     an engine's exit does not queue one again (planHeld), a delivery
 //     waits in its queued commands, and no session spawns under one
 //     (budgetAbove, spawnOwner). The mark is taken until no session
@@ -105,6 +106,11 @@ func (s *Service) stopTree(principal, id string, keepJobs bool) (proto.StopAllRe
 	if len(marked) == 0 {
 		return r, nil
 	}
+	// Out of the queue once every one is paused: a slot one gives back
+	// starts no sibling not yet marked.
+	for id := range marked {
+		s.plans.Forget(id)
+	}
 	if err := s.saveRegistry(); err != nil {
 		log.Printf("dund: registry: %v", err)
 	}
@@ -163,7 +169,7 @@ func (s *Service) treeLevels(id string) [][]*session {
 }
 
 // markStopped is step 1 for c: paused "stopped", its queued commands
-// dropped, out of the queue. live: its engine ran, or it waited for a
+// dropped; stopTree then takes the tree out of the queue. live: its engine ran, or it waited for a
 // slot or had commands waiting (a start the queue had chosen, not yet
 // begun).
 func (s *Service) markStopped(c *session) (live bool) {
@@ -177,8 +183,7 @@ func (s *Service) markStopped(c *session) (live bool) {
 	c.queued = nil
 	c.actMu.Unlock()
 	c.mu.Unlock()
-	s.plans.Forget(c.id)
-	return live
+	return live // stopTree takes it out of the queue once the tree is marked
 }
 
 // stopMarked is step 2 for c: its engine's stop-all (not with keepJobs),

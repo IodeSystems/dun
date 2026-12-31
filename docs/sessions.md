@@ -914,7 +914,9 @@ and exit 2), `--here` (this folder's), `--all`, `--idle`, `--older D`.
   `internal/dund/stoptree.go`): Stop all's sessions, every session under
   sel by SpawnedBy, every level. First each is marked stopped, as the
   budget's Stop marks a plan (`plan_paused: stopped`, kept in the
-  registry): its queued commands dropped, out of the queue. Marked, the
+  registry): its queued commands dropped. Once all are marked they
+  leave the queue together: a slot one gives back starts no sibling not
+  yet marked. Marked, the
   queue starts none (StartOwner looks again under the session's lock), an
   engine's exit queues none again, a delivery waits in its queued
   commands, and a spawn under it is refused. The marking repeats until no
