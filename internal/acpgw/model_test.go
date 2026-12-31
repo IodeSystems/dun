@@ -89,9 +89,7 @@ func putsChat(a modelPush, id string, state string) bool {
 // connection (_dun/model), /model serves it whole, and a dund restart (a
 // new epoch) is pushed as a reset.
 func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
-	oldPut := modelPutDelay
-	modelPutDelay = 10 * time.Millisecond
-	t.Cleanup(func() { modelPutDelay = oldPut })
+	t.Parallel()
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +99,7 @@ func TestModelServedPushedAndTheGatewaySource(t *testing.T) {
 	stop := realDund(t, sock)
 
 	s, hs := tasksServer(t, 1)
+	s.model.putDelay = 10 * time.Millisecond
 	s.Home = t.TempDir()
 	s.msg.dund = func() string { return sock }
 	d := dial(t, hs)
@@ -182,12 +181,10 @@ func itoa(n uint64) string { b, _ := json.Marshal(n); return string(b) }
 
 // The person's rename reaches the host's model as it is made: the push
 // with the new title comes before the rename's answer is needed, with the
-// gateway's coalescing delay set far off (modelPutDelay; and no timer
+// gateway's coalescing delay set far off (modelHub.putDelay; and no timer
 // puts it: phase 0 step 8, "nothing polls").
 func TestModelRenameIsPutAtOnce(t *testing.T) {
-	oldPut := modelPutDelay
-	modelPutDelay = time.Hour
-	t.Cleanup(func() { modelPutDelay = oldPut })
+	t.Parallel()
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -197,6 +194,7 @@ func TestModelRenameIsPutAtOnce(t *testing.T) {
 	realDund(t, sock)
 
 	s, hs := tasksServer(t, 1)
+	s.model.putDelay = time.Hour
 	s.Home = t.TempDir()
 	s.msg.dund = func() string { return sock }
 	d := dial(t, hs)
@@ -229,9 +227,7 @@ func TestModelRenameIsPutAtOnce(t *testing.T) {
 // putting the gateway source: the log is another gateway's, copied in,
 // and nothing on this one moves.
 func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
-	oldPut := modelPutDelay
-	modelPutDelay = 10 * time.Millisecond
-	t.Cleanup(func() { modelPutDelay = oldPut })
+	t.Parallel()
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -242,6 +238,7 @@ func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
 
 	// Another gateway's log, made by a session there.
 	o, ohs := tasksServer(t, 1)
+	o.model.putDelay = 10 * time.Millisecond
 	o.Home = t.TempDir()
 	od := dial(t, ohs)
 	od.init()
@@ -253,6 +250,7 @@ func TestModelALogWrittenOutsideIsWatched(t *testing.T) {
 	}
 
 	s, hs := tasksServer(t, 1)
+	s.model.putDelay = 10 * time.Millisecond
 	s.Home = t.TempDir()
 	s.msg.dund = func() string { return sock }
 	d := dial(t, hs)
@@ -290,8 +288,8 @@ func logsWatchErr(s *Server) error {
 // and watched once a watch can be made: a log written outside still
 // reaches the model, said, with no event.
 func TestModelLogsWithNoWatchStillSeen(t *testing.T) {
-	oldPut, oldLook, oldNew := modelPutDelay, noWatchLook, newFSWatcher
-	modelPutDelay, noWatchLook = 10*time.Millisecond, 20*time.Millisecond
+	oldLook, oldNew := noWatchLook, newFSWatcher
+	noWatchLook = 20 * time.Millisecond
 	var can atomic.Bool
 	newFSWatcher = func() (*fsnotify.Watcher, error) {
 		if !can.Load() {
@@ -299,7 +297,7 @@ func TestModelLogsWithNoWatchStillSeen(t *testing.T) {
 		}
 		return oldNew()
 	}
-	t.Cleanup(func() { modelPutDelay, noWatchLook, newFSWatcher = oldPut, oldLook, oldNew })
+	t.Cleanup(func() { noWatchLook, newFSWatcher = oldLook, oldNew })
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -309,6 +307,7 @@ func TestModelLogsWithNoWatchStillSeen(t *testing.T) {
 	realDund(t, sock)
 
 	o, ohs := tasksServer(t, 1)
+	o.model.putDelay = 10 * time.Millisecond
 	o.Home = t.TempDir()
 	od := dial(t, ohs)
 	od.init()
@@ -320,6 +319,7 @@ func TestModelLogsWithNoWatchStillSeen(t *testing.T) {
 	}
 
 	s, hs := tasksServer(t, 1)
+	s.model.putDelay = 10 * time.Millisecond
 	s.Home = t.TempDir()
 	s.msg.dund = func() string { return sock }
 	d := dial(t, hs)
@@ -411,9 +411,9 @@ func bothNotes(t *testing.T, d *desk, sid string, side func(sidePatch, []sideLoo
 // a desk that asked (an old desk); and after a dund restart (a new epoch)
 // the gateway puts them again.
 func TestSideFactsInTheModel(t *testing.T) {
-	oldPut, oldSide := modelPutDelay, sideDelay
-	modelPutDelay, sideDelay = 10*time.Millisecond, time.Millisecond
-	t.Cleanup(func() { modelPutDelay, sideDelay = oldPut, oldSide })
+	oldSide := sideDelay
+	sideDelay = time.Millisecond
+	t.Cleanup(func() { sideDelay = oldSide })
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -423,6 +423,7 @@ func TestSideFactsInTheModel(t *testing.T) {
 	stop := realDund(t, sock)
 
 	s, hs := newTestServer(t)
+	s.model.putDelay = 10 * time.Millisecond
 	s.Home = t.TempDir()
 	s.msg.dund = func() string { return sock }
 	d := dial(t, hs)
@@ -613,11 +614,10 @@ func oldModelDund(t *testing.T) (sock string, puts <-chan proto.ModelInput) {
 // sidebar, so the desk keeps applying _dunacp/sessions on that host
 // (desk recent.test.ts "leaves an older gateway's host").
 func TestSideFactsAnOlderDundGetsNone(t *testing.T) {
-	oldPut := modelPutDelay
-	modelPutDelay = time.Hour // only the follower's put on its first reply
-	t.Cleanup(func() { modelPutDelay = oldPut })
+	t.Parallel()
 	sock, puts := oldModelDund(t)
 	s, hs := newTestServer(t)
+	s.model.putDelay = time.Hour // only the follower's put on its first reply
 	s.Home = t.TempDir()
 	s.msg.dund = func() string { return sock }
 	if _, err := s.loops.set("fake", "ghost", "check CI", "10m", 0); err != nil {

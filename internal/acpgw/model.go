@@ -36,12 +36,13 @@ import (
 
 const noteModel = "_dun/model"
 
+// modelPutDelay coalesces the gateway source's changes into one put
+// (modelHub.putDelay when set). Nothing puts it on a timer: what no code
+// path marks (a log written by a session the gateway does not hold) is
+// seen by the logs' watch (watchModelLogs).
+const modelPutDelay = time.Second
+
 var (
-	// modelPutDelay coalesces the gateway source's changes into one put.
-	// Nothing puts it on a timer: what no code path marks (a log written
-	// by a session the gateway does not hold) is seen by the logs' watch
-	// (watchModelLogs).
-	modelPutDelay = time.Second
 	// sockSettle and sockSettleTries: after dund's socket changed and does
 	// not take a dial yet, the follower looks sockSettleTries times more,
 	// sockSettle, then twice that, and so on (followModel). Bounded, and
@@ -63,6 +64,9 @@ type modelHub struct {
 	on      bool // startModel ran: the gateway source is kept in dund's model
 	timer   *time.Timer
 	lastPut string
+	// putDelay is modelMark's coalescing delay: modelPutDelay when 0.
+	// Tests shorten it, or lengthen it so no timer puts.
+	putDelay time.Duration
 	// factsOnly: the dund followed now said ReadsFactsOnly in its first
 	// reply, so the gateway source may carry FactsOnly rows; false from
 	// each new follow until that reply.
@@ -513,13 +517,17 @@ func (s *Server) followOnce(sock string, stop <-chan struct{}) error {
 }
 
 // modelMark says the gateway source may have changed: put after
-// modelPutDelay.
+// putDelay (modelPutDelay).
 func (s *Server) modelMark() {
 	h := &s.model
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.on && h.timer == nil {
-		h.timer = time.AfterFunc(modelPutDelay, func() {
+		d := h.putDelay
+		if d == 0 {
+			d = modelPutDelay
+		}
+		h.timer = time.AfterFunc(d, func() {
 			h.mu.Lock()
 			h.timer = nil
 			h.mu.Unlock()

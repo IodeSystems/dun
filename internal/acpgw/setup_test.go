@@ -226,11 +226,9 @@ func (h *fakeDundHost) kill(t *testing.T) {
 	os.Remove(h.sock + ".pid")
 }
 
-func fastModel(t *testing.T) {
-	oldPut := modelPutDelay
-	modelPutDelay = 10 * time.Millisecond
-	t.Cleanup(func() { modelPutDelay = oldPut })
-}
+// setupPutDelay is the setup gateways' model coalescing delay
+// (modelHub.putDelay): short, so a test sees a put soon.
+const setupPutDelay = 10 * time.Millisecond
 
 // setupGW is a gateway that requires dund, with the test binary as its dun.
 func setupGW(t *testing.T, h *fakeDundHost) (*Server, *httptest.Server) {
@@ -260,6 +258,7 @@ func setupGWAt(t *testing.T, sock string) (*Server, *httptest.Server) {
 	s.requireDund()
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
+	s.model.putDelay = setupPutDelay
 	s.startModel()
 	return s, hs
 }
@@ -432,7 +431,6 @@ func deskDial(t *testing.T, hs *httptest.Server) *desk {
 // idle, it does nothing); Set up failing says so in its words; Set up →
 // dund running → the model served and the agents back.
 func TestSetupModeTransitions(t *testing.T) {
-	fastModel(t)
 	h := newFakeDundHost(t)
 	t.Setenv(fakeDundFailEnv, "dund: cannot open /nope/dund.log")
 	s, hs := setupGW(t, h)
@@ -511,7 +509,6 @@ func TestSetupModeTransitions(t *testing.T) {
 // desk connected (Carl's beta: nothing started a new one): started again,
 // once, and the desk is pushed "starting", then up.
 func TestSetupAutoStartsDund(t *testing.T) {
-	fastModel(t)
 	h := newFakeDundHost(t)
 	s, hs := setupGW(t, h)
 
@@ -566,7 +563,6 @@ func TestSetupAutoStartsDund(t *testing.T) {
 // started again. Before, only the follower's subscribe cleared tried, and
 // such a dund was never started again.
 func TestSetupAutoStartsDundDeadBeforeSubscribe(t *testing.T) {
-	fastModel(t)
 	h := newFakeDundHost(t)
 	s, hs := setupGW(t, h)
 	waitSetup(t, hs, "up with no Set up", func(st DundStatus) bool { return st.Up })
@@ -598,7 +594,6 @@ func TestSetupAutoStartsDundDeadBeforeSubscribe(t *testing.T) {
 // the socket's appearing, with no timer: here in a directory that does
 // not exist when the gateway starts, so the watch waits from a parent.
 func TestSetupNoticesDundStartedElsewhere(t *testing.T) {
-	fastModel(t)
 	h := newFakeDundHost(t)
 	t.Setenv(fakeDundFailEnv, "dund: cannot start here")
 	sock := filepath.Join(filepath.Dir(h.sock), "a", "b", "dund.sock")
@@ -643,7 +638,6 @@ func sockWatchErr(s *Server) error {
 // No dun on the host: Set up installs the managed dun from its signed
 // release, then starts dund with it.
 func TestSetupInstallsDunThenStartsDund(t *testing.T) {
-	fastModel(t)
 	h := newFakeDundHost(t)
 	uh, home := t.TempDir(), t.TempDir()
 	rel := newRelease(t)
@@ -654,6 +648,7 @@ func TestSetupInstallsDunThenStartsDund(t *testing.T) {
 	g.s.msg.dund = h.dund
 	g.s.msg.dundAt = func() string { return h.sock }
 	g.s.requireDund()
+	g.s.model.putDelay = setupPutDelay
 	g.s.startModel()
 	t.Cleanup(func() { g.s.msg.close(); followerDone(t, g.s) }) // before newDetGW's close
 
@@ -774,7 +769,6 @@ func (o *oldDund) subscribes() int {
 // to move onto the host's dun, and the new dund on the same socket takes
 // the gateway out of setup mode.
 func TestSetupModeOldDund(t *testing.T) {
-	fastModel(t)
 	h := newFakeDundHost(t)
 	old := newOldDund(t, h.sock)
 	s, hs := setupGW(t, h)
@@ -858,6 +852,7 @@ func detSetupGW(t *testing.T, h *fakeDundHost, version string, noStart bool) (*d
 	g.s.msg.dund = h.dund
 	g.s.msg.dundAt = func() string { return h.sock }
 	g.s.requireDund()
+	g.s.model.putDelay = setupPutDelay
 	g.s.startModel()
 	t.Cleanup(func() { g.s.msg.close(); followerDone(t, g.s) }) // before newDetGW's close
 	return g, m, starts
@@ -869,7 +864,6 @@ func detSetupGW(t *testing.T, h *fakeDundHost, version string, noStart bool) (*d
 // old and Set up as the fix; Set up installs the managed dun and starts
 // dund with it.
 func TestSetupInstallsDunOverOneTooOld(t *testing.T) {
-	fastModel(t)
 	h := newFakeDundHost(t)
 	g, m, starts := detSetupGW(t, h, "v0.25.0", true)
 
@@ -907,7 +901,6 @@ func TestSetupInstallsDunOverOneTooOld(t *testing.T) {
 // not offered. Set up installs the managed dun and asks the old dund to
 // move onto it.
 func TestSetupOldDundOfTheHostsDun(t *testing.T) {
-	fastModel(t)
 	h := newFakeDundHost(t)
 	old := newOldDundOf(t, h.sock, "v0.25.0")
 	g, m, _ := detSetupGW(t, h, "v0.25.0", false)
@@ -944,7 +937,6 @@ func TestSetupModeServesUpdatesAndShells(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	fastModel(t)
 	h := newFakeDundHost(t)
 	t.Setenv(fakeDundFailEnv, "dund: cannot start here")
 	s, hs := setupGW(t, h)

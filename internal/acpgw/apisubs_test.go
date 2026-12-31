@@ -146,9 +146,7 @@ func (p subPush) puts(id string) bool {
 // restart (a new epoch) is a reset. An ACP desk that asked for the pushes
 // gets them as before: an old desk on this gateway is unchanged.
 func TestModelDeltas(t *testing.T) {
-	oldPut := modelPutDelay
-	modelPutDelay = 10 * time.Millisecond
-	t.Cleanup(func() { modelPutDelay = oldPut })
+	t.Parallel()
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +155,7 @@ func TestModelDeltas(t *testing.T) {
 	sock := filepath.Join(dir, "dund.sock")
 	stop := realDund(t, sock)
 	s, hs := tasksServer(t, 1)
+	s.model.putDelay = 10 * time.Millisecond
 	s.Home = t.TempDir()
 	s.msg.dund = func() string { return sock }
 	d := dial(t, hs) // an old desk: it asks for the pushes

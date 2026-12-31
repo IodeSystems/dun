@@ -220,9 +220,7 @@ func atOneSeq(t *testing.T, what string, read func() (a, b map[string]any)) (map
 // deltas after a seq, at /api/graphql and /h/<this host>/api/graphql;
 // two documents in one POST (gat's JSON-array batch) get two answers.
 func TestAPIModelIsGETModel(t *testing.T) {
-	oldPut := modelPutDelay
-	modelPutDelay = 10 * time.Millisecond
-	t.Cleanup(func() { modelPutDelay = oldPut })
+	t.Parallel()
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {
 		t.Fatal(err)
@@ -231,6 +229,7 @@ func TestAPIModelIsGETModel(t *testing.T) {
 	sock := filepath.Join(dir, "dund.sock")
 	realDund(t, sock)
 	s, hs := tasksServer(t, 1)
+	s.model.putDelay = 10 * time.Millisecond
 	s.Home = t.TempDir()
 	s.msg.dund = func() string { return sock }
 	d := dial(t, hs)
