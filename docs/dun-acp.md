@@ -4116,8 +4116,13 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         call shows before the first ends. The bridge says one delivered
         per prompt (a steered message that started a turn gets the
         engine's too).
-      - R2, the bridge: the seq goes on the entry's own update. Deleted:
-        `committed`, the holding and the done flush.
+      - R2 (built), the bridge: the seq goes on the entry's own update
+        (a streamed reply's and a delivered message's alone, at the
+        event), live and in the replay; the gateway reads it from any
+        update. Deleted: the holding and the done flush; the bridge
+        ignores `committed`, which dund's replay from W's commit reads
+        until R3. A tombstone whose seq is on a replayed user chunk
+        removes that chunk only.
       - R3, dund: last first; the record's tail after W to its last line
         R; from the log after last, every event but the entry events at
         or below R, their deltas and their echoes. Deleted: the replay
@@ -4126,10 +4131,10 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         gateway removes the line that carries it and the message lines it
         names. No text match.
     - **The engine stamps the seq.** `enterLocked` returns the entry's
-      record seq; the engine puts it on the entry's commit event, not on
+      record seq; the engine puts it on the entry's event (R1), not on
       each chunk. dund carries it as a plain `proto.Event` field
       (`record_seq`). The bridge copies it to the update's
-      `_meta["dun/recordSeq"]`. An old dund drops it, and the gateway
+      `_meta["dun/recordSeq"]` (R2). An old dund drops it, and the gateway
       takes today's path. Replayed items carry it too: dund's snapshot
       reads the record (I2b).
     - **One numbering.** The gateway's seq is the only number the desk's
@@ -4181,12 +4186,6 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       nearest of its text: a turn's seqs come together at its end, after
       all its messages. The load's
       own `_meta` keys stay out of the header's `info`.
-    - The bridge holds a committed entry's seq until the entry's own
-      update has gone out (a user message by id, a tool call or result
-      by call id, a reply by id), or the turn ends, in record order. So
-      the line that carries W comes after every update of the entries up
-      to W: a gateway killed mid-message has the partial reply after W,
-      and the load replaces it with the record's.
     - dund reads the record's tail in the try that agrees with its log's
       last seq (`historyAt`), and not the whole history: an entry written
       during the read is read again, and the replay after the snapshot is

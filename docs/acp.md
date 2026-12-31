@@ -120,8 +120,9 @@ shows the editor's default icon. No change to `internal/acp` helps.
   (stopped, or older than dund) is adopted from the workspace's session
   file. The conversation is streamed before the answer: user messages,
   thinking, replies, and each tool call with its result and diffs. dun's
-  own notices are left out. After each entry's updates comes its record
-  seq, as the `committed` row below sends it live (an entry the record
+  own notices are left out. Each entry's record seq rides its last
+  update, as the entry events' row below sends it live; an entry with no
+  update that can carry it (a notice) sends it alone (an entry the record
   does not have, none). Each text is what entered the session: a result
   stubbed or clipped since is sent whole. `initialize` says
   `agentCapabilities._meta["dun/loadAfterSeq"]`: a load with
@@ -130,9 +131,8 @@ shows the editor's default icon. No change to `internal/acp` helps.
   `_meta["dun/afterSeq"]` N, and `["dun/dropped"]` (`[{seq, text, later}]`, the
   entries at or below N dropped since), when dund could
   (docs/session-events.md "Snapshots and reconnects"); otherwise the
-  whole conversation and no `dun/afterSeq`. A committed entry's seq is
-  sent after the entry's own update (user message and reply by id, tool
-  call and result by call id) or at the turn's end, in record order.
+  whole conversation and no `dun/afterSeq`. The seqs come in record
+  order: the engine sends each entry's event from its write.
 - Closing the editor detaches; dund keeps the session. `session/close`
   (advertised) cancels the session's turn as `session/cancel` does, ends
   its prompts `cancelled`, and detaches.
@@ -236,7 +236,7 @@ prompt ends. Not yet run against an editor.
 | `plan` | `plan`: the tree in order, a repeat row once, dropped rows left out; todo and blocked are `pending` (ACP has no blocked), doing `in_progress`, done `completed`; a ready todo is priority `high`, the rest `medium`. Since ACP has no blocked, a blocked entry's text says it: a blocked node no child owns (it waits on the person) reads `Waiting on you: <why> (<title>)`; one a child owns (`child N`, `agent:N`) reads `Blocked: <title>: <why>` at `medium`. Waiting on you is the least urgent of what waits on the person, after a permission and a question (see "Questions"; Carl 2026-12-07), but neither of those is ever a plan entry, so within the plan it stays `high`: the person's to act on, beside a ready todo (the agent's). A node's why is free text with no kind, so the bridge cannot tell a node waiting on a question from other waiting. A turn that ends (`end_turn`) with nodes blocked on the person ends on them: the agent's last text is `Waiting on you:` and each node's title and why, said once per change of that list, not at every turn's end. After them comes `Left open:` and each other open node (todo, doing, blocked on a child) with its status, under the same once-per-change rule: a turn that ends silently with open nodes reads as done. A blocked entry also carries `_meta.dun` = `{"status":"blocked","waitingOn":"you"|"child N","why":…}` for an editor that reads it; one waiting on you adds `"step"`, its id, and the desk's plan card draws that node's ask under it (asks.md "The plan is one card in the chat"). A main agent's ask node reads `Waiting on you: <question>`, its fixed reason left out. An entry whose node a child owns (any status) carries `_meta.dun.child` (N) and `_meta.dun.title` (the node's own title, without the text's `(child N: <state>)`): the desk's plan card names that sub-agent under the step, "worked by sub-agent N · show work", opening its window (asks.md "The plan is one card in the chat"). The stop reason stays `end_turn`: ACP has no "waiting on the user", and each other reason says something false (a limit hit, a refusal the editor drops from history, a cancel). Before 2026-12-07 such a node read as an untouched todo and the turn ended "done" with its question unseen (i_1m92ax8046wc7yxanm0hjs). The question is text, not a `session/request_permission`: a blocked node is not a question the engine holds open, and a turn's end cannot wait on an answer. An editor that advertises `clientCapabilities.plan` (or JetBrains Air's `planContentDelta` or `planFile` in `_meta.jetbrains.air.capabilities`) gets the same entries as the unstable `plan_update` instead (`plan.type` `items`, `planId` `dun-<session id>`: a session has one plan), as the plan-operations RFD says to. The plan persists: the engine says it once at start when it has rows (so dund's snapshot and `session/load` carry it), and the bridge keeps the last plan sent and sends it again at the start and at the end of each prompt (an editor may clear its plan per turn; each update replaces the plan, so a resend is harmless) |
 | `commands`, `catalog` | `available_commands_update`: dun's commands, a command's usage (or its choices) its input hint; then the skills that are on (see "Skills"), sent again when the catalog's skills change |
 | `user` (another client's) | `user_message_chunk` |
-| `committed` (with `record_seq`) | `session_info_update` whose only field is `_meta["dun/recordSeq"]`, the entry's seq in the session's record: the gateway's watermark for an incremental `session/load` (docs/dun-acp.md "The incremental load"). Without `record_seq` (an engine that sends none), nothing |
+| an entry event's `record_seq` (`tool_call`, `tool_result`, `message`, `delivered`) | `_meta["dun/recordSeq"]`, the entry's seq in the session's record, on the entry's own update: the `tool_call`, the result's `tool_call_update`, a whole reply's `agent_message_chunk`. A streamed reply (its chunks went before the write) and a delivered message (its line is the gateway's own, or the echo's) send a `session_info_update` with only that field, at the event. The gateway's watermark for an incremental `session/load` (docs/dun-acp.md "The incremental load"). An event without `record_seq` (an older engine, a replayed call's start) carries none. `committed` sends nothing |
 | `request` (done), `spend` and `usage` | `usage_update`, see "Usage, context and cost" |
 | `upgrade` (dund's broadcast, no session) | `agent_message_chunk`, `[dun] dund is restarting into build X …`: at each prompt's start while pending, and in a running prompt when its state or waits change (not on a repeat); `restarting`, the reconnect ("dund is back") and `failed` likewise in a running prompt. See "What an ACP session is" |
 

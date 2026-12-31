@@ -25,7 +25,7 @@ import (
 
 // The record seq end to end (docs/dun-acp.md "The incremental load"): a
 // prompt through this build's bridge, dund and engine reaches the editor
-// with each committed entry's record seq, rising; through the release's
+// with each entry's record seq, rising; through the release's
 // dund (and so its engine) the same prompt ends as it did, with none.
 // After a dund restart, session/load's replay carries the same seqs
 // (they are the record's, not dund's log's).
@@ -88,13 +88,15 @@ type seqEditor struct {
 	seqs []uint64
 }
 
+// SessionUpdate keeps the seq any update carries in its _meta: the
+// entry's own update, or a session_info_update of its own.
 func (e *seqEditor) SessionUpdate(_ context.Context, n sdk.SessionNotification) error {
-	if n.Update.SessionInfoUpdate == nil {
-		return nil
+	b, _ := json.Marshal(n.Update)
+	var u struct {
+		Meta map[string]json.RawMessage `json:"_meta"`
 	}
-	m, ok := n.Update.SessionInfoUpdate.Meta.Value()
 	var seq uint64
-	if raw := m["dun/recordSeq"]; ok && raw != nil && json.Unmarshal(raw, &seq) == nil {
+	if json.Unmarshal(b, &u) == nil && u.Meta["dun/recordSeq"] != nil && json.Unmarshal(u.Meta["dun/recordSeq"], &seq) == nil && seq > 0 {
 		e.mu.Lock()
 		e.seqs = append(e.seqs, seq)
 		e.mu.Unlock()

@@ -323,6 +323,19 @@ func (f *fakeDund) emit(payloads ...any) {
 	}
 }
 
+// emitEvents is emit of whole events: their record seqs stay.
+func (f *fakeDund) emitEvents(evs ...proto.Event) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, ev := range evs {
+		f.seq++
+		ev.Session, ev.Seq, ev.Epoch = "s1", f.seq, f.epoch
+		for _, c := range f.subs {
+			f.write(c, ev)
+		}
+	}
+}
+
 // emitUnnumbered sends an event to the subscribers with no seq: the
 // bridge's place in the log (the next subscribe's after) stays.
 func (f *fakeDund) emitUnnumbered(p any) {

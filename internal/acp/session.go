@@ -105,7 +105,6 @@ type session struct {
 	loadDropped []proto.DroppedEntry
 	// cm orders the record seqs after their entries' updates; handle's
 	// only (loadafter.go).
-	cm commits
 	// rulesAns gets the engine's answer to rules-text while open waits
 	// for it (holdRules, server.go).
 	rulesAns chan proto.ControlEvent
@@ -561,7 +560,6 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.Ack:
 		s.onAck(ev.Re, p)
 	case *proto.Snapshot:
-		s.recordSeqs(s.cm.flush()) // what the gap held is in the snapshot or gone
 		s.onSnapshot(ev, p)
 	case *proto.Phases:
 		s.onPhases(p)
@@ -579,26 +577,26 @@ func (s *session) handle(ev proto.Event) {
 		streamed := s.streamed
 		s.streamed = false
 		s.mu.Unlock()
-		// A reply that came whole, not as tokens, is sent whole.
+		// A reply that came whole, not as tokens, is sent whole, with its
+		// record seq; a streamed one's seq goes alone (docs/acp.md "Updates").
 		if p.Role == "assistant" && !streamed && strings.TrimSpace(p.Content) != "" {
-			s.text(p.Content)
+			s.update(withRecordSeq(s.agentText(p.Content, false), ev.RecordSeq))
+		} else {
+			s.recordSeq(ev.RecordSeq)
 		}
-		s.recordSeqs(s.cm.passed("assistant", p.ID))
 	case *proto.ToolCall:
 		if p.CallID != "" {
 			s.callStarted(p.CallID)
-			s.update(startCall(p, s.cwd))
+			s.update(withRecordSeq(startCall(p, s.cwd), ev.RecordSeq))
+		} else {
+			s.recordSeq(ev.RecordSeq)
 		}
-		s.recordSeqs(s.cm.passed("tool_call", p.CallID))
 	case *proto.ToolResult:
 		if p.CallID != "" {
 			s.callEnded(p.CallID)
-			s.update(endCall(p))
-		}
-		s.recordSeqs(s.cm.passed("tool_result", p.CallID))
-	case *proto.Committed:
-		if ev.RecordSeq > 0 { // the gateway's watermark (docs/acp.md "Updates"), after the entry's update
-			s.recordSeqs(s.cm.commit(p, ev.RecordSeq))
+			s.update(withRecordSeq(endCall(p), ev.RecordSeq))
+		} else {
+			s.recordSeq(ev.RecordSeq)
 		}
 	case *proto.Plan:
 		s.sendPlan(p)
@@ -641,9 +639,9 @@ func (s *session) handle(ev proto.Event) {
 		s.onIdle(p)
 	case *proto.UserEcho:
 		s.onEcho(p)
-		s.recordSeqs(s.cm.passed("user", p.ID))
 	case *proto.Delivered:
 		s.onDelivered(p)
+		s.recordSeq(ev.RecordSeq) // the message's line is the gateway's own, or the echo's
 	case *proto.Withdrawn:
 		s.onWithdrawn(p.IDs)
 	case *proto.Request:
@@ -655,7 +653,6 @@ func (s *session) handle(ev proto.Event) {
 	case *proto.Turn:
 		s.onTurn()
 	case *proto.Done:
-		s.recordSeqs(s.cm.flush()) // the turn's updates went out
 		s.onDone(p)
 	case *proto.Error:
 		s.onError(p)

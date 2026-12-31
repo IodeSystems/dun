@@ -129,7 +129,7 @@ derive them from `turn`, tokens, tool calls or `done`.
   than reply ids: a `message` with no `id` equal to the last reply in the
   items is dropped.
 - Each of the snapshot's `items` carries `record_seq`, its entry's seq in
-  the engine's record (`committed` carries the same seq live), and the
+  the engine's record (the entry's event carries the same seq live), and the
   record's text: a result a rehead stubbed or a clip cut since is whole.
   The span is the transcript's: an entry a fold took is not in it. The
   seq is the record's, so a dund restart (a new log epoch) does not

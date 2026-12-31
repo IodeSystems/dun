@@ -415,12 +415,12 @@ nodes:
       keeps today's load. As built: initialize's
       _meta["dun/loadAfterSeq"]; session/load's _meta dun/afterSeq and
       dun/max; dund's subscribe record_after and record_max
-      (HistoryAfter); the answer's dun/afterSeq and dun/dropped. The
-      bridge holds a commit's seq until the entry's update went out or
-      the turn ends (commits), so W's line follows every update up to W.
+      (HistoryAfter); the answer's dun/afterSeq and dun/dropped. R2: the
+      seq rides the entry's own update (withRecordSeq), so W's line is
+      the entry's last.
     source:
       - {file: internal/harness/recordhistory.go, symbol: HistoryAfter}
-      - {file: internal/acp/loadafter.go, symbol: commits}
+      - {file: internal/acp/convert.go, symbol: withRecordSeq}
       - {file: internal/acpgw/recordseq.go, symbol: appendLog}
       - {file: internal/acpgw/recordseq.go, symbol: withTombstones}
     artifacts:

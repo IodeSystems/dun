@@ -1,9 +1,10 @@
 package acpgw
 
 // recordseq.go — the incremental load of a dun session (docs/dun-acp.md
-// "The incremental load"). The bridge sends each committed entry's record
-// seq as a session_info_update with only _meta["dun/recordSeq"], after
-// the entry's own updates; the newest one in the saved log is W. A load
+// "The incremental load"). The bridge puts each entry's record seq on the
+// entry's own update, _meta["dun/recordSeq"] (or on a session_info_update
+// of its own for an entry whose update carries none); the newest one in
+// the saved log is W. A load
 // keeps the saved entries up to W's line, asks the agent for the
 // record's entries after W, and appends them: the seqs continue, the
 // file is cut at W's line and appended to.
@@ -30,10 +31,10 @@ const (
 
 var recordSeqMark = []byte(`"` + recordSeqKey + `"`)
 
-// recordSeqOf is the record seq m carries, if it is the bridge's
-// session_info_update of one.
+// recordSeqOf is the record seq m carries, if it is an update that
+// carries one.
 func recordSeqOf(m msg) (uint64, bool) {
-	if (m.raw != nil && !bytes.Contains(m.raw, recordSeqMark)) || m.updateKind() != "session_info_update" {
+	if (m.raw != nil && !bytes.Contains(m.raw, recordSeqMark)) || m.updateKind() == "" {
 		return 0, false
 	}
 	c := m.at != nil
@@ -118,6 +119,9 @@ func (s *session) withTombstones(dropped []droppedEntry, w uint64) bool {
 			continue
 		}
 		keep[i], cut = false, true
+		if m := s.log[i]; m.updateKind() == "user_message_chunk" {
+			continue // the seq is on the message itself (a replayed one)
+		}
 		text, skip := strings.TrimSpace(d.Text), d.Later
 		for j := max(wi, i); j >= 0 && text != ""; j-- {
 			kind, t, ok := textChunkOf(s.log[j])

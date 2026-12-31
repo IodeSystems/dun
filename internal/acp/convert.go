@@ -426,6 +426,7 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 		if it.Kind == "tool_result" && len(it.Edits) == 0 && !it.IsError {
 			it.Edits = argEdits(it.Tool, args[it.CallID], cwd)
 		}
+		before := len(out)
 		switch it.Kind {
 		case proto.NoticeBrief:
 			out = append(out, briefUpdate(it.Content))
@@ -442,10 +443,15 @@ func replayItems(items []proto.HistoryItem, cwd string) []sdk.SessionUpdate {
 		case "tool_result":
 			out = append(out, endCall(&proto.ToolResult{CallID: it.CallID, Tool: it.Tool, Result: it.Content, IsError: it.IsError, Edits: it.Edits}))
 		}
-		// The entry's record seq after its last item, as the live
-		// committed event comes after the entry's own (recordSeqUpdate).
+		// The entry's record seq on its last item's update, as live; on
+		// an update of its own when that one carries none (a notification,
+		// reasoning).
 		if s := it.RecordSeq; s > 0 && (i+1 == len(items) || items[i+1].RecordSeq != s) {
-			out = append(out, recordSeqUpdate(s))
+			if n := len(out); n > before && carriesSeq(out[n-1]) {
+				out[n-1] = withRecordSeq(out[n-1], s)
+			} else {
+				out = append(out, recordSeqUpdate(s))
+			}
 		}
 	}
 	return out
@@ -513,11 +519,45 @@ func argEdits(tool string, args map[string]any, cwd string) []proto.FileEdit {
 }
 
 // recordSeqKey is the _meta key of an entry's seq in the session's record
-// (docs/acp.md "Updates", "committed").
+// (docs/acp.md "Updates").
 const recordSeqKey = "dun/recordSeq"
 
+// withRecordSeq puts an entry's record seq on its own update's _meta: a
+// tool_call, a tool_call_update, an agent or user message chunk. 0: u as
+// it is. Any other kind: u as it is (recordSeqUpdate goes apart).
+func withRecordSeq(u sdk.SessionUpdate, seq uint64) sdk.SessionUpdate {
+	if seq == 0 {
+		return u
+	}
+	v := json.RawMessage(strconv.FormatUint(seq, 10))
+	set := func(m sdk.Meta) sdk.Meta {
+		if m == nil {
+			m = sdk.Meta{}
+		}
+		m[recordSeqKey] = v
+		return m
+	}
+	switch {
+	case u.ToolCall != nil:
+		u.ToolCall.Meta = set(u.ToolCall.Meta)
+	case u.ToolCallUpdate != nil:
+		m, _ := u.ToolCallUpdate.Meta.Value()
+		u.ToolCallUpdate.Meta = sdk.PatchSet(set(m))
+	case u.AgentMessageChunk != nil:
+		u.AgentMessageChunk.Meta = set(u.AgentMessageChunk.Meta)
+	case u.UserMessageChunk != nil:
+		u.UserMessageChunk.Meta = set(u.UserMessageChunk.Meta)
+	}
+	return u
+}
+
+// carriesSeq: withRecordSeq puts the seq on u.
+func carriesSeq(u sdk.SessionUpdate) bool {
+	return u.ToolCall != nil || u.ToolCallUpdate != nil || u.AgentMessageChunk != nil || u.UserMessageChunk != nil
+}
+
 // recordSeqUpdate is the session_info_update that says an entry is in the
-// session's record at seq.
+// session's record at seq, for an entry whose own update carries none.
 func recordSeqUpdate(seq uint64) sdk.SessionUpdate {
 	return sdk.SessionUpdate{SessionInfoUpdate: &sdk.SessionSessionInfoUpdate{
 		Meta: sdk.PatchSet(sdk.Meta{recordSeqKey: json.RawMessage(strconv.FormatUint(seq, 10))}),
