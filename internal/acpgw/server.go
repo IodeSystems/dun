@@ -436,8 +436,9 @@ func (s *Server) agentsAnswer(ctx context.Context) agentsAnswer {
 		if info.NoZDR, info.Blessed = a.noZDROf(); info.NoZDR != "" { // externalagent.go
 			info.Warn = agentZDRWarn(a.titleOf())
 		}
+		cfg := a.cfg // setEntry writes it under a.mu (an install's detection)
 		a.mu.Unlock()
-		info.Dun = dunModelStatus(a.cfg)
+		info.Dun = dunModelStatus(cfg)
 		info.Hidden = hidden[a.Name]
 		out.Agents = append(out.Agents, info)
 	}
