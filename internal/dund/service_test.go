@@ -553,3 +553,36 @@ func TestSwitchModelSetsTheDataPolicy(t *testing.T) {
 		t.Fatal("a data value that is no policy was taken")
 	}
 }
+
+// A registry save (saveRegistrySoon runs one off its caller) reads a
+// session's args while Restart writes them: the save reads them under
+// actMu, which the write takes too (run with -race).
+func TestRegistrySaveReadsArgsUnderTheirLock(t *testing.T) {
+	svc, _, dir := newSvc(t)
+	id, err := svc.Create(alice, t.TempDir(), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	saved := make(chan struct{})
+	go func() {
+		defer close(saved)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				_ = svc.saveRegistry()
+			}
+		}
+	}()
+	err = svc.Restart(alice, id, []string{"--model", "b"})
+	close(done)
+	<-saved
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := recordOf(t, dir, id); !slices.Equal(r.Args, []string{"--model", "b"}) {
+		t.Fatalf("saved args %q", r.Args)
+	}
+}

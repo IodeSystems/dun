@@ -848,7 +848,9 @@ func (s *Service) Restart(principal, id string, args []string) error {
 	if flagOf(ses.args, "--model") != flagOf(args, "--model") || flagOf(ses.args, "--url") != flagOf(args, "--url") {
 		ses.switching = true
 	}
+	ses.actMu.Lock()
 	ses.args = slices.Clone(args)
+	ses.actMu.Unlock()
 	ses.mu.Unlock()
 	if err := s.saveRegistry(); err != nil {
 		return err
@@ -1615,8 +1617,9 @@ func (s *Service) saveRegistry() error {
 			continue // it ends with its client: no record (clientrun.go)
 		}
 		r := record{ID: ses.id, Workspace: ses.workspace, Owner: ses.owner,
-			Members: ses.members, Args: ses.args, Persist: ses.persist}
+			Members: ses.members, Persist: ses.persist}
 		ses.actMu.Lock()
+		r.Args = slices.Clone(ses.args) // written under mu and actMu: Restart, a model move; marshalled after the unlock
 		r.Resume, r.Ask, r.ResumeQuiet, r.Continued = ses.resume, ses.restored, ses.resumeQuiet, ses.continued
 		r.Queued, r.Held = queuedOut(ses.queued)
 		r.Fallback = ses.fallback

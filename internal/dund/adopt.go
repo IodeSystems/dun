@@ -198,7 +198,9 @@ func (s *session) requestMove(m proto.MoveRequest) {
 		if flagOf(s.args, "--model") != flagOf(args, "--model") || flagOf(s.args, "--url") != flagOf(args, "--url") {
 			s.switching = true
 		}
+		s.actMu.Lock()
 		s.args = args
+		s.actMu.Unlock()
 		s.mu.Unlock()
 		if err := s.svc.saveRegistry(); err != nil {
 			log.Printf("dund: session %s: %s: %v", s.id, m.Why, err)

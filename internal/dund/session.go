@@ -59,8 +59,10 @@ type session struct {
 	workspace string
 	owner     string
 	members   []string
-	args      []string
-	log       *proto.Log
+	// args: written under mu and actMu both; read under either (the
+	// registry's save reads it under actMu, not taking mu under s.mu).
+	args []string
+	log  *proto.Log
 	// ownWT: started with --worktree, it works in a git worktree of its
 	// own, so another plan owner in its folder need not wait for it
 	// (plansvc's folder lock). Set at creation.
