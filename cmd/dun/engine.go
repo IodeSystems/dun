@@ -30,6 +30,16 @@ import (
 var skillPoll = 3 * time.Second
 
 func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *inputStream, peers *peerLink, first firstTurn, cc closeCtx) (code int) {
+	// Each command's time to its answer, in the rounds ledger (cmdtime.go).
+	clock := &cmdClock{note: func(cmd string, d time.Duration) { h.NoteCmdTime(cmd, "engine", d) }}
+	// The person's commands, written to the session with dun's replies,
+	// from before any handler is installed: a command can run, and its
+	// reply go out, as soon as its handler is in (the reader runs them).
+	em.mu.Lock()
+	em.stepRun = h.StepRun // a step's child's run on its turn's end (proto.Done.Step)
+	keep := recordReplies(h)
+	em.onReply = func(p any) { keep(p); clock.answered(p) }
+	em.mu.Unlock()
 	// Stop the turn in flight (proto.Interrupt, /interrupt). On the reader
 	// goroutine: it only cancels a context, and the turn loop reports the end
 	// with done{reason: interrupted}. Installed before ready, so a client that
@@ -125,8 +135,6 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		}
 		clearNow(h, em, clk, c)
 	}
-	// Each command's time to its answer, in the rounds ledger (cmdtime.go).
-	clock := &cmdClock{note: func(cmd string, d time.Duration) { h.NoteCmdTime(cmd, "engine", d) }}
 	var ctrlCmd func(id, action, ticket, item string)
 	var planCtlMu sync.Mutex // dund's plan controls, off the reader one at a time
 	ctrlCmd = func(id, action, ticket, item string) {
@@ -989,11 +997,9 @@ func runProgrammatic(ctx context.Context, h *harness.Harness, em *emitter, in *i
 		h.SetLoopEnd(peers.loopStepDone)
 	}
 	in.setPeerFn(peerIn(h, em))
-	em.mu.Lock()
-	em.stepRun = h.StepRun   // a step's child's run on its turn's end (proto.Done.Step)
-	keep := recordReplies(h) // the person's commands, kept in the session
-	em.onReply = func(p any) { keep(p); clock.answered(p) }
-	em.mu.Unlock()
+	if afterHandlers != nil {
+		afterHandlers()
+	}
 	// An older client's or dund's word to an in-process child (proto.AgentCmd
 	// tell, continue): none runs in this engine (6e). view and leave
 	// open nothing, so they get no answer.
@@ -1423,6 +1429,11 @@ func holdWakes(h *harness.Harness, em *emitter) {
 // message is written (a test's: the gap a load meets, docs/dun-acp.md
 // "The incremental load", the person's message is received first).
 var afterCompleteAsk func()
+
+// afterHandlers, when set, runs once runProgrammatic has installed the
+// command handlers, before the rest of its setup (a test's: a command
+// runs and replies while the setup waits).
+var afterHandlers func()
 
 // turn runs one user message to completion. It reports whether the turn
 // succeeded — NOT whether the engine should stop. A failed turn never ends the

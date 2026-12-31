@@ -392,6 +392,39 @@ func TestEngineLoginForm_KeyStaysOut(t *testing.T) {
 	}
 }
 
+// A command that runs before the engine's setup is done (its handler is
+// in; the rest is not) still has its reply written to the session: the
+// writer of replies is in before any handler (CI 2026-12-31, a loaded box:
+// the login's reply was not in the session file).
+func TestEngineCommand_ReplyKeptBeforeSetupEnds(t *testing.T) {
+	gate := make(chan struct{})
+	afterHandlers = func() { <-gate }
+	t.Cleanup(func() { afterHandlers = nil })
+	var once sync.Once
+	open := func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(open)
+	g := newLoginRig(t)
+	g.waitFor("ready", func(ev map[string]any) bool { return ev["type"] == "ready" })
+	cancel := func(name string) {
+		t.Helper()
+		g.send(&proto.ControlCmd{ID: "slash", Action: "provider login " + name})
+		ask := g.waitFor("the form", func(ev map[string]any) bool { return ev["type"] == "ask" })
+		g.send(&proto.Answer{AskID: ask["ask_id"].(string), Value: loginCancel})
+		g.waitFor("cancelled", func(ev map[string]any) bool { return ev["type"] == "control" && ev["id"] == "login" })
+	}
+	cancel("early") // the engine's setup waits at the gate
+	open()
+	cancel("late")
+	var sess []byte
+	testwait.Eventually(t, func() bool {
+		sess, _ = os.ReadFile(filepath.Join(g.home, "s.jsonl"))
+		return strings.Contains(string(sess), "/login late")
+	})
+	if !strings.Contains(string(sess), "/login early") {
+		t.Fatalf("the reply before the setup's end is not in the session:\n%s", sess)
+	}
+}
+
 // /skill drop <name>: the person takes off a skill the agent wears; the
 // list marks the worn and names the way off.
 func TestSkillControl_Drop(t *testing.T) {
