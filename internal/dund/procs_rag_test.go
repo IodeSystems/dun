@@ -39,7 +39,7 @@ func TestProcs_CarriesRag(t *testing.T) {
 		t.Fatalf("rag with no retrieval set: %+v", l.Rag)
 	}
 
-	h, err := ragd.Open(t.TempDir(), ragd.Roles{}, t.Logf)
+	h, err := ragd.Open(ragRoot(t), ragd.Roles{}, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}

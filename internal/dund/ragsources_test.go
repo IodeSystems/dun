@@ -16,7 +16,7 @@ import (
 // answer only a moment.
 func TestSourceGate(t *testing.T) {
 	t.Setenv("DUN_HOME", t.TempDir())
-	h, err := ragd.Open(t.TempDir(), ragd.Roles{}, t.Logf)
+	h, err := ragd.Open(ragRoot(t), ragd.Roles{}, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}

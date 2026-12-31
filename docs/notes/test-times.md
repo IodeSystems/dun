@@ -733,3 +733,28 @@ nothing: sda's scheduler (mq-deadline) and the nvme's (none) read no io
 weight. Its CPUWeight=50 is against system.slice's other units only;
 system.slice and user.slice are 100 each. The move off sda is Carl's
 (the runner's unit).
+
+## dund's rag tests and fsync (2026-12-30)
+
+CI, the same day: TestRagCommandsOverTheSocket 53-82 s,
+TestProcs_CarriesRag 62 s (testbudget's 30 s). Here, alone: 0.95 s and
+0.36 s (load 37-55).
+
+**Where it goes**: fsync. Opening a new raglit index runs its schema and
+migrations, about 50 sqlite commits, and each commit fsyncs the index's
+WAL (strace -c: 130 fsyncs in TestRagCommandsOverTheSocket, 59 in
+TestProcs_CarriesRag; nothing else in them touches the disk). On CI the
+temp dir is on the starved SATA SSD ("The runner's disk" above). Each
+fsync delayed 300 ms (strace inject) reproduces it here: 42.4 s and
+19.4 s.
+
+**Change**: dund's tests open their rag hosts on /dev/shm (ragRoot in
+internal/dund/ragroot_test.go; t.TempDir() where there is none), a tmpfs,
+where an fsync writes nothing. The four rag tests' fsyncs to a disk:
+189 -> 0. Here, 3 runs each (load 54-61): TestRagCommandsOverTheSocket
+0.93-1.04 -> 0.57-0.58 s (the rest is raglit's runner, which looks at an
+idle queue every 500 ms), TestProcs_CarriesRag 0.35-0.38 -> 0.02-0.03 s.
+
+Left as they were: rag hosts on t.TempDir() in internal/ragd,
+internal/harness and internal/acpsys tests. ragRoot is the way when one
+of them is slow on CI.

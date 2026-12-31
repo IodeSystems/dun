@@ -33,7 +33,7 @@ func TestRagCommandsOverTheSocket(t *testing.T) {
 		t.Fatal("rag_jobs answered with no retrieval set")
 	}
 
-	h, err := ragd.Open(t.TempDir(), ragd.Roles{}, t.Logf)
+	h, err := ragd.Open(ragRoot(t), ragd.Roles{}, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRagCommandWaitsForTheOpen(t *testing.T) {
 				t.Fatalf("after a failed open: %+v", p)
 			}
 		} else {
-			h, err := ragd.Open(t.TempDir(), ragd.Roles{}, t.Logf)
+			h, err := ragd.Open(ragRoot(t), ragd.Roles{}, t.Logf)
 			if err != nil {
 				t.Fatal(err)
 			}
