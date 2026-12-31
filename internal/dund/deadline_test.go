@@ -46,14 +46,17 @@ func TestDeadline_EscalatesOnceToYourAsks(t *testing.T) {
 		}
 		return out
 	}
-	testwait.Until(t, "the escalation", 0, func() bool { return len(deadlineAsks()) == 1 })
+	// The escalation's ask is kept before the deadline's state says what
+	// was done (plansvc actDeadline): the look is over once both are in.
+	var l proto.YourAsksDone
+	testwait.Until(t, "the escalation", 0, func() bool {
+		var err error
+		l, err = svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursList})
+		return err == nil && len(deadlineAsks()) == 1 && len(l.Items) == 1 && l.Items[0].DeadlineDid != ""
+	})
 	r := deadlineAsks()[0]
 	if r.Session != id || r.Step != "1" || r.Owner != alice || !strings.Contains(r.Question, "passed its deadline") {
 		t.Errorf("the ask %+v", r)
-	}
-	l, err := svc.YourAsks(alice, proto.YourAsks{Op: proto.YoursList})
-	if err != nil || len(l.Items) != 1 {
-		t.Fatalf("list %+v %v", l, err)
 	}
 	if it := l.Items[0]; it.Deadline == "" || it.DeadlineDid != "escalated" || !strings.HasPrefix(it.Waiting, "step 1 asks: Step 1") {
 		t.Errorf("the item: deadline %q did %q waiting %q", it.Deadline, it.DeadlineDid, it.Waiting)
