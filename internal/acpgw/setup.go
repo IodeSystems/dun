@@ -111,7 +111,9 @@ type setupHub struct {
 	// noted is the last state pushed to the desks ("up", "down", "" none).
 	noted string
 	// tried: the gateway started dund by itself since dund was last up
-	// (autoStart); the next is the person's.
+	// (autoStart); the next is the person's. Any look that finds dund's
+	// socket answering clears it (dundReach, setLive): a dund that dies
+	// before the follower subscribes is started again.
 	tried bool
 	// live: the follower is subscribed to dund's model.
 	live bool
@@ -217,6 +219,9 @@ func (s *Server) dundReach(fresh bool) (up bool, sock string) {
 	}
 	h.mu.Lock()
 	h.at, h.up, h.sock = time.Now(), up, sock
+	if up {
+		h.tried = false // dund was up: its next stop is a new time down
+	}
 	h.mu.Unlock()
 	return up, sock
 }

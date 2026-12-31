@@ -529,14 +529,8 @@ func TestSetupAutoStartsDund(t *testing.T) {
 	// Each start is held until the test has seen its "starting" push: the
 	// push reads the setup state after the change it notes, and a start
 	// done by then leaves no "starting" in it.
-	// The follower subscribed: dund up to it ends the time it was down
-	// (setLive), so its stop is started again. GET /setup and /model dial
-	// dund themselves, and say nothing of the follower.
-	testwait.Until(t, "the follower to subscribe to the dund it started", 0, func() bool {
-		s.setup.mu.Lock()
-		defer s.setup.mu.Unlock()
-		return s.setup.live
-	})
+	// dund up ends the time it was down, whether or not the follower has
+	// subscribed yet (TestSetupAutoStartsDundDeadBeforeSubscribe).
 	d := deskDial(t, hs)
 	h.holdStarts(t)
 	h.kill(t) // its socket stays, answering nothing
@@ -565,6 +559,39 @@ func TestSetupAutoStartsDund(t *testing.T) {
 	if _, _, starts := s.counts(); starts != 3 {
 		t.Fatalf("starts of dund: %d, want 3", starts)
 	}
+}
+
+// dund up, seen by any look and not yet by the follower (its subscribe
+// still to come), ends the time it was down: a dund that dies then is
+// started again. Before, only the follower's subscribe cleared tried, and
+// such a dund was never started again.
+func TestSetupAutoStartsDundDeadBeforeSubscribe(t *testing.T) {
+	fastModel(t)
+	h := newFakeDundHost(t)
+	s, hs := setupGW(t, h)
+	waitSetup(t, hs, "up with no Set up", func(st DundStatus) bool { return st.Up })
+	testwait.Until(t, "the first start done", 0, func() bool {
+		s.setup.mu.Lock()
+		defer s.setup.mu.Unlock()
+		return s.setup.state == ""
+	})
+	// The state the race leaves: the gateway's start is still marked tried,
+	// as before the follower's subscribe clears it.
+	s.setup.mu.Lock()
+	s.setup.tried = true
+	s.setup.mu.Unlock()
+	if up, _ := s.dundReach(true); !up {
+		t.Fatal("dund does not answer")
+	}
+	s.setup.mu.Lock()
+	tried := s.setup.tried
+	s.setup.mu.Unlock()
+	if tried {
+		t.Fatal("dund was seen up, and the gateway's start is still marked tried: its next stop is not started again")
+	}
+	h.kill(t)
+	testwait.Until(t, "dund started again", 0, func() bool { _, _, n := s.counts(); return n == 2 })
+	waitSetup(t, hs, "up again", func(st DundStatus) bool { return st.Up })
 }
 
 // A dund started outside the gateway (its own start failed) is noticed by

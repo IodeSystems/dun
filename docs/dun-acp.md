@@ -106,6 +106,9 @@ Code: `internal/acpgw/setup.go`; tests `internal/acpgw/setup_test.go`,
   Once per time dund is down: a start that fails is setup mode `failed`
   with Try again, and the gateway does not try again by itself until dund
   has been up (started by the person's Try again, or by anything else).
+  Up is any look that finds dund's socket answering, the start's own
+  wait included: a dund that dies before the gateway subscribes to it is
+  started again.
   Desks see "Starting dund…": the setup status pushed when dund goes says
   `state: "starting"`, and `GET /setup?wait=1` follows it. No dun (Set up
   installs it) and an old dund (Restart) wait for the person: the gateway
