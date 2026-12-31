@@ -221,7 +221,9 @@ func (s *Service) RequestUpgrade(exe, version string) error {
 	s.up.mu.Unlock()
 	if start {
 		s.holdEngines(true, gen) // before the loop's wrap-up notices
-		go s.upgradeLoop()
+		// On bg: Close waits for the loop's end (it ends at done), so no
+		// pass runs past Close. Closing already, none starts.
+		s.bg.Go(s.upgradeLoop)
 	} else {
 		s.notifyUpgrade(st)
 		s.up.poke()
