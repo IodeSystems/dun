@@ -196,3 +196,47 @@ func TestAfterRecord(t *testing.T) {
 		t.Fatalf("replay %v, want %s", got, want)
 	}
 }
+
+// The incremental load runs only for an idle session (docs/dun-acp.md
+// "The incremental load", only when idle): mid-turn, or with a message
+// queued or held, a snapshot by record seq is the full path (no
+// record_after, the whole history); idle again, it is by record seq.
+func TestSnapshotAfterRecordSeq_OnlyWhenIdle(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	id, _ := svc.Create(alice, t.TempDir(), []string{"--model", "m"}, "")
+	ses, _ := svc.Get(alice, id)
+	f := harness.SessionFile(ses.workspace, id)
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := `{"ID":"u1","Kind":"user","Content":"go","CreatedAt":1}` + "\n" + `{"ID":"a1","Kind":"assistant","Content":"ok","CreatedAt":2}` + "\n"
+	for _, p := range []string{f, strings.TrimSuffix(f, ".jsonl") + ".record.jsonl"} {
+		if err := os.WriteFile(p, []byte(lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap := func() *proto.Snapshot {
+		t.Helper()
+		ev, _, sub, err := ses.subscribeRecord(0, "an old epoch", 1, 10)
+		if err != nil || ev == nil {
+			t.Fatalf("no snapshot: %v", err)
+		}
+		sub.Close()
+		return ev.Payload.(*proto.Snapshot)
+	}
+	for _, c := range []struct {
+		name  string
+		state proto.TurnState
+		by    bool
+	}{
+		{"mid-turn", proto.TurnState{Phase: proto.PhaseWorking, Queued: []proto.QueuedMsg{}}, false},
+		{"a held message", proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{{ID: "m9", Text: "with an image"}}}, false},
+		{"idle", proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{}}, true},
+	} {
+		ses.track(proto.NewEvent(&c.state))
+		sn := snap()
+		if by := sn.RecordAfter == 1; by != c.by || (!c.by && len(sn.Items) != 2) {
+			t.Fatalf("%s: record_after %d, %d items; by record seq %v, want %v", c.name, sn.RecordAfter, len(sn.Items), by, c.by)
+		}
+	}
+}

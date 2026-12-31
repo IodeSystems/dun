@@ -193,6 +193,10 @@ type session struct {
 
 	inTurn bool
 	asking bool
+	// queuedMsgs: the person's messages the engine holds for a turn
+	// (turn_state's queued), queued or held. A snapshot by record seq
+	// needs none (idleLast).
+	queuedMsgs int
 	// startFailed: the queue's last start of it failed; pullAnswerAll does
 	// not try again until new work is queued for it (memory only: a
 	// restart that forgets it costs one retry).
@@ -382,6 +386,7 @@ func (s *session) track(ev proto.Event) {
 		s.turnStated = true
 		s.waitingOther = p.Phase == proto.PhaseWaitingOther
 		s.inTurn = p.Phase != proto.PhaseIdle && !s.waitingOther
+		s.queuedMsgs = len(p.Queued)
 		s.work(s.inTurn)
 		s.notes = p.NotesWaiting
 		s.netSince = 0
@@ -497,7 +502,7 @@ func (s *session) track(ev proto.Event) {
 	case *proto.EngineState:
 		if p.State != "started" {
 			// The next engine says again whether it sends turn_state.
-			s.inTurn, s.asking, s.ask, s.jobs, s.agents, s.turnStated = false, false, nil, nil, nil, false
+			s.inTurn, s.asking, s.ask, s.jobs, s.agents, s.turnStated, s.queuedMsgs = false, false, nil, nil, nil, false, 0
 			s.waitingOther = false
 			s.calls = nil
 			s.act.Reset()
@@ -1718,7 +1723,10 @@ func (s *session) subscribeRecord(after uint64, epoch string, recAfter uint64, r
 	// has (at or below R) has its event at or below last, or after it and
 	// dropped from the replay by its seq (afterRecord); an entry after R
 	// has its event after last.
-	last := s.log.Last()
+	last, idle := s.idleLast()
+	if !idle {
+		recAfter = 0 // only an idle session loads by record seq: the full path
+	}
 	if f := afterLast; f != nil {
 		f()
 	}
@@ -1764,6 +1772,16 @@ type snapshotHistory struct {
 	tail  harness.RecordTail
 	recOK bool
 	r     uint64
+}
+
+// idleLast is the log's last seq, and whether the session was idle then:
+// no turn, no question, no message queued or held (docs/dun-acp.md "The
+// incremental load", only when idle). Read under actMu, which track holds
+// while it moves that state, so the two agree.
+func (s *session) idleLast() (uint64, bool) {
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	return s.log.Last(), !s.inTurn && !s.waitingOther && !s.asking && s.queuedMsgs == 0
 }
 
 // afterLast, when set, runs after the snapshot takes the log's last seq
