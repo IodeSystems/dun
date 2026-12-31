@@ -33,6 +33,7 @@ import (
 	"github.com/iodesystems/dun/internal/sysorigin"
 	"github.com/iodesystems/dun/internal/trustkp"
 	"github.com/iodesystems/dun/internal/update"
+	"golang.org/x/term"
 )
 
 const usage = `dun-acp: a desk of ACP agents on many hosts.
@@ -755,6 +756,7 @@ func pair(dir string, args []string) error {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
 	relayURL := fs.String("relay", "", "the relay the app is on (its address)")
 	name := fs.String("name", "", "this host's name in the system (default: the host's)")
+	qr := fs.String("qr", "", "with no code: \"plain\" prints the link only, no QR (also with NO_COLOR set, or stdout not a terminal)")
 	var code string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		code, args = args[0], args[1:]
@@ -764,7 +766,10 @@ func pair(dir string, args []string) error {
 		code = fs.Arg(0)
 	}
 	if *relayURL == "" {
-		return errors.New("usage: dun-acp pair [CODE] --relay URL [--name NAME]")
+		return errors.New("usage: dun-acp pair [CODE] --relay URL [--name NAME] [--qr plain]")
+	}
+	if *qr != "" && *qr != "plain" {
+		return fmt.Errorf("--qr %q: the one value is plain", *qr)
 	}
 	var c pairing.Code
 	var err error
@@ -791,7 +796,8 @@ func pair(dir string, args []string) error {
 	defer stop()
 	var sys string
 	if code == "" {
-		sys, err = pairShow(ctx, os.Stdout, os.Stdin, *relayURL, *name, h)
+		ansi := *qr == "" && os.Getenv("NO_COLOR") == "" && term.IsTerminal(int(os.Stdout.Fd()))
+		sys, err = pairShow(ctx, os.Stdout, os.Stdin, ansi, *relayURL, *name, h)
 	} else {
 		log.Printf("dun-acp: pairing as %q through %s; confirm it in the app", *name, *relayURL)
 		sys, err = pairing.PairHost(ctx, *relayURL, c, *name, h, printNumber(os.Stdout))

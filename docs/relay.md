@@ -1079,8 +1079,12 @@ carries a sealed join link from D1 to D2; the second is today's join.
    (not yet). A host: `dun-acp pair --relay URL
    [--name NAME]` with no code prints "Adding <name> to a system on
    <relay>. On the device already in, open Add a host, choose Scan its
-   code, and scan this:", the QR (half blocks, `skip2/go-qrcode`) and the
-   link under it (built,
+   code, and scan this:", the QR and the link under it. The QR is half
+   blocks in explicit ANSI colors, black modules on white with a 2-module
+   white quiet zone, so it scans on a light or a dark terminal
+   (`skip2/go-qrcode` makes the modules). With `--qr plain`, `NO_COLOR`
+   set, or stdout not a terminal it prints the link only, and the line
+   ends "open this link there:" (built,
    `cmd/dun-acp/pairshow.go`, `internal/pairing/reverse.go`). It needs a
    terminal to ask in: with no TTY on stdin it refuses before it reads
    `/relay/info`, "dun-acp pair with no code asks you to confirm the join:
@@ -1206,7 +1210,11 @@ host's hello sets `number: true`.
   system's origin.
 - 3: D2's waiting screen shows the number in place of the key
   (`keyPrint`) once D1's `number` arrives; until then, and to a D1 before
-  this that sends none, it shows the key. `dun-acp pair CODE` prints
+  this that sends none, it shows the key. D2 cannot wait for a sign
+  instead: a D1 before this sends nothing between the hello and the
+  approval, the time the person compares the key, so no message tells
+  D2 it is old. A current D1 sends `number` at once: the key shows for
+  one round trip. `dun-acp pair CODE` prints
   "Type this number on the other device: NN"; install.sh's `--pair` runs
   it, so its output carries the line.
 - 4: D1's arrival dialog asks "Type the number shown on <name>." before

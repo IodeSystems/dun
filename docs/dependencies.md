@@ -84,7 +84,7 @@ Go modules chosen for a single job, pinned in `go.mod`:
 
 | module | version | licence | why |
 |---|---|---|---|
-| github.com/skip2/go-qrcode | v0.0.0-20200617195104-da1b6568686e | MIT | `dun-acp pair --relay URL` with no code: the QR of the slot's link in the terminal, in half blocks (`cmd/dun-acp/pairshow.go`). No dependencies; the last commit, the module has no tags |
+| github.com/skip2/go-qrcode | v0.0.0-20200617195104-da1b6568686e | MIT | `dun-acp pair --relay URL` with no code: the QR of the slot's link in the terminal: its modules only; pairshow.go draws them in half blocks, black on white (`cmd/dun-acp/pairshow.go`). No dependencies; the last commit, the module has no tags |
 
 Nothing in the cascade pushes or tags without Carl saying so for that repo.
 
