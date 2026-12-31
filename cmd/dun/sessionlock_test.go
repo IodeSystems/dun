@@ -21,7 +21,10 @@ func TestHeadlessContinueRefusesALiveSession(t *testing.T) {
 	}
 	t.Parallel()
 	llm := newGoldenLLM(t)
-	home, ws := t.TempDir(), t.TempDir()
+	// home is short: the engine's control sockets go under it (DUN_HOME,
+	// XDG_RUNTIME_DIR), and t.TempDir under a long GOTMPDIR passes
+	// MaxSockPath; the engine then exits before its first turn ends.
+	home, ws := shortDir(t), t.TempDir()
 	env := append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1",
 		"DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0", "DUN_USER_RULES=0", "DUN_NO_BROWSER=1",
 		"XDG_RUNTIME_DIR="+home, "RAGLIT_ROOT="+home+"/rag",
@@ -29,6 +32,8 @@ func TestHeadlessContinueRefusesALiveSession(t *testing.T) {
 
 	eng := exec.Command(testDun(t), "--engine", "--no-suggest", "--workspace", ws)
 	eng.Dir, eng.Env = ws, env
+	var engErr syncBuf
+	eng.Stderr = &engErr
 	stdin, err := eng.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +68,7 @@ func TestHeadlessContinueRefusesALiveSession(t *testing.T) {
 			select {
 			case ev, ok := <-events:
 				if !ok {
-					t.Fatalf("the engine ended before %s", what)
+					t.Fatalf("the engine ended before %s; stderr:\n%s", what, engErr.String())
 				}
 				if match(ev) {
 					return ev
