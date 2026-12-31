@@ -631,7 +631,9 @@ it happens." Off by default; churn is the recommended setting.
   draft to the project's `.dun/skills` (the person's command creates it)
   or with `--global` to `$DUN_HOME/skills`; `skills.go` lists it from the
   next request. Reject moves it under `skill-drafts/.rejected/`, where the
-  duplicate check finds it.
+  duplicate check finds it. A move is `fsutil.Move`: a rename, or, when the
+  repo and `$DUN_HOME` are on different filesystems (EXDEV), a copy into
+  place, then the draft removed.
 - **Stats.** The usage event's `skills` (harness `SkillStats`): episodes,
   dropped, fired, drafted, rejected, duplicate, skipped, failed, tokens,
   reported cost, approved, declined (both the person's).

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -39,6 +41,85 @@ func WriteAtomic(path string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("dun: write %s: %w", path, werr)
 	}
 	return nil
+}
+
+// Move renames src to dst. Across filesystems (EXDEV: DUN_HOME on one disk,
+// a repo or TMPDIR on another), where a rename cannot, it copies src, a file
+// or a tree, into a temp sibling of dst, renames that onto dst, then removes
+// src. A reader of dst sees all of src or none of it; a copy cut short
+// leaves src whole. Modes and symlinks are copied; owners and times are not.
+func Move(src, dst string) error {
+	err := os.Rename(src, dst)
+	if !errors.Is(err, syscall.EXDEV) {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(dst), "."+filepath.Base(dst)+".move-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	staged := filepath.Join(tmp, "x")
+	if err := copyTree(src, staged); err != nil {
+		return fmt.Errorf("dun: move %s to %s: %w", src, dst, err)
+	}
+	if err := os.Rename(staged, dst); err != nil {
+		return err
+	}
+	return os.RemoveAll(src)
+}
+
+// copyTree copies src (a file, a symlink or a directory) to dst, which
+// does not exist.
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case d.Type()&fs.ModeSymlink != 0:
+			l, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(l, to)
+		case d.IsDir():
+			return os.Mkdir(to, info.Mode().Perm())
+		case d.Type().IsRegular():
+			return copyFile(p, to, info.Mode().Perm())
+		default:
+			return fmt.Errorf("%s: not a file, directory or symlink", p)
+		}
+	})
+}
+
+func copyFile(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // Canon is the one spelling dund stores a root or a path in (docs/rag.md,

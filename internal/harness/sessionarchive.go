@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/plansvc"
 )
 
@@ -133,10 +134,10 @@ func ArchiveSession(archive, home, root, id string, now time.Time) (string, erro
 		if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 			return dst, err
 		}
-		if err := os.Rename(f.From, to); err != nil {
+		if err := fsutil.Move(f.From, to); err != nil {
 			// Put back what moved: a session is archived whole or not at all.
 			for _, b := range m.Files[:i] {
-				_ = os.Rename(filepath.Join(dst, b.To), b.From)
+				_ = fsutil.Move(filepath.Join(dst, b.To), b.From)
 			}
 			_ = os.RemoveAll(dst)
 			return "", err
@@ -180,7 +181,7 @@ func RestoreSession(dir string) (ArchiveManifest, error) {
 		if err := os.MkdirAll(filepath.Dir(f.From), 0o700); err != nil {
 			return m, err
 		}
-		if err := os.Rename(filepath.Join(dir, f.To), f.From); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := fsutil.Move(filepath.Join(dir, f.To), f.From); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return m, err
 		}
 	}

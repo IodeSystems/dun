@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/iodesystems/dun/internal/frontmatter"
+	"github.com/iodesystems/dun/internal/fsutil"
 	"github.com/iodesystems/dun/internal/project"
 )
 
@@ -117,7 +118,7 @@ func (h *Harness) skillDraftsDo(args []string) (string, error) {
 		if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 			return "", err
 		}
-		if err := os.Rename(d.Dir, to); err != nil {
+		if err := fsutil.Move(d.Dir, to); err != nil {
 			return "", err
 		}
 		h.skillReviewed("rejected", d.Name)
@@ -134,7 +135,7 @@ func (h *Harness) skillDraftsDo(args []string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return "", err
 	}
-	if err := os.Rename(d.Dir, to); err != nil {
+	if err := fsutil.Move(d.Dir, to); err != nil {
 		return "", err
 	}
 	h.skillReviewed("approved", d.Name)
