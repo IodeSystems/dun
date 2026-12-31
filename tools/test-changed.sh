@@ -204,6 +204,11 @@ if grep -qE '^tools/(unstable-version|unstable-version-test)\.sh$' <<<"$changed"
 	echo "test-changed: tools/unstable-version-test.sh"
 	[ -n "${LIST:-}" ] || tools/unstable-version-test.sh || status=$?
 fi
+# ci.yml's skip of the unstable build on a change that ships nothing.
+if grep -qE '^tools/(unstable-changed|unstable-changed-test|unstable-version-check)\.sh$' <<<"$changed"; then
+	echo "test-changed: tools/unstable-changed-test.sh"
+	[ -n "${LIST:-}" ] || tools/unstable-changed-test.sh || status=$?
+fi
 if grep -qE '^tools/(publish-unstable|publish-unstable-test)\.sh$' <<<"$changed"; then
 	echo "test-changed: tools/publish-unstable-test.sh"
 	[ -n "${LIST:-}" ] || tools/publish-unstable-test.sh || status=$?

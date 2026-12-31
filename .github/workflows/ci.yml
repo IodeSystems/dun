@@ -167,7 +167,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tools/ci-badge.sh "$BRANCH" "$RESULT"
 
-  # Every dev that passes its smoke is the unstable channel's newest (Carl 2026-12-12,
+  # Does this dev push change a file an unstable archive carries, since the
+  # published build's commit? publish=false only when it surely does not
+  # (tools/unstable-changed.sh; the unstable job below). On GitHub's
+  # runner, beside the test job: it reads the release and git, and runs
+  # only this repo's script on a push to dev.
+  unstable-changed:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'IodeSystems/dun'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.c.outputs.publish }}
+    env:
+      SHA: ${{ github.sha }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: c
+        run: tools/unstable-changed.sh "$SHA" >> "$GITHUB_OUTPUT"
+
+  # Every dev that passes its smoke and changes a shipped file is the
+  # unstable channel's newest (Carl 2026-12-12,
   # main then; dev since the branch model; named unstable when beta became
   # the rcs, Carl 2026-12-17; docs/relay.md "Channels", docs/decisions.md
   # "Three channels"): built as a release is (make dist-unstable:
@@ -188,9 +209,20 @@ jobs:
   # nothing else (the if below), so a pull request's code never reaches it or its
   # write token. contents: write moves the tag and replaces the assets;
   # id-token and attestations: write sign and store the provenance.
+  #
+  # A push whose changes since the last published build ship in no
+  # archive (docs/, ux/walks/, *.md, *_test.go, desk's *.test.ts(x), and
+  # no //go:embed names the file) builds and publishes nothing, and
+  # unstable-reproduced, which needs this job's version, is skipped:
+  # unstable-changed above decides (tools/unstable-changed.sh). It diffs
+  # from the commit of the published dun-unstable-manifest.json, not the
+  # push's before sha: a run can cover several pushes (the concurrency
+  # group above). It fails open: a job that fails or a diff it cannot
+  # make publishes. The badge and make tag's checks read the test job, not
+  # this one.
   unstable:
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'IodeSystems/dun'
+    needs: [test, unstable-changed]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.repository == 'IodeSystems/dun' && needs.test.result == 'success' && needs.unstable-changed.outputs.publish != 'false' }}
     runs-on: [self-hosted, dun]
     timeout-minutes: 30
     outputs:

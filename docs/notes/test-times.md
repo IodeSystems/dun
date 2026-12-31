@@ -758,3 +758,28 @@ idle queue every 500 ms), TestProcs_CarriesRag 0.35-0.38 -> 0.02-0.03 s.
 Left as they were: rag hosts on t.TempDir() in internal/ragd,
 internal/harness and internal/acpsys tests. ragRoot is the way when one
 of them is slow on CI.
+
+## The unstable build skips a change that ships nothing (2026-12-30)
+
+ci.yml's unstable job builds and publishes the beta on every dev push
+that passes its smoke: about 5 min on the one self-hosted runner, and the
+next run waits for it. A push of docs or tests only built the same
+binaries again.
+
+Now unstable-changed (GitHub's runner, beside the test job) runs
+tools/unstable-changed.sh: `git diff --name-only` from the commit of the
+published dun-unstable-manifest.json to this run's commit. The unstable
+job and unstable-reproduced are skipped when every file is docs/**,
+ux/walks/**, *.md, *_test.go or desk/**/*.test.ts(x), and no //go:embed
+names it (clients/js/README.md and internal/acpgw/review_harness.md
+ship).
+- The base is the manifest's commit, not the push's before sha: runs
+  batch (the concurrency group waits, never cancels), and
+  tools/publish-unstable.sh uploads the manifest last, so it names the
+  last build that finished.
+- Fail open: no manifest, no commit in it, the same commit (a rerun), a
+  commit that cannot be fetched, a failed diff, a failed job, or a
+  published version below a newer tag: the build runs.
+- The badge and make tag read the test job: unchanged.
+- tools/unstable-changed-test.sh checks it on fixture file lists and a
+  throwaway repo (1.6 s); make test and test-changed run it.

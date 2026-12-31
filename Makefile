@@ -108,7 +108,7 @@ run: ## build + launch the TUI
 # publishing (the unstable tag and, for the transition, the old beta tag).
 test: ## build + vet (Linux and macOS, CLI-14) + test, and the recorder (its own module), the two-worktree guard, make tag's checks
 	tools/parallel.sh 'go build ./...' 'go vet ./...' 'GOOS=darwin go vet ./...' \
-	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/compare-dist-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
+	  tools/gotest.sh 'cd tools/ttyrec && go vet ./... && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/compare-dist-test.sh tools/unstable-version-test.sh tools/unstable-changed-test.sh tools/check-accepts-test.sh
 
 # make test in three parts, one after another, for CI: each is a step of its
 # own there, with its own time and log, and the build fills the cache the
@@ -122,7 +122,7 @@ test-vet: ## make test's vets: Linux, macOS (CLI-14) and the recorder
 	tools/parallel.sh 'go vet ./...' 'GOOS=darwin go vet ./...' 'cd tools/ttyrec && go vet ./...'
 
 test-go: ## make test's tests: go test (sharded, each test held to a time budget: tools/testbudget), the recorder's, the two-worktree guard, make tag's checks (after make test-build)
-	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/compare-dist-test.sh tools/unstable-version-test.sh tools/check-accepts-test.sh
+	tools/parallel.sh tools/gotest.sh 'cd tools/ttyrec && go test ./...' tools/two-worktrees.sh tools/tag-release-test.sh tools/sign-release-test.sh tools/publish-unstable-test.sh tools/compare-dist-test.sh tools/unstable-version-test.sh tools/unstable-changed-test.sh tools/check-accepts-test.sh
 
 # make test-pinned: the tests that can reach the tools release/deps.json pins,
 # against those pins, not the ones on this box. tools/pinned-tools.sh downloads
