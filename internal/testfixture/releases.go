@@ -37,6 +37,10 @@ import (
 //   - the archive is the pinned bytes; its dun is extracted beside it,
 //     read-only (a test that writes beside it copies it).
 //
+// A release's gateway (ReleaseGateway) is its dun-acp archive as the
+// verified manifest names it (url, sha256, size): the pinned, signed
+// manifest pins it, so releases.json lists no dun-acp file.
+//
 // What is in the cache with the pinned sha256 is not downloaded again, so
 // a cached release touches no network. DUN_TEST_OFFLINE=1 never touches it:
 // a release not cached then skips the test that wanted it (Release).
@@ -112,17 +116,9 @@ func fetchRelease(r pinnedRelease, keys []update.PublicKey, dir string, offline 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", err
 	}
-	man, err := fetchPinned(r.Manifest, filepath.Join(dir, "dun-manifest.json"), offline)
+	m, err := verifiedManifest(r, keys, dir, offline)
 	if err != nil {
 		return "", "", err
-	}
-	sig, err := fetchPinned(r.Signature, filepath.Join(dir, "dun-manifest.json.minisig"), offline)
-	if err != nil {
-		return "", "", err
-	}
-	m, _, err := update.VerifyManifest(man, string(sig), keys)
-	if err != nil {
-		return "", "", fmt.Errorf("%s's manifest: %v", r.Version, err)
 	}
 	mf, ok := m.Artifacts["dun"].Files[plat]
 	if m.Version != r.Version || !ok || mf.URL != f.URL || mf.SHA256 != f.SHA256 || mf.Size != f.Size {
@@ -140,10 +136,61 @@ func fetchRelease(r pinnedRelease, keys []update.PublicKey, dir string, offline 
 			return bin, tgz, nil
 		}
 	}
-	if err := extractDun(tgz, bin); err != nil {
+	if err := extract(tgz, "dun", bin); err != nil {
 		return "", "", fmt.Errorf("%s: %v", tgz, err)
 	}
 	return bin, tgz, os.WriteFile(from, []byte(f.SHA256), 0o644)
+}
+
+// verifiedManifest is r's manifest, the pinned bytes, its signature
+// verified with keys.
+func verifiedManifest(r pinnedRelease, keys []update.PublicKey, dir string, offline bool) (*update.Manifest, error) {
+	man, err := fetchPinned(r.Manifest, filepath.Join(dir, "dun-manifest.json"), offline)
+	if err != nil {
+		return nil, err
+	}
+	sig, err := fetchPinned(r.Signature, filepath.Join(dir, "dun-manifest.json.minisig"), offline)
+	if err != nil {
+		return nil, err
+	}
+	m, _, err := update.VerifyManifest(man, string(sig), keys)
+	if err != nil {
+		return nil, fmt.Errorf("%s's manifest: %v", r.Version, err)
+	}
+	if m.Version != r.Version {
+		return nil, fmt.Errorf("%s's signed manifest says version %s", r.Version, m.Version)
+	}
+	return m, nil
+}
+
+// fetchGateway makes r's dun-acp for this platform ready in dir: the
+// archive the verified manifest names, and its dun-acp beside it.
+func fetchGateway(r pinnedRelease, keys []update.PublicKey, dir string, offline bool) (string, error) {
+	plat := update.Platform(runtime.GOOS, runtime.GOARCH)
+	m, err := verifiedManifest(r, keys, dir, offline)
+	if err != nil {
+		return "", err
+	}
+	mf, ok := m.Artifacts["dun-acp"].Files[plat]
+	if !ok {
+		return "", fmt.Errorf("%s's manifest names no dun-acp for %s", r.Version, plat)
+	}
+	f := pinnedFile{URL: mf.URL, SHA256: mf.SHA256, Size: mf.Size}
+	tgz := filepath.Join(dir, "dun-acp_"+plat+".tar.gz")
+	if _, err := fetchPinned(f, tgz, offline); err != nil {
+		return "", err
+	}
+	bin := filepath.Join(dir, plat, "dun-acp")
+	from := bin + ".from"
+	if b, err := os.ReadFile(from); err == nil && string(b) == f.SHA256 {
+		if fi, err := os.Stat(bin); err == nil && fi.Mode().IsRegular() {
+			return bin, nil
+		}
+	}
+	if err := extract(tgz, "dun-acp", bin); err != nil {
+		return "", fmt.Errorf("%s: %v", tgz, err)
+	}
+	return bin, os.WriteFile(from, []byte(f.SHA256), 0o644)
 }
 
 // fetchPinned answers the file at path when it is p's bytes, else
@@ -198,8 +245,8 @@ func download(url string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(res.Body, 256<<20))
 }
 
-// extractDun writes the archive's dun to bin, read-only, atomically.
-func extractDun(tgz, bin string) error {
+// extract writes the archive's file name to bin, read-only, atomically.
+func extract(tgz, name, bin string) error {
 	f, err := os.Open(tgz)
 	if err != nil {
 		return err
@@ -213,12 +260,12 @@ func extractDun(tgz, bin string) error {
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return errors.New("no dun in the archive")
+			return errors.New("no " + name + " in the archive")
 		}
 		if err != nil {
 			return err
 		}
-		if h.Name != "dun" || h.Typeflag != tar.TypeReg {
+		if h.Name != name || h.Typeflag != tar.TypeReg {
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {

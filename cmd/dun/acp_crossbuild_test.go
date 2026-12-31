@@ -198,6 +198,9 @@ type crossDund struct {
 	home string
 	env  []string
 	stop func() // SIGTERM to dund (which ends its engines), and the wait; once
+	// kill is SIGKILL to dund alone, and the wait: its linked engines run
+	// on, for the next dund to adopt.
+	kill func()
 }
 
 func (d *crossDund) engines() string { return filepath.Join(d.home, "dund", "engines") }
@@ -238,6 +241,12 @@ func startCrossDundIn(t *testing.T, home, exe, llmURL string, args ...string) *c
 	exited := make(chan struct{})
 	go func() { _ = dund.Wait(); close(exited) }()
 	var once sync.Once
+	d.kill = func() {
+		once.Do(func() {
+			_ = dund.Process.Kill() // this test's own process, by its handle
+			<-exited
+		})
+	}
 	d.stop = func() {
 		once.Do(func() {
 			_ = dund.Process.Signal(syscall.SIGTERM)

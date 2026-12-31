@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -213,12 +215,18 @@ func TestRecordSeq_IncrementalLoadMatrix(t *testing.T) {
 	for _, c := range []struct {
 		name              string
 		first, then       string // dund (and its engines) before and after the reload
+		adopt             bool   // the reload's dund adopts the first's engine (dund killed, its engine runs on)
 		bridge            string
+		firstBridge       string // the first gateway's, when not bridge's
+		gateway           string // "old": the release's dun-acp; "": this build's, in this process
 		seqs, incremental bool
 	}{
 		{name: "this build", first: newExe, then: newExe, bridge: newExe, seqs: true, incremental: true},
 		{name: "the release's bridge and dund", first: "old", then: "old", bridge: "old"},
 		{name: "this bridge on a rolled back dund", first: newExe, then: "old", bridge: newExe, seqs: true},
+		{name: "this dund with the release's engine", first: "old", then: newExe, adopt: true, firstBridge: "old", bridge: newExe},
+		{name: "the release's bridge with this engine", first: newExe, then: newExe, bridge: "old"},
+		{name: "the release's gateway on this build", first: newExe, then: newExe, bridge: newExe, gateway: "old", seqs: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -234,7 +242,17 @@ func TestRecordSeq_IncrementalLoadMatrix(t *testing.T) {
 			}
 			t.Cleanup(func() { os.RemoveAll(home) })
 			d := startCrossDundIn(t, home, exe(c.first), llm.URL, "--dun", exe(c.first))
-			g := startGateway(t, d, exe(c.bridge), t.TempDir())
+			gateway := func(home, bridge string) *gatewayRun {
+				if c.gateway == "old" {
+					return startReleaseGateway(t, d, testfixture.ReleaseGateway(t, crossRelease), exe(bridge), home)
+				}
+				return startGateway(t, d, exe(bridge), home)
+			}
+			first := c.firstBridge
+			if first == "" {
+				first = c.bridge
+			}
+			g := gateway(t.TempDir(), first)
 			cwd := t.TempDir()
 			sid := g.newSession(cwd)
 			g.prompt(sid, "hello")
@@ -243,11 +261,19 @@ func TestRecordSeq_IncrementalLoadMatrix(t *testing.T) {
 			if got := strings.Contains(strings.Join(before, "\n"), "dun/recordSeq"); got != c.seqs {
 				t.Fatalf("record seqs in the log: %v, want %v:\n%s", got, c.seqs, strings.Join(before, "\n"))
 			}
-			if c.then != c.first {
+			if c.adopt {
+				// The release's engine runs on; this dund adopts it, and
+				// moves it to this build at its next idle (adopt.go, stale).
+				if len(engineInfos(d.engines())) == 0 {
+					t.Fatal("no engine on the link to adopt")
+				}
+				d.kill()
+				d = startCrossDundIn(t, home, exe(c.then), llm.URL, "--dun", exe(c.then))
+			} else if c.then != c.first {
 				d.stop()
 				d = startCrossDundIn(t, home, exe(c.then), llm.URL, "--dun", exe(c.then))
 			}
-			g = startGateway(t, d, exe(c.bridge), g.home)
+			g = gateway(g.home, c.bridge)
 			g.load(sid, cwd)
 			after := g.logLines(sid, false)
 			g.close()
@@ -277,8 +303,7 @@ func TestRecordSeq_IncrementalLoadMatrix(t *testing.T) {
 type gatewayRun struct {
 	t    *testing.T
 	home string // the gateway's
-	hs   *httptest.Server
-	gw   *acpgw.Server
+	stop func()
 	k    *deskConn
 	once sync.Once
 }
@@ -294,15 +319,73 @@ func startGateway(t *testing.T, d *crossDund, bridge, home string) *gatewayRun {
 	gw := acpgw.NewServer(acpgw.Config{Agents: map[string]acpgw.AgentConfig{
 		"dun": {Command: bridge, Args: []string{"acp"}, Dun: &yes, Env: env}}}, "tok", t.Logf)
 	gw.Home = home
-	g := &gatewayRun{t: t, home: home, hs: httptest.NewServer(gw), gw: gw}
+	hs := httptest.NewServer(gw)
+	g := &gatewayRun{t: t, home: home, stop: func() { hs.Close(); gw.Close() }}
 	t.Cleanup(g.close)
-	g.k = dialDesk(t, g.hs)
-	g.k.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{
-		"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false}})
+	g.k = dialDesk(t, hs)
+	g.initialize()
 	return g
 }
 
-func (g *gatewayRun) close() { g.once.Do(func() { g.hs.Close(); g.gw.Close() }) }
+// startReleaseGateway is startGateway with a release's gateway, the
+// process gwBin, in place of this build's.
+func startReleaseGateway(t *testing.T, d *crossDund, gwBin, bridge, home string) *gatewayRun {
+	t.Helper()
+	env := map[string]string{}
+	for _, kv := range d.env {
+		k, v, _ := strings.Cut(kv, "=")
+		env[k] = v
+	}
+	agents, _ := json.Marshal(map[string]any{"agent_servers": map[string]any{
+		"dun": map[string]any{"command": bridge, "args": []string{"acp"}, "dun": true, "env": env}}})
+	if err := os.WriteFile(filepath.Join(home, "agents.json"), agents, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "token"), []byte("tok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(gwBin, "serve", "--addr", "127.0.0.1:0", "--detect=false", "--relay", "off", "--webrtc=false")
+	cmd.Env = append(noGitEnv(), "DUN_ACP_HOME="+home, "HOME="+home, "XDG_RUNTIME_DIR="+home, "DUN_HOME="+env["DUN_HOME"])
+	out, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	addr := make(chan string, 1)
+	go func() {
+		sc := bufio.NewScanner(out)
+		for sc.Scan() {
+			t.Log("release gateway:", sc.Text())
+			if _, rest, ok := strings.Cut(sc.Text(), " at http://"); ok {
+				select {
+				case addr <- "http://" + strings.Fields(rest)[0]:
+				default:
+				}
+			}
+		}
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	g := &gatewayRun{t: t, home: home, stop: func() {
+		_ = cmd.Process.Signal(syscall.SIGTERM) // this test's own process, by its handle
+		<-exited
+	}}
+	t.Cleanup(g.close)
+	base := testwait.Recv(t, "the release gateway's address", 0, addr)
+	g.k = dialDeskURL(t, strings.TrimSuffix(base, ","))
+	g.initialize()
+	return g
+}
+
+func (g *gatewayRun) initialize() {
+	g.k.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{
+		"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false}})
+}
+
+func (g *gatewayRun) close() { g.once.Do(g.stop) }
 
 func (g *gatewayRun) newSession(cwd string) string {
 	g.t.Helper()

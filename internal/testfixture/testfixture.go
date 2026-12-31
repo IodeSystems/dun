@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/update"
 )
 
 // Release is the pinned real release version of dun for this platform:
@@ -32,6 +33,36 @@ func Release(t testing.TB, version string) string {
 	t.Helper()
 	bin, _ := cached(t, version)
 	return bin
+}
+
+// ReleaseGateway is the release's dun-acp for this platform, as its
+// signed manifest names it: the path of its binary in the cache,
+// read-only.
+func ReleaseGateway(t testing.TB, version string) string {
+	t.Helper()
+	v, _ := gateways.LoadOrStore(version, &gatewayOnce{})
+	g := v.(*gatewayOnce)
+	g.once.Do(func() {
+		g.err = withRelease(version, func(r pinnedRelease, keys []update.PublicKey, dir string, offline bool) (e error) {
+			g.bin, e = fetchGateway(r, keys, dir, offline)
+			return e
+		})
+	})
+	if g.err != nil {
+		if off, ok := g.err.(*offlineError); ok {
+			t.Skipf("release %s's gateway: %s", version, off.msg)
+		}
+		t.Fatalf("release %s's gateway: %v", version, g.err)
+	}
+	return g.bin
+}
+
+var gateways sync.Map // version → *gatewayOnce
+
+type gatewayOnce struct {
+	once sync.Once
+	bin  string
+	err  error
 }
 
 // ReleaseTarball is the release's archive as published (its
@@ -67,13 +98,23 @@ func cached(t testing.TB, version string) (bin, tgz string) {
 
 // fetch makes version ready in the cache under its lock.
 func fetch(version string) (bin, tgz string, err error) {
+	err = withRelease(version, func(r pinnedRelease, keys []update.PublicKey, dir string, offline bool) (e error) {
+		bin, tgz, e = fetchRelease(r, keys, dir, offline)
+		return e
+	})
+	return bin, tgz, err
+}
+
+// withRelease runs f on version's pin, its keys and its cache dir, under
+// the dir's lock.
+func withRelease(version string, f func(r pinnedRelease, keys []update.PublicKey, dir string, offline bool) error) error {
 	rs, keys, err := loadPins()
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	cache, err := userCache, userCacheErr
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	for _, r := range rs {
 		if r.Version != version {
@@ -81,16 +122,16 @@ func fetch(version string) (bin, tgz string, err error) {
 		}
 		dir := filepath.Join(cache, r.Version)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", "", err
+			return err
 		}
 		unlock, err := fsutil.LockFile(filepath.Join(dir, ".lock"))
 		if err != nil {
-			return "", "", err
+			return err
 		}
 		defer unlock()
-		return fetchRelease(r, keys, dir, os.Getenv(OfflineEnv) == "1")
+		return f(r, keys, dir, os.Getenv(OfflineEnv) == "1")
 	}
-	return "", "", &missingPin{version}
+	return &missingPin{version}
 }
 
 type missingPin struct{ version string }

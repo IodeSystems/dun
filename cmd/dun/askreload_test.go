@@ -486,7 +486,13 @@ type deskMsg struct {
 
 func dialDesk(t *testing.T, hs *httptest.Server) *deskConn {
 	t.Helper()
-	u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/a/dun/acp"
+	return dialDeskURL(t, hs.URL)
+}
+
+// dialDeskURL is dialDesk on the gateway at base (http://host:port).
+func dialDeskURL(t *testing.T, base string) *deskConn {
+	t.Helper()
+	u := "ws" + strings.TrimPrefix(base, "http") + "/a/dun/acp"
 	ws, _, err := websocket.DefaultDialer.Dial(u, http.Header{"Authorization": {"Bearer tok"}})
 	if err != nil {
 		t.Fatalf("dial: %v", err)
