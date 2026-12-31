@@ -1837,7 +1837,7 @@ func afterRecord(items []harness.HistoryItem, replay []proto.Event, r uint64) []
 					drop[j] = true
 				}
 				if d, ok := p.(*proto.Delivered); ok {
-					for _, id := range d.IDs {
+					for _, id := range append(slices.Clone(d.IDs), d.Entry) {
 						if j, ok := echoes[id]; ok {
 							drop[j] = true
 						}

@@ -136,7 +136,9 @@ shows the editor's default icon. No change to `internal/acp` helps.
   `session/prompt` with `_meta["dun/prompt"]` (the gateway's key for its
   lines) has the key said again on its message's seq line; a message
   from elsewhere is echoed with `_meta["dun/message"]` (dun's id), and
-  its seq line says the same: a tombstone finds the message by them.
+  its seq line says the same; a steering message's seq line has
+  `_meta["dun/steered"]`, the client's `dun/steeringId`: a tombstone
+  finds the message by them.
 - Closing the editor detaches; dund keeps the session. `session/close`
   (advertised) cancels the session's turn as `session/cancel` does, ends
   its prompts `cancelled`, and detaches.

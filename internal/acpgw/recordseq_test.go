@@ -189,7 +189,8 @@ func TestRecordSeq_LoadTombstone(t *testing.T) {
 // A tombstone is a seq (R4): the gateway removes the line that carries
 // it and the user chunks that line names: a prompt's own lines (its
 // text and its image) by the prompt's key, a message from elsewhere by
-// dun's id. Two messages of one text are two keys; a message replayed
+// dun's id, a steering message's lines by their dunacp/steered id (R5),
+// not another steering message's. Two messages of one text are two keys; a message replayed
 // with its seq on itself goes alone; a seq the log no longer has is no
 // change.
 func TestRecordSeq_TombstoneBySeq(t *testing.T) {
@@ -202,11 +203,15 @@ func TestRecordSeq_TombstoneBySeq(t *testing.T) {
 		return fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"dun/recordSeq":%d,"`+key+`":"`+name+`"},"sessionUpdate":"session_info_update"}}}`, n)
 	}
 	replayed := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"dun/recordSeq":5},"content":{"text":"again","type":"text"},"sessionUpdate":"user_message_chunk"}}}`
+	steered := func(part int, id string) string { // logSteered's line
+		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"` + metaSteered + `":{"id":"` + id + `","part":` + fmt.Sprint(part) + `}},"content":` + text("also") + `,"sessionUpdate":"user_message_chunk"}}}`
+	}
 	lines := []string{
 		chunk(text("again"), promptKey, "p1"), chunk(image, promptKey, "p1"), seq(1, promptKey, "p1"),
 		chunk(text("again"), promptKey, "p2"), seq(2, promptKey, "p2"),
 		chunk(text("from the tui"), messageKey, "m3"), seq(3, messageKey, "m3"),
 		replayed,
+		steered(0, "q1"), steered(1, "q1"), steered(0, "q2"), seq(6, steeredKey, "q1"), seq(7, steeredKey, "q2"),
 	}
 	s := &session{}
 	for _, l := range lines {
@@ -219,14 +224,14 @@ func TestRecordSeq_TombstoneBySeq(t *testing.T) {
 	if s.withTombstones([]droppedEntry{{Seq: 9}}) {
 		t.Fatal("a seq the log does not have changed it")
 	}
-	if !s.withTombstones([]droppedEntry{{Seq: 1}, {Seq: 3}, {Seq: 5}}) {
+	if !s.withTombstones([]droppedEntry{{Seq: 1}, {Seq: 3}, {Seq: 5}, {Seq: 6}}) {
 		t.Fatal("nothing removed")
 	}
 	var got []string
 	for _, m := range s.log {
 		got = append(got, string(m.raw))
 	}
-	if want := []string{lines[3], lines[4]}; strings.Join(got, "\n") != strings.Join(want, "\n") {
+	if want := []string{lines[3], lines[4], lines[10], lines[12]}; strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("log after the tombstones:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

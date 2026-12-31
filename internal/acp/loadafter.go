@@ -9,6 +9,7 @@ package acp
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	sdk "github.com/coder/acp-go-sdk"
@@ -24,9 +25,12 @@ const (
 	droppedKey      = "dun/dropped"
 	// promptKey names a prompt's lines in the gateway's log (on
 	// session/prompt's _meta); messageKey is dun's id of a message the
-	// bridge echoed. Either goes on the message's record seq line.
+	// bridge echoed; steeredKey is the client's id of a steering message
+	// (dun/steeringId), which the gateway's steered lines carry as
+	// dunacp/steered's id. One goes on the message's record seq line.
 	promptKey  = "dun/prompt"
 	messageKey = "dun/message"
+	steeredKey = "dun/steered"
 )
 
 var loadAfterCaps = sdk.Meta{loadAfterCapKey: json.RawMessage(`true`)}
@@ -88,18 +92,27 @@ func (s *session) deliveredSeq(d *proto.Delivered, seq uint64) {
 	}
 	u := recordSeqUpdate(seq)
 	m, _ := u.SessionInfoUpdate.Meta.Value()
-	for _, id := range d.IDs {
+	for _, id := range append(slices.Clone(d.IDs), d.Entry) {
+		if id == "" {
+			continue
+		}
 		s.mu.Lock()
-		key := ""
+		key, steer := "", ""
 		for _, p := range s.prompts {
-			if p.id == id && p.key != "" {
+			if p.id == id {
 				key = p.key
+				if p.steer {
+					steer = p.steerID
+				}
 			}
 		}
 		s.mu.Unlock()
-		if key != "" {
+		switch {
+		case key != "":
 			m[promptKey] = jsonString(key)
-		} else if id != "" {
+		case steer != "":
+			m[steeredKey] = jsonString(steer) // the gateway's steered lines name it (dunacp/steered id)
+		default:
 			m[messageKey] = jsonString(id)
 		}
 	}

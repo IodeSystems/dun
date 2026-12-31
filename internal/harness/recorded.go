@@ -25,8 +25,10 @@ type Recorded struct {
 	// result, the time, the edits, the call as its tool ran it. nil when
 	// the dispatch noted none (a result dun wrote itself).
 	End *ToolEnd
-	// CallID is a user entry's carrying call: the tool call whose result
-	// lifted the message into the turn (deliverLifted). "" otherwise.
+	// Queued: a user entry was a queued message (flushQueued, or lifted
+	// by a tool result): a delivery, which Delivered's ids name. CallID
+	// is a lifted one's carrying call (deliverLifted), else "".
+	Queued bool
 	CallID string
 }
 
@@ -39,8 +41,9 @@ type recordedState struct {
 	// ends are the dispatch's notes by call id, from the dispatch's end
 	// until the result's write takes them.
 	ends map[string]ToolEnd
-	// carried is a lifted message's carrying call, by entry id, from
-	// deliverLifted until the message's write takes it.
+	// carried is a queued message's carrying call ("" for a turn's
+	// input), by entry id, from its flush or deliverLifted until the
+	// message's write takes it.
 	carried map[string]string
 }
 
@@ -55,7 +58,8 @@ func (h *Harness) noteEnd(e ToolEnd) {
 	r.ends[e.CallID] = e
 }
 
-// noteCarried keeps the call whose result lifts message id.
+// noteCarried keeps the call whose result lifts queued message id; ""
+// for a queued message a turn takes as its input.
 func (h *Harness) noteCarried(id, callID string) {
 	r := &h.recd
 	r.mu.Lock()
@@ -91,7 +95,7 @@ func (h *Harness) recorded(e agent.Entry, seq uint64) {
 	case agent.KindUser:
 		if c, ok := r.carried[e.ID]; ok {
 			delete(r.carried, e.ID)
-			out.CallID = c
+			out.Queued, out.CallID = true, c
 		}
 	}
 	r.mu.Unlock()

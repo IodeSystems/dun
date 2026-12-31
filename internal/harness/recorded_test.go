@@ -97,17 +97,34 @@ func TestRecorded_EntryEventsInRecordOrder(t *testing.T) {
 				t.Errorf("%s: the dispatch's notes %+v", r.Entry.ID, r.End)
 			}
 		case "m":
-			if r.CallID != "c1" {
-				t.Errorf("the lifted message's call %q, want c1", r.CallID)
+			if r.CallID != "c1" || !r.Queued {
+				t.Errorf("the lifted message's call %q, queued %v; want c1, queued", r.CallID, r.Queued)
 			}
 		case "u":
-			if r.CallID != "" || r.End != nil {
+			if r.CallID != "" || r.End != nil || r.Queued {
 				t.Errorf("the turn's message %+v", r)
 			}
 		}
 	}
 	if n := len(h.recd.ends) + len(h.recd.carried); n != 0 {
 		t.Errorf("%d notes left after their writes", n)
+	}
+}
+
+// A queued message a turn takes as its input is a delivery at its write
+// (Queued, no call): delivered's ids name it, as a release's engine named
+// it. A turn's own message is not (the test above).
+func TestRecorded_FlushedMessageIsQueued(t *testing.T) {
+	parallel(t)
+	h, got := recordedHarness(t)
+	h.SayAs("m2", "one more thing")
+	h.flushQueued()
+	rs := got()
+	if len(rs) != 1 || rs[0].Entry.ID != "m2" || !rs[0].Queued || rs[0].CallID != "" {
+		t.Fatalf("recorded %+v; want m2, queued, no call", rs)
+	}
+	if len(h.recd.carried) != 0 {
+		t.Errorf("notes left: %v", h.recd.carried)
 	}
 }
 

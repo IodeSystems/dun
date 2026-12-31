@@ -173,10 +173,14 @@ func toolLocations(args map[string]any, cwd string) []sdk.ToolCallLocation {
 
 // startCall is a tool_call update for a call that began.
 func startCall(c *proto.ToolCall, cwd string) sdk.SessionUpdate {
+	status := sdk.ToolCallStatusInProgress // a release's engine, a replayed call: it runs now
+	if c.Pending {
+		status = sdk.ToolCallStatusPending // until its tool_started (startedCall)
+	}
 	opts := []sdk.ToolCallStartOpt{
 		sdk.WithStartKind(toolKind(c.Tool, c.Args)),
 		sdk.WithStartName(c.Tool),
-		sdk.WithStartStatus(sdk.ToolCallStatusInProgress),
+		sdk.WithStartStatus(status),
 	}
 	if l := toolLocations(c.Args, cwd); len(l) > 0 {
 		opts = append(opts, sdk.WithStartLocations(l))
@@ -195,6 +199,12 @@ func callTitle(c *proto.ToolCall, cwd string) string {
 		return s
 	}
 	return toolTitle(c.Tool, c.Args, cwd)
+}
+
+// startedCall is the tool_call_update for a pending call's dispatch: it
+// runs now. The desk times the call from it.
+func startedCall(p *proto.ToolStarted) sdk.SessionUpdate {
+	return sdk.UpdateToolCall(sdk.ToolCallId(p.CallID), sdk.WithUpdateStatus(sdk.ToolCallStatusInProgress))
 }
 
 // endCall is the tool_call_update for a call's result: completed or

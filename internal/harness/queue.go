@@ -348,6 +348,7 @@ func (h *Harness) flushQueued() int {
 			id = uuid.New().String()
 		} else {
 			ids = append(ids, id)
+			h.noteCarried(id, "") // its write's delivered names it (recorded.go)
 		}
 		h.store.publish(agent.Entry{
 			ID: id, Kind: q.policy().entryKind,

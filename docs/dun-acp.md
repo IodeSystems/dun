@@ -4135,7 +4135,7 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       - R4 (built), the gateway: a tombstone is a dropped entry's seq;
         the gateway removes the line that carries it and the message
         lines it names. No text match, no count.
-      - **Only when idle** (the review of R1-R4, 2026-12-30). Its
+      - **Only when idle** (built; the review of R1-R4, 2026-12-30). Its
         findings 1 and 2 were the same class again: live-only events (an
         echo, a held message, stream tokens) racing the record. So the
         incremental load runs only for a session that is idle: no turn
@@ -4144,21 +4144,24 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         session's snapshot carries no `record_after`, the bridge says no
         `dun/afterSeq`, and the gateway takes the full path. Most opens
         are of idle sessions.
-      - **A call's state.** The write's `tool_call` says `pending` (the
+      - **A call's state** (built). The write's `tool_call` says `pending` (the
         event's `pending`); the dispatch sends `tool_started`, live only,
         which the bridge sends as a `tool_call_update` to `in_progress`.
         The desk times a call from that update. A round's second call
         shows pending while the first runs. An engine that sends no
         `pending` (a release's) shows its call running, as before.
-      - **A turn's own message** is named on its `delivered` by `entry`,
+      - **A turn's own message** (built) is named on its `delivered` by `entry`,
         not `ids`: `ids` are the queued and lifted messages, as a
         release's bridge reads them, so it sends no second delivered
         steering note. The bridge names the seq line from `entry`.
-      - **A steered message's tombstone** matches by its
+      - **A steered message's tombstone** (built) matches by its
         `dunacp/steered` id, which the bridge says again on its seq line.
-      - **The matrix** also runs a release's gateway on this build, this
-        dund with a release's engine, and a release's bridge with this
-        engine.
+      - **The matrix** (built) also runs a release's gateway (its
+        dun-acp, from the signed manifest: testfixture.ReleaseGateway) on
+        this build; this dund with a release's engine (the release's dund
+        is killed, its engine runs on, this dund adopts it and moves it to
+        this build at its next idle); and a release's bridge with this
+        engine. None of them loads by record seq.
     - **The engine stamps the seq.** `enterLocked` returns the entry's
       record seq; the engine puts it on the entry's event (R1), not on
       each chunk. dund carries it as a plain `proto.Event` field
@@ -4214,7 +4217,8 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       `_meta["dun/message"]`, dun's id, on the bridge's echo of a message
       from elsewhere and on its seq line. A replayed message carries its
       seq itself. A seq the log no longer has is no change. A steered
-      message's lines are named by their `dunacp/steered` id. The load's
+      message's lines are named by their `dunacp/steered` id, which the
+      bridge says on the seq line as `_meta["dun/steered"]`. The load's
       own `_meta` keys stay out of the header's `info`.
     - A fold's entries are left out of the tail, not emitted live. A
       recap's summary replaces entries the desk has, and the bridge sends

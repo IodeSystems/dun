@@ -708,10 +708,12 @@ export function addNote(s: Session, text: string): Session {
 
 const finished = (st: string) => st === "completed" || st === "failed";
 
-/** Times a call seen live: started when first seen, ended when it first finishes. */
+/** Times a call seen live: started when it is first seen past pending
+ *  (dun's update to in_progress at its dispatch; a round's later calls
+ *  wait pending), ended when it first finishes. */
 function timed(t: ToolCall, seen: ToolCall | undefined, now: number | undefined) {
   if (seen?.started !== undefined) t.started = seen.started;
-  else if (now !== undefined && !seen) t.started = now;
+  else if (now !== undefined && t.status !== "pending" && (!seen || seen.status === "pending")) t.started = now;
   if (seen?.ended !== undefined) t.ended = seen.ended;
   else if (now !== undefined && t.started !== undefined && finished(t.status)) t.ended = now;
 }

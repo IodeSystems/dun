@@ -150,6 +150,19 @@ describe("a run's summary", () => {
     tc({ sessionUpdate: "tool_call", toolCallId: "y", title: "Run", kind: "execute", status: "completed" });
     expect(s.tools.y.started).toBeUndefined();
   });
+  it("a pending call is timed from its update to in_progress", () => {
+    let s = newSession("s", "a", "/w");
+    const tc = (u: any, now?: number) => (s = applyNotes(s, [{ method: "session/update", params: { update: u } }], now));
+    tc({ sessionUpdate: "tool_call", toolCallId: "a", title: "Run", kind: "execute", status: "pending" }, 1000);
+    tc({ sessionUpdate: "tool_call", toolCallId: "b", title: "Run", kind: "execute", status: "pending" }, 1000);
+    tc({ sessionUpdate: "tool_call_update", toolCallId: "a", status: "in_progress" }, 2000);
+    expect(s.tools.a.started).toBe(2000);
+    expect(s.tools.b.started).toBeUndefined();
+    tc({ sessionUpdate: "tool_call_update", toolCallId: "a", status: "completed" }, 5000);
+    tc({ sessionUpdate: "tool_call_update", toolCallId: "b", status: "in_progress" }, 5000);
+    tc({ sessionUpdate: "tool_call_update", toolCallId: "b", status: "completed" }, 6000);
+    expect([s.tools.a.started, s.tools.a.ended, s.tools.b.started, s.tools.b.ended]).toEqual([2000, 5000, 5000, 6000]);
+  });
 });
 
 describe("drawing a run", () => {

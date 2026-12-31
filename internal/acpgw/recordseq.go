@@ -30,6 +30,9 @@ const (
 	// a message from elsewhere: on the bridge's echo and on its seq line.
 	promptKey  = "dun/prompt"
 	messageKey = "dun/message"
+	// steeredKey on a seq line is a steering message's desk id: its lines
+	// are the user chunks whose metaSteered id it is (logSteered).
+	steeredKey = "dun/steered"
 )
 
 var recordSeqMark = []byte(`"` + recordSeqKey + `"`)
@@ -87,7 +90,8 @@ type droppedEntry struct {
 // engine gave back (dropEntry), named by its record seq: what goes is
 // the line that carries the seq and the user chunks that line names
 // (promptKey: the gateway's own lines of the prompt; messageKey: the
-// bridge's echo of a message from elsewhere). A replayed message carries
+// bridge's echo of a message from elsewhere; steeredKey: a steering
+// message's lines, by their dunacp/steered id). A replayed message carries
 // its seq itself. A seq the log no longer has is no change. No text
 // match (docs/dun-acp.md "The incremental load", R4).
 func (s *session) withTombstones(dropped []droppedEntry) bool {
@@ -114,13 +118,13 @@ func (s *session) withTombstones(dropped []droppedEntry) bool {
 		if s.log[i].updateKind() == "user_message_chunk" {
 			continue // the seq is on the message itself (a replayed one)
 		}
-		for _, k := range []string{promptKey, messageKey} {
+		for _, k := range []string{promptKey, messageKey, steeredKey} {
 			name := updateMeta(s.log[i], k)
 			if name == "" {
 				continue
 			}
 			for j := range i {
-				if keep[j] && s.log[j].updateKind() == "user_message_chunk" && updateMeta(s.log[j], k) == name {
+				if keep[j] && s.log[j].updateKind() == "user_message_chunk" && lineName(s.log[j], k) == name {
 					keep[j] = false
 				}
 			}
@@ -138,6 +142,19 @@ func (s *session) withTombstones(dropped []droppedEntry) bool {
 	}
 	s.log, s.logSizes, s.logSeqs, s.logBytes = log, sizes, seqs, n
 	return true
+}
+
+// lineName is a user chunk's name under a seq line's key k: its
+// metaSteered id for steeredKey, else its _meta[k].
+func lineName(m msg, k string) string {
+	if k != steeredKey {
+		return updateMeta(m, k)
+	}
+	if m.raw != nil && !bytes.Contains(m.raw, []byte(`"`+metaSteered+`"`)) {
+		return ""
+	}
+	c := m.at != nil
+	return stringOf(objectField(objectField(objectField(objectField(m.get("params"), "update", c), "_meta", c), metaSteered, c), "id", c))
 }
 
 // updateMeta is the string at update._meta[key] of a session/update, ""

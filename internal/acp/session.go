@@ -591,6 +591,8 @@ func (s *session) handle(ev proto.Event) {
 		} else {
 			s.recordSeq(ev.RecordSeq)
 		}
+	case *proto.ToolStarted:
+		s.update(startedCall(p))
 	case *proto.ToolResult:
 		if p.CallID != "" {
 			s.callEnded(p.CallID)

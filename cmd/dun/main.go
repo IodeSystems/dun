@@ -1305,12 +1305,16 @@ func main() {
 		}
 	}
 	cfg.OnNotify = func(text string) { em.emit(&proto.Notification{Text: text, Agent: harness.NoticeAgent(text)}) }
-	// A call an earlier engine wrote and this one runs again (Replay): its
-	// write's event went then, so its start is sent, with no record seq.
+	// A call's dispatch: its write sent it pending, so tool_started says it
+	// runs. A call an earlier engine wrote and this one runs again
+	// (Replay): its write's event went then, so the call is sent, running,
+	// with no record seq.
 	cfg.OnToolStart = func(c harness.ToolStart) {
 		if c.Again {
 			em.emit(&proto.ToolCall{CallID: c.CallID, Tool: c.Tool, Args: c.Args, Agent: c.Agent, TitleForUser: c.TitleForUser})
+			return
 		}
+		em.emit(&proto.ToolStarted{CallID: c.CallID})
 	}
 	// An entry's event, from its write (recorded.go): a tool call and
 	// result, a reply, a user entry's delivered, with its record seq.

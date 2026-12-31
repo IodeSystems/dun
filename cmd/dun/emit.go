@@ -248,11 +248,15 @@ func (e *emitter) emitRecorded(r harness.Recorded) {
 	for _, it := range r.Items {
 		switch it.Kind {
 		case "user":
-			e.emitSeq(&proto.Delivered{IDs: []string{it.ID}, CallID: r.CallID}, r.RecordSeq)
+			d := &proto.Delivered{IDs: []string{}, Entry: it.ID}
+			if r.Queued {
+				d = &proto.Delivered{IDs: []string{it.ID}, CallID: r.CallID}
+			}
+			e.emitSeq(d, r.RecordSeq)
 		case "assistant":
 			e.emitSeq(&proto.Message{Role: "assistant", Content: it.Content, ID: it.ID}, r.RecordSeq)
 		case "tool_call":
-			e.emitSeq(&proto.ToolCall{CallID: it.CallID, Tool: it.Tool, Args: it.Args, Agent: it.Agent, TitleForUser: it.TitleForUser}, r.RecordSeq)
+			e.emitSeq(&proto.ToolCall{CallID: it.CallID, Pending: true, Tool: it.Tool, Args: it.Args, Agent: it.Agent, TitleForUser: it.TitleForUser}, r.RecordSeq)
 		case "tool_result":
 			e.emitSeq(toolResultOf(it, r.End), r.RecordSeq)
 		}

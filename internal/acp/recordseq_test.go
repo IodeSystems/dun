@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	sdk "github.com/coder/acp-go-sdk"
@@ -180,5 +181,103 @@ func TestRecordSeq_DeliveredNamesItsLines(t *testing.T) {
 	want := `[session_info_update 7 "k1" user_message_chunk  "m2" session_info_update 8 "m2"]`
 	if fmt.Sprint(got) != want {
 		t.Fatalf("named lines %v, want %s", got, want)
+	}
+}
+
+// A round's written calls go pending; each runs from its tool_started,
+// so the second shows pending while the first runs (R5). A call with no
+// pending (a release's engine) runs from its tool_call.
+func TestRecordSeq_PendingUntilStarted(t *testing.T) {
+	r := newRig(t)
+	r.newSession()
+	r.barrier()
+	r.ed.take()
+	seq := func(p any, n uint64) proto.Event { ev := proto.NewEvent(p); ev.RecordSeq = n; return ev }
+	status := map[string]string{}
+	var steps []string
+	look := func() {
+		t.Helper()
+		r.barrier()
+		for _, u := range r.ed.take() {
+			switch {
+			case u.ToolCall != nil:
+				status[string(u.ToolCall.ToolCallId)] = string(u.ToolCall.Status)
+			case u.ToolCallUpdate != nil:
+				if st, ok := u.ToolCallUpdate.Status.Value(); ok {
+					status[string(u.ToolCallUpdate.ToolCallId)] = string(st)
+				}
+			}
+		}
+		steps = append(steps, fmt.Sprintf("a=%s b=%s", status["a"], status["b"]))
+	}
+	r.d.emitEvents(seq(&proto.ToolCall{CallID: "a", Pending: true, Tool: "exec"}, 1), seq(&proto.ToolCall{CallID: "b", Pending: true, Tool: "exec"}, 2))
+	look()
+	r.d.emit(&proto.ToolStarted{CallID: "a"})
+	look()
+	r.d.emitEvents(seq(&proto.ToolResult{CallID: "a", Tool: "exec"}, 3))
+	r.d.emit(&proto.ToolStarted{CallID: "b"})
+	look()
+	r.d.emitEvents(seq(&proto.ToolCall{CallID: "a", Tool: "exec"}, 4)) // a release's
+	look()
+	want := "[a=pending b=pending a=in_progress b=pending a=completed b=in_progress a=in_progress b=in_progress]"
+	if fmt.Sprint(steps) != want {
+		t.Fatalf("states %v\nwant %s", steps, want)
+	}
+}
+
+// A turn's own message is named by delivered's entry, and its seq line
+// names its lines as an ids one does; a steering message's seq line
+// names it by the client's steering id, which the gateway's steered lines
+// carry (R5).
+func TestRecordSeq_DeliveredEntryAndSteered(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	ch := make(chan promptResult, 1)
+	go func() {
+		res, err := r.cc.Prompt(context.Background(), sdk.PromptRequest{SessionId: sid, Prompt: []sdk.ContentBlock{sdk.TextBlock("look")},
+			Meta: sdk.Meta{promptKey: jsonString("k1")}})
+		ch <- promptResult{res.StopReason, err}
+	}()
+	if c := r.d.next(); c.Type != "user" {
+		t.Fatalf("sent %s", c.Type)
+	}
+	seq := func(p any, n uint64) proto.Event { ev := proto.NewEvent(p); ev.RecordSeq = n; return ev }
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "look"}, &proto.Turn{Kind: "user"})
+	r.d.emitEvents(seq(&proto.Delivered{IDs: []string{}, Entry: "m1"}, 7))
+	if _, err := r.cc.CallExtension(context.Background(), methodSteering, map[string]any{
+		"sessionId": sid, "_meta": map[string]any{steerIDKey: "q1"}, "prompt": []map[string]string{{"type": "text", "text": "also"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.d.next()
+	r.d.emit(&proto.UserEcho{ID: "m2", Content: "also", Queued: true},
+		&proto.ToolCall{CallID: "c1", Tool: "exec"}, &proto.ToolResult{CallID: "c1", Tool: "exec"})
+	r.d.emitEvents(seq(&proto.Delivered{IDs: []string{"m2"}, CallID: "c1"}, 9))
+	r.d.emit(&proto.Message{Role: "assistant", Content: "ok"}, &proto.Done{})
+	if res := waitPrompt(t, ch); res.err != nil {
+		t.Fatalf("prompt: %+v", res)
+	}
+	r.barrier()
+	var got []string
+	for _, u := range r.ed.take() {
+		if u.SessionInfoUpdate == nil {
+			continue
+		}
+		m, _ := u.SessionInfoUpdate.Meta.Value()
+		if m[recordSeqKey] != nil {
+			line := string(m[recordSeqKey])
+			for _, k := range []string{promptKey, messageKey, steeredKey} {
+				if m[k] != nil {
+					line += " " + k + "=" + string(m[k])
+				}
+			}
+			got = append(got, line)
+		}
+	}
+	if want := `[7 dun/prompt="k1" 9 dun/steered="q1"]`; fmt.Sprint(got) != want {
+		t.Fatalf("seq lines %v, want %s", got, want)
+	}
+	if x := r.ed.takeExt(); strings.Count(strings.Join(x, "\n"), `"state":"delivered"`) != 1 {
+		t.Errorf("steering notes %q, want one delivered", x)
 	}
 }

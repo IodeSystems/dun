@@ -14,6 +14,7 @@ func init() {
 	event[Message]("message")
 	event[ToolCall]("tool_call")
 	event[ToolResult]("tool_result")
+	event[ToolStarted]("tool_started")
 	event[Done]("done")
 	event[Request]("request")
 	event[Usage]("usage")
@@ -106,14 +107,20 @@ type Message struct {
 	ID      string `json:"id,omitempty"`
 }
 
-// ToolCall: a tool call STARTED (it is running until its tool_result).
-// CallID pairs it with that result and with history's items; empty only
-// from an engine older than call ids, which sent the call with its result.
+// ToolCall: a tool call is in the session's record, sent at its write
+// with its record_seq (agentkit writes a round's calls before it runs the
+// first). Pending: it waits for its dispatch, which tool_started says; a
+// release's engine sends no pending, and its call runs from this event.
+// A replayed call (one an earlier engine wrote) is sent at its dispatch,
+// not pending, with no record_seq. Done at its tool_result. CallID pairs
+// it with that result and with history's items; empty only from an
+// engine older than call ids, which sent the call with its result.
 type ToolCall struct {
-	CallID string         `json:"call_id,omitempty"`
-	Tool   string         `json:"tool"`
-	Args   map[string]any `json:"args"`
-	Round  int            `json:"round,omitempty"` // the model round that asked for it
+	CallID  string         `json:"call_id,omitempty"`
+	Pending bool           `json:"pending,omitempty"`
+	Tool    string         `json:"tool"`
+	Args    map[string]any `json:"args"`
+	Round   int            `json:"round,omitempty"` // the model round that asked for it
 	// Agent is the sub-agent an agent call acts on (its args' id); 0 for
 	// any other call, and for a spawn, whose number is known only at its
 	// result.
@@ -1197,12 +1204,23 @@ type UserEcho struct {
 	Queued  bool   `json:"queued,omitempty"`
 }
 
-// Delivered: queued messages reached the model. CallID is the tool call
-// whose result carried them (the event follows that tool_result, the order
-// history has); empty when a turn took them as its input. A client turns
-// each queued row into a delivered one, after what it shows so far.
+// ToolStarted: a written tool call's dispatch began; it runs until its
+// tool_result. Live only, no record_seq.
+type ToolStarted struct {
+	CallID string `json:"call_id"`
+}
+
+// Delivered: a user entry is in the record. IDs are the queued messages
+// that reached the model (a turn's input, or lifted by a tool result);
+// Entry is a user entry that was not queued (a turn's own message, an
+// answer): a release's bridge reads IDs only, so it says no delivery for
+// those. CallID is the tool call whose result carried them (the event
+// follows that tool_result, the order history has); empty when a turn
+// took them as its input. A client turns each queued row into a delivered
+// one, after what it shows so far.
 type Delivered struct {
 	IDs    []string `json:"ids"`
+	Entry  string   `json:"entry,omitempty"`
 	CallID string   `json:"call_id,omitempty"`
 }
 
