@@ -125,21 +125,9 @@ func AllocateAs(ctx context.Context, relayURL string, key ed25519.PrivateKey) (*
 		return nil, err
 	}
 	req := map[string]any{"t": "allocate"}
-	if key != nil {
-		if err := ws.WriteJSON(map[string]string{"t": "challenge"}); err != nil {
-			_ = ws.Close()
-			return nil, err
-		}
-		var c struct {
-			T     string `json:"t"`
-			Nonce []byte `json:"nonce"`
-		}
-		if err := ws.ReadJSON(&c); err != nil || c.T != "challenge" || len(c.Nonce) != 32 {
-			_ = ws.Close()
-			return nil, errors.New("relay: no challenge")
-		}
-		pub := key.Public().(ed25519.PublicKey)
-		req["auth"] = map[string][]byte{"key": pub, "sig": ed25519.Sign(key, relay.PairAuthBytes(c.Nonce, pub))}
+	if err := signAllocate(ws, key, req); err != nil {
+		_ = ws.Close()
+		return nil, err
 	}
 	if err := ws.WriteJSON(req); err != nil {
 		_ = ws.Close()
@@ -159,6 +147,27 @@ func AllocateAs(ctx context.Context, relayURL string, key ed25519.PrivateKey) (*
 		return nil, err
 	}
 	return &Issuer{Code: Code{Nameplate: m.N, Words: words}, ws: ws}, nil
+}
+
+// signAllocate asks for the relay's nonce and puts key's signature over it
+// in req (nil key: nothing, an open relay).
+func signAllocate(ws *websocket.Conn, key ed25519.PrivateKey, req map[string]any) error {
+	if key == nil {
+		return nil
+	}
+	if err := ws.WriteJSON(map[string]string{"t": "challenge"}); err != nil {
+		return err
+	}
+	var c struct {
+		T     string `json:"t"`
+		Nonce []byte `json:"nonce"`
+	}
+	if err := ws.ReadJSON(&c); err != nil || c.T != "challenge" || len(c.Nonce) != 32 {
+		return errors.New("relay: no challenge")
+	}
+	pub := key.Public().(ed25519.PublicKey)
+	req["auth"] = map[string][]byte{"key": pub, "sig": ed25519.Sign(key, relay.PairAuthBytes(c.Nonce, pub))}
+	return nil
 }
 
 // Wait waits for the other side and runs CPace.

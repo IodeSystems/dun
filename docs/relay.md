@@ -1034,7 +1034,7 @@ desk's system flows change.
 
 ### Either side shows the code (Carl 2026-12-31)
 
-Proposed; nothing built. Flow F18; tenet 2 (the typed number and the
+Proposed; increment a (the relay) built 2026-12-31. Flow F18; tenet 2 (the typed number and the
 approval are the only steps that need the person). The graph:
 `docs/graphs/join-either-side.yaml`. Revised the same day after the
 architecture review: one pairing mechanism (`/relay/pair`), the scanner
@@ -1071,7 +1071,7 @@ carries a sealed join link from D1 to D2; the second is today's join.
    this) it shows no QR and says "This relay can't take a code from this
    device. Type the code from the device already in." Else it makes S (16
    random bytes) and shows a QR of `https://<relay's host>/#pair=<S>`
-   (base64url). The link names its relay; the fragment never reaches a
+   (base64url, no padding). The link names its relay; the fragment never reaches a
    server. A browser: Show a code, on the landing page's Join one I have
    and on a system origin's Welcome. A host: `dun-acp pair --relay URL
    [--name NAME]` with no code prints the QR in the terminal and the link
@@ -1089,12 +1089,13 @@ carries a sealed join link from D1 to D2; the second is today's join.
    your system on this phone, then Add a device, Scan its code." and
    hands nothing on.
 4. D1 opens today's nameplate N (`allocate`, the member-signed nonce),
-   then a second connection: `allocate` with `for: <slot>` and the same
-   signed nonce. R checks the signature and, on an invite-only relay,
+   then a second connection: its own `challenge`, then `allocate` with
+   `for: <slot>` and its signature over that nonce. R checks the signature and, on an invite-only relay,
    that the key is a member of an admitted system (the check codes use;
    nothing loosened), then joins it to the slot's waiter and pumps, with
-   today's keepAlive. D1 sends one sealed frame (AES-GCM, key
-   HKDF-SHA256(S, info `dun-pair-slot-key-v1\n`), at most 1 KiB): the
+   today's keepAlive. D1 sends one sealed frame (AES-256-GCM, key
+   HKDF-SHA256(S, no salt, info `dun-pair-slot-key-v1\n`), the frame a
+   random 12-byte nonce then the ciphertext, at most 1 KiB): the
    system's name, its origin and the join link `#join=N-w-w-w`. Both ends
    close after it.
 5. D2 opens the frame. It shows "Join <system>?", Cancel left, Join
@@ -1118,8 +1119,10 @@ carries a sealed join link from D1 to D2; the second is today's join.
 | --- | --- |
 | Messages | `{"t":"wait","slot"}` from D2, no auth: D2 is in no system yet. `{"t":"allocate","for":<slot>,"auth"}` from D1, after `challenge`, as today's `allocate`. Then the pump, binary frames, as between an issuer and a claimer |
 | One lifetime | a record: the slot id, its waiter, its expiry (the plate TTL, 5 minutes, from the wait). The waiter's connection keeps it alive, pinged by keepAlive as a pair end is. It ends at the first of: the waiter leaves, the pump ends, the expiry. R stores no frame: the drop goes to the waiter live, never kept for a later read |
-| A dead slot | its id stays in the record, refused, until the expiry: a second `wait` on it, or on a live one, is refused ("used"); `allocate for` a slot with no live waiter is refused ("this code expired: show a new one on the other device") |
-| Limits | 8 waits per address; 1000 waits on the relay, beside its 1000 open codes; 16 open per system counts D1's `allocate for` as a code |
+| The slot id | 32 lowercase hex digits; else "a slot is 32 lowercase hex digits" |
+| A dead slot | its id stays in the record, refused, until the expiry: a second `wait` on it, or on a live one, is refused ("this code was used: show a new one on the other device"); so is an `allocate for` a slot already opened; `allocate for` a slot with no record or no live waiter is refused ("this code expired: show a new one on the other device"). An unopened slot's waiter hears `{"t":"expired"}` at the expiry, as an issuer does |
+| Limits | 8 slot records per address, a dead one included until its expiry ("this address has too many codes shown; close one first"); 1000 records on the relay, beside its 1000 open codes; 16 open per system counts D1's `allocate for` as a code while its pump runs. The address is the peer's IP; from a loopback or private peer (a proxy in front), the last `X-Forwarded-For` entry; an IPv6 address counts as its /64 |
+| Metrics | today's nameplate families: a wait counts in `dun_relay_nameplates_total`, an `allocate for` joined in `_claimed_total`, one refused as expired in `_unknown_total`, an unopened slot's expiry in `_expired_total`; `dun_relay_nameplates_open` counts unopened slots with a waiter |
 | Support | `/relay/info` carries `"pair_for": true` |
 | What R sees | the slot id (a hash of S), D1's key, its system's relay id, a frame's size, the times. Not S, the system's name, its origin or the code |
 
@@ -1377,6 +1380,10 @@ the service without the update timer.
 - Send `X-Forwarded-Proto https` and `X-Forwarded-Host` (or
   `Forwarded`), or set `--public-url`. Then the desk uses `wss://` and
   the install line names the public address.
+- Append the client's address to `X-Forwarded-For` (HAProxy: `option
+  forwardfor`). The relay reads its last entry from a loopback or private
+  peer only, for the 8 shown codes per address ("The slot"); without it
+  every client behind the proxy shares the proxy's 8.
 - Do not buffer WebSocket frames, and do not compress them; the frames
   are ciphertext anyway.
 - Do not expose `/metrics` publicly; scrape it over the VPN with the
@@ -1388,6 +1395,7 @@ For example:
 backend dun_app
   timeout tunnel 2h
   timeout server 90s
+  option forwardfor
   http-request set-header X-Forwarded-Proto https
   http-request set-header X-Forwarded-Host %[req.hdr(host)]
   server app 192.168.1.160:7490 check inter 10s

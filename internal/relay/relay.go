@@ -221,7 +221,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		info := map[string]any{"relay": 1, "hostless": true, "public": s.Public(r), "version": s.Version, "release": s.Release, "invite": s.InviteOnly(),
-			"system_origin": systemOrigin(s.Public(r))}
+			"pair_for": true, "system_origin": systemOrigin(s.Public(r))}
 		if s.Latest != nil {
 			if v := s.Latest(); v != "" {
 				info["latest"] = v
@@ -345,9 +345,7 @@ func (s *Server) serveMetrics(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 	}
 	s.mu.Unlock()
-	s.pairs.mu.Lock()
-	open := len(s.pairs.open)
-	s.pairs.mu.Unlock()
+	open := s.pairs.waiting()
 	inviteOnly, admittedN, revokedN := 0, 0, 0
 	if s.adm != nil {
 		inviteOnly = 1
