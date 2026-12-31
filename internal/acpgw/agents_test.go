@@ -445,6 +445,72 @@ func TestManagedDun(t *testing.T) {
 	}
 }
 
+// A move to the managed dun's new build that cannot start the session
+// goes back to the build the session ran: the prompt sent meanwhile is
+// answered there, the desk is told why, and the session stays pinned to
+// it; the next look does not move it toward that build again.
+func TestManagedDunMoveThatFailsGoesBack(t *testing.T) {
+	t.Parallel()
+	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	starts := filepath.Join(t.TempDir(), "starts")
+	rel := newRelease(t)
+	m := rel.managed(t, filepath.Join(home, "agents"), home)
+	g := newDetGW(t, Config{}, home, uh, filepath.Join(uh, "empty"), m)
+	rel.publish(t, "v0.20.0", starts, nil)
+	g.do(t, "POST", "/agents/install", `{"kind":"dun"}`)
+	if ans := waitInstall(t, g); ans.Install.State != "done" {
+		t.Fatalf("install: %+v", ans.Install)
+	}
+	d := dialAgent(t, g.hs, ManagedDunID)
+	d.init()
+	sid := d.newSessionIn(cwd)
+	d.promptAll(sid, "hello")
+
+	// v0.21.0 answers initialize, so the detection serves it, but exits at
+	// session/new and session/load.
+	exe, _ := os.Executable()
+	plat := update.Platform(runtime.GOOS, runtime.GOARCH)
+	script := strings.Replace(fakeDunScript(exe, "v0.21.0", starts), "\n", "\n"+fakeOpenExitsEnv+"=1 ", 1)
+	tb := targzOf(map[string]string{"dun": script, "LICENSE": "MIT"})
+	sum := sha256.Sum256(tb)
+	rel.publish(t, "v0.21.0", starts, func(mf *update.Manifest) {
+		a := mf.Artifacts["dun"]
+		a.Files[plat] = update.File{URL: a.Files[plat].URL, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(tb))}
+	})
+	rel.mu.Lock()
+	rel.files["/v0.21.0/dun_"+plat+".tar.gz"] = tb
+	rel.mu.Unlock()
+	if res, err := m.Install(context.Background(), nil); err != nil || !res.Staged {
+		t.Fatalf("update: %+v %v", res, err)
+	}
+	if md, _ := agentNamed(g.agents(t), ManagedDunID); md.Version != "v0.21.0" {
+		t.Fatalf("after the update: %+v", md)
+	}
+
+	seen := d.promptAll(sid, "hello")
+	note := ""
+	for _, n := range seen {
+		if n.Method == noteSessionRestored {
+			var p struct{ Message string }
+			_ = json.Unmarshal(n.Params, &p)
+			note = p.Message
+		}
+	}
+	if !strings.Contains(note, "dun was updated to v0.21.0, but the session could not start on it") || !strings.Contains(note, "went back to dun v0.20.0") {
+		t.Fatalf("the desk's note: %q", note)
+	}
+	if h := headerOf(t, home, ManagedDunID, sid); h.Agent.Version != "v0.20.0" {
+		t.Fatalf("the pin after the failed move: %+v", h.Agent)
+	}
+	if md, _ := agentNamed(g.agents(t), ManagedDunID); md.Version != "v0.21.0" {
+		t.Fatalf("a second look: %+v", md)
+	}
+	d.promptAll(sid, "hello")
+	if h := headerOf(t, home, ManagedDunID, sid); h.Agent.Version != "v0.20.0" {
+		t.Fatalf("moved toward the failed build again: %+v", h.Agent)
+	}
+}
+
 // A dun on PATH that changed version under a session: the desk is told,
 // and the session moves to another agent (the log goes with it).
 func TestPinVersionAndMove(t *testing.T) {

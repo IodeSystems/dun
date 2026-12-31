@@ -20,6 +20,12 @@ package acpgw
 // 2026-12-18: "open proposals and toolcalls should be reimported"). A session asleep is left as it is: its
 // next wake is the pin's (pin.go).
 //
+// A move that fails goes back: when the new build's process exits, refuses
+// the session or does not answer initialize, wakeFailed wakes the session
+// once more on the file it is pinned to (the build it ran), what waited on
+// the move kept for that wake; its desks are told why (movedBack). movedTo
+// keeps the failed install: no look moves the session toward it again.
+//
 // When it looks: after every detection that changed the served set
 // (RefreshAgents: the desk's /agents and /updates notice a changed file,
 // a desk-started update and the managed dun's install re-detect), and

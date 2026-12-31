@@ -30,6 +30,10 @@ const (
 	fakeGateEnv = "ACPGW_FAKE_GATE"
 	// fakeNoSteerEnv makes the fake refuse _session/steering (-32601).
 	fakeNoSteerEnv = "ACPGW_FAKE_NOSTEER"
+	// fakeOpenExitsEnv makes the fake exit at session/new and
+	// session/load: a build that answers initialize (and the detection's
+	// probe) but cannot start a session.
+	fakeOpenExitsEnv = "ACPGW_FAKE_OPEN_EXITS"
 )
 
 // testMainHook, when set (setup_test.go), runs the test binary as
@@ -197,6 +201,9 @@ func fakeAgent() {
 			} `json:"_meta"`
 		}
 		_ = json.Unmarshal(m.Params, &p)
+		if (m.Method == "session/new" || m.Method == "session/load") && os.Getenv(fakeOpenExitsEnv) != "" {
+			os.Exit(4)
+		}
 		switch m.Method {
 		case "initialize":
 			send(map[string]any{"id": m.ID, "result": map[string]any{"protocolVersion": 1,

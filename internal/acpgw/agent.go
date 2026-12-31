@@ -263,6 +263,9 @@ type session struct {
 	// movedTo is the install the gateway last moved it toward
 	// (bridges.go): it is not moved toward that install again.
 	movedTo installed
+	// moveFailed is why its move to movedTo failed, while it goes back to
+	// the file it is pinned to (wakeFailed); its desks are told it.
+	moveFailed string
 	// instrPending: the prompt route's instructions go before the next
 	// prompt (its first, and after every reload or rebuild).
 	instrPending bool
@@ -1829,7 +1832,15 @@ const (
 	// (bridges.go); msgFollowed what its desks are told.
 	whyFollow   = "follow"
 	msgFollowed = "dun was updated: the session moved to "
+	// whyMoveFailed is the wake on the pinned file after a move failed.
+	whyMoveFailed = "move failed"
 )
+
+// movedBack is a session's note after its move to version failed (why)
+// and it went on on p, the build it ran.
+func movedBack(version, why string, p *process) string {
+	return fmt.Sprintf("dun was updated to %s, but the session could not start on it (%s): it went back to %s.", verOr(version), why, followedTo(p))
+}
 
 // woke takes the agent's answer to a wake's session/load or session/new.
 func (a *Agent) woke(o *outReq, m msg) {
@@ -1873,11 +1884,15 @@ func (a *Agent) woke(o *outReq, m msg) {
 		note = msgWokeRebuilt
 		if o.why == whyFollow {
 			note = msgFollowed + followedTo(p) + ", and was given the earlier conversation."
+		} else if o.why == whyMoveFailed {
+			note = movedBack(s.movedTo.version, s.moveFailed, p)
 		} else if o.why != "" {
 			note = msgReloadedFor + "the agent was restarted and given the earlier conversation."
 		}
 	} else if o.why == whyFollow {
 		note = msgFollowed + followedTo(p) + "."
+	} else if o.why == whyMoveFailed {
+		note = movedBack(s.movedTo.version, s.moveFailed, p)
 	} else if o.why != "" {
 		note = msgReloadedFor + "the agent reloaded the session with them."
 	}
@@ -1885,6 +1900,7 @@ func (a *Agent) woke(o *outReq, m msg) {
 	// get them: the menu a desk shows is the list the session takes.
 	cfg := s.opened(m.get("result")) // forms.go
 	s.proc, s.waking, s.loading = p, false, false
+	s.moveFailed = ""
 	s.inlineHash, s.instrHash = o.setup.inlineHash, hashOf(o.setup.instr)
 	s.instrPending = true
 	a.adopt(p, s)
@@ -1923,10 +1939,22 @@ func (a *Agent) woke(o *outReq, m msg) {
 	}
 }
 
-// wakeFailed answers what waited on a wake with err. a.mu is held.
+// wakeFailed answers what waited on a wake with err. A move to the
+// agent's new build that failed (its process exited, refused the session,
+// or did not answer initialize) goes back once to the file the session is
+// pinned to, what waited on it kept for that wake (bridges.go "A move
+// that fails goes back"). a.mu is held.
 func (a *Agent) wakeFailed(s *session, err error) {
 	s.waking, s.loading = false, false
 	s.cfgEarly = nil
+	if s.follow && !a.closed && a.sessions[s.id] == s {
+		s.follow = false // once: the pin's wake that fails is answered below
+		s.moveFailed = err.Error()
+		a.logf("dun-acp: %s: session %s could not start on %s (%v); it goes back to the build it ran", a.Name, s.id, verOr(s.movedTo.version), err)
+		a.wake(s, whyMoveFailed)
+		return
+	}
+	s.moveFailed = ""
 	a.logf("dun-acp: %s: session %s could not be brought back: %v", a.Name, s.id, err)
 	a.failPendingErr(s, err)
 }
