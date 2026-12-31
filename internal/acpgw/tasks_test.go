@@ -710,3 +710,19 @@ func TestTaskHub_OwnerWithLiveAskIsNotIdle(t *testing.T) {
 		t.Fatal("an owner with a question open is idle: its process would be stopped under it")
 	}
 }
+
+// A Close while the task store opens (its first use, e.g. the push scan's)
+// reads the queue the open sets under the hub's lock: under -race the
+// read and the write were a race (2026-12-31).
+func TestTaskHub_CloseWhileTheStoreOpens(t *testing.T) {
+	t.Parallel()
+	s, _ := newTestServer(t)
+	s.Home = t.TempDir()
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		s.tasks.enabled()
+	}()
+	s.Close()
+	<-opened
+}

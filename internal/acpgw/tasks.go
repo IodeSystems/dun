@@ -213,7 +213,10 @@ func (h *taskHub) open() {
 	h.asks.Prefix = askPrefix
 	h.asks.Edited = h.proposalEdited // proposaledit.go
 	knobs := h.knobs
-	h.q = &plansvc.Queue{Feed: h, Engines: h, Running: func() int { r, _ := knobs(); return r }, NoYieldWait: h.noYieldWait}
+	q := &plansvc.Queue{Feed: h, Engines: h, Running: func() int { r, _ := knobs(); return r }, NoYieldWait: h.noYieldWait}
+	h.mu.Lock() // hold reads it under h.mu: a Close may come while the store opens
+	h.q = q
+	h.mu.Unlock()
 	if b, err := h.state.ReadState(ownersState); err == nil && len(b) > 0 {
 		var f ownersFile
 		if err := json.Unmarshal(b, &f); err != nil {
@@ -262,9 +265,10 @@ func (h *taskHub) hold() bool {
 		close(h.stop)
 		closing = true
 	}
+	q := h.q
 	h.mu.Unlock()
-	if closing && h.q != nil {
-		h.q.Stop()
+	if closing && q != nil {
+		q.Stop()
 	}
 	return closing
 }
