@@ -2414,13 +2414,14 @@ across hosts as it does sessions.
   (Carl 2026-12-30; docs/product.md "The person works with plan nodes,
   asks, proposals and watches"; docs/graphs/plan-card.yaml increment 4).
   A step's worker is not a row: the step's row keeps its own signal, its
-  tip says "worked by <name>", and its click opens the worker's chat, as
-  before. Its sub-plan's steps and its asks stay under
-  the step. A sub-agent or stream that works no step of the tree has no
-  row; its asks show in Needs you and in its parent's chat. Until
-  increment 4 lands, today's tree draws such chats as rows, by the rule
-  below.
-- **A sub-agent row says its state** (Carl 2026-12-30; desk/src/nav/tree.ts
+  tip says it "opens the chat of whoever works it", and its click opens
+  the worker's chat; the worker's own steps stay under the step. A
+  sub-agent or stream that works no step of the tree has no row
+  (desk/src/nav/tree.ts `sessionTree`, asktree.ts `askTree`); its asks
+  show in Needs you and in its parent's chat.
+- **A sub-agent's state** (Carl 2026-12-30; since plan-card increment 4
+  no tree draws a sub-agent row: the plan card's node says its worker's
+  state in these words, plans/plancard.ts; desk/src/nav/tree.ts
   `AgentState`, asktree.ts `chatState`). A chat row in a tree shows one
   state, its word at the row's right in the span a step's move word uses,
   its icon by it. First that holds:

@@ -3,18 +3,15 @@
 // asksFromModels: its AskView's nodes, their plans), drawn by TreeRows.tsx
 // as today's tree is. Under a node: its plan's steps, each with the
 // owner that runs it (a step run in another folder named by that folder,
-// opening its owner's chat), the owner's own steps under the step; then
-// the chats it started that no step names (its streams, named by their
-// folder, and its sub-agents), each with its own signal and its own tree,
-// at any depth. A step's signal is its status; a chat's is its state
-// (chatState: one of tree.ts AgentState, from its own ask, its light, the
-// parent's step it works and its parent), its word at the row's right. A
-// child that reported, or whose step ended it, has the light outcome done
-// (proto.ModelSession.Done). Each item's at
-// is its last update as far as the desk knows (its record's, its runner's,
-// else its start): TreeRows.tsx orders a fold by it. Pure, so it is
-// tested; SideNav calls it through askSafe, and with nothing here (an old
-// host, a throw) the row has today's tree from /plans.
+// opening its owner's chat), the owner's own steps under the step, at any
+// depth. A chat it started that works no step is no row (docs/product.md
+// "The person works with plan nodes, asks, proposals and watches"). A
+// step's signal is its status. chatState, a chat's state (one of tree.ts
+// AgentState), is the plan card's word for a node's worker
+// (plans/plancard.ts). Each item's at is its last update as far as the
+// desk knows: TreeRows.tsx orders a fold by it. Pure, so it is tested;
+// SideNav calls it through askSafe, and with nothing here (an old host, a
+// throw) the row has today's tree from /plans.
 
 import { folderName } from "../hosts";
 import type { Activity } from "../recent";
@@ -94,12 +91,8 @@ function aboutStep(s: StepView): string[] {
   return out;
 }
 
-/**
- * Ask a's tree, as the side bar draws it under its row; asks: every ask by
- * host and chat id (askrows.ts asksByChat), for a started chat that is an
- * ask of its own. Empty when the ask has no steps and started nothing.
- */
-export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): TreeItem[] {
+/** Ask a's tree, as the side bar draws it under its row: its steps, each worker's own steps under its step. Empty when the ask has no steps. */
+export function askTree(a: Ask): TreeItem[] {
   const byId = new Map(a.tree.map((n) => [n.id, n]));
   const seen = new Set<string>();
   const host = a.host;
@@ -108,7 +101,6 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
     seen.add(n.id);
     const steps = n === a.root ? a.steps : stepsOf(n, a.tree, [], (id) => byId.get(id));
     const out: TreeItem[] = [];
-    const named = new Set<string>();
     for (const s of steps) {
       const st = s.step;
       const it: TreeItem = { key: "ask:" + n.id + "#" + st.id, kind: "step", host, title: threeWords(st.title), full: st.title, status: st.status, children: [] };
@@ -125,7 +117,6 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
       // Who runs it: its runner, else the sub-agent named for it (stepsOf finds one by its title).
       const r = s.runner.node ?? s.items.find((i) => (i.kind === "agent" || i.kind === "owner") && i.node)?.node;
       if (r && r.id !== n.id) {
-        named.add(r.id);
         it.worker = r.id;
         if (r.cwd && r.cwd !== n.cwd) it.folder = folderName(r.cwd);
         if (!seen.has(r.id)) it.children = under(r);
@@ -138,34 +129,8 @@ export function askTree(a: Ask, asks: ReadonlyMap<string, Ask> = new Map()): Tre
       if (at > 0) it.at = at;
       out.push(it);
     }
-    for (const c of a.tree) if (c.parent === n.id && !named.has(c.id) && !seen.has(c.id)) out.push(chatItem(c, n));
+    // A chat it started that no step names is no row (docs/product.md "The person works with plan nodes, asks, proposals and watches"): its asks show in Needs you and its parent's chat.
     return distinctTitles(out);
-  };
-
-  const chatItem = (c: Node, parent: Node): TreeItem => {
-    const own = asks.get(host + "\n" + c.id);
-    const activity = nodeActivity(c, own);
-    const stepOf = parent.plan?.steps?.find((st) => stepWorker(parent.plan!, st) === c.id);
-    const st = chatState(c, own, parent, stepOf);
-    const folder = c.cwd && c.cwd !== parent.cwd ? folderName(c.cwd) : "";
-    let t = (c.row?.title ?? "").trim();
-    if (folder && t.startsWith(folder)) t = t.slice(folder.length).replace(/^[\s:·-]+/, "");
-    const it: TreeItem = {
-      key: "ask:node:" + c.id,
-      kind: "agent",
-      host,
-      title: threeWords(t),
-      full: [folder, t].filter(Boolean).join(": ") || folderName(c.cwd) || "session",
-      worker: c.id,
-      activity,
-      ...st,
-      children: [],
-    };
-    if (folder) it.folder = folder;
-    const at = timeOf(c.row?.updated);
-    if (at > 0) it.at = at;
-    it.children = under(c);
-    return it;
   };
 
   return under(a.root);

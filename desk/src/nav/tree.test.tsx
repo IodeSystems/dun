@@ -63,15 +63,11 @@ describe("sessionTree", () => {
     expect(flat(sessionTree("hz", new Set(["d7"]), plans))).toEqual(["Grammar"]);
   });
 
-  it("lists a sub-agent that works no tracked step, with its own plan's top steps", () => {
+  it("draws no row for a sub-agent that works no tracked step (docs/product.md \"The person works with plan nodes, asks, proposals and watches\")", () => {
     const sub = (id: string, short: string) => ({ s: newSession(id, "dun", "/w/site", "hz"), short, title: "site " + short, activity: "working" as const });
     const t = sessionTree("hz", new Set(["d1"]), [plan("d1", []), plan("d1.3", [tr("1", "Check the links")])], [sub("d1.3", "Audit the old site"), sub("d1.1", "")]);
-    expect(t.map((x) => [x.kind, x.title, x.worker, x.activity])).toEqual([
-      ["agent", "Audit the old", "d1.3", "working"],
-      ["agent", "site", "d1.1", "working"], // no title: its name
-    ]);
-    expect(flat(t[0].children)).toEqual(["Check the links"]);
-    // One that works a step is that step's row, not a second one.
+    expect(t).toEqual([]);
+    // One that works a step is that step's worker, under its row.
     expect(sessionTree("hz", new Set(["d1"]), plans, [sub("d1.1", "Hero")]).filter((x) => x.kind === "agent")).toEqual([]);
   });
 
@@ -245,17 +241,12 @@ describe("the side bar's tree", () => {
     expect(sessItem().closest("[data-sec]")!.getAttribute("data-sec")).toBe("needs"); // its step 5 waits on the person
   });
 
-  it("nests a sub-agent's session row in its parent's tree", () => {
+  it("draws no row for a sub-agent session that works no step of its parent's", () => {
     setPlansForTest("hz", { plans: [], asks: [] });
     setLoggedForTest("hz", [{ host: "hz", agent: "dun", sessionId: "d1.4", spawnedBy: "d1", title: "Audit the old site", cwd: "/w/site", updated: new Date().toISOString(), size: 1, live: false, dund: true }]);
     act(() => root.render(<SideNav variant="rail" />));
     expect([...host.querySelectorAll('[data-sec="working"] .navSessItem')].map((e) => e.getAttribute("data-skey"))).toEqual([owner.key]);
-    act(() => sessItem().querySelector<HTMLButtonElement>(".navTreeBtn")!.click());
-    expect(names()).toEqual(["1 more"]); // it is idle: nothing works or waits, so the tree is its "N more" line
-    act(() => openMore());
-    expect(names()).toEqual(["1 more", "Audit the old"]);
-    act(() => treeRows()[1].click());
-    expect(Object.values(store.get().wins)).toEqual([expect.objectContaining({ kind: "session", sessionId: "d1.4" })]);
+    expect(sessItem().querySelector(".navTreeBtn")).toBeNull(); // nothing in its tree
   });
 });
 

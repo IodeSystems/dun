@@ -66,32 +66,29 @@ const flat = (items: TreeItem[], depth = 0): string[] =>
 
 describe("askTree", () => {
   const asks = asksOfRecs([], recs(), H);
-  const byChat = new Map(asks.map((a) => [a.host + "\n" + a.root.id, a]));
   const s1 = asks.find((a) => a.root.id === "s1")!;
 
-  it("is the ask's steps, each owner's own steps under its step, then the streams it started, named by folder", () => {
-    expect(flat(askTree(s1, byChat))).toEqual([
+  it("is the ask's steps, each owner's own steps under its step; a chat it started that works no step is no row", () => {
+    expect(flat(askTree(s1))).toEqual([
       "Read the sign-in [done]",
       "  List the handlers [done]", // the sub-agent's own plan, one deeper
       "Fix the password [doing]",
       "docs Update the sign-in [doing]", // run in another folder: its owner's folder before it
       "Post to the [dropped]",
-      "fix-login Trim the password (waiting)", // its own ask's state: it needs the person
-    ]);
+    ]); // fix-login works no step: its ask is in Needs you, not a row here (docs/product.md "The person works with plan nodes, asks, proposals and watches")
   });
 
-  it("opens whoever runs a step, else its place in the plan; a child its own chat", () => {
-    const t = askTree(s1, byChat);
+  it("opens whoever runs a step, else its place in the plan", () => {
+    const t = askTree(s1);
     expect(t[0].worker).toBe("s1.1");
     expect(t[1].worker).toBeUndefined();
     expect([t[1].plan, t[1].step]).toEqual(["s1", "2"]);
     expect(t[2].worker).toBe("s7");
-    expect(t[4].worker).toBe("s9");
-    expect(t[4].kind).toBe("agent"); // one kind: a row with a parent is a child (6a)
+    expect(t.some((x) => x.kind === "agent")).toBe(false); // no sub-agent row
   });
 
   it("says how a closed step ended and what it wrote, and keeps a running step's clock", () => {
-    const t = askTree(s1, byChat);
+    const t = askTree(s1);
     expect(t[0].about).toEqual(["wrote notes.md"]);
     expect(t[3].about).toEqual(["Withdrawn by its discussion: drop this", "not needed"]);
     expect(t[1].box).toEqual({ started: "2026-12-21T11:48:00Z", boxAt: "2026-12-21T12:08:00Z" });
@@ -104,11 +101,11 @@ describe("askTree", () => {
         : r,
     );
     const a = asksOfRecs([], rs, H).find((x) => x.root.id === "s1")!;
-    expect(askTree(a, byChat)[0].about).toEqual(["Done: Read it all. Check `go test ./auth` passed."]);
+    expect(askTree(a)[0].about).toEqual(["Done: Read it all. Check `go test ./auth` passed."]);
   });
 
   it("carries a step for review's critic verdict as its line (docs/product.md F21)", () => {
-    const t = askTree(s1, byChat);
+    const t = askTree(s1);
     expect(t[1].critic).toBe("critic: 1 finding, sent back (round 1)");
     expect(t[0].critic).toBeUndefined();
   });
@@ -161,7 +158,7 @@ describe("askTree", () => {
       chatRec("c2", "/w/b", { title: "Two", parent: { id: "c1" }, spawned: true }),
     ];
     const [a] = asksOfRecs([], loop, H).filter((x) => x.root.id === "c1");
-    expect(flat(askTree(a))).toEqual(["b Two (your-turn)"]);
+    expect(flat(askTree(a))).toEqual([]); // a started chat that works no step is no row, so the loop draws nothing
   });
 });
 
@@ -236,31 +233,27 @@ describe("the side bar's ask trees", () => {
     await flush();
     act(() => todayPlans()); // today's tree is there too, and not drawn
     expect(toggle().getAttribute("aria-expanded")).toBe("true"); // shown, nobody clicked
-    expect(toggle().textContent).toBe("6"); // everything in it, the nested step too
+    expect(toggle().textContent).toBe("5"); // everything in it, the nested step too; no row for a chat that works no step
     // What works and what needs the person; the done and the dropped step in the "N more" line, shut.
-    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more, 1 done"]);
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "2 more, 1 done"]);
     expect(shown()).not.toContain("Today's tracked step");
-    const marks = [...el.querySelectorAll(".navTreeRow .navSt")].map((s) => s.getAttribute("class")!.replace("navSt ", ""));
-    expect(marks[2]).toContain("waiting"); // the stream needs the person
-    // The stream: its folder in the folder's quiet colour, before its title.
-    const stream = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")][2];
-    expect(stream.querySelector(".navFolder")!.textContent).toBe("fix-login");
-    expect(stream.getAttribute("aria-label")).toBe("fix-login: Trim the password · waiting on you · opens its chat");
+    // A step run in another folder: its folder in the folder's quiet colour, before its title.
+    expect([...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")][1].querySelector(".navFolder")!.textContent).toBe("docs");
     // The running step's clock, at its right.
     const running = [...el.querySelectorAll<HTMLButtonElement>(".navTreeRow")][0];
     expect(running.querySelector(".navM")!.textContent).toBe("12m of 20m");
     // Opened, the rest in place, last update first: step 1's runner's record, then the dropped step with no time.
     act(() => moreLine().click());
-    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more, 1 done", "Read the sign-in", "Post to the"]);
-    expect([...el.querySelectorAll(".navTreeRow .navSt")].map((s) => s.getAttribute("class")!)[3]).toContain("done");
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "2 more, 1 done", "Read the sign-in", "Post to the"]);
+    expect([...el.querySelectorAll(".navTreeRow .navSt")].map((s) => s.getAttribute("class")!)[2]).toContain("done");
     // What a closed step did, in its label (the screen reader's and the tip).
-    expect([...el.querySelectorAll(".navTreeRow")][4].getAttribute("aria-label")).toContain("wrote notes.md");
-    expect([...el.querySelectorAll(".navTreeRow")][5].getAttribute("aria-label")).toContain("dropped · Withdrawn by its discussion: drop this · not needed");
+    expect([...el.querySelectorAll(".navTreeRow")][3].getAttribute("aria-label")).toContain("wrote notes.md");
+    expect([...el.querySelectorAll(".navTreeRow")][4].getAttribute("aria-label")).toContain("dropped · Withdrawn by its discussion: drop this · not needed");
     // A deeper level opens at its own count, with its own "N more" line: its one step is done.
     const inner = el.querySelector<HTMLButtonElement>(".navTreeItem .navTreeBtn")!;
     expect(inner.getAttribute("aria-expanded")).toBe("false");
     act(() => inner.click());
-    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more, 1 done", "Read the sign-in", "1 done", "Post to the"]);
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "2 more, 1 done", "Read the sign-in", "1 done", "Post to the"]);
   });
 
   it("an ask with nothing in its tree keeps today's", async () => {
@@ -287,12 +280,12 @@ describe("the side bar's ask trees", () => {
     await flush();
     expect(toggle().getAttribute("aria-expanded")).toBe("false"); // done does not open it
     act(() => toggle().click()); // the person opens it
-    expect(shown()).toHaveLength(4); // three live, the "N more" line
+    expect(shown()).toHaveLength(3); // two live, the "N more" line
     act(() => moreLine().click());
-    expect(shown()).toHaveLength(6);
+    expect(shown()).toHaveLength(5);
     act(() => model("working", 4));
     await flush();
-    expect(shown()).toHaveLength(6); // the "N more" line stays open too
+    expect(shown()).toHaveLength(5); // the "N more" line stays open too
   });
 
   it("stays shown when the ask is done (pinned: else it is in Working's Recent window, which draws no trees)", async () => {
@@ -302,7 +295,7 @@ describe("the side bar's ask trees", () => {
     await flush();
     expect(rowItem()).not.toBeNull();
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "fix-login Trim the password", "2 more, 1 done"]);
+    expect(shown()).toEqual(["Fix the password", "docs Update the sign-in", "2 more, 1 done"]);
   });
 
   it("is drawn once: a pinned row that needs the person is in Needs you and in Pinned, its tree under Pinned's", async () => {

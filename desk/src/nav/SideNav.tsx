@@ -206,7 +206,7 @@ export function SideNav({ variant, onDone }: SideNavProps) {
   const [brokenTrees, setBrokenTrees] = useState<ReadonlySet<string>>(() => new Set());
   const askTreeOf = (n: NavSession): TreeItem[] => askSafe("side bar: an ask's tree", () => {
     const a = askOfRow(byChat, n);
-    return a ? askTree(a, byChat) : [];
+    return a ? askTree(a) : [];
   }, []);
   const openTree = (it: TreeItem) => done(() => openItem(it, how))();
   const baseTree = (n: NavSession, items: TreeItem[], tkey: string) => ({

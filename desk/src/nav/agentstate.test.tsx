@@ -12,7 +12,7 @@ import type { Ask, Node } from "../asks/model";
 import type { PlanStep } from "../plans/plans";
 import { chatState } from "./asktree";
 import { resetTreesForTest, toggleTree, TreeList } from "./TreeRows";
-import { agentWord, isLive, stateOfActivity, stepActivity, type TreeItem } from "./tree";
+import { agentWord, isLive, stepActivity, type TreeItem } from "./tree";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 vi.useFakeTimers({ toFake: ["Date"] });
@@ -44,13 +44,6 @@ describe("chatState", () => {
     // Carl's beta (2026-12-30): its turn over, no outcome, its step still open: its parent owes the next move.
     expect(st(node("a", { light: { run: "idle" } }), undefined, parent, step("doing"))).toEqual({ state: "waiting-on", on: "its parent", why: "its turn ended; its step 2 is doing, its parent's to check and close" });
     expect(st(node("a", { light: { run: "idle" } }), undefined, parent, step("todo"))).toEqual({ state: "idle" }); // not started on it
-  });
-
-  it("a side bar session's activity: your turn and scheduled are idle", () => {
-    expect(stateOfActivity("your-turn")).toBe("idle");
-    expect(stateOfActivity("scheduled")).toBe("idle");
-    expect(stateOfActivity("plan-working")).toBe("working");
-    expect(stateOfActivity("done")).toBe("done");
   });
 
   it("its word and icon follow the state; only working and waiting are live", () => {

@@ -1,9 +1,10 @@
 // The tracked work under each session in the side bar (Carl 2026-12-17,
 // docs/modes-plan.md "Tracked work"; docs/notes/modes-plan-response.md):
 // a session row's collapsible tree of its tracked steps (plans.ts
-// TrackedStep) and its sub-agents, nested by each tracked step's parent
-// ("<session>#<step>", plansvc.NestTracked: across plans too), a
-// sub-agent's own tracked steps under it. (The Tasks heading's summary
+// TrackedStep), nested by each tracked step's parent ("<session>#<step>",
+// plansvc.NestTracked: across plans too). A sub-agent is no row: it is its
+// step's worker (docs/product.md "The person works with plan nodes, asks,
+// proposals and watches"). (The Tasks heading's summary
 // went with the section: docs/notes/desk-asks.md phase h.) Pure, so it is
 // tested; TreeRows.tsx draws it.
 
@@ -74,15 +75,6 @@ const stateIcons: Record<AgentState, Activity | "dropped"> = {
   idle: "your-turn",
 };
 
-/** A side bar session's activity as a sub-agent row's state: scheduled and your turn are idle. */
-export function stateOfActivity(a: Activity | undefined): AgentState {
-  if (a === "waiting") return "waiting";
-  if (a === "working" || a === "plan-working") return "working";
-  if (a === "done") return "done";
-  if (a === "stopped") return "stopped";
-  return "idle";
-}
-
 /** The quiet word at a sub-agent row's right, its state's. */
 export function agentWord(it: Pick<TreeItem, "state" | "on">): string {
   if (!it.state) return "";
@@ -131,9 +123,9 @@ const ref = (plan: string, step: string) => plan + "#" + step;
 /**
  * Session ids' tree on host: the tracked steps of the plans those ids own
  * (those not nested under another step of the same plan), each with the
- * tracked steps whose parent it is, whatever plan they are in; then the
- * sub-agents (subs: the session's, as the side bar rows them) that work no
- * tracked step in it, each with its own plan's top tracked steps.
+ * tracked steps whose parent it is, whatever plan they are in. subs: the
+ * session's sub-agents, as the side bar rows them: their titles and times
+ * for the steps they work; one that works none is no row.
  */
 export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs: (Pick<NavSession, "s" | "short" | "title" | "activity" | "at"> & { l?: { title?: string } })[] = []): TreeItem[] {
   const here = plans.filter((p) => p.host === host);
@@ -165,16 +157,7 @@ export function sessionTree(host: string, ids: Set<string>, plans: Plan[], subs:
     const it = stepItem(p, t);
     if (it) out.push(it);
   }
-  for (const s of subs) {
-    if (workers.has(s.s.id)) continue; // the step it works stands for it
-    const name = s.short || s.title;
-    const it: TreeItem = { key: "agent:" + s.s.id, kind: "agent", host, title: threeWords(name), full: name, worker: s.s.id, activity: s.activity, state: stateOfActivity(s.activity), children: [] };
-    if (s.activity === "scheduled") it.why = "scheduled";
-    if (s.at) it.at = s.at;
-    const own = here.find((p) => p.session === s.s.id);
-    if (own) it.children = distinctTitles(own.tracked.filter((t) => !t.parent).map((t) => stepItem(own, t)).filter((x): x is TreeItem => !!x));
-    out.push(it);
-  }
+  // A sub-agent that works no step is no row: only a step's worker, under its step (docs/product.md "The person works with plan nodes, asks, proposals and watches").
   return distinctTitles(out);
 }
 

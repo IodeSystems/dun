@@ -137,11 +137,10 @@ nodes:
          relevance: "the trees' caller", implies: "unchanged"}
   - id: sessionTree
     kind: service
-    status: changed
-    phase: "4"
+    status: current
     group: "The side bar"
-    title: "Change (step 4): sessionTree, no sub-agent rows"
-    summary: "Today: its tracked steps, then each sub-agent that works none as a row ('agent:<id>'), with its own steps. Change: the steps only; a sub-agent is its step's worker (the step's click opens its chat)."
+    title: "sessionTree: steps only (step 4 built)"
+    summary: "Was: its tracked steps, then each sub-agent that works none as a row ('agent:<id>'), with its own steps. Built: the steps only; a sub-agent is its step's worker (the step's click opens its chat). stateOfActivity went with the rows."
     source:
       - {file: desk/src/nav/tree.ts, symbol: sessionTree}
     artifacts:
@@ -149,11 +148,10 @@ nodes:
          relevance: "the rule in the side bar", implies: "a sub-agent with no step has no row"}
   - id: askTree
     kind: service
-    status: changed
-    phase: "4"
+    status: current
     group: "The side bar"
-    title: "Change (step 4): askTree, no chat rows"
-    summary: "Today: a node's steps (each worker's own tree under its step), then the chats it started that no step names (chatItem), each a row with its state. Change: the steps only, the worker under its step as today."
+    title: "askTree: steps only (step 4 built)"
+    summary: "Was: a node's steps (each worker's own tree under its step), then the chats it started that no step names (chatItem), each a row with its state. Built: the steps only, the worker's steps under its step; its asks parameter went with chatItem."
     source:
       - {file: desk/src/nav/asktree.ts, symbol: askTree}
     artifacts:
@@ -166,7 +164,6 @@ edges:
   - {from: sessionTile, to: askLine, kind: uses, status: current, label: "an ask's card at its anchor"}
   - {from: sideNav, to: sessionTree, kind: calls, status: current, label: "today's tree"}
   - {from: sideNav, to: askTree, kind: calls, status: current, label: "an ask's tree"}
-  - {from: askTree, to: chatState, kind: calls, status: current, label: "a chat row's state (until 4)"}
   # the change
   - {from: sessionTile, to: planCard, kind: uses, status: current, label: "the plan card at its anchor"}
   - {from: sessionTile, to: planNodes, kind: calls, status: current, label: "lineOnRow: an ask on a node is left to the card"}
