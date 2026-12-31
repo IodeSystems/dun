@@ -44,6 +44,21 @@ func TestSealSlot(t *testing.T) {
 	if _, err := OpenSlot(other, f); err == nil {
 		t.Fatal("opened with another secret")
 	}
+	// The slot id and version are bound as AAD: the same key without them,
+	// or with another slot's id, does not open.
+	a, err := slotAEAD(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, a.NonceSize())
+	for _, aad := range [][]byte{nil, []byte(slotAADLabel + SlotID(other)), []byte("dun-slot-v2\n" + SlotID(s))} {
+		if _, err := OpenSlot(s, a.Seal(nonce, nonce, []byte("join"), aad)); err == nil {
+			t.Fatalf("opened with AAD %q", aad)
+		}
+	}
+	if m, err := OpenSlot(s, a.Seal(nonce, nonce, []byte("join"), slotAAD(s))); err != nil || string(m) != "join" {
+		t.Fatalf("the right AAD: %q %v", m, err)
+	}
 	if _, err := SealSlot(s, make([]byte, MaxSlotFrame)); err == nil {
 		t.Fatal("an oversize frame was sealed")
 	}

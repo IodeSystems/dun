@@ -32,6 +32,7 @@ const (
 	MaxSlotFrame = 1 << 10
 	slotIDLabel  = "dun-pair-slot-v1\n"
 	slotKeyInfo  = "dun-pair-slot-key-v1\n"
+	slotAADLabel = "dun-slot-v1\n"
 )
 
 // NewSecret makes S.
@@ -88,8 +89,13 @@ func slotAEAD(s []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(b)
 }
 
+// slotAAD binds a frame to its slot and this version: "dun-slot-v1\n" ‖
+// the slot id (its 32 hex digits).
+func slotAAD(s []byte) []byte { return []byte(slotAADLabel + SlotID(s)) }
+
 // SealSlot seals msg for the slot of S: a random 12-byte nonce, then
-// AES-256-GCM under HKDF-SHA256(S, no salt, "dun-pair-slot-key-v1\n").
+// AES-256-GCM under HKDF-SHA256(S, no salt, "dun-pair-slot-key-v1\n"),
+// with slotAAD as the additional data.
 func SealSlot(s, msg []byte) ([]byte, error) {
 	a, err := slotAEAD(s)
 	if err != nil {
@@ -99,7 +105,7 @@ func SealSlot(s, msg []byte) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	out := a.Seal(nonce, nonce, msg, nil)
+	out := a.Seal(nonce, nonce, msg, slotAAD(s))
 	if len(out) > MaxSlotFrame {
 		return nil, fmt.Errorf("the sealed frame is %d bytes, over %d", len(out), MaxSlotFrame)
 	}
@@ -115,7 +121,7 @@ func OpenSlot(s, frame []byte) ([]byte, error) {
 	if len(frame) > MaxSlotFrame || len(frame) < a.NonceSize()+a.Overhead() {
 		return nil, errors.New("the frame is not a sealed pairing frame")
 	}
-	msg, err := a.Open(nil, frame[:a.NonceSize()], frame[a.NonceSize():], nil)
+	msg, err := a.Open(nil, frame[:a.NonceSize()], frame[a.NonceSize():], slotAAD(s))
 	if err != nil {
 		return nil, errors.New("the frame does not open with this code")
 	}

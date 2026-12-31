@@ -3,6 +3,7 @@ package relay
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -57,10 +58,15 @@ const (
 	// maxPairFrames and maxPairFrame bound what one side sends.
 	maxPairFrames = 64
 	maxPairFrame  = 64 << 10
-	// maxSlots bounds the slot records on the relay, beside maxPlates.
+	// maxSlots bounds the live slots (with a waiter) on the relay, beside
+	// maxPlates. A dead slot counts against its address only.
 	maxSlots = 1000
-	// maxSlotsPerAddr is one address's share of them (pairAddr).
+	// maxSlotsPerAddr bounds one address's slot records, dead ones
+	// included (pairAddr: an IPv4 address or an IPv6 /64).
 	maxSlotsPerAddr = 8
+	// maxSlotsPerNet bounds one IPv6 /48's slot records, dead ones
+	// included.
+	maxSlotsPerNet = 64
 )
 
 // The words a slot is refused with (docs/relay.md "The slot").
@@ -141,6 +147,7 @@ type plate struct {
 type slot struct {
 	id     string
 	addr   string   // the waiter's address (pairAddr): its share
+	net    string   // its IPv6 /48 ("": IPv4)
 	owner  string   // the opener's system ("": none, or not opened)
 	waiter *pairEnd // nil: dead
 	taken  bool     // a member opened it
@@ -209,25 +216,33 @@ func validSlot(id string) bool {
 
 // wait makes the record for slot id with waiter as its one waiter, until
 // ttl. An id with a record (live or dead) is refused: one waiter per slot.
-func (ps *plates) wait(id, addr string, waiter *pairEnd, ttl time.Duration, expired func()) string {
+func (ps *plates) wait(id string, from slotAddr, waiter *pairEnd, ttl time.Duration, expired func()) string {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	if ps.slots[id] != nil {
 		return slotUsed
 	}
-	if len(ps.slots) >= maxSlots {
-		return "the relay has too many codes open; try again soon"
-	}
-	mine := 0
+	live, mine, ours := 0, 0, 0
 	for _, sl := range ps.slots {
-		if sl.addr == addr {
+		if sl.waiter != nil {
+			live++
+		}
+		if sl.addr == from.addr {
 			mine++
 		}
+		if from.net != "" && sl.net == from.net {
+			ours++
+		}
 	}
-	if mine >= maxSlotsPerAddr {
+	switch {
+	case mine >= maxSlotsPerAddr:
 		return "this address has too many codes shown; close one first"
+	case ours >= maxSlotsPerNet:
+		return "this network has too many codes shown; close one first"
+	case live >= maxSlots:
+		return "the relay has too many codes open; try again soon"
 	}
-	sl := &slot{id: id, addr: addr, waiter: waiter}
+	sl := &slot{id: id, addr: from.addr, net: from.net, waiter: waiter}
 	sl.timer = time.AfterFunc(ttl, func() {
 		ps.mu.Lock()
 		if ps.slots[id] != sl {
@@ -342,34 +357,62 @@ type pairReq struct {
 	Auth *pairAuth `json:"auth,omitempty"`
 }
 
+// slotAddr is whom a wait counts against: addr is an IPv4 address or an
+// IPv6 /64, net an IPv6 /48 ("" for IPv4).
+type slotAddr struct{ addr, net string }
+
 // pairAddr is the address a wait counts against: the peer's IP, or, from
-// a loopback or private peer (a proxy in front), the last X-Forwarded-For
-// entry, which that proxy wrote. An IPv6 address counts as its /64.
-func pairAddr(r *http.Request) string {
-	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+// a peer in TrustProxies, the last X-Forwarded-For entry, which that
+// proxy wrote. An entry that does not parse counts as the peer.
+func (s *Server) pairAddr(r *http.Request) slotAddr {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		peer = r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	a := peer
-	if ip, err := netip.ParseAddr(peer); err == nil && (ip.IsLoopback() || ip.IsPrivate()) {
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return slotAddr{addr: host}
+	}
+	peer = peer.Unmap()
+	ip := peer
+	if s.trusted(peer) {
 		if v := r.Header.Values("X-Forwarded-For"); len(v) > 0 {
 			parts := strings.Split(v[len(v)-1], ",")
-			if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
-				a = last
+			if a, err := netip.ParseAddr(strings.TrimSpace(parts[len(parts)-1])); err == nil {
+				ip = a.Unmap()
 			}
 		}
 	}
-	ip, err := netip.ParseAddr(a)
-	if err != nil {
-		return a
+	if !ip.Is6() {
+		return slotAddr{addr: ip.String()}
 	}
-	ip = ip.Unmap()
-	if ip.Is6() {
-		if p, err := ip.Prefix(64); err == nil {
-			return p.String()
+	p64, _ := ip.Prefix(64)
+	p48, _ := ip.Prefix(48)
+	return slotAddr{addr: p64.String(), net: p48.String()}
+}
+
+// trusted reports whether peer is a proxy in TrustProxies.
+func (s *Server) trusted(peer netip.Addr) bool {
+	for _, p := range s.TrustProxies {
+		if p.Contains(peer) {
+			return true
 		}
 	}
-	return ip.String()
+	return false
+}
+
+// ParseTrustProxy reads --trust-proxy: an address (a /32 or /128) or a
+// CIDR.
+func ParseTrustProxy(v string) (netip.Prefix, error) {
+	if p, err := netip.ParsePrefix(v); err == nil {
+		return p.Masked(), nil
+	}
+	a, err := netip.ParseAddr(v)
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("not an address or CIDR: %q", v)
+	}
+	a = a.Unmap()
+	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
 func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
@@ -405,7 +448,7 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 	keepAlive(ws, &e.wmu, e.done, s.pingInterval())
 	switch req.T {
 	case "wait":
-		s.serveWait(e, req.Slot, pairAddr(r))
+		s.serveWait(e, req.Slot, s.pairAddr(r))
 	case "allocate":
 		owner, err := s.pairOwner(nonce, req.Auth)
 		if err != nil {
@@ -465,13 +508,13 @@ func (s *Server) servePair(w http.ResponseWriter, r *http.Request) {
 
 // serveWait is a joining side waiting on slot id: it is the slot's one
 // waiter until it leaves, its pump ends or the slot expires.
-func (s *Server) serveWait(e *pairEnd, id, addr string) {
+func (s *Server) serveWait(e *pairEnd, id string, from slotAddr) {
 	if !validSlot(id) {
 		_ = e.writeJSON(map[string]string{"t": "error", "error": slotBadID})
 		e.shut()
 		return
 	}
-	if why := s.pairs.wait(id, addr, e, s.plateTTL(), func() { s.m.platesExpired.Add(1); s.Logf("relay: a slot expired") }); why != "" {
+	if why := s.pairs.wait(id, from, e, s.plateTTL(), func() { s.m.platesExpired.Add(1); s.Logf("relay: a slot expired") }); why != "" {
 		_ = e.writeJSON(map[string]string{"t": "error", "error": why})
 		e.shut()
 		return

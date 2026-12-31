@@ -232,6 +232,8 @@ func serve(dir string, args []string) error {
 	fs.Var((*multi)(&stunURLs), "stun", "with a relay: a STUN server (stun:host:port) for the WebRTC path; repeatable (default: the relay's, from /relay/info; none: host candidates only)")
 	stunAddr := fs.String("stun-addr", "", "--hostless: answer STUN binding requests on this UDP address (e.g. :3478), and tell devices and hosts to use it (/relay/info)")
 	fs.Var((*multi)(&stunAdvertise), "stun-url", "--hostless: a STUN server /relay/info names instead of stun:<public host>:<--stun-addr's port>; repeatable")
+	var trustProxy multi
+	fs.Var(&trustProxy, "trust-proxy", "--hostless: a proxy in front (an address or CIDR) whose X-Forwarded-For names a pairing wait's address (docs/relay.md \"The slot\"); repeatable (none: the peer's address)")
 	var inviteKeys multi
 	fs.Var(&inviteKeys, "invite-key", "--hostless: an operator's invite public key (dun-acp relay keygen); with any, the relay is invite-only; repeatable")
 	inviteKeysFile := fs.String("invite-keys-file", "", "--hostless: a file of invite public keys, one a line (# comments); with any, the relay is invite-only")
@@ -263,7 +265,7 @@ func serve(dir string, args []string) error {
 		if inv.mailConfig == "" {
 			inv.mailConfig = filepath.Join(inv.state, relay.MailConfigFile)
 		}
-		return serveHostless(gw, *addr, *desk, origins, apexes, *publicURL, *metricsTokenFile, inv, sink, stunOpts{addr: *stunAddr, urls: stunAdvertise})
+		return serveHostless(gw, *addr, *desk, origins, apexes, *publicURL, *metricsTokenFile, inv, sink, stunOpts{addr: *stunAddr, urls: stunAdvertise}, trustProxy)
 	}
 	if err := oc.Check(); err != nil {
 		return err
@@ -590,9 +592,16 @@ type stunOpts struct {
 	urls []string
 }
 
-func serveHostless(gw gateway, addr, desk string, origins, apexes []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink, so stunOpts) error {
+func serveHostless(gw gateway, addr, desk string, origins, apexes []string, publicURL, metricsTokenFile string, inv inviteOpts, sink bugreport.Sink, so stunOpts, trustProxy []string) error {
 	dir := gw.Home
 	rs := relay.New(log.Printf)
+	for _, v := range trustProxy {
+		p, err := relay.ParseTrustProxy(v)
+		if err != nil {
+			return fmt.Errorf("--trust-proxy: %w", err)
+		}
+		rs.TrustProxies = append(rs.TrustProxies, p)
+	}
 	rs.STUN = so.urls
 	if so.addr != "" {
 		pc, err := net.ListenPacket("udp", so.addr)

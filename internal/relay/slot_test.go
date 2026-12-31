@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -254,10 +256,11 @@ func TestSlotNonMemberRefused(t *testing.T) {
 
 func TestSlotCaps(t *testing.T) {
 	rs := New(t.Logf)
+	rs.TrustProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
 	srv := httptest.NewServer(rs)
 	defer srv.Close()
-	// Per address: the test's peer is loopback, so X-Forwarded-For names
-	// the address, as a proxy in front would.
+	// The test's peer is 127.0.0.1, a trusted proxy: X-Forwarded-For names
+	// the address.
 	from := func(a string) http.Header { return http.Header{"X-Forwarded-For": {a}} }
 	for i := 0; i < maxSlotsPerAddr; i++ {
 		if m, _ := slotWait(t, srv, newSlotID(t), from("203.0.113.7")); m["t"] != "waiting" {
@@ -270,11 +273,24 @@ func TestSlotCaps(t *testing.T) {
 	if m, _ := slotWait(t, srv, newSlotID(t), from("203.0.113.8")); m["t"] != "waiting" {
 		t.Fatalf("another address: %v", m)
 	}
-	// The relay's cap: fill the records to it.
+	// One IPv6 /48: 8 per /64, 64 across its /64s.
+	for i := 0; i < maxSlotsPerNet; i++ {
+		a := fmt.Sprintf("2001:db8:1:%x::1", i/maxSlotsPerAddr)
+		if m, _ := slotWait(t, srv, newSlotID(t), from(a)); m["t"] != "waiting" {
+			t.Fatalf("v6 wait %d: %v", i, m)
+		}
+	}
+	if m, _ := slotWait(t, srv, newSlotID(t), from("2001:db8:1:ff::1")); !strings.Contains(m["error"].(string), "network has too many codes") {
+		t.Fatalf("past the /48's share: %v", m)
+	}
+	if m, _ := slotWait(t, srv, newSlotID(t), from("2001:db8:2::1")); m["t"] != "waiting" {
+		t.Fatalf("another /48: %v", m)
+	}
+	// The relay's cap counts live slots: fill it to the cap.
 	rs.pairs.mu.Lock()
-	for len(rs.pairs.slots) < maxSlots {
+	for live := 0; live < maxSlots; live++ {
 		id := newSlotID(t)
-		rs.pairs.slots[id] = &slot{id: id, addr: id}
+		rs.pairs.slots[id] = &slot{id: id, addr: id, waiter: &pairEnd{}}
 	}
 	rs.pairs.mu.Unlock()
 	if m, _ := slotWait(t, srv, newSlotID(t), from("203.0.113.9")); !strings.Contains(m["error"].(string), "relay has too many codes") {
@@ -282,50 +298,72 @@ func TestSlotCaps(t *testing.T) {
 	}
 }
 
-func TestSlotCountsInSystemShare(t *testing.T) {
-	r := newInviteRelay(t, newKey(t), t.TempDir())
-	dev := newKey(t)
-	if c, _ := r.redeem(r.invite(1, time.Time{}), newSys(), dev); c != 200 {
-		t.Fatal("redeem")
-	}
-	for i := 0; i < maxPlatesPerSystem-1; i++ {
-		e, ws := r.allocate(dev)
-		if e != "" {
-			t.Fatalf("plate %d: %q", i, e)
+// Dead slots count against their own address, never the relay's cap: one
+// address cycling wait and close blocks only itself.
+func TestSlotDeadCountsOnlyItsAddress(t *testing.T) {
+	rs := New(t.Logf)
+	rs.TrustProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	srv := httptest.NewServer(rs)
+	defer srv.Close()
+	from := func(a string) http.Header { return http.Header{"X-Forwarded-For": {a}} }
+	for i := 0; i < 3*maxSlotsPerAddr; i++ {
+		id := newSlotID(t)
+		m, ws := slotWait(t, srv, id, from("198.51.100.66"))
+		_ = ws.Close()
+		if m["t"] != "waiting" {
+			if i < maxSlotsPerAddr || !strings.Contains(m["error"].(string), "address has too many") {
+				t.Fatalf("cycle %d: %v", i, m)
+			}
+			continue
 		}
-		t.Cleanup(func() { _ = ws.Close() })
+		testwait.Until(t, "the slot dead", 0, func() bool { return slotState(rs, id) == "dead" })
 	}
-	id := newSlotID(t)
-	slotWait(t, r.srv, id, nil)
-	if m, _ := slotOpen(t, r.srv, id, dev); m["t"] != "peer" {
-		t.Fatalf("the last of the share: %v", m)
+	// The relay full of dead slots from other addresses still takes a wait.
+	rs.pairs.mu.Lock()
+	for len(rs.pairs.slots) < 2*maxSlots {
+		id := newSlotID(t)
+		rs.pairs.slots[id] = &slot{id: id, addr: id}
 	}
-	if e, _ := r.allocate(dev); !strings.Contains(e, "too many codes") {
-		t.Fatalf("an open slot does not count: %q", e)
-	}
-	id2 := newSlotID(t)
-	slotWait(t, r.srv, id2, nil)
-	if m, _ := slotOpen(t, r.srv, id2, dev); !strings.Contains(m["error"].(string), "too many codes open") {
-		t.Fatalf("allocate for past the share: %v", m)
+	rs.pairs.mu.Unlock()
+	if m, _ := slotWait(t, srv, newSlotID(t), from("198.51.100.67")); m["t"] != "waiting" {
+		t.Fatalf("another address, the relay full of dead slots: %v", m)
 	}
 }
 
 func TestPairAddr(t *testing.T) {
-	for _, c := range []struct{ remote, xff, want string }{
-		{"198.51.100.1:5", "", "198.51.100.1"},
-		{"198.51.100.1:5", "203.0.113.1", "198.51.100.1"}, // a public peer's header is not read
-		{"127.0.0.1:5", "203.0.113.1", "203.0.113.1"},
-		{"10.0.0.2:5", "1.1.1.1, 203.0.113.1", "203.0.113.1"}, // the proxy's entry is the last
-		{"[2001:db8:1:2:3:4:5:6]:5", "", "2001:db8:1:2::/64"},
-		{"[::ffff:198.51.100.1]:5", "", "198.51.100.1"},
+	rs := New(nil)
+	for _, c := range []struct {
+		trust             []string
+		remote, xff       string
+		wantAddr, wantNet string
+	}{
+		{nil, "198.51.100.1:5", "", "198.51.100.1", ""},
+		{nil, "127.0.0.1:5", "203.0.113.1", "127.0.0.1", ""}, // no proxy trusted: the header is not read
+		{[]string{"127.0.0.1"}, "127.0.0.1:5", "203.0.113.1", "203.0.113.1", ""},
+		{[]string{"127.0.0.1"}, "10.0.0.2:5", "203.0.113.1", "10.0.0.2", ""},              // a private peer not trusted
+		{[]string{"10.0.0.0/8"}, "10.0.0.2:5", "1.1.1.1, 203.0.113.1", "203.0.113.1", ""}, // the proxy's entry is the last
+		{[]string{"127.0.0.1"}, "127.0.0.1:5", "not-an-ip", "127.0.0.1", ""},              // unparsable: the peer
+		{nil, "[2001:db8:1:2:3:4:5:6]:5", "", "2001:db8:1:2::/64", "2001:db8:1::/48"},
+		{nil, "[::ffff:198.51.100.1]:5", "", "198.51.100.1", ""},
 	} {
+		rs.TrustProxies = nil
+		for _, v := range c.trust {
+			p, err := ParseTrustProxy(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rs.TrustProxies = append(rs.TrustProxies, p)
+		}
 		r := httptest.NewRequest("GET", "/relay/pair", nil)
 		r.RemoteAddr = c.remote
 		if c.xff != "" {
 			r.Header.Set("X-Forwarded-For", c.xff)
 		}
-		if got := pairAddr(r); got != c.want {
-			t.Errorf("%s %q: %q, want %q", c.remote, c.xff, got, c.want)
+		if got := rs.pairAddr(r); got.addr != c.wantAddr || got.net != c.wantNet {
+			t.Errorf("%v %s %q: %+v, want %q %q", c.trust, c.remote, c.xff, got, c.wantAddr, c.wantNet)
 		}
+	}
+	if _, err := ParseTrustProxy("proxy.example"); err == nil {
+		t.Error("a name parsed as a proxy address")
 	}
 }

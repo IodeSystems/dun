@@ -1095,7 +1095,8 @@ carries a sealed join link from D1 to D2; the second is today's join.
    nothing loosened), then joins it to the slot's waiter and pumps, with
    today's keepAlive. D1 sends one sealed frame (AES-256-GCM, key
    HKDF-SHA256(S, no salt, info `dun-pair-slot-key-v1\n`), the frame a
-   random 12-byte nonce then the ciphertext, at most 1 KiB): the
+   random 12-byte nonce then the ciphertext, the additional data
+   `dun-slot-v1\n` ‖ the slot id's 32 hex digits, at most 1 KiB): the
    system's name, its origin and the join link `#join=N-w-w-w`. Both ends
    close after it.
 5. D2 opens the frame. It shows "Join <system>?", Cancel left, Join
@@ -1121,7 +1122,8 @@ carries a sealed join link from D1 to D2; the second is today's join.
 | One lifetime | a record: the slot id, its waiter, its expiry (the plate TTL, 5 minutes, from the wait). The waiter's connection keeps it alive, pinged by keepAlive as a pair end is. It ends at the first of: the waiter leaves, the pump ends, the expiry. R stores no frame: the drop goes to the waiter live, never kept for a later read |
 | The slot id | 32 lowercase hex digits; else "a slot is 32 lowercase hex digits" |
 | A dead slot | its id stays in the record, refused, until the expiry: a second `wait` on it, or on a live one, is refused ("this code was used: show a new one on the other device"); so is an `allocate for` a slot already opened; `allocate for` a slot with no record or no live waiter is refused ("this code expired: show a new one on the other device"). An unopened slot's waiter hears `{"t":"expired"}` at the expiry, as an issuer does |
-| Limits | 8 slot records per address, a dead one included until its expiry ("this address has too many codes shown; close one first"); 1000 records on the relay, beside its 1000 open codes; 16 open per system counts D1's `allocate for` as a code while its pump runs. The address is the peer's IP; from a loopback or private peer (a proxy in front), the last `X-Forwarded-For` entry; an IPv6 address counts as its /64 |
+| Limits | 8 slot records per address, a dead one included until its expiry ("this address has too many codes shown; close one first"); 64 per IPv6 /48, dead ones included ("this network has too many codes shown; close one first"); 1000 live slots (with a waiter) on the relay, beside its 1000 open codes: a dead slot counts against its address only ("the relay has too many codes open; try again soon"); 16 open per system counts D1's `allocate for` as a code while its pump runs |
+| The address | the peer's IP. From a peer `--trust-proxy` names, the last `X-Forwarded-For` entry; an entry that does not parse counts as the peer. An IPv6 address counts as its /64 |
 | Metrics | today's nameplate families: a wait counts in `dun_relay_nameplates_total`, an `allocate for` joined in `_claimed_total`, one refused as expired in `_unknown_total`, an unopened slot's expiry in `_expired_total`; `dun_relay_nameplates_open` counts unopened slots with a waiter |
 | Support | `/relay/info` carries `"pair_for": true` |
 | What R sees | the slot id (a hash of S), D1's key, its system's relay id, a frame's size, the times. Not S, the system's name, its origin or the code |
@@ -1132,7 +1134,7 @@ join from step 6 on):
 | | Property | Against |
 | --- | --- | --- |
 | O1 (2, 4) | The frame is sealed with a key from S, which only the QR carries; only a member's signed `allocate for` reaches a waiter | the relay: it sees a hash of S, never S, the name, the origin or the code; invite-only stays as strict as for codes |
-| O2 (2, 4) | One waiter per slot, D2 first (it waits before it shows the QR); a dead slot stays dead to its expiry; the frame goes only to that waiter | a shoulder scan: a photo of the QR gives S, and S reads nothing: the racer cannot wait on the slot, and the join code reaches only D2. If D2 loses its waiter, it shows a new code |
+| O2 (2, 4) | One waiter per slot, D2 first (it waits before it shows the QR); a dead slot stays dead to its expiry; the frame goes only to that waiter | a shoulder scan: a photo of the QR gives S, and S reads nothing: the racer cannot wait on the slot, and the join code reaches only D2. If D2 loses its waiter, it shows a new code. Not stopped: a racer who can open slots (anyone on an open relay, a member of any system on an invite-only one) opens it before D1; D2 shows "Join <the racer's system>?", the wrong name is the person's cue to Cancel, and D1 is refused ("used") |
 | O3 (7) | The person types on D1 the number D2 shows | a planted QR (a sticker, a swapped screen): the number on the device in front of the person is not the joining device's, or there is none. Not stopped: a screen the attacker controls that shows its own number, when the person takes it for theirs |
 | O4 (7) | Two digits, one try, from this pairing's CPace key | a blind guess: right 1 in 100. Enough because O1, O2 and CPace already stop a relay in the middle and a racer: the number only proves which screen is in front of the person. Rejected: picking the number from 3 choices (Microsoft's), since a blind tap is right 1 in 3, and tenet 2 says no multiple choice |
 | O5 (2, 4, 6) | A slot is used once and dead after; the code is single use; the number comes from this pairing's key | a replay: a second wait or `allocate for` on the slot is refused; a number from another pairing does not match |
@@ -1343,6 +1345,9 @@ dun-acp serve --hostless \
   hosts and device channels connected, claims good and bad, devices
   refused, bytes each way, and nameplates allocated, claimed, unknown and
   expired. They name no mailbox and no address.
+- `--trust-proxy ADDR|CIDR` (repeatable): a proxy in front whose
+  `X-Forwarded-For` names a pairing wait's address ("The slot"). None:
+  the peer's address, the header never read.
 - `--origin URL` (repeatable): other page origins allowed to open the
   relay's WebSockets. The public URL's origin and the request's own are
   always allowed.
@@ -1381,8 +1386,9 @@ the service without the update timer.
   `Forwarded`), or set `--public-url`. Then the desk uses `wss://` and
   the install line names the public address.
 - Append the client's address to `X-Forwarded-For` (HAProxy: `option
-  forwardfor`). The relay reads its last entry from a loopback or private
-  peer only, for the 8 shown codes per address ("The slot"); without it
+  forwardfor`), and pass the proxy's address as the relay sees it to
+  `--trust-proxy`. The relay reads the header's last entry from those
+  peers only, for the shown codes per address ("The slot"); without both,
   every client behind the proxy shares the proxy's 8.
 - Do not buffer WebSocket frames, and do not compress them; the frames
   are ciphertext anyway.
@@ -2266,6 +2272,13 @@ app.dun.iodesystems.com is the hostless app and relay on the hz box
   versions refused, the archive's sha256 and size checked, renamed over the
   binary with the old one kept as `dun-acp.prev`.
 - `dun-app-restart.path` restarts `dun-app` when the binary changes.
+
+**Operator step (pending, the slot's per-address limit):** add `option
+forwardfor` to hz's HAProxy backend and `--trust-proxy 127.0.0.1` to
+`dun-app.service`'s `serve` line (the proxy's address as the relay sees
+it: 127.0.0.1 only if HAProxy dials it over loopback; it dials
+192.168.1.160 above, so confirm the address it connects from). Until then
+every waiter on app.dun counts as the proxy's one address.
 
 So a published release reaches app.dun within the hour, with no deploy; a
 hand-deployed development build would be replaced by the next release, so a

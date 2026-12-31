@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strconv"
@@ -80,6 +81,9 @@ type Server struct {
 	Logf func(string, ...any)
 	// Origins a browser page may connect from, beside the relay's own.
 	Origins []string
+	// TrustProxies are the proxies in front (--trust-proxy) whose
+	// X-Forwarded-For names a pairing wait's address; none: the peer's.
+	TrustProxies []netip.Prefix
 	// PublicURL is where people reach the app and relay
 	// (https://dun.example.org); "" derives it from each request (its
 	// Host, and X-Forwarded-Proto / X-Forwarded-Host / Forwarded from a
