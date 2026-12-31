@@ -35,9 +35,9 @@ func TestSockWatchFollowsAPathMadeAtOnce(t *testing.T) {
 	sock := filepath.Join(root, "a", "b", "c", "dund.sock")
 	sw := newSockWatch(sock, t.Logf)
 	t.Cleanup(sw.close)
-	if err := sw.watchErr(); err != nil {
-		t.Fatalf("dund's socket is not watched on this box (%v)", err)
-	}
+	// A box out of inotify instances (this package's parallel tests make
+	// many) has the watch made at a later try (noWatchLook).
+	testwait.Until(t, "the socket watched", 0, func() bool { return sw.watchErr() == nil })
 	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 		t.Fatal(err)
 	}

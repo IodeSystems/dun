@@ -599,9 +599,9 @@ func TestSetupNoticesDundStartedElsewhere(t *testing.T) {
 	sock := filepath.Join(filepath.Dir(h.sock), "a", "b", "dund.sock")
 	s, hs := setupGWAt(t, sock)
 	waitSetup(t, hs, "failed", func(st DundStatus) bool { return st.Problem == "failed" })
-	if err := sockWatchErr(s); err != nil {
-		t.Fatalf("dund's socket is not watched on this box (%v): this test is of the watch, not of its stand-in", err)
-	}
+	// This test is of the watch, not of its stand-in: a box out of
+	// inotify instances has the watch made at a later try (noWatchLook).
+	testwait.Until(t, "the socket watched", 0, func() bool { return sockWatchErr(s) == nil })
 	_, wakes, _ := s.counts()
 	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 		t.Fatal(err)
