@@ -3857,9 +3857,12 @@ the wire are still read, said below.
   allows one process per directory; it starts with its first
   window and stops (Browser.close, so its cookies are written) when its
   last window closes, and with the gateway. The gateway waits for it to
-  exit, however long the save takes (SIGTERM if Browser.close is not
-  answered); past 8 s it logs that the profile is still saving. Closing
-  the last window answers once the browser exited.
+  exit (SIGTERM if Browser.close is not answered); past 8 s it logs that
+  the profile is still saving. One not gone 60 s after the close is
+  killed, and the log says "<name> didn't exit in 60s and was stopped;
+  its last logins may not be saved". Chrome itself gives up saving about
+  10.6 s after Browser.close, so only a hung browser is killed. Closing
+  the last window answers once the browser is gone.
 - **A named browser** is `<home>/browser/profiles/<name>/` (0700; the
   directory and file keep their old names):
   `profile.json` (0600: engine, the agents allowed, extensions, created)

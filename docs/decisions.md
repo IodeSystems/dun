@@ -5501,9 +5501,12 @@ screencast and video".
   another's. Stopping it with Browser.close (not a kill) is what writes
   the cookies to disk, so a login survives a restart; the same graceful
   stop runs when the gateway stops. The gateway waits for the process to
-  exit, with no kill timer: Chrome exits only once its network service
-  has saved the cookies, and at load 80+ that took past the 8 s the
-  gateway used to wait before a kill, losing the login (2026-12-31).
+  exit: Chrome exits only once its network service has saved the
+  cookies, and at load 80+ that took past the 8 s the gateway used to
+  wait before a kill, losing the login (2026-12-31). A last-resort kill
+  60 s after the close, logged in plain words, stops a hung browser from
+  blocking a gateway's Close: an update or restart has to reconnect or
+  roll back.
 - **Profiles are plain directories, 0700, and the docs say so.** A
   headless server has no keyring, so Chrome's cookie store is readable to
   whoever reads the directory. The alternative, encrypting them with a key

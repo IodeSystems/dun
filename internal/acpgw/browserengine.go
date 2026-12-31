@@ -285,6 +285,8 @@ type browserProc struct {
 
 	capMu sync.Mutex
 	cap   *capturer // its tab capture, started on first use
+
+	exitBound time.Duration // 0: browserExitBound (shutdown)
 }
 
 // browserStartTimeout is how long a started browser has to answer CDP.
@@ -440,18 +442,32 @@ func (p *browserProc) kill() {
 // is still saving its profile. A message only: nothing is killed then.
 const browserSaveNote = 8 * time.Second
 
+// browserExitBound is how long a closing browser has, from its
+// Browser.close (or the SIGTERM sent when that is not answered), to exit
+// before it is killed: well past Chrome's own limit on saving (about
+// 10.6 s after Browser.close), so only a hung browser meets it, and a
+// gateway's Close (an update, a restart) never waits for ever.
+// browserProc.exitBound, set by a test, replaces it.
+const browserExitBound = 60 * time.Second
+
 // shutdown closes the browser the way a person quitting it would
 // (Browser.close; SIGTERM, Chrome's own clean shutdown, if that is not
-// answered), so a named browser's cookies and storage are written out,
-// and waits for it to exit. Chrome exits only once its network service
-// has saved the cookies; on a busy box that took past the 8 s this used
-// to wait before a kill, and a named browser lost its logins (2026-12-31,
-// TestBrowserShutdownWaitsForTheExit). The kill after the exit ends only
-// helpers that outlived it.
+// answered: one that answered is shutting down already), so a named browser's cookies and storage
+// are written out, and waits for it to exit. Chrome exits only once its
+// network service has saved the cookies; on a busy box that took past the
+// 8 s this used to wait before a kill, and a named browser lost its logins
+// (2026-12-31, TestBrowserShutdownWaitsForTheExit). One that has not
+// exited its exit bound after that is killed, and logf says so in
+// the person's words. The kill after the exit ends only helpers that
+// outlived it.
 func (p *browserProc) shutdown(logf func(string, ...any)) {
 	if p.cmd == nil {
 		p.conn.close()
 		return
+	}
+	name := p.named
+	if name == "" {
+		name = fmt.Sprintf("the browser (pid %d)", p.cmd.Process.Pid)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	err := p.conn.call(ctx, "", "Browser.close", nil, nil)
@@ -459,13 +475,24 @@ func (p *browserProc) shutdown(logf func(string, ...any)) {
 	if err != nil {
 		_ = p.cmd.Process.Signal(syscall.SIGTERM)
 	}
-	note := time.NewTimer(browserSaveNote)
+	limit := p.exitBound
+	if limit == 0 {
+		limit = browserExitBound
+	}
+	noteAt := min(browserSaveNote, limit)
+	note := time.NewTimer(noteAt)
 	defer note.Stop()
 	select {
 	case <-p.exited:
 	case <-note.C:
-		logf("dun-acp: browser pid %d is still saving its profile %s after Browser.close (%v); waiting for it to exit", p.cmd.Process.Pid, browserSaveNote, err)
-		<-p.exited
+		logf("dun-acp: browser %s is still saving its profile %s after Browser.close (%v); waiting for it to exit", name, noteAt, err)
+		bound := time.NewTimer(limit - noteAt)
+		defer bound.Stop()
+		select {
+		case <-p.exited:
+		case <-bound.C:
+			logf("dun-acp: browser %s didn't exit in %s and was stopped; its last logins may not be saved", name, limit)
+		}
 	}
-	p.kill() // its process group: helpers that outlived it
+	p.kill() // its process group: helpers that outlived it, or a hung browser
 }
