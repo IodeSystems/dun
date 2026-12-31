@@ -36,12 +36,19 @@
 //      48-byte challenge: the change's hash and 16 bytes). Neither code is in any request, frame, storage
 //      or address of the joining browsers after; the second browser's
 //      apex keeps only Alpha's name and address.
+//   7. The reverse join: a fourth Chrome's landing page, Join one I have,
+//      Show a code to scan: it waits on its slot, then the QR naming its
+//      relay. Alpha's Add a device, Scan its code, its camera a picture of
+//      that QR (a canvas stream: the desk's decoder reads it); the fourth
+//      asks Join Alpha?, joins at Alpha's origin and shows the number;
+//      Alpha types it and approves with the passkey ("This device showed
+//      you its code").
 //
 //   CHROME=<chrome> node tools/e2e-systems.mjs <dun-acp> <desk dist> <work dir> <shots dir>
 //
 // <desk dist> sits beside the desk's node_modules (uqr, the QR encoder).
 // make e2e-systems builds both and runs it under a memory cap. Ports
-// 27800 (the relay), 27811 and 27812 (the hosts), 27890 and 27891 (the Chromes' CDP; the second and third Chrome in turn),
+// 27800 (the relay), 27811 and 27812 (the hosts), 27890 and 27891 (the Chromes' CDP; the second, third and fourth Chrome in turn),
 // all on 127.0.0.1. It kills only the processes it started; no secret is
 // printed. Exit 1 on a failure.
 import { spawn } from "node:child_process";
@@ -63,7 +70,7 @@ const APEX = `http://localhost:${R}`;
 const RELAY = `http://127.0.0.1:${R}`;
 const CDP = 27890;
 mkdirSync(shots, { recursive: true });
-for (const d of ["relay", "h-alpha", "h-beta", "prof", "prof2", "prof3"]) rmSync(`${D}/${d}`, { recursive: true, force: true });
+for (const d of ["relay", "h-alpha", "h-beta", "prof", "prof2", "prof3", "prof4"]) rmSync(`${D}/${d}`, { recursive: true, force: true });
 mkdirSync(D, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -641,6 +648,74 @@ try {
   log(`ok: the codes in none of ${B.requests.length + C.requests.length + Dv.requests.length} requests, ${B.frames.length + C.frames.length + Dv.frames.length} frames, nor the joining browsers' storage`);
   check(Dv.errs.length === 0, "no page errors in the third browser: " + JSON.stringify(Dv.errs).slice(0, 600));
   await Dv.cdp("Browser.close").catch(() => {});
+  await new Promise((r) => (Dv.proc.exitCode !== null || Dv.proc.signalCode !== null ? r() : Dv.proc.once("exit", r)));
+
+  // 6d. The reverse join (docs/relay.md "Either side shows the code"): a fourth browser's landing page shows a code;
+  // Alpha scans it in Add a device (its camera is a picture of that QR: the desk's decoder reads it), sends the join
+  // link; the fourth browser confirms Join Alpha?, joins at Alpha's origin and shows the number; Alpha types it,
+  // and approves with the passkey under the reverse join's words.
+  const E = await browser(CDP + 1, "prof4");
+  await E.go(APEX + "/");
+  await E.waitFor(`!!${btn("Join one I have")}`, "the fourth browser's landing page");
+  await E.click(btn("Join one I have"));
+  await E.click(btn("Show a code to scan"));
+  const qrSel = `document.querySelector('[aria-label="The code to scan"]')`;
+  await E.waitFor(`!!${qrSel}?.querySelector('svg')`, "the fourth browser shows a code to scan", 30000);
+  check((await E.js(`document.querySelector('[aria-label="The relay"]').textContent`)).startsWith(`Relay: localhost:${R}.`), "it names its relay");
+  check(E.frames.length === 1 && /^\{"t":"wait","slot":"[0-9a-f]{32}"\}$/.test(E.frames[0].payload), "it waited on its slot before the QR: one frame, the slot's id");
+  await E.shot("15-show-a-code");
+  const rect = await E.js(`(() => { const r = ${qrSel}.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
+  const { data: picture } = await E.cdp("Page.captureScreenshot", { format: "png", clip: { ...rect, scale: 1 } });
+  await alpha("to scan a code");
+  // Alpha's camera: the picture of the fourth browser's QR, as a video stream.
+  await B.js(`(() => {
+    const src = "data:image/png;base64,${picture}";
+    const cam = async () => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width + 40; c.height = img.height + 40;
+      const g = c.getContext("2d");
+      const draw = () => { g.fillStyle = "white"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 20, 20); requestAnimationFrame(draw); };
+      draw();
+      return c.captureStream(15);
+    };
+    Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: cam }, configurable: true });
+    return true;
+  })()`);
+  await B.waitFor(`!!${btn("Add a device")}`, "Alpha: Add a device");
+  await B.click(btn("Add a device"));
+  await B.waitFor(`!!${btn("Scan its code")}`, "Alpha's Add a device: Scan its code");
+  await B.click(btn("Scan its code"));
+  await B.waitFor(inDialog("Sent. On the new device, choose Join."), "Alpha read the code and sent the join link", 30000);
+  await E.waitFor(hasText("Join Alpha?"), "the fourth browser: Join Alpha?", 30000);
+  check((await E.js(`JSON.stringify([...document.querySelectorAll('.sysButtons button')].map((b) => b.textContent))`)) === '["Cancel","Join"]', "Cancel left, Join right");
+  await E.shot("16-join-alpha");
+  await E.click(btn("Join"));
+  const numSel = `document.querySelector('[aria-label="The number to type on the other device"] .mono')`;
+  await E.waitFor(`location.origin === ${JSON.stringify(A.url)} && /^\\d\\d$/.test(${numSel}?.textContent ?? '')`, "the fourth browser joins at Alpha's origin and shows the number", 30000);
+  const number = await E.js(`${numSel}.textContent`);
+  check((await E.js(`location.href`)) === A.url + "/", "the code taken off the address");
+  check(!(await E.js(hasText("It shows this device's key"))), "the number in place of the key");
+  await E.shot("17-number");
+  await B.waitFor(`!!document.querySelector('#joinNumber')`, "Alpha asks for the number", 30000);
+  check(await B.js(inDialog("This device showed you its code. Type the number shown on")), "Alpha's words: this device showed you its code");
+  await B.shot("18-type-number");
+  await B.set(`document.querySelector('#joinNumber')`, number);
+  await B.click(`[...document.querySelectorAll('.sysDialog button')].find((b) => b.textContent.trim() === "Next" && !b.disabled)`); // the dialog's, not the tour's
+  await B.waitFor(inDialog("to Alpha? This device showed you its code."), "Alpha: the approval names the reverse join", 30000);
+  check(!(await B.js(`!!document.querySelector('#approveCode')`)), "Alpha approves with its passkey");
+  await B.click(btn("Add the device"));
+  await E.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the fourth browser is in Alpha: its desk", 30000);
+  await B.waitFor(hasText("is in the system"), "Alpha: the reverse-joined device is in");
+  await E.shot("19-reverse-joined");
+  await E.go(APEX + "/");
+  await E.waitFor(`document.readyState === 'complete'`, "the fourth browser's apex");
+  check((await E.js(`localStorage.getItem('dun.systems')`)) === JSON.stringify([{ name: "Alpha", url: A.url }]), "the fourth browser's apex keeps Alpha's name and address only");
+  for (const f of E.frames) must(!f.payload.includes("#pair=") && !f.payload.includes("#join="), "a WebSocket frame carries a link");
+  check(E.errs.length === 0, "no page errors in the fourth browser: " + JSON.stringify(E.errs).slice(0, 600));
+  await E.cdp("Browser.close").catch(() => {});
   check(B.errs.length === 0, "no page errors: " + JSON.stringify(B.errs).slice(0, 600));
   ok = true;
 } catch (e) {
