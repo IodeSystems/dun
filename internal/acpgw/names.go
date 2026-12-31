@@ -55,7 +55,8 @@ const (
 // renameNudgeAfter is how long a new session's first turn's end waits for a
 // title (an agent may send its own a moment later) and for the person's next
 // prompt before the nudge goes. Negative: no nudge (the tests' default:
-// gw_test.go TestMain; names_test.go turns it on). Read when an agent is made.
+// gw_test.go TestMain; names_test.go turns it on for an agent: nudgeOn).
+// Read when an agent is made.
 var renameNudgeAfter = 2 * time.Second
 
 // titleOfArg is a dun_rename title as kept: one line, spaces collapsed, at

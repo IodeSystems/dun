@@ -210,17 +210,22 @@ func TestRenameByThePerson(t *testing.T) {
 	}
 }
 
-func nudgeOn(t *testing.T, d time.Duration) {
-	old := renameNudgeAfter
-	renameNudgeAfter = d
-	t.Cleanup(func() { renameNudgeAfter = old })
+// nudgeOn turns the rename nudge on for s's agents, after d (TestMain
+// turns it off for the package: renameNudgeAfter). Before any session.
+func nudgeOn(s *Server, d time.Duration) {
+	for _, a := range s.agentList() {
+		a.mu.Lock()
+		a.nudgeAfter = d
+		a.mu.Unlock()
+	}
 }
 
 // The rename nudge: once, after a new session's first turn, when it has no
 // title; never when the agent titled it, nor without dun-acp-msg's tools.
 func TestRenameNudge(t *testing.T) {
-	nudgeOn(t, 10*time.Millisecond)
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
+	nudgeOn(s, 10*time.Millisecond)
 	s.SetSelfURL(hs.URL)
 	d := dial(t, hs)
 	d.init()
@@ -243,6 +248,7 @@ func TestRenameNudge(t *testing.T) {
 
 	// No dun-acp-msg (no self URL to offer it at): no nudge.
 	s2, hs2 := newTestServer(t)
+	nudgeOn(s2, 10*time.Millisecond)
 	d2 := dial(t, hs2)
 	d2.init()
 	bare := d2.newSessionIn(cwd)
@@ -253,6 +259,7 @@ func TestRenameNudge(t *testing.T) {
 // A session brought back after a restart had its first turn before: no
 // nudge.
 func TestRenameNudgeNotOnResume(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g1 := newHomeServer(t, home, nil)
 	d := dial(t, g1.hs)
@@ -261,8 +268,8 @@ func TestRenameNudgeNotOnResume(t *testing.T) {
 	d.promptAll(sid, "hello")
 	g1.stop()
 
-	nudgeOn(t, 10*time.Millisecond)
 	g2 := newHomeServer(t, home, nil)
+	nudgeOn(g2.s, 10*time.Millisecond)
 	g2.s.SetSelfURL(g2.hs.URL)
 	d2 := dial(t, g2.hs)
 	d2.init()
@@ -274,8 +281,9 @@ func TestRenameNudgeNotOnResume(t *testing.T) {
 // The person's prompt right after the first answer goes first; the nudge
 // follows its turn.
 func TestRenameNudgeAfterTheNextPrompt(t *testing.T) {
-	nudgeOn(t, 300*time.Millisecond)
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
+	nudgeOn(s, 300*time.Millisecond)
 	s.SetSelfURL(hs.URL)
 	d := dial(t, hs)
 	d.init()
@@ -297,9 +305,10 @@ func TestRenameNudgeAfterTheNextPrompt(t *testing.T) {
 // comes to the desk, into /sessions and titles.json, once. It needs no
 // dun-acp-msg tools (no self URL here).
 func TestNameBySideCall(t *testing.T) {
-	nudgeOn(t, 10*time.Millisecond)
+	t.Parallel()
 	dir := t.TempDir()
 	s, hs := mcpServer(t, func(c *AgentConfig) { c.Env[fakeNamesEnv] = dir })
+	nudgeOn(s, 10*time.Millisecond)
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
@@ -331,9 +340,10 @@ func TestNameBySideCall(t *testing.T) {
 // not shown working before it; the name comes after, and changes nothing
 // of the turn.
 func TestNameDoesNotHoldThePersonsTurn(t *testing.T) {
-	nudgeOn(t, 10*time.Millisecond)
+	t.Parallel()
 	dir := t.TempDir()
 	s, hs := mcpServer(t, func(c *AgentConfig) { c.Env[fakeNamesEnv] = "hold:" + dir })
+	nudgeOn(s, 10*time.Millisecond)
 	d := dial(t, hs)
 	d.init()
 	sid := d.newSessionIn(t.TempDir())
