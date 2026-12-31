@@ -4139,7 +4139,7 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         findings 1 and 2 were the same class again: live-only events (an
         echo, a held message, stream tokens) racing the record. So the
         incremental load runs only for a session that is idle: no turn
-        running (a turn starts at its message's echo), no question open,
+        running (a turn starts at its received message's echo), no question open,
         no message in turn_state's queue. dund reads that under actMu
         with the log's last seq; a busy session's snapshot carries no
         `record_after`, the bridge says no `dun/afterSeq`, and the gateway
@@ -4157,13 +4157,18 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         reads: `{"dunRecord":"received","entry":ID,"text":T}`, the
         person's words under the message's id, written when the turn
         takes it. The echo goes from that write with its seq, like an
-        entry's event. Both history reads show a received message as the
-        person's message at its line, and the user entry of the same id
-        (the model's copy) not again: the full path's transcript items
-        take the received text, and a received line with no entry line
-        in the record (the turn failed or stopped) is inserted by seq; the
-        tail after W shows a received line after W, and leaves out an
-        entry whose received line is at or below W. A message given back
+        entry's event. Both history reads place a received message at its
+        mark, with the mark's seq and text, as live, and leave its user
+        entry's line (the model's copy, maybe rewritten) out: the full
+        path moves the entry's item to the mark, parts and all; a mark
+        with no entry in the transcript (the turn failed or stopped) is a
+        new item at its seq; the tail after W shows a mark after W and
+        gives it its entry's parts. A turn's asides, written between the
+        mark and the entry, come after the message on every path. A
+        [loop] firing's text is in dunctl's words (loopText) on the mark,
+        as on its entry. dund counts a turn running from a received
+        message's echo (one with a seq) only: an older engine's echo of
+        an answer in chat has none. A message given back
         (images refused) gets a drop mark: its tombstone. dund keeps no
         store of its own. An answer typed in the chat sends no
         user_echo: it is the question's tool_result. A message with

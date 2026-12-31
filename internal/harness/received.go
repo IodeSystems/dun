@@ -18,10 +18,15 @@ import "github.com/iodesystems/agentkit/agent"
 const kindReceived agent.EntryKind = "dun-received"
 
 // Received writes the person's message id, text their words, to the
-// record as received, and sends its echo from the write (OnRecorded). It
+// record as received, and sends its echo from the write (OnRecorded). A
+// [loop] firing's bracket is in dunctl's words (loopText), as AskAs
+// writes its entry: the echo and both history reads show that. It
 // reports false when it sent none (no record, no hook): the caller echoes
 // the message itself.
 func (h *Harness) Received(id, text string) bool {
+	if textOrigin(text) == originUserSet {
+		text = loopText(text)
+	}
 	return h.store.received(id, text)
 }
 

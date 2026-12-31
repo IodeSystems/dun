@@ -239,4 +239,16 @@ func TestSnapshotAfterRecordSeq_OnlyWhenIdle(t *testing.T) {
 			t.Fatalf("%s: record_after %d, %d items; by record seq %v, want %v", c.name, sn.RecordAfter, len(sn.Items), by, c.by)
 		}
 	}
+	// An older engine's echo has no seq (an answer typed in the chat): no
+	// turn starts. A received message's echo has its mark's seq: one does.
+	ses.track(proto.NewEvent(&proto.UserEcho{ID: "q1", Content: "yes"}))
+	if sn := snap(); sn.RecordAfter != 1 {
+		t.Fatalf("an echo with no seq: record_after %d, want 1 (idle)", sn.RecordAfter)
+	}
+	ev := proto.NewEvent(&proto.UserEcho{ID: "m2", Content: "next"})
+	ev.RecordSeq = 3
+	ses.track(ev)
+	if sn := snap(); sn.RecordAfter != 0 {
+		t.Fatalf("a received message's echo: record_after %d, want 0 (a turn runs)", sn.RecordAfter)
+	}
 }

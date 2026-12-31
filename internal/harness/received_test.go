@@ -24,7 +24,7 @@ func userItems(items []HistoryItem) string {
 // person's message is received first) has its echo from the mark's write,
 // with its seq. Before its entry, both history reads show it as the
 // person's message; after its entry (a rewrite of it) each shows it once,
-// in the person's words, with the entry's seq; a tail after the mark
+// in the person's words, with the mark's seq; a tail after the mark
 // leaves the entry out: the client has the message.
 func TestReceived_ShowsOnceBeforeAndAfterItsEntry(t *testing.T) {
 	parallel(t)
@@ -64,8 +64,6 @@ func TestReceived_ShowsOnceBeforeAndAfterItsEntry(t *testing.T) {
 		t.Fatalf("tail, before the entry: %q, want %q", g, want)
 	}
 	h.store.Append(ctx, "x", agent.Entry{ID: "m1", Kind: agent.KindUser, Content: "look at it, rephrased", CreatedAt: 3})
-	eseq := rseq + 1
-	want = fmt.Sprintf("m1:look at it@%d", eseq)
 	if g := full(); g != want {
 		t.Fatalf("full, after the entry: %q, want %q", g, want)
 	}
@@ -134,5 +132,81 @@ func TestReceived_FoldedIsNotBack(t *testing.T) {
 	items, _ := SessionHistoryAt(h.cfg.SessionFile)
 	if g := userItems(items); g != "" {
 		t.Fatalf("full after the fold: %q, want none", g)
+	}
+}
+
+// allItems is items as "kind:id@seq".
+func allItems(items []HistoryItem) string {
+	var got []string
+	for _, it := range items {
+		got = append(got, fmt.Sprintf("%s:%s@%d", it.Kind, it.ID, it.RecordSeq))
+	}
+	return strings.Join(got, " ")
+}
+
+// A turn's aside, written between its message's mark and its entry,
+// comes after the message on both reads, as live: the message sits at
+// its mark with the mark's seq, and the seqs ascend.
+func TestReceived_AnAsideBeforeTheEntrySitsAfterTheMessage(t *testing.T) {
+	parallel(t)
+	h, _ := recordedHarness(t)
+	ctx := context.Background()
+	file := h.cfg.SessionFile
+	h.store.Append(ctx, "x", agent.Entry{ID: "a0", Kind: agent.KindAssistant, Content: "hi", CreatedAt: 1})
+	h.Received("m1", "look")
+	h.store.Append(ctx, "x", agent.Entry{ID: "n1", Kind: agent.KindAssistant, Content: "an aside", CreatedAt: 2})
+	h.store.Append(ctx, "x", agent.Entry{ID: "m1", Kind: agent.KindUser, Content: "look, rephrased", CreatedAt: 3})
+	h.store.Append(ctx, "x", agent.Entry{ID: "a1", Kind: agent.KindAssistant, Content: "ok", CreatedAt: 4})
+	const want = "assistant:a0@1 user:m1@2 assistant:n1@3 assistant:a1@5"
+	ascend := func(read string, items []HistoryItem) {
+		t.Helper()
+		for i := 1; i < len(items); i++ {
+			if items[i].RecordSeq <= items[i-1].RecordSeq {
+				t.Fatalf("%s: seqs not ascending: %s", read, allItems(items))
+			}
+		}
+	}
+	items, r := SessionHistoryAt(file)
+	if g := allItems(items); g != want || r != 5 {
+		t.Fatalf("full: %q R %d, want %q R 5", g, r, want)
+	}
+	ascend("full", items)
+	if g := userItems(items); g != "m1:look@2" {
+		t.Fatalf("full: %q, want the person's words", g)
+	}
+	tl, ok := HistoryAfter(file, 1, 100)
+	if !ok {
+		t.Fatal("no tail after 1")
+	}
+	if g := allItems(tl.Items); g != "user:m1@2 assistant:n1@3 assistant:a1@5" || tl.Last != 5 {
+		t.Fatalf("tail after 1: %q last %d", g, tl.Last)
+	}
+	ascend("tail", tl.Items)
+	if tl, _ := HistoryAfter(file, 3, 100); allItems(tl.Items) != "assistant:a1@5" {
+		t.Fatalf("tail after the aside: %q, want the reply alone", allItems(tl.Items))
+	}
+}
+
+// A [loop] firing is received in dunctl's words (loopText), as AskAs
+// writes its entry: the echo, the full read and the tail show the same.
+func TestReceived_ALoopFiringIsInDunctlsWords(t *testing.T) {
+	parallel(t)
+	h, got := recordedHarness(t)
+	const fired = "[loop every 5m; loop_ctl can stop it] check the build"
+	want := loopText(fired)
+	if want == fired {
+		t.Fatal("loopText left the bracket alone: the test proves nothing")
+	}
+	h.store.Append(context.Background(), "x", agent.Entry{ID: "a0", Kind: agent.KindAssistant, Content: "hi", CreatedAt: 1})
+	h.Received("m1", fired)
+	if rs := got(); len(rs) != 2 || rs[1].Items[0].Content != want {
+		t.Fatalf("echo: %+v, want %q", rs, want)
+	}
+	items, _ := SessionHistoryAt(h.cfg.SessionFile)
+	tl, _ := HistoryAfter(h.cfg.SessionFile, 1, 100)
+	for read, its := range map[string][]HistoryItem{"full": items[1:], "tail": tl.Items} {
+		if len(its) != 1 || its[0].Content != want {
+			t.Fatalf("%s: %+v, want %q", read, its, want)
+		}
 	}
 }

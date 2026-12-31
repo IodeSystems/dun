@@ -156,29 +156,31 @@ func (st *sessionStore) withRecord(path string) (map[string]uint64, []receivedAt
 
 // withReceived puts the record's received messages in a full history's
 // items (docs/dun-acp.md "The incremental load", the person's message is
-// received first): a message the items have (its entry, the model's copy)
-// takes the person's words; one they lack is the person's message at its
-// seq (its turn failed or stopped before the entry, or the entry was
-// written after the transcript was read), unless it was folded away: its
-// next entry line is not in the transcript (seqs, its entries' record
-// seqs by key) and older than the transcript's newest entry (r). It
-// returns the items and R with the seqs of the received messages it put
-// in.
+// received first). A received message sits at its mark, with the mark's
+// seq and the person's words: its entry's item (the model's copy, maybe
+// rewritten) moves there, its parts with it; with no entry item (its
+// turn failed or stopped before the entry, or the entry was written
+// after the transcript was read) it is a new user item, unless it was
+// folded away: its next entry line is not in the transcript (seqs, its
+// entries' record seqs by key) and older than the transcript's newest
+// entry (r). It returns the items and R with the seqs of the received
+// messages it put in.
 func withReceived(items []HistoryItem, recv []receivedAt, seqs map[string]uint64, r uint64) ([]HistoryItem, uint64) {
 	maxR := r
 	for _, rc := range recv {
+		it := HistoryItem{Kind: "user", ID: rc.id}
 		if i := slices.IndexFunc(items, func(it HistoryItem) bool { return it.Kind == "user" && it.ID == rc.id }); i >= 0 {
-			items[i].Content = rc.text
-			continue
-		}
-		if _, kept := seqs[rc.nextKey]; rc.next != 0 && rc.next <= r && !kept {
+			it = items[i]
+			items = slices.Delete(items, i, i+1)
+		} else if _, kept := seqs[rc.nextKey]; rc.next != 0 && rc.next <= r && !kept {
 			continue // folded
 		}
+		it.Content, it.RecordSeq = rc.text, rc.seq
 		at := slices.IndexFunc(items, func(it HistoryItem) bool { return it.RecordSeq > rc.seq })
 		if at < 0 {
 			at = len(items)
 		}
-		items = slices.Insert(items, at, HistoryItem{Kind: "user", ID: rc.id, Content: rc.text, RecordSeq: rc.seq})
+		items = slices.Insert(items, at, it)
 		maxR = max(maxR, rc.seq)
 	}
 	return items, maxR
@@ -240,7 +242,7 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 	gone := map[string]bool{}        // ids dropped after after
 	goneBefore := map[string]bool{}  // ids dropped at or before it
 	openBelow := map[string][]byte{} // call id: the line of a call at or below after with no result yet
-	received := map[string]bool{}    // received messages' ids: shown at their marks, not at their entries
+	received := map[string]int{}     // received messages' ids: their index in entries (-1: at or below after); each sits at its mark
 	broken, seen := false, false
 	scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
 		if broken {
@@ -256,13 +258,14 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 			case m.Mark == markDrop:
 				goneBefore[m.Entry] = true
 			case m.Mark == markReceived:
-				received[m.Entry] = true
-				seqs[m.Entry] = seq // its entry's line, later, takes the key's seq: the item carries the newer
+				received[m.Entry] = -1
+				seqs[m.Entry] = seq // the message's seq: its entry's line, later, does not change it
 				if seq <= after {
 					seen = seen || seq == after // W may be a received message's seq (its echo's line)
 				} else if len(entries) >= max {
 					broken = true
 				} else {
+					received[m.Entry] = len(entries)
 					entries = append(entries, agent.Entry{ID: m.Entry, Kind: agent.KindUser, Content: m.Text})
 				}
 			}
@@ -271,7 +274,9 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 		if seq <= after {
 			seen = seen || seq == after // W is an entry's seq
 			if k, kok := lineKey(line); kok {
-				seqs[k] = seq
+				if _, recv := received[k]; !recv {
+					seqs[k] = seq
+				}
 			}
 			if kind, call := callOf(line); call != "" {
 				switch kind {
@@ -291,10 +296,16 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 		if json.Unmarshal(line, &e) != nil {
 			return
 		}
-		seqs[recordKey(e.ID, string(e.Kind), e.CreatedAt)] = seq
-		if e.Kind == agent.KindUser && received[e.ID] {
-			return // the model's copy of a received message: its mark is its item
+		if at, recv := received[e.ID]; recv && e.Kind == agent.KindUser {
+			// The model's copy of a received message: the item stays at
+			// its mark, with the mark's seq and words, and takes the
+			// entry's parts. At or below after, the client has it.
+			if at >= 0 {
+				entries[at].Parts = st.loadMedia(e.Parts)
+			}
+			return
 		}
+		seqs[recordKey(e.ID, string(e.Kind), e.CreatedAt)] = seq
 		e.Content, e.Parts = st.resolved(e.Content), st.loadMedia(e.Parts)
 		entries = append(entries, e)
 	})

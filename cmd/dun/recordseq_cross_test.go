@@ -69,10 +69,11 @@ func TestRecordSeq_EndToEnd(t *testing.T) {
 		d = startCrossDundIn(t, home, newExe, llm.URL, "--dun", newExe) // the restart
 		a = startACP(t, d, newExe)
 		a.load(sid, cwd) // the replay comes before the answer
-		// The replay's user line is the received message with its entry's
-		// seq (the newer): the received line's own seq is live only.
-		if got := a.seqs(0); !slices.Equal(got, live[1:]) {
-			t.Fatalf("after a dund restart the replay's record seqs are %v; live they were %v (the first the received line's)", got, live)
+		// The replay's user line is the received message at its mark, with
+		// the mark's seq, as live; its entry's line (live, its delivered)
+		// is left out.
+		if got, want := a.seqs(0), []uint64{live[0], live[2]}; !slices.Equal(got, want) {
+			t.Fatalf("after a dund restart the replay's record seqs are %v; want %v (live %v: received, entry, reply)", got, want, live)
 		}
 	})
 	t.Run("the release's dund", func(t *testing.T) {

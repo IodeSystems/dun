@@ -476,7 +476,7 @@ func (s *session) track(ev proto.Event) {
 			s.worktree = p.Path
 		}
 	case *proto.UserEcho:
-		if !p.Queued && p.ID != "" { // an engine older than ids: its turn_state says
+		if ev.RecordSeq > 0 { // a received message's echo; an older engine's echo (an answer in chat, a queued one) has no seq: its turn_state says
 			s.inTurn = true // the turn starts at its echo: CompleteAsk and Rephrase run before its turn_state says working
 		}
 		s.lastUser = p.Content
@@ -1777,7 +1777,7 @@ type snapshotHistory struct {
 }
 
 // idleLast is the log's last seq, and whether the session was idle then:
-// no turn (one starts at its message's echo), no question, no message
+// no turn (one starts at its received message's echo), no question, no message
 // queued (docs/dun-acp.md "The incremental load", only when idle). Both
 // are read under actMu. track moves the state under actMu before the
 // event's Append, so the state may be newer than last: a turn's echo the

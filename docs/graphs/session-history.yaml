@@ -558,7 +558,7 @@ nodes:
       message is received first: a record mark with its words, written
       when the turn takes it, before CompleteAsk, Rephrase and the entry;
       the echo goes from it with its seq, and both history reads show it
-      at its line, the entry of its id not again.
+      at its mark with the mark's seq, its entry's line left out.
     artifacts:
       - {type: doc, target: "docs/dun-acp.md", title: "docs/dun-acp.md: The incremental load",
          relevance: "the idle rule", implies: "a load of a busy session is the full path"}
