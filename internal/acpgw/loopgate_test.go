@@ -39,11 +39,11 @@ func pick(d *desk, q got, option string) {
 // (asking again) and clears it (asking nothing).
 func TestLoopGate(t *testing.T) {
 	t.Parallel()
+	cwd := t.TempDir() // made first, so it is removed after the server stops writing in it
 	s, hs := mcpServer(t, nil)
 	clk := useClock(s.loops)
 	d := dial(t, hs)
 	d.init()
-	cwd := t.TempDir()
 	sid := d.newSessionIn(cwd)
 	res := toolAsync(s, sid, "dun_loop", map[string]any{"prompt": "echo looped", "every": "1m", "gate": "test -f ok"})
 	q := gateAsked(d)
@@ -123,10 +123,10 @@ func TestLoopGateRejected(t *testing.T) {
 // so at once.
 func TestLoopGateWaitsForADesk(t *testing.T) {
 	t.Parallel()
+	cwd := t.TempDir() // made first, so it is removed after the server stops writing in it
 	s, hs := mcpServer(t, nil)
 	d := dial(t, hs)
 	d.init()
-	cwd := t.TempDir()
 	sid := d.newSessionIn(cwd)
 	d.ws.Close()
 	a := s.agents["fake"]
@@ -154,11 +154,11 @@ func TestLoopGateTimeout(t *testing.T) {
 	old := gateTimeout
 	gateTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { gateTimeout = old })
+	cwd := t.TempDir() // made first, so it is removed after the server stops writing in it
 	s, hs := mcpServer(t, nil)
 	clk := useClock(s.loops)
 	d := dial(t, hs)
 	d.init()
-	cwd := t.TempDir()
 	sid := d.newSessionIn(cwd)
 	res := toolAsync(s, sid, "dun_loop", map[string]any{"prompt": "echo looped", "every": "1m", "gate": "sleep 60 & echo $! > pid; wait"})
 	pick(d, gateAsked(d), "allow")
