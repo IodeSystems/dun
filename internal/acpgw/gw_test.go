@@ -99,12 +99,21 @@ func TestMain(m *testing.M) {
 	// t.Setenv and run in parallel.
 	os.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	os.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	// httptest.Server.Close closes http.DefaultTransport's idle
+	// connections, and a parallel test's request just given one fails
+	// ("http: CloseIdleConnections called"). The tests' DefaultTransport
+	// has no CloseIdleConnections: one test's server close does not reach
+	// another's request. A closed server still closes its own connections.
+	http.DefaultTransport = noIdleClose{http.DefaultTransport}
 	code := m.Run()
 	if rawDiff.failed() && code == 0 {
 		code = 1
 	}
 	os.Exit(code)
 }
+
+// noIdleClose is a RoundTripper with no CloseIdleConnections (TestMain).
+type noIdleClose struct{ http.RoundTripper }
 
 // fakeAgent is an ACP agent on stdio. Prompts: "hello" answers "hi";
 // "ask" asks permission first and answers with the option picked ("askedit
