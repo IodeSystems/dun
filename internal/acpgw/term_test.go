@@ -232,8 +232,8 @@ func TestTerminal(t *testing.T) {
 	}
 }
 
+// Not parallel: it shortens killGrace, a package var, for its SIGKILL.
 func TestTerminalKillRelease(t *testing.T) {
-	t.Parallel()
 	s, hs, d, sid, _ := termServer(t)
 	got := turn(d, sid, "termkill echo up; sleep 30")
 	if !strings.HasPrefix(got, `killed:{"signal":"SIGTERM"}|after release: `) || !strings.Contains(got, "no terminal") {

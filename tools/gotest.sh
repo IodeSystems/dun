@@ -5,7 +5,7 @@
 #   tools/gotest.sh [go test flags...]     (-json, -count=1, -race, ...)
 #
 # Why: inside one package Go runs the tests that are not t.Parallel one
-# after another, and most tests in internal/harness and internal/acpgw
+# after another, and many tests in internal/harness and internal/acpgw
 # cannot be (t.Setenv, a package var: test-times.md). Those serial tests
 # were the whole run's long pole: harness 78-102 s of one-at-a-time tests
 # while the other packages had finished. A shard is the same package run
