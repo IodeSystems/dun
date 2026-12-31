@@ -52,8 +52,9 @@ export async function startScan(video: HTMLVideoElement, onText: (text: string) 
   const read = async (): Promise<string | null> => {
     if (!video.videoWidth) return null;
     if (native) {
+      // BarcodeDetector found nothing in this frame: the next one, not jsQR on top of it.
       const r = await native.detect(video).catch(() => []);
-      if (r.length) return r[0].rawValue;
+      return r.length ? r[0].rawValue : null;
     }
     if (!ctx) return null;
     canvas.width = video.videoWidth;

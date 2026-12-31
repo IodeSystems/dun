@@ -106,14 +106,22 @@ export function systemAt(label: string, relay: string): string {
 }
 
 /**
- * The relay's own host, from an address it serves: the apex of a system's
- * origin (<label>.<apex>), else the address's host. A system that kept its
- * own origin as its relay names the same relay as one that kept the apex.
+ * The relay's own scheme and host, from an address it serves: the apex of
+ * a system's origin (<label>.<apex>), else the address's host. A system
+ * that kept its own origin as its relay names the same relay as one that
+ * kept the apex; http and https at one host are two relays.
  */
-export function relayHost(relay: string): string {
+export function relayOf(relay: string): { scheme: string; host: string } {
   const u = new URL(relay);
   const p = placeOf({ hostname: u.hostname, host: u.host });
-  return p.kind === "plain" ? u.host : p.apex;
+  return { scheme: u.protocol, host: p.kind === "plain" ? u.host : p.apex };
+}
+
+/** Whether two addresses name the same relay (relayOf): scheme and host. */
+export function sameRelay(a: string, b: string): boolean {
+  const x = relayOf(a);
+  const y = relayOf(b);
+  return x.scheme === y.scheme && x.host === y.host;
 }
 
 /** Keeps another system here by name (an address already kept is renamed). Not this page's own. */

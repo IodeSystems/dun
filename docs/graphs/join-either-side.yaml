@@ -71,7 +71,7 @@ nodes:
     status: changed
     group: "D1: the device already in"
     title: "issuerPending: the arrival, checked"
-    summary: "Checks the hello's label and keys, then waits for the person. Change: when the hello sets number: true, asks for the typed 2-digit number (from the CPace key) before the approval; one try. A hello without it joins as today."
+    summary: "Checks the hello's label and keys, then waits for the person. Change: when the hello sets number: true, asks for the typed 2-digit number (from the CPace key) before the approval; one try. A hello without it joins as today, except after Scan its code sent the frame: a reverse join requires the number, so it is refused."
     source:
       - {file: desk/src/relay/flows.ts, symbol: issuerPending}
     artifacts:

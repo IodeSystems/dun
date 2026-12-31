@@ -119,6 +119,35 @@ async function d2Joins(code: string, number: boolean) {
   return { keys, done, number: () => shownNumber };
 }
 
+/** A newcomer's raw hello on D1's code: a device's without number, or a host's. */
+async function rawHello(code: string, kind: "device" | "host") {
+  const { keys } = await generate();
+  const ch = await pair.claim(RELAY, (await import("./system")).parseCode(code)!);
+  await ch.send({ t: "hello", kind, name: kind === "host" ? "h-new" : "Laptop", sign: btoa(String.fromCharCode(...keys.sign.pub)), dh: btoa(String.fromCharCode(...keys.dh.pub)), ...(kind === "device" ? { label: HERE, commit: true } : {}) });
+  return { said: ch.recv() };
+}
+
+describe("a reverse join requires the number (O3)", () => {
+  for (const kind of ["device", "host"] as const) {
+    it(`a ${kind} hello without number: refused in reverse, before anything is offered; shown as today in forward`, async () => {
+      const iss = await pair.issue(RELAY);
+      const accepted = iss.accept();
+      const d2 = await rawHello(iss.code, kind);
+      await expect(flows.issuerPending(await accepted, sys, d1Keys, ops, async () => {}, undefined, () => true)).rejects.toThrow("didn't show a number; refused. Nothing was added.");
+      expect(await d2.said).toEqual({ t: "refuse", error: flows.NO_NUMBER });
+
+      const fwd = await pair.issue(RELAY);
+      const acc2 = fwd.accept();
+      await rawHello(fwd.code, kind);
+      const p = await flows.issuerPending(await acc2, sys, d1Keys, ops, async () => {}, undefined, () => false);
+      expect(p.hello.kind).toBe(kind);
+      expect(p.reverse).toBe(false);
+      expect(p.needsNumber).toBe(false);
+      await p.refuse();
+    });
+  }
+});
+
 describe("the join number", () => {
   it("is HKDF of the CPace key, both keys and N, mod 100", async () => {
     const key = Uint8Array.from({ length: 32 }, (_, i) => i);
@@ -194,6 +223,35 @@ describe("D1: Add a device, Scan its code", () => {
     await act(async () => void expect(show(`${ORIGIN}/#join=7-guitar-orbit-velvet`)).toBe(false));
     expect(text()).toContain("That is not a code a new device shows.");
     expect(relay.said.some((m) => m.for)).toBe(false);
+  });
+
+  it("refuses a code for the same host on another scheme", async () => {
+    await opened();
+    await click("Scan its code");
+    await act(async () => void expect(show("http://dun.example/#pair=AAECAwQFBgcICQoLDA0ODw")).toBe(false));
+    expect(text()).toContain("This code is for the relay at http://dun.example. This system is on https://dun.example, so it can't add that device.");
+  });
+
+  it("a relay at an IP address: says why, and the camera keeps reading", async () => {
+    app.testSet({ sys: { ...sys, relay: "https://192.0.2.1" }, publicURL: "https://192.0.2.1" });
+    await opened();
+    await click("Scan its code");
+    await act(async () => void expect(show("https://192.0.2.1/#pair=AAECAwQFBgcICQoLDA0ODw")).toBe(false));
+    expect(text()).toContain("This system's relay is at an IP address (https://192.0.2.1)");
+    expect(el.querySelector("video")).toBeTruthy();
+  });
+
+  it("after the drop, a hello without the number is refused: no approval, no reverse words", async () => {
+    const w = await waitSlot(RELAY);
+    const drop = w.recv();
+    await opened();
+    await click("Scan its code");
+    await act(async () => void show(w.link));
+    const d2 = await rawHello((await drop).link.slice("#join=".length), "device");
+    expect(await d2.said).toEqual({ t: "refuse", error: flows.NO_NUMBER });
+    await until(() => text().includes("Laptop didn't show a number; refused. Nothing was added."));
+    expect(text()).not.toContain("This device showed you its code");
+    expect(el.querySelector("#joinNumber, #approveCode")).toBeNull();
   });
 
   it("a dead slot: the relay's words, and it scans again", async () => {

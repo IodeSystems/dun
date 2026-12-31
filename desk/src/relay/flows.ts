@@ -134,6 +134,9 @@ export interface Hello {
 /** What the issuer says when the typed number is not the new device's; the new device shows it. */
 export const NUMBER_MISMATCH = "The number did not match.";
 
+/** What the issuer says to a newcomer that claimed a reverse join's code without showing a number. */
+export const NO_NUMBER = "This join needs the number shown on this device; start again from Show a code.";
+
 /**
  * Just before an approval leaves for the host: resolves to let it go,
  * with what to call if the approval then fails (refused: the host said
@@ -176,6 +179,8 @@ export interface Pending {
   refuse(why?: string): Promise<void>;
   /** The hello asked for the number: the approval waits for checkNumber. */
   needsNumber: boolean;
+  /** This device scanned the newcomer's code (issuerPending's reverse): the approval says so. */
+  reverse: boolean;
   /**
    * The number the person typed against this pairing's (one try): true lets
    * the approval go; false refuses the newcomer (NUMBER_MISMATCH) and closes
@@ -196,11 +201,22 @@ export const GAVE_UP = "the new device gave up the join";
 /**
  * The side that showed the code: reads who arrived and waits for the person's approval.
  * vouch admits the newcomer's key on an invite-only relay (admit.ts) before it is told it joined, so a new host's first dial is not refused.
+ * reverse: read when the hello arrives; true when this device scanned the
+ * newcomer's code (Scan its code). A reverse join requires the number
+ * (O3): a hello without `number: true`, of any kind, is refused before
+ * anything is offered, so whoever claims N with the sealed code cannot
+ * skip the typed number.
  */
-export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: DeviceKeys, ops: SysOps, save: (s: LocalSystem) => Promise<void>, vouch?: (members: Bytes[]) => Promise<void>): Promise<Pending> {
+export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: DeviceKeys, ops: SysOps, save: (s: LocalSystem) => Promise<void>, vouch?: (members: Bytes[]) => Promise<void>, reverse: () => boolean = () => false): Promise<Pending> {
   const hello = await ch.recv<Hello>();
   if (hello.t !== "hello" || (hello.kind !== "host" && hello.kind !== "device")) throw new Error("the other side said something else");
   const m = { kind: hello.kind, key: fromB64(hello.sign), dh: fromB64(hello.dh), name: hello.name };
+  const isReverse = reverse();
+  if (isReverse && hello.number !== true) {
+    await ch.send({ t: "refuse", error: NO_NUMBER }).catch(() => {});
+    ch.close();
+    throw new Error(`${m.name || "The device"} didn't show a number; refused. Nothing was added.`);
+  }
   const first = !sys.members.some((x) => x.kind === "host");
   const named = (name?: string) => (name?.trim() ? name.trim() : m.name);
   const ask = (name?: string): Ask => ({ op: "add", kind: m.kind, key: b64(m.key), dh: b64(m.dh), name: named(name) });
@@ -215,7 +231,7 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     throw new Error(`${m.name} is a member of the system already`);
   }
   // The join number: the newcomer needs this device's key to show it.
-  const needsNumber = hello.kind === "device" && hello.number === true;
+  const needsNumber = hello.number === true;
   const expected = needsNumber ? await ch.number(keys.sign.pub, m.key) : "";
   if (needsNumber) await ch.send({ t: "number", sign: b64(keys.sign.pub) });
   let numberOK = !needsNumber;
@@ -265,6 +281,7 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     ask,
     gone,
     needsNumber,
+    reverse: isReverse,
     async checkNumber(typed: string) {
       if (!needsNumber) return true;
       if (numberTried) return numberOK;

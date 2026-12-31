@@ -41,7 +41,7 @@ const until = async (f: () => boolean, ms = 10000) => {
 describe.skipIf(!goBin)("live against the Go host", () => {
   it("pairs, tunnels, and resumes", { timeout: 180_000 }, async () => {
     const out = join(mkdtempSync(join(tmpdir(), "dun-interop-")), "interop");
-    const b = spawnSync(goBin!, ["build", "-o", out, "./internal/hostlink/interop"], { cwd: repo, encoding: "utf8" });
+    const b = spawnSync(goBin!, ["build", "-o", out, "./internal/hostlink/interop"], { cwd: repo, encoding: "utf8", env: { ...process.env, GOWORK: "off" } }); // the repo's own go.mod: a go.work above the checkout is not this build's
     expect(b.status, b.stderr).toBe(0);
     proc = spawn(out, [], { stdio: ["pipe", "pipe", "inherit"] });
     const lines = createInterface({ input: proc.stdout! })[Symbol.asyncIterator]();

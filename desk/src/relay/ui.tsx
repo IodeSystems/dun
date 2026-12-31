@@ -13,7 +13,7 @@ import { Approve } from "./Approve";
 import { passkeysHere, passkeyWords } from "./passkey";
 import { SysError } from "./syscalls";
 import { systemColour } from "../shell/origin";
-import { joinLink, relayHost, systemAt } from "../shell/systems";
+import { joinLink, relayOf, sameRelay, systemAt } from "../shell/systems";
 import { fromB64, fromB64url } from "./bytes";
 import { claim, issue, sendSlot, WrongCodeError, type Issued } from "./pair";
 import { parseSlotLink } from "../shell/slot";
@@ -946,7 +946,12 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
   const [gone, setGone] = useState(""); // why the newcomer left before the approval
   const [arrival, setArrival] = useState(""); // the arrival's key (keyPrint), to match on the new device
   // The reverse join (Scan its code): scanning, sending the join link, sent; the new device then claims iss's code.
-  const [reverse, setReverse] = useState<null | "scan" | "sending" | "sent">(null);
+  const [reverse, setReverseState] = useState<null | "scan" | "sending" | "sent">(null);
+  const reverseNow = useRef<typeof reverse>(null); // issuerPending reads it when the hello arrives
+  const setReverse = (r: typeof reverse) => {
+    reverseNow.current = r;
+    setReverseState(r);
+  };
   const [scanErr, setScanErr] = useState<string | null>(null);
   const [number, setNumber] = useState("");
   const [numberOK, setNumberOK] = useState(false);
@@ -974,7 +979,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
         if (!live.current) return mine.cancel();
         setIss(mine);
         const ch = await mine.accept();
-        const p = await issuerPending(ch, sys, await app.deviceKeys(), app.sysOps, async (s) => app.adopt(s), app.vouchMembers);
+        const p = await issuerPending(ch, sys, await app.deviceKeys(), app.sysOps, async (s) => app.adopt(s), app.vouchMembers, () => reverseNow.current === "sending" || reverseNow.current === "sent"); // the join link went out: only a number-showing hello
         if (!live.current) return;
         setPending(p);
         setPhase("confirm");
@@ -1022,15 +1027,15 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
       setScanErr("That is not a code a new device shows. On the new device, choose Join one I have, Show a code to scan.");
       return false;
     }
-    const mine = relayHost(sys.relay);
-    if (relayHost(p.relay) !== mine) {
-      setScanErr(`This code is for the relay at ${relayHost(p.relay)}. This system is on ${mine}, so it can't add that device.`);
+    if (!sameRelay(p.relay, sys.relay)) {
+      const name = (r: string, other: string) => (relayOf(r).host === relayOf(other).host ? `${relayOf(r).scheme}//${relayOf(r).host}` : relayOf(r).host); // the scheme only when it is the difference
+      setScanErr(`This code is for the relay at ${name(p.relay, sys.relay)}. This system is on ${name(sys.relay, p.relay)}, so it can't add that device.`);
       return false;
     }
     const sysOrigin = systemAt(app.get().relaySys, sys.relay);
     if (!sysOrigin) {
       setScanErr(`This system's relay is at an IP address (${sys.relay}), so the new device has no address to join at. Show this device's code instead.`);
-      return true;
+      return false;
     }
     setScanErr(null);
     setReverse("sending");
@@ -1120,7 +1125,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
           }}
         >
           <p>
-            {reverse ? "This device showed you its code. " : ""}Type the number shown on <strong>{pending.hello.name}</strong>.
+            {pending.reverse ? "This device showed you its code. " : ""}Type the number shown on <strong>{pending.hello.name}</strong>.
           </p>
           <label className="sr" htmlFor="joinNumber">
             The number shown on {pending.hello.name}
@@ -1162,7 +1167,7 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
             }
           }}
         >
-          {reverse ? (
+          {pending.reverse ? (
             <p>
               Add <strong>{pending.hello.name}</strong> to <strong>{app.get().sys?.name}</strong>? This device showed you its code.
             </p>

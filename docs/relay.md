@@ -1084,10 +1084,14 @@ carries a sealed join link from D1 to D2; the second is today's join.
    its QR at once; on a hidden page it shows "This code expired." with New
    code, so an unattended screen gets no fresh code.
 3. D1, at its system's origin: Add a device, **Scan its code**: an
-   in-page camera scan (`BarcodeDetector`, else jsQR, loaded only for a
-   scan: `relay/scan.ts`). It refuses
+   in-page camera scan (`BarcodeDetector` where the browser has it, jsQR
+   only where it has not, loaded only for a scan: `relay/scan.ts`). It refuses
    a link for another relay: "This code is for the relay at <host>. This
-   system is on <its relay's host>, so it can't add that device." A link
+   system is on <its relay's host>, so it can't add that device." Same
+   relay means the same scheme and host, a system origin's host counted as
+   its apex (`sameRelay`); when only the scheme differs, both are named
+   with it. A relay at an IP address has no system origin to send: it says
+   so and the camera keeps reading. A link
    that is no `#pair=` code: "That is not a code a new device shows."; the
    camera keeps reading. Add a device's own code stays live beside it: N
    is the code Add a device already shows. A phone
@@ -1120,7 +1124,14 @@ carries a sealed join link from D1 to D2; the second is today's join.
    keeps nothing; D1's code expires unused. A host claims N as
    `dun-acp pair CODE` does.
 6. Today's join from its step 3: CPace keyed by the code, the hello. The
-   hello is today's, with `number: true`.
+   hello is today's, with `number: true`. A reverse join requires the
+   number: once D1 has sent the frame, a hello without `number: true`, of
+   any kind (a device's, or a host's once increment c adds hosts), is
+   refused before anything is offered: D2 hears "This join needs the
+   number shown on this device; start again from Show a code."; D1 says
+   "<name> didn't show a number; refused. Nothing was added." Else whoever
+   reads the frame (a planted QR, a racer) claims N with a plain hello and
+   skips O3.
 7. The number, as in the forward flow below: D2 shows "Type this number
    on the other device: 42" in place of its key, D1 asks "This device
    showed you its code. Type the number shown on <name>.", Refuse left,
