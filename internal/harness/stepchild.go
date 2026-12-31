@@ -231,11 +231,10 @@ func (h *Harness) stepStart(id string, d stepDispatch) (string, error) {
 }
 
 // startedChild is how `dunctl agent run` says it started a child: "Started
-// child <name> (<id>)", first in its answer, on a step or a brief. A
-// contract: the desk reads the id from it (desk/src/plans/askcall.ts
-// spawnOfCall) to draw the child's card under this call. Change it with
-// that parser and both tests (startedchild_test.go, desk subcards.test.tsx).
-// The id as data on the call: aw4 i_1mb4an9vkfyg0mar59f3bs.
+// child <name> (<id>)", first in its answer, on a step or a brief. The
+// desk no longer reads it: a sub-agent has no card of its own in its
+// parent's chat (docs/product.md "The person works with plan nodes, asks,
+// proposals and watches").
 func startedChild(name, id string) string {
 	return fmt.Sprintf("Started child %s (%s)", name, id)
 }

@@ -972,10 +972,11 @@ line said neither who answered nor that the turn ended.
   parent's chat: its ask's card is under its node in the plan card (below),
   and a sub-agent's ask on no node is a card at the place the parent's
   chat first saw it ("Sub-agent 2 asked you: …"). A done or dropped
-  sub-agent leaves only its node's state. Until plan-card increment 1
-  lands, the card "Sub-agent 2: <title>  waiting on you  Open"
-  (plans/subcards.ts, ChatAsks.tsx `SubLine`, `SubsLine`) and the count
-  line "28 sub-agents: 1 waiting on you, 2 working, 25 done" are drawn.
+  sub-agent leaves only its node's state. Built (plan-card increment 1):
+  the card "Sub-agent 2: <title>  waiting on you  Open" (plans/subcards.ts,
+  ChatAsks.tsx `SubLine`) and the count line "28 sub-agents: 1 waiting on
+  you, 2 working, 25 done" (`SubsLine`) are gone; useChatAsks no longer
+  leaves a sub-agent's items out (plans/subagentasks.test.tsx).
 - **The plan is one card in the chat** (Carl 2026-12-30: "by god, the
   plan viewer on the composer sucks"; docs/graphs/plan-card.yaml). It
   sits at the place the plan was made: after the log's first call that

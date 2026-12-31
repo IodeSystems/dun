@@ -89,26 +89,6 @@ export function changesPlans(t: Pick<ToolCall, "kind" | "rawInput" | "status" | 
   return typeof path === "string" && (path.includes("DUN_PLAN") || /(^|\/)plan\.md$/.test(path));
 }
 
-/**
- * The sub-agent a `dunctl agent run` call started: its session id, from
- * dun's answer ("Started child <name> (<id>) on step 2…"); undefined for
- * any other call, or one that started none. The line is a contract:
- * internal/harness stepchild.go `startedChild` makes it, and
- * startedchild_test.go pins it against this pattern (the same line as
- * subcards.test.tsx). The id as data on the call: aw4 i_1mb4an9vkfyg0mar59f3bs. Its card in the parent's chat is drawn under it
- * (docs/asks.md increment d).
- */
-export function spawnOfCall(t: Pick<ToolCall, "rawInput" | "status" | "content"> | undefined): string | undefined {
-  if (!t || t.status !== "completed") return undefined;
-  const c = commandOf(t);
-  if (!c || !/(?:^|[;&|(]\s*|\s)dunctl\s+agent\s+run\b/.test(c)) return undefined;
-  for (const p of t.content) if (p.type === "text") {
-    const m = /Started child \S+ \(([^)\s]+)\)/.exec(p.text);
-    if (m) return m[1];
-  }
-  return undefined;
-}
-
 /** The first shell word of s: quoted ("…", '…') or bare, its quotes taken off. */
 function shellWord(s: string): string {
   let out = "";

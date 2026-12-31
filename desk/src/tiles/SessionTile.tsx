@@ -37,8 +37,7 @@ import { UpLink } from "./UpLink";
 import { AskCard, PermissionCard } from "../plans/AskCard";
 import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
-import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, SubLine as SubLineOf, SubsLine as SubsLineOf, takeWantedCard, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
-import { spawnOfCall } from "../plans/askcall";
+import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, takeWantedCard, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
 import { FailedOnFolder } from "../MissingFolder";
 import { noFolder } from "../folders";
@@ -52,16 +51,6 @@ import { subOf } from "../address";
 const AskLine = (p: Parameters<typeof AskLineOf>[0]) => (
   <AskLayer where="chat: an ask's line">
     <AskLineOf {...p} />
-  </AskLayer>
-);
-const SubLine = (p: Parameters<typeof SubLineOf>[0]) => (
-  <AskLayer where="chat: a sub-agent's card">
-    <SubLineOf {...p} />
-  </AskLayer>
-);
-const SubsLine = (p: Parameters<typeof SubsLineOf>[0]) => (
-  <AskLayer where="chat: its sub-agents' line">
-    <SubsLineOf {...p} />
   </AskLayer>
 );
 const answerNotice = (text: string) => askSafe("chat: an answer's notice", () => answerNoticeOf(text), false);
@@ -352,16 +341,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   const handOff = !!pending && !store.get().sessions[skey];
   // Its kept asks and proposals, and its sub-agents' items: a line each
   // where it was made; the cards are in Waiting on you (plans/ChatAsks.tsx).
-  // Where each sub-agent was started: the index of its `dunctl agent run` call, by its session id (its card goes under it).
-  const spawnAt = useMemo(() => {
-    const m = new Map<string, number>();
-    s?.items.forEach((it, i) => {
-      const id = it.kind === "tool" ? askSafe("chat: a spawn call", () => spawnOfCall(s.tools[it.id]), undefined) : undefined;
-      if (id) m.set(id, i);
-    });
-    return m;
-  }, [s?.items, s?.tools]);
-  const askLines = useChatAsks(skey, s?.items.length ?? 0, spawnAt);
+  const askLines = useChatAsks(skey, s?.items.length ?? 0);
   // The card the index opened this chat for (ChatAsks.tsx openCard): marked once drawn.
   useEffect(() => {
     if (!discussion) takeWantedCard(skey);
@@ -816,23 +796,20 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
               const t = it.kind === "tool" ? s.tools[it.id] : undefined;
               return <Row key={(it.kind === "user" && it.qid) || at} at={at} it={it} t={t} cwd={s.cwd} host={s.workspace} skey={skey} live={live && at === last} active={at >= turn} asking={at === liveFormAt && !discussion ? openQuestion : undefined} expanded={at === liveFormAt ? liveForm : undefined} reasked={it.kind === "form" && !!it.outcome && openQs.has(it.message.trim())} askLine={callAsk(t)} briefFrom={at === briefAt ? briefFrom : undefined} startFailed={at === failAt ? s.startFailed?.reason : undefined} />;
             };
-            // Each kept ask's and sub-agent's line before the log row it
-            // came before (rows: [its first item, the row], in order).
+            // Each kept ask's line before the log row it came before
+            // (rows: [its first item, the row], in order).
             const withLines = (rows: [number, ReactElement][]) => {
               const out: ReactElement[] = [];
-              // A sub-agent's card at its call only while its work is open; every sub-agent is in the count line at the end (SubsLine).
-              const ls = askLines.filter((l) => (l.sub ? l.sub.open && l.sub.anchored : !l.question || !asked.has(l.question))).sort((x, y) => x.anchor - y.anchor || (x.sub?.n ?? 0) - (y.sub?.n ?? 0));
-              const subs = askLines.filter((l) => l.sub);
+              const ls = askLines.filter((l) => !l.question || !asked.has(l.question)).sort((x, y) => x.anchor - y.anchor);
               let k = 0;
               // A line of the plan's own (an ask its import or a write made): how it ended, as its notice says it, else the queue's word.
               const byQ = resolvedAsks(s.items);
-              const line = (l: ChatAskLine) => l.sub ? <SubLine key={"ask " + l.key} text={l.text} word={l.sub.word} waiting={l.sub.waiting} node={l.sub.node} /> : <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome && l.question ? byQ.get(l.question) ?? l.outcome : l.outcome} onOpen={discussion ? undefined : () => openLineItem(skey, l.key)} askKey={l.key} />;
+              const line = (l: ChatAskLine) => <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome && l.question ? byQ.get(l.question) ?? l.outcome : l.outcome} onOpen={discussion ? undefined : () => openLineItem(skey, l.key)} askKey={l.key} />;
               for (const [at, el] of rows) {
                 for (; k < ls.length && ls[k].anchor <= at; k++) out.push(line(ls[k]));
                 out.push(el);
               }
               for (; k < ls.length && (!cut || ls[k].anchor < end); k++) out.push(line(ls[k])); // one below the let-go end comes back with its rows
-              if (subs.length > 0 && !cut && !discussion && subs.some((l) => !l.sub!.open || !l.sub!.anchored)) out.push(<SubsLine key="subs" subs={subs} />);
               return out;
             };
             // What is queued comes last, in queue order, as the person's

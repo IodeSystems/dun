@@ -30,7 +30,7 @@ nodes:
     phase: "2"
     group: "The chat"
     title: "SessionTile, ChatLog: the chat view"
-    summary: "Today: withLines draws each ask line and each open sub-agent's card before the log row at its anchor, and the sub-agents' count line at the end. Change: (1) no sub-agent card or count line; (2) the plan card at its anchor, the asks of its nodes drawn in it and not again at their own anchors."
+    summary: "withLines draws each ask line before the log row at its anchor; since step 1 no sub-agent card or count line. Change (2): the plan card at its anchor, the asks of its nodes drawn in it and not again at their own anchors."
     source:
       - {file: desk/src/tiles/SessionTile.tsx, symbol: ChatLog}
     artifacts:
@@ -40,56 +40,15 @@ nodes:
          relevance: "the rule, Carl's words, what it supersedes", implies: "nothing in a chat is a sub-agent's own row"}
   - id: chatAsks
     kind: store
-    status: changed
-    phase: "1"
+    status: current
     group: "The chat"
-    title: "Change (step 1): useChatAsks, no sub-agent cards"
-    summary: "Today: each sub-agent of the chat is a card (its key sub:<id>), and an item of a sub-agent with a card is left out ('carded'). Change: no sub-agent card; a sub-agent's ask or proposal is a card of its own, 'Sub-agent 2 asked you: …', at the place the chat first saw it, as before increment d."
-    stuck: "'6 sub-agents: 6 dropped' stays at the chat's end for good: a done or dropped sub-agent asks nothing of the person and still has a line."
-    stuck_at:
-      - {file: desk/src/plans/ChatAsks.tsx, symbol: SubsLine}
+    title: "useChatAsks: each ask line's anchor (step 1 built)"
+    summary: "Built (step 1): no sub-agent card; a sub-agent's ask or proposal is a card of its own, 'Sub-agent 2 asked you: …', at the place the chat first saw it. Gone with it: ChatAsks.tsx SubLine (an open sub-agent's card at its call), SubsLine (the count line, '6 sub-agents: 6 dropped', there for good), plans/subcards.ts (subCards, subsCount) and askcall.ts spawnOfCall."
     source:
       - {file: desk/src/plans/ChatAsks.tsx, symbol: useChatAsks}
     artifacts:
       - {type: code, target: "desk/src/plans/ChatAsks.tsx#useChatAsks", title: "useChatAsks",
-         relevance: "the sub-agent cards come from here", implies: "dropping them brings the sub-agents' asks back as cards; no new record"}
-  - id: subLine
-    kind: component
-    status: removed
-    phase: "1"
-    group: "The chat"
-    title: "Removed (step 1): SubLine, a sub-agent's card"
-    summary: "'Sub-agent 2: <title>  waiting on you  Open', at the call that started it, while its work is open."
-    source:
-      - {file: desk/src/plans/ChatAsks.tsx, symbol: SubLine}
-    artifacts:
-      - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: A sub-agent's ask (increment d, superseded)",
-         relevance: "what it was built for", implies: "its ask's card stays; the sub-agent's own card goes"}
-  - id: subsLine
-    kind: component
-    status: removed
-    phase: "1"
-    group: "The chat"
-    title: "Removed (step 1): SubsLine, the sub-agents' count line"
-    summary: "'28 sub-agents: 1 waiting on you, 2 working, 25 done' at the chat's end, Open unfolding a row per sub-agent."
-    source:
-      - {file: desk/src/plans/ChatAsks.tsx, symbol: SubsLine}
-    artifacts:
-      - {type: code, target: "desk/src/plans/ChatAsks.tsx#SubsLine", title: "SubsLine",
-         relevance: "Carl: 'Yikes why do we get a persistent 6 sub-agents: 6 dropped at the bottom'", implies: "the done and dropped count moves into the plan card, by node"}
-  - id: subCards
-    kind: service
-    status: removed
-    phase: "1"
-    group: "The chat"
-    title: "Removed (step 1): subCards, subsCount"
-    summary: "A card per chat the parent started, its state the side bar's (chatState, agentWord); the count line's words."
-    source:
-      - {file: desk/src/plans/subcards.ts, symbol: subCards}
-      - {file: desk/src/plans/subcards.ts, symbol: subsCount}
-    artifacts:
-      - {type: code, target: "desk/src/plans/subcards.ts#subCards", title: "subCards",
-         relevance: "its state lookup is what a node's worker needs", implies: "the plan card reads chatState for a node's worker; the file goes"}
+         relevance: "the sub-agent cards came from here", implies: "a sub-agent's asks are lines like the chat's own; the plan card (2) takes a node's ask out of the log"}
   - id: askLine
     kind: component
     status: current
@@ -216,10 +175,6 @@ edges:
   # today
   - {from: sessionTile, to: chatAsks, kind: reads, status: current, label: "the lines and anchors"}
   - {from: sessionTile, to: askLine, kind: uses, status: current, label: "an ask's card at its anchor"}
-  - {from: sessionTile, to: subLine, kind: uses, status: removed, phase: "1", label: "an open sub-agent's card at its call"}
-  - {from: sessionTile, to: subsLine, kind: uses, status: removed, phase: "1", label: "the count line at the end"}
-  - {from: chatAsks, to: subCards, kind: calls, status: removed, phase: "1", label: "the sub-agent cards"}
-  - {from: subCards, to: chatState, kind: calls, status: removed, phase: "1", label: "each card's state"}
   - {from: chatComposer, to: planPop, kind: uses, status: removed, phase: "3", label: "the plan's popover, its ⋮ row"}
   - {from: sideNav, to: sessionTree, kind: calls, status: current, label: "today's tree"}
   - {from: sideNav, to: askTree, kind: calls, status: current, label: "an ask's tree"}

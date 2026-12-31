@@ -15,12 +15,11 @@
 // sub-agents'. A tool's permission and a form the turn needs typed into
 // stay cards in the chat (SessionTile.tsx).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AskLayer, askSafe } from "../asklayer";
 import { asksByChat } from "../nav/askrows";
 import { useModels } from "../model/store";
 import { askWait, itemWhat, type AskWait } from "./askwait";
-import type { Node as AskNode } from "../asks/model";
 import * as store from "../store";
 import type * as wm from "../wm";
 import "./plans.css";
@@ -33,7 +32,6 @@ export { answerNotice, askOfCall, autoTrace, callToPerson, changesPlans, propose
 import { openCount, useYours } from "../yourasks/yourasks";
 import { toLatest } from "../tiles/chat";
 import { openNode, openStepAsk, waitGo, type WaitGo } from "./stepask";
-import { subCards, subOpen, subsCount } from "./subcards";
 
 /** A line of the chat for one of its items: where it goes (before log item anchor), what it says, and how it ended once it is no longer waiting. */
 export interface ChatAskLine {
@@ -43,8 +41,6 @@ export interface ChatAskLine {
   outcome?: string;
   /** The item's question: a `dunctl ask` in the log for it is its line instead (askOfCall). */
   question?: string;
-  /** A sub-agent's light card (subcards.ts): its state's words and its chat; anchored, drawn at the call that started it. */
-  sub?: { word: string; waiting: boolean; node: AskNode; open: boolean; anchored: boolean; n: number };
 }
 
 // Where each line goes, by session and item: the log's length when this
@@ -88,27 +84,15 @@ export function useWaitingCount(skey: string): number {
  * first seen; those no longer waiting with how they ended. Not its own
  * live requests: its question is a log line, a permission its card.
  */
-export function useChatAsks(skey: string, len: number, spawnAt?: ReadonlyMap<string, number>): ChatAskLine[] {
+export function useChatAsks(skey: string, len: number): ChatAskLine[] {
   const hosts = store.useStore((s) => s.hosts);
   const st = usePlans({ hosts });
-  const host = skey.slice(0, skey.indexOf("/"));
-  const models = useModels(hosts.some((h) => h.name === host && h.reachable) ? [host] : []);
-  const byChat = useMemo(() => askSafe("chat: the asks", () => asksByChat(models), undefined), [models]);
   // Its hooks above, its reading below: a throw in the reading is the ask layer's, and the chat draws with no lines (asklayer.tsx).
   return askSafe("chat: its ask lines", () => {
     let mine = seen.get(skey);
-    // Its sub-agents' cards (increment d); an item of a sub-agent with a card is in its chat, not copied up here.
-    const subs = byChat ? subCards(byChat, host, skey.slice(skey.lastIndexOf("/") + 1)) : [];
-    const carded = new Set(subs.map((c) => c.who));
-    const now = itemsOf(skey, st).filter(({ it, who }) => !(who === "" && it.kind === "ask" && it.a.live) && !carded.has(who));
+    // A sub-agent has no card of its own (docs/product.md "The person works with plan nodes, asks, proposals and watches"): its asks are cards here, "Sub-agent 2 asked you: …".
+    const now = itemsOf(skey, st).filter(({ it, who }) => !(who === "" && it.kind === "ask" && it.a.live));
     if (!mine) seen.set(skey, (mine = new Map()));
-    // At the call that started it, once the log has it (askcall.ts spawnOfCall), else where the chat first saw it.
-    for (const c of subs) {
-      const at = spawnAt?.get(c.node.id) ?? spawnAt?.get(c.node.open.sessionId);
-      // Only at its call: one the drawn log does not have (outside its window) is in the count line at the end (SubsLine), never piled there one by one.
-      mine.set(c.key, { anchor: at !== undefined ? at + 1 : -1, text: c.text });
-    }
-    const subOfKey = new Map(subs.map((c) => [c.key, c]));
     const open = new Set<string>();
     for (const { it, who } of now) {
       open.add(it.key);
@@ -122,13 +106,8 @@ export function useChatAsks(skey: string, len: number, spawnAt?: ReadonlyMap<str
       if (v) v.answered = true; // answered here: said so once it has gone
     }
     const at = (n: number) => (n < 0 ? Infinity : n);
-    return [...mine].flatMap(([key, v]): ChatAskLine[] => {
-      if (key.startsWith("sub:")) {
-        const c = subOfKey.get(key);
-        // A card whose sub-agent the model no longer lists (not read yet, or another epoch): not drawn until it does.
-        return c ? [{ key, text: c.text, anchor: at(v.anchor), sub: { word: c.word, waiting: c.state === "waiting", node: c.node, open: subOpen(c), anchored: v.anchor >= 0, n: c.n } }] : [];
-      }
-      return [{ key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) }];
+    return [...mine].map(([key, v]): ChatAskLine => {
+      return { key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) };
     });
   }, []);
 }
@@ -371,52 +350,6 @@ export function openAsk(host: string, id: string, how: wm.How = "new", known?: P
   const a = known ?? [...st.asks, ...st.elsewhere].find((x) => x.host === host && x.id === id);
   if (a && !a.status) return openCard(askKey(a), how, a);
   store.openAskFull(host, id, known);
-}
-
-/**
- * A sub-agent's light card (docs/asks.md increment d): its name and title,
- * its state in the side bar's words, and Open at the right, its chat (the
- * Full Ask View of a sub-agent's ask is its own chat). Marked waiting, for
- * the title bar's jump, while it waits on the person.
- */
-export function SubLine({ text, word, waiting, node }: { text: string; word: string; waiting: boolean; node: AskNode }) {
-  const open = () => openNode(node);
-  return (
-    <div className={"msg askLine subCard" + (waiting ? " waiting" : "")} data-ask={"sub:" + node.id}>
-      <button type="button" className="askLineGo subTitle" onClick={open} title={text}>
-        {text}
-      </button>
-      <span className="subState">{word}</span>
-      <button type="button" className="askLineAct" onClick={open}>
-        Open
-      </button>
-    </div>
-  );
-}
-
-/**
- * The chat's sub-agents in one line at its end (Carl's beta, 2026-12-30:
- * 28 rows one after another): "28 sub-agents: 1 waiting on you, 25 done,
- * 2 working", Open at the right unfolding them all, one row each in their
- * order; then each open one (working, waiting on you) the log does not
- * draw at its call, a row of its own.
- */
-export function SubsLine({ subs }: { subs: ChatAskLine[] }) {
-  const [shown, setShown] = useState(false);
-  const all = subs.filter((l) => l.sub).sort((x, y) => x.sub!.n - y.sub!.n);
-  const loose = all.filter((l) => l.sub!.open && !l.sub!.anchored);
-  const row = (l: ChatAskLine) => <SubLine key={l.key} text={l.text} word={l.sub!.word} waiting={l.sub!.waiting} node={l.sub!.node} />;
-  return (
-    <div className="msg subsLine">
-      <div className="msg askLine">
-        <span className="askLineText">{subsCount(all.map((l) => ({ word: l.sub!.word })))}</span>
-        <button type="button" className="askLineAct" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
-          {shown ? "Fold" : "Open"}
-        </button>
-      </div>
-      {shown ? all.map(row) : loose.map(row)}
-    </div>
-  );
 }
 
 /**
