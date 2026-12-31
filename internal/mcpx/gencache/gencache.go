@@ -9,7 +9,9 @@
 // finished by a "<module>.ok" marker (JSON: file list) written last, so a
 // reader that finds the marker finds every file. Writes are tmp file +
 // rename (identical content, so two sessions generating the same key race
-// harmlessly: the last rename wins). Files are 0600, dirs 0700.
+// harmlessly: the last rename wins). Files are 0600, dirs 0700. A session's
+// Invalidate or Prune can remove a module another session is linking: Link
+// then generates it again rather than fail.
 //
 // Link copies instead of symlinking: a copy stays valid when the cache
 // prunes, and a symlink into $DUN_HOME would dangle or be refused under a
@@ -124,8 +126,17 @@ func importPath(lang, mod string) string {
 
 // Get returns the binding for server's docs, generating it on a miss.
 func (c *Cache) Get(server, lang string, docs []*schema.Doc) (*Binding, error) {
+	b, _, err := c.get(server, lang, docs, false)
+	return b, err
+}
+
+// get is Get; with read, it answers each module file's content too
+// (by base name). A hit's file another cache user removes before it is
+// read (Invalidate, Prune: another session's server changed) is a miss:
+// the module is generated again, and its content answered from memory.
+func (c *Cache) get(server, lang string, docs []*schema.Doc, read bool) (*Binding, map[string][]byte, error) {
 	if err := checkLang(lang); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	hash := schema.ToolsHash(docs)
 	dir := filepath.Join(c.Root, lang, c.key(server, hash))
@@ -134,9 +145,16 @@ func (c *Cache) Get(server, lang string, docs []*schema.Doc) (*Binding, error) {
 
 	okPath := filepath.Join(dir, mod+".ok")
 	if names, ok := readMarker(okPath, dir); ok {
-		now := nowFn()
-		_ = os.Chtimes(okPath, now, now) // recency for Prune
-		return fill(b, dir, names, lang), nil
+		data, ok := map[string][]byte{}, true
+		for i := 0; read && ok && i < len(names); i++ {
+			raw, err := os.ReadFile(filepath.Join(dir, names[i]))
+			data[names[i]], ok = raw, err == nil
+		}
+		if ok {
+			now := nowFn()
+			_ = os.Chtimes(okPath, now, now) // recency for Prune
+			return fill(b, dir, names, lang), data, nil
+		}
 	}
 
 	var files []ts.File
@@ -145,25 +163,32 @@ func (c *Cache) Get(server, lang string, docs []*schema.Doc) (*Binding, error) {
 	} else {
 		files = ts.Emit(server, docs, c.gen())
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	var names []string
+	var names []string // atomicWrite makes dir
+	data := map[string][]byte{}
 	// .d.ts first so a .js is never visible without its types.
 	sort.SliceStable(files, func(i, j int) bool {
 		return strings.HasSuffix(files[i].Name, ".d.ts") && !strings.HasSuffix(files[j].Name, ".d.ts")
 	})
+	var werr error
 	for _, f := range files {
-		if err := atomicWrite(filepath.Join(dir, f.Name), f.Content); err != nil {
-			return nil, err
+		if err := atomicWrite(filepath.Join(dir, f.Name), f.Content); err != nil && werr == nil {
+			werr = err
 		}
 		names = append(names, f.Name)
+		data[f.Name] = f.Content
 	}
-	mk, _ := json.Marshal(marker{Files: names})
-	if err := atomicWrite(okPath, mk); err != nil {
-		return nil, err
+	if werr == nil {
+		mk, _ := json.Marshal(marker{Files: names})
+		werr = atomicWrite(okPath, mk)
 	}
-	return fill(b, dir, names, lang), nil
+	// With read, the content answers from memory: a module another
+	// session removes as it is written (its key dir gone between the
+	// mkdir and the write) is not cached this time, and the caller still
+	// links it. Without, the caller needs the cached file.
+	if werr != nil && !read {
+		return nil, nil, werr
+	}
+	return fill(b, dir, names, lang), data, nil
 }
 
 func fill(b *Binding, dir string, names []string, lang string) *Binding {
@@ -201,6 +226,14 @@ func readMarker(okPath, dir string) ([]string, bool) {
 func atomicWrite(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".tmp-*")
+	for try := 0; errors.Is(err, fs.ErrNotExist) && try < 5; try++ {
+		// No dir, or removeModule removed it (empty) since it was made:
+		// made again. The tmp file in it then keeps it from removal.
+		// MkdirAll's own error is that race too ("file exists" for a dir
+		// removed between its mkdir and its stat): the next try says.
+		_ = os.MkdirAll(dir, 0o700)
+		f, err = os.CreateTemp(dir, ".tmp-*")
+	}
 	if err != nil {
 		return err
 	}
@@ -263,17 +296,13 @@ func (c *Cache) Link(sessionLibDir, lang string, entries []Entry) ([]*Binding, e
 	}
 	var out []*Binding
 	for _, e := range entries {
-		b, err := c.Get(e.Server, lang, e.Docs)
+		b, data, err := c.get(e.Server, lang, e.Docs, true)
 		if err != nil {
 			return nil, err
 		}
 		for _, f := range b.Files {
-			data, err := os.ReadFile(f)
-			if err != nil {
-				return nil, err
-			}
 			n := filepath.Base(f)
-			if err := atomicWrite(filepath.Join(dir, n), data); err != nil {
+			if err := atomicWrite(filepath.Join(dir, n), data[n]); err != nil {
 				return nil, err
 			}
 			want[n] = true

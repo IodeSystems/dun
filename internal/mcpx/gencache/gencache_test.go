@@ -233,6 +233,60 @@ func TestLink(t *testing.T) {
 	}
 }
 
+// Two sessions share the cache: one's server changes (Invalidate) while
+// the other links the same module. The link never fails on a file the
+// invalidate removed under it (aw4 i_1mb61mbj85hmyvytfrhwtn: "open
+// .../fake.js: no such file or directory").
+func TestLinkWhileInvalidated(t *testing.T) {
+	t.Parallel()
+	c := &Cache{Root: t.TempDir()}
+	e := []Entry{{"fake", mkDocs(t, "a")}}
+	const links, rounds = 4, 15
+	stop := make(chan struct{})
+	var inv sync.WaitGroup
+	inv.Add(1)
+	go func() {
+		defer inv.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = c.Invalidate("fake")
+			}
+		}
+	}()
+	var wg sync.WaitGroup
+	errs := make(chan error, links*rounds)
+	for i := 0; i < links; i++ {
+		lib := t.TempDir()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for r := 0; r < rounds; r++ {
+				for _, lang := range []string{TS, Python} {
+					if _, err := c.Link(lib, lang, e); err != nil {
+						errs <- fmt.Errorf("%s round %d: %w", lang, r, err)
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(stop)
+	inv.Wait()
+	close(errs)
+	n := 0
+	for err := range errs {
+		if n++; n <= 3 {
+			t.Error(err)
+		}
+	}
+	if n > 0 {
+		t.Errorf("%d of %d links failed", n, links*rounds*2)
+	}
+}
+
 func TestPythonImportable(t *testing.T) {
 	py, err := exec.LookPath("python3")
 	if err != nil {
