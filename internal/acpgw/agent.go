@@ -598,12 +598,12 @@ func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error
 		select {
 		case res = <-got:
 			if e, ok := res.lookup("error"); ok {
-				err = fmt.Errorf("agent %s refused initialize: %s", a.Name, e)
+				err = &startErr{plain: causeRefused, msg: fmt.Sprintf("agent %s refused initialize: %s", a.Name, e)}
 			}
 		case <-p.done:
-			err = fmt.Errorf("agent %s exited before answering initialize", a.Name)
+			err = &startErr{plain: causeExited, msg: fmt.Sprintf("agent %s exited before answering initialize", a.Name)}
 		case <-time.After(initTimeout):
-			err = fmt.Errorf("agent %s did not answer initialize in %s", a.Name, initTimeout)
+			err = &startErr{plain: causeSilent, msg: fmt.Sprintf("agent %s did not answer initialize in %s", a.Name, initTimeout)}
 		}
 		if err != nil {
 			_ = cmd.Process.Kill()
@@ -727,7 +727,7 @@ func (a *Agent) exited(p *process) {
 	if p.sess != nil && a.procStopped != nil {
 		go a.procStopped(p.sess.id) // a task owner's slot goes back (tasks.go)
 	}
-	a.procReady(p, fmt.Errorf("agent %s exited before answering initialize", a.Name))
+	a.procReady(p, &startErr{plain: causeExited, msg: fmt.Sprintf("agent %s exited before answering initialize", a.Name)})
 	if a.proc == p {
 		a.proc = nil
 		if a.shared() && !p.stopping && a.initRes != nil { // as before: the next initialize starts it again
@@ -743,7 +743,7 @@ func (a *Agent) exited(p *process) {
 		case o.done != nil:
 			o.done(errorResponse(o.id, codeInternal, "the agent exited"))
 		case o.wake != nil:
-			a.wakeFailed(o.wake, errors.New("the agent exited"))
+			a.wakeFailed(o.wake, &startErr{plain: causeExited, msg: "the agent exited"})
 		case o.from != nil:
 			o.from.send(errorResponse(o.id, codeInternal, "the agent exited"))
 		}
@@ -1864,7 +1864,7 @@ func (a *Agent) woke(o *outReq, m msg) {
 		if p != a.proc {
 			a.stopProc(p)
 		}
-		a.wakeFailed(s, fmt.Errorf("the agent did not start the session again: %s", m.get("error")))
+		a.wakeFailed(s, &startErr{plain: causeRefused, msg: fmt.Sprintf("the agent did not start the session again: %s", m.get("error"))})
 		return
 	}
 	note := ""
@@ -1949,12 +1949,15 @@ func (a *Agent) wakeFailed(s *session, err error) {
 	s.cfgEarly = nil
 	if s.follow && !a.closed && a.sessions[s.id] == s {
 		s.follow = false // once: the pin's wake that fails is answered below
-		s.moveFailed = err.Error()
+		s.moveFailed = moveCause(err)
 		a.logf("dun-acp: %s: session %s could not start on %s (%v); it goes back to the build it ran", a.Name, s.id, verOr(s.movedTo.version), err)
 		a.wake(s, whyMoveFailed)
 		return
 	}
-	s.moveFailed = ""
+	if s.moveFailed != "" {
+		err = afterFailedMove(s, err) // bridges.go: the move's failure first
+		s.moveFailed = ""
+	}
 	a.logf("dun-acp: %s: session %s could not be brought back: %v", a.Name, s.id, err)
 	a.failPendingErr(s, err)
 }

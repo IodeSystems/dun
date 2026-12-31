@@ -447,10 +447,23 @@ func TestManagedDun(t *testing.T) {
 
 // A move to the managed dun's new build that cannot start the session
 // goes back to the build the session ran: the prompt sent meanwhile is
-// answered there, the desk is told why, and the session stays pinned to
-// it; the next look does not move it toward that build again.
+// answered there, the desk is told why in plain words (no agent's JSON),
+// and the session stays pinned to it; the next look does not move it
+// toward that build again.
 func TestManagedDunMoveThatFailsGoesBack(t *testing.T) {
 	t.Parallel()
+	for _, c := range []struct{ how, cause string }{
+		{"exit", "(its process exited)"},
+		{"refuse", "(it refused to start)"},
+	} {
+		t.Run(c.how, func(t *testing.T) {
+			t.Parallel()
+			managedMoveFails(t, c.how, c.cause)
+		})
+	}
+}
+
+func managedMoveFails(t *testing.T, how, cause string) {
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	starts := filepath.Join(t.TempDir(), "starts")
 	rel := newRelease(t)
@@ -466,11 +479,11 @@ func TestManagedDunMoveThatFailsGoesBack(t *testing.T) {
 	sid := d.newSessionIn(cwd)
 	d.promptAll(sid, "hello")
 
-	// v0.21.0 answers initialize, so the detection serves it, but exits at
-	// session/new and session/load.
+	// v0.21.0 answers initialize, so the detection serves it, but exits or
+	// refuses at session/new and session/load.
 	exe, _ := os.Executable()
 	plat := update.Platform(runtime.GOOS, runtime.GOARCH)
-	script := strings.Replace(fakeDunScript(exe, "v0.21.0", starts), "\n", "\n"+fakeOpenExitsEnv+"=1 ", 1)
+	script := strings.Replace(fakeDunScript(exe, "v0.21.0", starts), "\n", "\n"+fakeOpenExitsEnv+"="+how+" ", 1)
 	tb := targzOf(map[string]string{"dun": script, "LICENSE": "MIT"})
 	sum := sha256.Sum256(tb)
 	rel.publish(t, "v0.21.0", starts, func(mf *update.Manifest) {
@@ -491,13 +504,12 @@ func TestManagedDunMoveThatFailsGoesBack(t *testing.T) {
 	note := ""
 	for _, n := range seen {
 		if n.Method == noteSessionRestored {
-			var p struct{ Message string }
-			_ = json.Unmarshal(n.Params, &p)
-			note = p.Message
+			_, note = restoredOf(n)
 		}
 	}
-	if !strings.Contains(note, "dun was updated to v0.21.0, but the session could not start on it") || !strings.Contains(note, "went back to dun v0.20.0") {
-		t.Fatalf("the desk's note: %q", note)
+	want := "dun was updated to v0.21.0, but the session could not start on it " + cause + ": it went back to dun v0.20.0."
+	if note != want {
+		t.Fatalf("the desk's note: %q, want %q", note, want)
 	}
 	if h := headerOf(t, home, ManagedDunID, sid); h.Agent.Version != "v0.20.0" {
 		t.Fatalf("the pin after the failed move: %+v", h.Agent)

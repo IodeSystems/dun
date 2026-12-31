@@ -23,8 +23,12 @@ package acpgw
 // A move that fails goes back: when the new build's process exits, refuses
 // the session or does not answer initialize, wakeFailed wakes the session
 // once more on the file it is pinned to (the build it ran), what waited on
-// the move kept for that wake; its desks are told why (movedBack). movedTo
-// keeps the failed install: no look moves the session toward it again.
+// the move kept for that wake; its desks are told why in plain words
+// (movedBack, moveCause). movedTo keeps the failed install: no look moves
+// the session toward it again (in memory: a restart tries it once more).
+// Only the managed dun keeps the old file; a dun replaced in place fails
+// the way back too, and the error says the move's failure first
+// (afterFailedMove).
 //
 // When it looks: after every detection that changed the served set
 // (RefreshAgents: the desk's /agents and /updates notice a changed file,
@@ -57,6 +61,8 @@ package acpgw
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 )
 
@@ -219,6 +225,48 @@ func (s *Server) ranVersion(id, file, version string) {
 		a.logf("dun-acp: %s: its file runs %s now, not %s as probed; the detection takes it", id, verOr(version), verOr(was))
 		a.setEntry(row)
 	}
+}
+
+// startErr is a process that did not start a session: msg for the log
+// and the desk's error, plain the cause in the person's words (a moved
+// session's note, movedBack).
+type startErr struct{ plain, msg string }
+
+func (e *startErr) Error() string { return e.msg }
+
+// The causes a moved session's note names.
+const (
+	causeExited  = "its process exited"
+	causeRefused = "it refused to start"
+	causeSilent  = "it did not answer"
+)
+
+// moveCause is err in the person's words: a startErr's cause, else its
+// text (the gateway's own, never an agent's JSON).
+func moveCause(err error) string {
+	var se *startErr
+	if errors.As(err, &se) {
+		return se.plain
+	}
+	return err.Error()
+}
+
+// afterFailedMove is err, the failure of s's wake back to its pinned build
+// after its move failed, with the move's failure first: a pin error keeps
+// its code and data for the desk. a.mu is held.
+func afterFailedMove(s *session, err error) error {
+	pinned := "the build it ran"
+	if s.pin != nil && s.pin.Version != "" {
+		pinned = "dun " + s.pin.Version
+	}
+	head := fmt.Sprintf("dun was updated to %s, but the session could not start on it (%s), and ", verOr(s.movedTo.version), s.moveFailed)
+	var pe *pinError
+	if errors.As(err, &pe) {
+		c := *pe
+		c.msg = head + pinned + " is no longer installed: " + pe.msg
+		return &c
+	}
+	return errors.New(head + "going back to " + pinned + " failed too (" + moveCause(err) + ").")
 }
 
 func verOr(v string) string {

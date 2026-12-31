@@ -589,3 +589,34 @@ func must(s string, err error) string {
 	}
 	return s
 }
+
+// A dun on PATH that `dun update` replaced in place with a build that
+// cannot start the session: the move fails and so does the way back (the
+// pinned path runs the new build now). The prompt's error says the move's
+// failure first, then the pin's, with the pin error's code.
+func TestBridgesMoveThatFailsCannotGoBack(t *testing.T) {
+	t.Parallel()
+	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	bin := filepath.Join(uh, ".local", "bin")
+	bridgeDun(t, bin, bridgeOld)
+	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	d := dialAgent(t, g.hs, "dun.local-bin")
+	d.init()
+	sid := d.newSessionIn(cwd)
+	d.promptAll(sid, "hello")
+
+	env := fakeDunEnv(bridgeNew, "")
+	env[fakeLoadEnv] = "1"
+	env[fakeOpenExitsEnv] = "1"
+	fakeBin(t, bin, "dun", env) // `dun update`: the file replaced
+	if row, _ := agentNamed(g.agents(t), "dun.local-bin"); row.Version != bridgeNew {
+		t.Fatalf("the install: %+v", row)
+	}
+	id := d.request("session/prompt", prompt(sid, "hello"))
+	r, _ := d.until("prompt answer", isResponse(id))
+	e := errOf(t, r)
+	want := "dun was updated to " + bridgeNew + ", but the session could not start on it (its process exited), and dun " + bridgeOld + " is no longer installed: This session ran on"
+	if e.Code != codeAgentChanged || !strings.HasPrefix(e.Message, want) {
+		t.Fatalf("the prompt's error: %d %q", e.Code, e.Message)
+	}
+}

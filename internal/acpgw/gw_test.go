@@ -31,8 +31,9 @@ const (
 	// fakeNoSteerEnv makes the fake refuse _session/steering (-32601).
 	fakeNoSteerEnv = "ACPGW_FAKE_NOSTEER"
 	// fakeOpenExitsEnv makes the fake exit at session/new and
-	// session/load: a build that answers initialize (and the detection's
-	// probe) but cannot start a session.
+	// session/load ("refuse": answer them with an error): a build that
+	// answers initialize (and the detection's probe) but cannot start a
+	// session.
 	fakeOpenExitsEnv = "ACPGW_FAKE_OPEN_EXITS"
 )
 
@@ -201,8 +202,12 @@ func fakeAgent() {
 			} `json:"_meta"`
 		}
 		_ = json.Unmarshal(m.Params, &p)
-		if (m.Method == "session/new" || m.Method == "session/load") && os.Getenv(fakeOpenExitsEnv) != "" {
-			os.Exit(4)
+		if how := os.Getenv(fakeOpenExitsEnv); how != "" && (m.Method == "session/new" || m.Method == "session/load") {
+			if how != "refuse" {
+				os.Exit(4)
+			}
+			send(map[string]any{"id": m.ID, "error": map[string]any{"code": -32603, "message": "cannot start", "data": map[string]any{"why": "broken"}}})
+			continue
 		}
 		switch m.Method {
 		case "initialize":

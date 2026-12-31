@@ -5364,17 +5364,24 @@ until dun-acp restarted; Restart engine leaves the bridge as it is
   was updated: the session moved to dun v…") and reload it, as after
   Restart engine.
 - **A move that fails goes back.** When the new build cannot start the
-  session (its process exits, refuses the session, or does not answer
-  initialize), the session is woken once more on the file it is pinned
-  to, the build it ran; a prompt sent during the move waits for that wake
-  and is answered there. Its desks get `_dunacp/session_restored` ("dun
-  was updated to v…, but the session could not start on it (why): it
-  went back to dun v…"). It stays pinned to that build and is not moved
-  toward the failed install again; a new install moves it. When the
-  pinned file is gone or now runs another version, the prompt gets the
-  pin's error ("Sessions pinned to their install"). Found by
-  TestManagedDun at load 96 (2026-12-31): the move's process exited and
-  the prompt failed with "the agent exited", the session on no build.
+  session, the session is woken once more on the file it is pinned to,
+  the build it ran; a prompt sent during the move waits for that wake and
+  is answered there. Its desks get `_dunacp/session_restored` ("dun was
+  updated to v…, but the session could not start on it (why): it went
+  back to dun v…"). The why is one of "its process exited", "it refused
+  to start", "it did not answer"; never the agent's own error. The
+  session stays pinned to that build and is not moved toward the failed
+  install again; a new install moves it. That mark is in the gateway's
+  memory only: after a dun-acp restart the session tries the failed
+  install once more, and gets one more note.
+- **Only the managed dun can go back.** It keeps the previous version's
+  folder. A dun that `dun update` replaced in place keeps its path, which
+  now runs the new build: the way back fails too, and the prompt's error
+  says both, the move's failure first ("dun was updated to v…, but the
+  session could not start on it (why), and dun v… is no longer
+  installed: …", the pin error's code and data). Found by TestManagedDun
+  at load 96 (2026-12-31): the move's process exited and the prompt
+  failed with "the agent exited", the session on no build.
 - **Never mid-turn.** A session in a turn, one waiting on the person's
   question too, moves when its turn ends; the question is answered on the
   bridge that asked it (its prompt is that bridge's). The agent's own
