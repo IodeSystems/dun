@@ -152,19 +152,18 @@ func TestUpgradeRecordFailureAborts(t *testing.T) {
 	sock, _ := serve(t, svc)
 	c := dial(t, sock)
 	busy := working(t, svc, false)
-	orig := writeFileAtomic
-	// The write is switched back inside the stub: the upgrade loop calls
-	// writeFileAtomic while the test runs, so the variable is set only
-	// before the loop starts and after it is done.
+	// This service's registry writes, switched back inside the stub: the
+	// package's writeFileAtomic, swapped, raced a save still running from
+	// before the swap (i_1mb4vrts410923pcqhq9hv).
 	var full atomic.Bool
 	full.Store(true)
-	writeFileAtomic = func(path string, b []byte) error {
+	w := func(path string, b []byte) error {
 		if full.Load() {
 			return errors.New("no room")
 		}
-		return orig(path, b)
+		return writeFileAtomic(path, b)
 	}
-	t.Cleanup(func() { writeFileAtomic = orig })
+	svc.registryWriter.Store(&w)
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	_ = svc.UpgradeNow()
 	ev := c.until(func(ev proto.Event) bool {
@@ -212,9 +211,11 @@ func TestUpgradeRecordFailureGivesUp(t *testing.T) {
 	t.Cleanup(func() { upgradeRetry, upgradeRecordGiveUp = oldR, oldG })
 	svc, sp, _ := newSvc(t)
 	busy := working(t, svc, false)
-	orig := writeFileAtomic
-	writeFileAtomic = func(string, []byte) error { return errors.New("no room") }
-	t.Cleanup(func() { writeFileAtomic = orig })
+	// This service's registry writes fail: the package's writeFileAtomic,
+	// swapped, raced a save still running from before the swap
+	// (i_1mb4vrts410923pcqhq9hv).
+	fail := func(string, []byte) error { return errors.New("no room") }
+	svc.registryWriter.Store(&fail)
 	_ = svc.RequestUpgrade("/x/dun", "v2")
 	_ = svc.UpgradeNow()
 	waitRecord(t, sp, "hold "+busy+": false")
