@@ -185,8 +185,22 @@ func TestUpgradeRecordFailureAborts(t *testing.T) {
 	if n := count(sp, "interrupt "+busy); n != 0 {
 		t.Fatalf("interrupted without the record: %q", sp.received())
 	}
-	if b, _ := svc.Get(alice, busy); b.resumeNote() != "" || len(b.waiting()) != 1 {
-		t.Fatalf("after the failed write: resume %q, waiting %v", b.resumeNote(), b.waiting())
+	// Read between passes: a pass sets the resume, fails its write and
+	// takes it back while the status says restarting; pending with the
+	// error, under the upgrade's lock, no pass is in its record.
+	b, _ := svc.Get(alice, busy)
+	var note string
+	testwait.Until(t, "between two passes", 0, func() bool {
+		svc.up.mu.Lock()
+		defer svc.up.mu.Unlock()
+		if st := svc.up.st; st == nil || st.State != "pending" || st.Error == "" {
+			return false
+		}
+		note = b.resumeNote()
+		return true
+	})
+	if note != "" || len(b.waiting()) != 1 {
+		t.Fatalf("after the failed write: resume %q, waiting %v", note, b.waiting())
 	}
 	full.Store(false) // the write works again
 	select {
