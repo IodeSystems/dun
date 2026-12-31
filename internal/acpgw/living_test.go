@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -101,14 +102,37 @@ func TestLiving_GatewayRoutes(t *testing.T) {
 			t.Logf("the runs last read: %s", body)
 		}
 	})
+	// One run is the poke, by you; the others are dun's. The change to
+	// green is seen by exactly one run, the poke's or a plan change's. The
+	// plan change's sync (Import, ensureFile) may come late: before the
+	// start's run began it fires the watch again, after the write it may
+	// be the run that sees green (live.go: a watch not in flight with no
+	// run yet, or whose spec changed). Under load, 3 runs in 40 parallel
+	// copies, 2026-12-31. Every run before the poke is dun's.
+	var changed plansvc.LiveRun
 	testwait.Until(t, "the poke in the history", 0, func() bool {
 		var c int
 		c, body, _ = getText(t, hs.URL+"/plans/living/runs?session="+id+"&key=step-1")
 		var runs struct{ Runs []plansvc.LiveRun }
-		return c == 200 && json.Unmarshal([]byte(body), &runs) == nil && len(runs.Runs) == 2 && runs.Runs[0].Changed && runs.Runs[0].By == "you"
+		if c != 200 || json.Unmarshal([]byte(body), &runs) != nil || len(runs.Runs) < 2 {
+			return false
+		}
+		pokes, n := 0, 0
+		for _, r := range runs.Runs {
+			switch {
+			case r.By == "you" && r.Trigger == "poke":
+				pokes++
+			case r.By != "dun" || (r.Trigger != "start" && r.Trigger != "plan change"):
+				return false
+			}
+			if r.Changed {
+				changed, n = r, n+1
+			}
+		}
+		return pokes == 1 && n == 1
 	})
-	if c, body, _ := getText(t, hs.URL+"/plans/living/run?session="+id+"&key=step-1&n=2"); c != 200 || body != "green\n" {
-		t.Fatalf("run 2: %d %q", c, body)
+	if c, body, _ := getText(t, hs.URL+"/plans/living/run?session="+id+"&key=step-1&n="+strconv.Itoa(changed.N)); c != 200 || body != "green\n" {
+		t.Fatalf("the run that saw the change, %d: %d %q", changed.N, c, body)
 	}
 	// A plan change since (the woken session's) may have rendered it again.
 	if c, body, h := getText(t, hs.URL+"/plans/living/file?session="+id+"&key=status.md"); c != 200 || (body != "# red\n" && body != "# green\n") || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {

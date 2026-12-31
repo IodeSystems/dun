@@ -842,3 +842,15 @@ ran it last, after every other browser test, and the package took 94-139 s.
 After: 4 runs 30.6, 27.8, 56.7, 31.1 s (load 39-51); -race 184 and 174 s
 (load 37-49); TestBrowserVideo passed all 6 (2.9-32 s). Before, 34.6 and
 34.1 s at load 59-67, -race 222-304 s: no cost seen at these loads.
+
+**Two waits that missed a passing state (2026-12-31).** Both hung to the
+deadline in parallel runs at load 31-40; neither shared a package var. 40
+copies of the pair at load 40-65 failed both.
+- TestColdLoadWaiterWindowed polled for the restore under way. A fast
+  restore started and ended between two looks. Now the restore's process
+  waits on a FIFO (fakeGateEnv) until the second load has queued.
+- TestLiving_GatewayRoutes wanted exactly 2 watch runs. The plan
+  change's sync, when late, fires the watch once more, before or after
+  the write to green. Now: one poke by you, the rest dun's start or plan
+  change runs, and exactly one run saw the change.
+After: 120 copies of each, 0 failures.
