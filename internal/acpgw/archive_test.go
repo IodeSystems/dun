@@ -38,6 +38,7 @@ func (d *desk) archive(params map[string]any) got {
 // (its desks told), its log stays, /sessions and archive.json have the
 // archive. A session/load brings it back and clears it; so does unarchive.
 func TestArchiveAndUnarchive(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	d := dial(t, hs)
 	d.init()
@@ -102,6 +103,7 @@ func TestArchiveAndUnarchive(t *testing.T) {
 // Delete: the gateway's log, title, loop, archive and favorite go; the
 // session ends; another host's favorite of the same id stays.
 func TestDeleteSession(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	d := dial(t, hs)
 	d.init()
@@ -153,6 +155,7 @@ func TestDeleteSession(t *testing.T) {
 // .dun/session-review.md before AGENTS.md's "Session review" section,
 // before CLAUDE.md's; the default with none.
 func TestReviewInstructionsLookup(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	sub := filepath.Join(root, "a", "b")
 	if err := os.MkdirAll(filepath.Join(sub, ".dun"), 0o755); err != nil {
@@ -196,6 +199,7 @@ func TestReviewInstructionsLookup(t *testing.T) {
 // The review log: the nearest one up, else the git checkout's top, else
 // the folder.
 func TestReviewLogPath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	sub := filepath.Join(root, "x", "y")
 	if err := os.MkdirAll(sub, 0o755); err != nil {

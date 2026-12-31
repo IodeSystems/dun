@@ -102,6 +102,7 @@ func count(lines []string, text string) int {
 // their seqs, and the replay is appended. A turn made while the gateway
 // was away (c3) comes in; each turn is in the log once.
 func TestRecordSeq_LoadAppendsAfterW(t *testing.T) {
+	t.Parallel()
 	r := newRecordRig(t)
 	r.addRecord("c3")
 	texts, after := r.load()
@@ -134,6 +135,7 @@ func TestRecordSeq_LoadAppendsAfterW(t *testing.T) {
 // A gateway killed mid-message leaves the reply's first chunks after W:
 // the load cuts them and the record's whole entry takes their place.
 func TestRecordSeq_LoadReplacesThePartialTail(t *testing.T) {
+	t.Parallel()
 	r := newRecordRig(t)
 	r.addLog(chunkMsg("user_message_chunk", "rec c3"), chunkMsg("agent_message_chunk", "did c"))
 	r.addRecord("c3")
@@ -153,6 +155,7 @@ func TestRecordSeq_LoadReplacesThePartialTail(t *testing.T) {
 // or dund, a gap over the cap) takes today's path: the replay joined
 // below what the saved log has before it.
 func TestRecordSeq_LoadInFullWhenNotAnswered(t *testing.T) {
+	t.Parallel()
 	r := newRecordRig(t)
 	// A record that no longer has W (another record, or one the cap cut):
 	// the fake replays all of it, and says no afterSeq.
@@ -171,6 +174,7 @@ func TestRecordSeq_LoadInFullWhenNotAnswered(t *testing.T) {
 // A tombstone: an entry at or below W the session dropped since (the
 // person's message the engine gave back) leaves the log and the window.
 func TestRecordSeq_LoadTombstone(t *testing.T) {
+	t.Parallel()
 	r := newRecordRig(t)
 	r.addRecord("drop 1")
 	texts, after := r.load()
@@ -194,6 +198,7 @@ func TestRecordSeq_LoadTombstone(t *testing.T) {
 // with its seq on itself goes alone; a seq the log no longer has is no
 // change.
 func TestRecordSeq_TombstoneBySeq(t *testing.T) {
+	t.Parallel()
 	chunk := func(content, key, name string) string {
 		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"` + key + `":"` + name + `"},"content":` + content + `,"sessionUpdate":"user_message_chunk"}}}`
 	}

@@ -92,6 +92,7 @@ func sameReplay(t *testing.T, what string, a, b []got) {
 // id throughout, the new agent gets the earlier conversation once, and its
 // questions and file reads reach the desk and the session's files.
 func TestRebuildAfterRestart(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	_ = os.WriteFile(filepath.Join(cwd, "f.txt"), []byte("file text"), 0o600)
 	g1 := newHomeServer(t, home, nil)
@@ -213,6 +214,7 @@ func TestRebuildAfterRestart(t *testing.T) {
 
 // An agent that loads sessions is asked to; its replay starts the log over.
 func TestReloadAfterRestart(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	env := map[string]string{fakeLoadEnv: "1"}
 	g1 := newHomeServer(t, home, env)
@@ -246,6 +248,7 @@ func TestReloadAfterRestart(t *testing.T) {
 
 // An agent that offers session/load but fails it: the gateway rebuilds.
 func TestReloadFailsRebuilds(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	env := map[string]string{fakeLoadEnv: "fail"}
 	g1 := newHomeServer(t, home, env)
@@ -336,6 +339,7 @@ func planNote(sid string) msg {
 // and the whole saved log never arrives; an unwindowed cold load still
 // streams it. (The waiter's own window: TestColdLoadWaiterWindowed.)
 func TestColdWindowedLoad(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	// The rebuild sub-path: a fake agent that cannot load, so the session is
 	// rebuilt from the log. The log is 50 user chunks, a plan, 50 agent
@@ -437,6 +441,7 @@ func TestColdWindowedLoad(t *testing.T) {
 // waiter with its own window. When the restore completes, the waiter gets
 // the windowed answer — not the whole replay — and the asker its own.
 func TestColdLoadWaiterWindowed(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g1 := newHomeServer(t, home, nil)
 	d := dial(t, g1.hs)
@@ -495,6 +500,7 @@ func TestColdLoadWaiterWindowed(t *testing.T) {
 }
 
 func TestCloseRemovesLog(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, nil)
 	d := dial(t, g.hs)
@@ -518,6 +524,7 @@ func TestCloseRemovesLog(t *testing.T) {
 }
 
 func TestPruneLogs(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	dir := filepath.Join(home, "logs", "fake")
 	_ = os.MkdirAll(dir, 0o700)
@@ -541,6 +548,7 @@ func TestPruneLogs(t *testing.T) {
 }
 
 func TestLogFileName(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"s1": "s1.jsonl", "a/b.c": "a%2Fb%2Ec.jsonl", "..": "%2E%2E.jsonl", "a%2F": "a%252F.jsonl",
 	} {

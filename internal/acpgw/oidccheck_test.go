@@ -13,6 +13,7 @@ import (
 )
 
 func TestCheckOIDCOffline(t *testing.T) {
+	t.Parallel()
 	allow := []string{"carl@example.com"}
 	ok := OIDCConfig{Issuer: "https://id.example.com", ClientID: "c1", Allow: allow}
 	for _, tc := range []struct {
@@ -49,6 +50,7 @@ func TestCheckOIDCOffline(t *testing.T) {
 func withRedirect(c OIDCConfig, r string) OIDCConfig { c.Redirect = r; return c }
 
 func TestCheckOIDCOnline(t *testing.T) {
+	t.Parallel()
 	idp := oidctest.New(t, "acp-client")
 	cb := "http://127.0.0.1:7477" + oidclogin.CallbackPath
 	idp.Set(func(p *oidctest.Provider) { p.Registered = []string{cb} })
@@ -73,6 +75,7 @@ func TestCheckOIDCOnline(t *testing.T) {
 }
 
 func TestCheckOIDCDiscovery(t *testing.T) {
+	t.Parallel()
 	var doc map[string]any
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -109,6 +112,7 @@ func TestCheckOIDCDiscovery(t *testing.T) {
 }
 
 func TestCallbackFor(t *testing.T) {
+	t.Parallel()
 	for addr, want := range map[string]string{
 		"127.0.0.1:7477": "http://127.0.0.1:7477/auth/callback",
 		":7477":          "http://localhost:7477/auth/callback",

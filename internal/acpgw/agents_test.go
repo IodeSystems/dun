@@ -265,6 +265,7 @@ func loadWith(d *desk, sid, cwd string, meta map[string]any) (got, []got) {
 // for a rollback; one removed is "gone", and the desk may go on with the
 // default.
 func TestManagedDun(t *testing.T) {
+	t.Parallel()
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	starts := filepath.Join(t.TempDir(), "starts")
 	rel := newRelease(t)
@@ -447,6 +448,7 @@ func TestManagedDun(t *testing.T) {
 // A dun on PATH that changed version under a session: the desk is told,
 // and the session moves to another agent (the log goes with it).
 func TestPinVersionAndMove(t *testing.T) {
+	t.Parallel()
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	other := filepath.Join(uh, "other")

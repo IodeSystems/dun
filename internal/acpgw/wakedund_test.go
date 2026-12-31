@@ -15,6 +15,7 @@ import (
 // failed start. No dun agent: nothing runs. (The wake itself, a cut turn
 // continued with no desk: cmd/dun TestGatewayStartResumesACutTurnWithNoDesk.)
 func TestWakeDundRunsTheDunAgent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	got := filepath.Join(dir, "args")
 	script := func(name, body string) string {

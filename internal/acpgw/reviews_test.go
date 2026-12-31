@@ -199,6 +199,7 @@ func alive(pid int) bool {
 // been started. While it runs, Background lists it; then its engine is
 // gone (no process left).
 func TestReviewCloseIsInstant(t *testing.T) {
+	t.Parallel()
 	r := newReviewSetup(t)
 	sid := r.d.newSessionIn(r.cwd)
 	r.d.promptAll(sid, "hello")
@@ -264,6 +265,7 @@ func TestReviewCloseIsInstant(t *testing.T) {
 // a read outside, a write, a permission, a terminal and a form are each
 // refused, and none reaches the desk.
 func TestReviewDeniesAndReachesNoDesk(t *testing.T) {
+	t.Parallel()
 	r := newReviewSetup(t)
 	sid := r.d.newSessionIn(r.cwd)
 	r.d.promptAll(sid, "make the users migration")
@@ -347,6 +349,7 @@ func (r *reviewSetup) checkProbes(t *testing.T, kind string) {
 // the project's with the project's; each logs a line in its own log, and
 // the harness review's text carries no project path or name.
 func TestReviewTwoKinds(t *testing.T) {
+	t.Parallel()
 	r := newReviewSetup(t)
 	proj := filepath.Join(r.cwd, "acme-billing")
 	if err := os.MkdirAll(filepath.Join(proj, ".dun"), 0o755); err != nil {
@@ -410,6 +413,7 @@ func TestReviewTwoKinds(t *testing.T) {
 }
 
 func TestParseReview(t *testing.T) {
+	t.Parallel()
 	kind, sum, items := parseReview("Task kind: fix a flaky test\n\nThe session went well.\n\n1. **First**\n   why one\n   1. a list inside\n2) Second\n\n   why two\n4. not the third\n")
 	if kind != "fix a flaky test" || sum != "The session went well." || len(items) != 2 {
 		t.Fatalf("%q %q %+v", kind, sum, items)
@@ -468,6 +472,7 @@ func (r *reviewSetup) reviewAskOf(t *testing.T, kind string) askRow {
 // tree is read only (one before 2026-12-18) is not reviewed: no review
 // prompt goes, nothing is proposed, and the log says why.
 func TestReviewDunRunsNoExecAndReadOnly(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"new", "late"} {
 		t.Run(how, func(t *testing.T) { reviewDunReadOnly(t, how) })
 	}
@@ -549,6 +554,7 @@ func postReport(t *testing.T, hs *httptest.Server, kind, text string) reviewRepo
 // ticked, the ref kept on each and in the harness log, and no command
 // runs. The answer is taken once.
 func TestReviewHarnessReported(t *testing.T) {
+	t.Parallel()
 	r := newReviewSetup(t)
 	sink := &recSink{}
 	r.s.SetReporter(sink)
@@ -678,6 +684,7 @@ func TestReviewHarnessTrackerIgnored(t *testing.T) {
 // one of them again (its title in the log) proposes it, as recurring,
 // whatever its own Recurs line said.
 func TestReviewHarnessOnlySignificant(t *testing.T) {
+	t.Parallel()
 	r := newReviewSetup(t)
 	minor := "Task kind: x\n\n1. dunctl status output is terse\n   Kind: friction\n   Cost: 2 tool calls\n   Recurs: no\n   It read it twice.\n2. A typo in a help line\n   no cost given"
 	sid := r.d.newSessionIn(r.cwd)
@@ -707,6 +714,7 @@ func TestReviewHarnessOnlySignificant(t *testing.T) {
 }
 
 func TestHarnessSignificance(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		cost string
 		want bool
@@ -733,6 +741,7 @@ func TestHarnessSignificance(t *testing.T) {
 // held as the review engine is, one discussion, found again; ended when
 // the person decides. The decision is kept on the review as a resolution.
 func TestReviewProjectApplyAndTracker(t *testing.T) {
+	t.Parallel()
 	ddir := t.TempDir()
 	r := newReviewSetup(t, fakeDiscussEnv, ddir)
 	sid := r.d.newSessionIn(r.cwd)
@@ -876,6 +885,7 @@ func TestReviewProjectApplyAndTracker(t *testing.T) {
 // discussion the new way and gets a session to open, and it is approved
 // by number, or rejected, as before.
 func TestReviewOldPendingKeepsWorking(t *testing.T) {
+	t.Parallel()
 	ddir := t.TempDir()
 	r := newReviewSetup(t, fakeDiscussEnv, ddir)
 	at := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC).Format(time.RFC3339)

@@ -50,6 +50,7 @@ func mcpxAskBriefed() map[string]any {
 }
 
 func TestMCPXAsk_RecordsTheAskAndTellsWhereItWent(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -90,6 +91,7 @@ func TestMCPXAsk_RecordsTheAskAndTellsWhereItWent(t *testing.T) {
 }
 
 func TestMCPXAsk_NoBriefingIsRefused(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -111,6 +113,7 @@ func TestMCPXAsk_NoBriefingIsRefused(t *testing.T) {
 }
 
 func TestMCPXAsk_AskStepOwnerSurvivesPrune(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -148,6 +151,7 @@ func TestMCPXAsk_AskStepOwnerSurvivesPrune(t *testing.T) {
 }
 
 func TestMCPXAsk_PlannedSessionIsToldToRaiseAStep(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -183,6 +187,7 @@ func TestMCPXAsk_PlannedSessionIsToldToRaiseAStep(t *testing.T) {
 // This is the composition: mcpx ask, desk /plans/answer, and the
 // session's log — not any of those parts alone.
 func TestMCPXAsk_AnswerWakesTheAgentThatAsked(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()

@@ -89,6 +89,7 @@ func TestLoggedSessions(t *testing.T) {
 // empty sessions were deleted on close) are not listed but counted, unless
 // the gateway holds the session; /sessions/cleanup removes them.
 func TestLoggedSessionsHidesEmptyOnes(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: "/bin/false"}}}, "tok", t.Logf)
 	s.Home = t.TempDir()
 	now := time.Now()

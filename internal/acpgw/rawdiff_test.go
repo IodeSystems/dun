@@ -50,6 +50,7 @@ func (d *rawDiffs) failed() bool {
 }
 
 func TestParseMsgKeepsItsBytes(t *testing.T) {
+	t.Parallel()
 	line := []byte(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1"}}` + "\n")
 	m, err := parseMsg(line)
 	if err != nil {
@@ -67,6 +68,7 @@ func TestParseMsgKeepsItsBytes(t *testing.T) {
 }
 
 func TestParseMsgCompacts(t *testing.T) {
+	t.Parallel()
 	m, err := parseMsg([]byte("{\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"x\",\n  \"params\": {\"text\": \"a b\\n\\\" c\"}\n}\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +80,7 @@ func TestParseMsgCompacts(t *testing.T) {
 }
 
 func TestMsgInJSON(t *testing.T) {
+	t.Parallel()
 	m, _ := parseMsg([]byte(`{"a":2,"b":1}`))
 	b, _ := json.Marshal(struct{ M msg }{m})
 	if string(b) != `{"M":{"a":2,"b":1}}` {
@@ -92,6 +95,7 @@ func TestMsgInJSON(t *testing.T) {
 // splitObject's fields are json.Unmarshal's, each a subslice of the line
 // (a message with an escaped key is kept as a map instead).
 func TestSplitObjectMatchesUnmarshal(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{
 		`{}`,
 		`{"a":1}`,
@@ -146,6 +150,7 @@ func inside(s, b []byte) bool {
 // key, none in a non-object, an escaped key's by decoding; a built
 // message's field with whitespace is decoded.
 func TestObjectField(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		b, k, want string
 		compact    bool
@@ -171,6 +176,7 @@ func TestObjectField(t *testing.T) {
 // The read's background fold ends where applying every message ends:
 // open calls with their titles, the last jobs list, a turn's end.
 func TestBgFoldMatchesApply(t *testing.T) {
+	t.Parallel()
 	up := func(u map[string]any) msg {
 		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "s", "update": u}})
 		m, err := parseMsg(b)

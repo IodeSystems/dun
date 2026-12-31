@@ -13,6 +13,7 @@ import (
 // the gateway with no question to the desks; one outside it, or under
 // another session's directory, goes to the desks.
 func TestSelfAllowed_OwnSessionDirOnly(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()

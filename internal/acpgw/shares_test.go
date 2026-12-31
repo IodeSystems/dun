@@ -69,6 +69,7 @@ func shareReq(t *testing.T, hs *httptest.Server, method, path string, v any) (in
 }
 
 func TestSharesUseScopeAndMode(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	calls, addr := fakeShareDund(t, s)
 
@@ -181,6 +182,7 @@ func TestSharesUseScopeAndMode(t *testing.T) {
 // the handler's own no-dund answers are for a dund that goes between the
 // gate and them, and for a gateway that does not require dund.
 func TestSharesWithoutDund(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	home := t.TempDir()
 	s.mcpStore.dunHome = func() string { return home }
@@ -211,6 +213,7 @@ func TestSharesWithoutDund(t *testing.T) {
 // /shares/offers/check is dund's draft of the system's change; a change
 // to the log tells dund (POST /share/system).
 func TestSharesInASystem(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	calls, _ := fakeShareDund(t, s)
 	st, body := shareReq(t, hs, http.MethodGet, "/shares", nil)

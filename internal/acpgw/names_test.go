@@ -72,6 +72,7 @@ func gwTool(s *Server, sid, name string, args any) string {
 // sent again after the agent's session/load replay (which starts the log
 // over without it); a later title of the agent's wins over it.
 func TestRename(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	env := map[string]string{fakeLoadEnv: "1"}
 	g1 := newHomeServer(t, home, env)
@@ -138,6 +139,7 @@ func TestRename(t *testing.T) {
 // renamed in titles.json; it is kept over a restart and over the agent's
 // later title, and an empty title is refused.
 func TestRenameByThePerson(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	env := map[string]string{fakeLoadEnv: "1"}
 	g1 := newHomeServer(t, home, env)

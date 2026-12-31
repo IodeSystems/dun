@@ -55,6 +55,7 @@ func summary(gs []got) string {
 // dun's way: the message is logged where the model took it (the turn's
 // next tick in the fake), for every desk, the one that sent it too.
 func TestSteering(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	h := newHomeServer(t, home, nil)
 	d1, d2 := dial(t, h.hs), dial(t, h.hs)
@@ -107,6 +108,7 @@ func TestSteering(t *testing.T) {
 // (Carl 2026-12-17: messages the agent answered still read "queued"). It is
 // logged then, with the desk's id, once.
 func TestSteeringDeliveredBeforeAnswer(t *testing.T) {
+	t.Parallel()
 	h := newHomeServer(t, t.TempDir(), nil)
 	d1, d2 := dial(t, h.hs), dial(t, h.hs)
 	d1.init()
@@ -131,6 +133,7 @@ func TestSteeringDeliveredBeforeAnswer(t *testing.T) {
 // One whose delivery dun never said is logged when the turn that took it
 // ends (its done): no desk is left showing it queued.
 func TestSteeringDoneWithoutDelivered(t *testing.T) {
+	t.Parallel()
 	h := newHomeServer(t, t.TempDir(), nil)
 	d1 := dial(t, h.hs)
 	d1.init()
@@ -152,6 +155,7 @@ func TestSteeringDoneWithoutDelivered(t *testing.T) {
 // the message the turn ended before is the next turn's input); the gateway
 // follows it as a prompt's turn: started, then done at its end.
 func TestSteeringStartsTurn(t *testing.T) {
+	t.Parallel()
 	h := newHomeServer(t, t.TempDir(), nil)
 	d1, d2 := dial(t, h.hs), dial(t, h.hs)
 	d1.init()
@@ -169,6 +173,7 @@ func TestSteeringStartsTurn(t *testing.T) {
 // One the turn has not taken is taken back by _session/unsteer: the desks
 // are told, and nothing is logged.
 func TestUnsteer(t *testing.T) {
+	t.Parallel()
 	h := newHomeServer(t, t.TempDir(), nil)
 	d1, d2 := dial(t, h.hs), dial(t, h.hs)
 	d1.init()
@@ -202,6 +207,7 @@ func TestUnsteer(t *testing.T) {
 // An agent that takes steering and says nothing more: logged at its
 // answer, for the other desks (the sender shows it itself).
 func TestSteeringQuiet(t *testing.T) {
+	t.Parallel()
 	h := newHomeServer(t, t.TempDir(), map[string]string{fakeSteerEnv: "quiet"})
 	d1, d2 := dial(t, h.hs), dial(t, h.hs)
 	d1.init()
@@ -224,6 +230,7 @@ func TestSteeringQuiet(t *testing.T) {
 // An agent without _session/steering answers -32601: the desk is told,
 // and nothing is logged as the user's.
 func TestSteeringRefused(t *testing.T) {
+	t.Parallel()
 	h := newHomeServer(t, t.TempDir(), map[string]string{fakeNoSteerEnv: "1"})
 	d1, d2 := dial(t, h.hs), dial(t, h.hs)
 	d1.init()
@@ -247,6 +254,7 @@ func TestSteeringRefused(t *testing.T) {
 }
 
 func TestSteeringBlocks(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ in, want string }{
 		{`{"sessionId":"s","prompt":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}`, `{"type":"text","text":"a"}|{"type":"text","text":"b"}`},
 		{`{"sessionId":"s","text":"hi"}`, `{"text":"hi","type":"text"}`},

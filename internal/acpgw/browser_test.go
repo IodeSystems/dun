@@ -213,6 +213,7 @@ func poll(t *testing.T, w *bwin, expr, want string) {
 }
 
 func TestBrowserWindow(t *testing.T) {
+	t.Parallel()
 	s, hs := browserGateway(t)
 	page, _ := testPages(t)
 	code, b := postJSON(t, hs.URL+"/browser/windows", "{}")
@@ -474,6 +475,7 @@ func waitAsk(t *testing.T, w *bwin, kind, choice string) askView {
 }
 
 func TestBrowserMCP(t *testing.T) {
+	t.Parallel()
 	s, hs := browserGateway(t)
 	page, other := testPages(t)
 	d := dial(t, hs)
@@ -639,6 +641,7 @@ func TestBrowserMCP(t *testing.T) {
 // The fake agent drives the browser through the MCP server it was given,
 // as any ACP agent would.
 func TestBrowserFakeAgent(t *testing.T) {
+	t.Parallel()
 	_, hs := browserGateway(t)
 	page, _ := testPages(t)
 	// The browser starts first: the desk's reads below allow 10 s each,
@@ -666,6 +669,7 @@ func TestBrowserFakeAgent(t *testing.T) {
 }
 
 func TestOfferBrowser(t *testing.T) {
+	t.Parallel()
 	h := &browserHub{mcp: map[string]*mcpBinding{}, selfURL: "http://127.0.0.1:7477", shimExe: "/bin/dun-acp"}
 	a := &Agent{Name: "x", browser: h}
 	m := msg{f: fields{"jsonrpc": rawString("2.0"), "id": rawString("1"), "method": rawString("session/new"),
@@ -721,6 +725,7 @@ func TestOfferBrowser(t *testing.T) {
 }
 
 func TestMCPShim(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var auths, sessions []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -771,6 +776,7 @@ func TestMCPShim(t *testing.T) {
 }
 
 func TestBrowserRelay(t *testing.T) {
+	t.Parallel()
 	bin := needBrowser(t)
 	desk, deskHS, remote, _, logs := twoHosts(t)
 	remote.SetBrowserConfig(BrowserConfig{Command: bin, NoSandbox: true})
@@ -800,6 +806,7 @@ func TestBrowserRelay(t *testing.T) {
 }
 
 func TestNormalizeURL(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"example.com":            "https://example.com",
 		"localhost:5173/x":       "http://localhost:5173/x",
@@ -1223,6 +1230,7 @@ func runBrowserChecklist(t *testing.T, s *Server, hs *httptest.Server) {
 // Playwright — and where there is no browser it skips naming the browser
 // (D10 skip-with-name), so the suite stays green.
 func TestBrowserChecklistSkipsNamingBrowserWhenAbsent(t *testing.T) {
+	t.Parallel()
 	// The absence case, wherever the host stands: with no browser to find,
 	// the lookup the checklist skips on reports it, naming a browser. A
 	// config whose engines point at nothing finds none on any host, so this

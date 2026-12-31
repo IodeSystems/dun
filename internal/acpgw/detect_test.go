@@ -115,6 +115,7 @@ func byID(rows []Detected) map[string]Detected {
 }
 
 func TestDetect(t *testing.T) {
+	t.Parallel()
 	uh := t.TempDir()
 	home := t.TempDir()
 	log := filepath.Join(t.TempDir(), "starts")
@@ -252,6 +253,7 @@ func TestDetect(t *testing.T) {
 // again, the file unchanged, however many times it failed so. A failure
 // about the file (not an ACP agent) is probed again only by a retry.
 func TestDetectTransientFailure(t *testing.T) {
+	t.Parallel()
 	uh, home := t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, "bin")
 	dun := fakeBin(t, bin, "dun", fakeDunEnv("v1", ""))
@@ -315,6 +317,7 @@ func TestDetectTransientFailure(t *testing.T) {
 
 // A binary's file says what it runs; a script's does not.
 func TestIsBinary(t *testing.T) {
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -336,6 +339,7 @@ func readFile(t *testing.T, p string) string {
 // agents.json's agents come first and win over a detected one at the same
 // file; one whose command is missing is listed with why.
 func TestDetectAgentsJSON(t *testing.T) {
+	t.Parallel()
 	uh, home := t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	dun := fakeBin(t, bin, "dun", fakeDunEnv("v0.19.0", ""))
@@ -356,6 +360,7 @@ func TestDetectAgentsJSON(t *testing.T) {
 }
 
 func TestDetectIDs(t *testing.T) {
+	t.Parallel()
 	d := &Detector{UserHome: "/home/me"}
 	taken := map[string]bool{}
 	for _, c := range []struct{ bin, found, want string }{
@@ -385,6 +390,7 @@ func TestDetectIDs(t *testing.T) {
 }
 
 func TestDefaultAgent(t *testing.T) {
+	t.Parallel()
 	rows := []Detected{
 		{ID: "dun", Source: SourceConfig},
 		{ID: "broken", Source: SourceConfig, Error: "x"},
@@ -414,6 +420,7 @@ func TestDefaultAgent(t *testing.T) {
 // v0.19.0-27-g9ae9b170 -X main.srcDir=/home/me/src/dun"` (as go version -m
 // printed it for that build, the DefaultGODEBUG line left out).
 func TestDetectSourceBuild(t *testing.T) {
+	t.Parallel()
 	out := updatetest.FakeBuild(t, filepath.Join(t.TempDir(), "dun"), []byte("a source build of dun\n"), `go	go1.26.11
 path	x
 mod	x	(devel)
@@ -440,6 +447,7 @@ build	GOAMD64=v1
 // the record, so it does not read as -X main.channel=release either:
 // update.OfFile knows it by its -tags.)
 func TestDetectRelease(t *testing.T) {
+	t.Parallel()
 	if src, _ := goBuild(testfixture.Release(t, "v0.22.0")); src != "" {
 		t.Fatalf("release v0.22.0 reads as a source build of %q", src)
 	}

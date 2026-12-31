@@ -31,6 +31,7 @@ const (
 // key, and the run's fingerprint as the desk showed it, on either path;
 // each refusal is the route's, status and words.
 func TestTrustOpsCheckWhatTheRoutesCheck(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	// No trust here: the route's 409, either path.
 	rc, rmsg := routePost(t, hs, "POST", "/host/trust/ask", `{"step":"grant","arg":"/home/carl/x"}`)

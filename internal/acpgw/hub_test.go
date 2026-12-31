@@ -43,6 +43,7 @@ func eqStrings(a, b []string) bool {
 // Each subscriber gets the topics it registered for, in publish order; a
 // second register replaces the first; none, or unregister, ends it.
 func TestHubRegisterAndFilter(t *testing.T) {
+	t.Parallel()
 	var h hostHub
 	all, model, none := &recSub{}, &recSub{}, &recSub{}
 	h.register(all, topicsSide)
@@ -110,6 +111,7 @@ func TestHubBlockedSubscriber(t *testing.T) {
 // registered, gets PushTrust's note, and is unregistered when it closes;
 // a desk that did not ask is never registered and gets none.
 func TestHubACPDesks(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	other := dial(t, hs)
 	other.init()

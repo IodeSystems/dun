@@ -8,6 +8,7 @@ import (
 // slashPrompt: a prompt opens with a slash command when its first non-empty
 // text block starts with "/"; anything else is conversation (procenv.go).
 func TestSlashPrompt(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		blocks []json.RawMessage

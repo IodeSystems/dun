@@ -30,6 +30,7 @@ import (
 // and scripts, and asks for a run; an approval the system has not given
 // is refused.
 func TestHostTrust(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	do := func(method, path, body string) (int, string) {
 		t.Helper()
@@ -141,6 +142,7 @@ func TestHostTrust(t *testing.T) {
 // The desk polls GET /host/trust, so this listing is what makes the
 // request show for approval.
 func TestTrust_PendingRequestArrivesInTrustWindow(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	do := func(method, path, body string) (int, string) {
 		t.Helper()
@@ -239,6 +241,7 @@ func (productSigners) Public(_ context.Context, _ trust.SignSpec) (string, []byt
 // host, run user and result; the signed-items listing shows a product, a
 // release and a grant; a host with neither answers empty lists, no error.
 func TestTrust_HistoryShowsRunsAndSignedItems(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, hs := newTestServer(t)
 	do := func(method, path, body string) (int, string) {
@@ -421,6 +424,7 @@ func TestTrust_HistoryShowsRunsAndSignedItems(t *testing.T) {
 // trust setup brings none up, and no separate trust server is dialed
 // (only the local httptest server is used here).
 func TestTrust_ComesWithTheInstall(t *testing.T) {
+	t.Parallel()
 	getTrust := func(hsURL string) trustAnswer {
 		t.Helper()
 		req, _ := http.NewRequest("GET", hsURL+"/host/trust", nil)

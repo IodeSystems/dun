@@ -11,6 +11,7 @@ import (
 // name (docs/notes/build-once-promote.md): a final that ships an rc's
 // bytes follows release; the same build with no name follows beta.
 func TestChannelByReleaseName(t *testing.T) {
+	t.Parallel()
 	bin := filepath.Join(t.TempDir(), "dun")
 	r := Detected{Version: "v0.27.0-rc.2", Path: bin}
 	if ch := installChannel(r, nil, t.TempDir()); ch != update.ChannelBeta {

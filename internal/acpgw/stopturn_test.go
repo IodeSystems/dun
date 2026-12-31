@@ -13,6 +13,7 @@ import (
 // ("nothing runs to cancel"). One with _meta["dun/stopTurn"] wakes the
 // session and is sent to its new process; a plain one is still dropped.
 func TestCancel_StopTurnWakesASleepingSession(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, map[string]string{fakeLoadEnv: "1"})
 	d := dial(t, g.hs)

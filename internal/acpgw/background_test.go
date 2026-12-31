@@ -154,6 +154,7 @@ func TestBackgroundListsEachKind(t *testing.T) {
 
 // The owners the gateway runs for plan steps, with a running slot.
 func TestBackgroundTasks(t *testing.T) {
+	t.Parallel()
 	h := &taskHub{owners: map[string]*gwOwner{
 		"owner-1": {ID: "owner-1", Agent: "claude", SID: "s1", Folder: "/w/app", Title: "Ship the\nparser", Root: "2.1", Created: "2026-12-17T10:00:00Z", running: true},
 		"owner-2": {ID: "owner-2", Agent: "claude", SID: "s2", Folder: "/w/app", Title: "idle", running: false},
@@ -172,6 +173,7 @@ func TestBackgroundTasks(t *testing.T) {
 // Stop engine runs the host's `dun session <id> stop`, an id the gateway
 // does not hold too (a dund engine row's).
 func TestStopEngineRunsDun(t *testing.T) {
+	t.Parallel()
 	d, argsFile, _ := restartServer(t, "")
 	id := d.request(methodStopEngine, map[string]any{"sessionId": "eng-1"})
 	g, _ := d.until("the stop's answer", isResponse(id))
@@ -187,6 +189,7 @@ func TestStopEngineRunsDun(t *testing.T) {
 // The pins: kept per gateway home across a restart, refused when one
 // lacks its section or key or is pinned twice.
 func TestPinnedKept(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	put := func(hs *httptest.Server, body string) int {
 		req, _ := http.NewRequest("PUT", hs.URL+"/pinned", strings.NewReader(body))
@@ -271,6 +274,7 @@ func TestBackgroundSubAgentWhileItWorks(t *testing.T) {
 // person's place (the first desk round, 2026-12-19: the rename nudge
 // showed under Background as if it were a question for the person).
 func TestEngineTitleNotAnAutoPrompt(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ last, want string }{
 		{"fix the login bug", "fix the login bug"},
 		{nudgeText, "greet"},

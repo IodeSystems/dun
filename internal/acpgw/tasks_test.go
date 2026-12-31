@@ -80,6 +80,7 @@ func logHas(s *Server, sid, text string) bool {
 // rendered; switched off by a scope entry, never defined by one; and not
 // offered to dun.
 func TestSysServer_OfferedWithPlanTools(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -164,6 +165,7 @@ func TestSysServer_OfferedWithPlanTools(t *testing.T) {
 // dun has the plan tools natively and its tasks through dund: it is
 // offered no built-in server.
 func TestSysServer_NotForDun(t *testing.T) {
+	t.Parallel()
 	yes := true
 	s, hs := mcpServer(t, func(c *AgentConfig) { c.Dun = &yes })
 	s.tasks.knobs = func() (int, float64) { return 3, 2 }
@@ -180,6 +182,7 @@ func TestSysServer_NotForDun(t *testing.T) {
 // tools are the proposals'), a call of one is refused, and the same
 // session's dunctl ask is answered on the mcpx socket and recorded.
 func TestSysServer_AskRouteIsNotATool(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -218,6 +221,7 @@ func TestSysServer_AskRouteIsNotATool(t *testing.T) {
 }
 
 func TestSysOn(t *testing.T) {
+	t.Parallel()
 	off, on := false, true
 	if !sysOn(nil, nil, nil) {
 		t.Error("on by default")
@@ -240,6 +244,7 @@ func TestSysOn(t *testing.T) {
 // plans.running 1 a second task is queued, and starts when the first
 // gives its slot back.
 func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 1)
 	h := s.tasks
 	d := dial(t, hs)
@@ -310,6 +315,7 @@ func TestTasks_CreateQueueAndTurnBound(t *testing.T) {
 // plan, a choose of the owner's session (discussing it is that session's
 // chat), /plans/answer delivers the answer to the owner's session, the step is unblocked with the answer in its body.
 func TestTasks_AskAnswerThroughDesk(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 1)
 	h := s.tasks
 	d := dial(t, hs)
@@ -385,6 +391,7 @@ func TestTasks_AskAnswerThroughDesk(t *testing.T) {
 
 // The budget ask: its answer stops the plan, or lets it go on.
 func TestTasks_BudgetAnswer(t *testing.T) {
+	t.Parallel()
 	s, _ := tasksServer(t, 3)
 	h := s.tasks
 	h.mu.Lock()
@@ -415,6 +422,7 @@ func TestTasks_BudgetAnswer(t *testing.T) {
 // session's next prompt and rides it; what comes in a busy turn is one
 // message at its end.
 func TestTasks_Tell(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -455,6 +463,7 @@ func TestTasks_Tell(t *testing.T) {
 
 // The check runner: in its folder, its exit code, killed at its deadline.
 func TestRunCheck(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if r := runCheck(context.Background(), dir, "pwd"); r.Failed || strings.TrimSpace(r.Output) != dir {
 		t.Fatalf("%+v", r)
@@ -472,6 +481,7 @@ func TestRunCheck(t *testing.T) {
 // The real host types the task layer runs on in the gateway: taskHub as
 // plansvc's Engines, Feed, Writer and Waker.
 func TestTaskHub_RealTypes(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	var hub *taskHub = s.tasks
 	var (
@@ -524,6 +534,7 @@ func TestTaskHub_RealTypes(t *testing.T) {
 // /plans with both hosts: dund's plans and asks and the gateway's, each
 // once; an answer goes to the host whose ask it is.
 func TestPlansRoutes_BothHosts(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	l := proto.PlanListing{
 		Plans: []proto.OpenPlan{{Session: "d-own", Name: "site · hero", Workspace: "/w", Goal: "launch", Closed: 0, Total: 1, Asks: 1,
@@ -600,6 +611,7 @@ func createJSON(ctx context.Context, h *taskHub, caller, args string) (string, e
 // delegated one under its title with its owner as its worker (opened as
 // the desk opens it); the owner's own tracked steps nest under it.
 func TestPlans_TrackedRows(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	h := s.tasks
 	d := dial(t, hs)
@@ -667,6 +679,7 @@ func TestPlans_TrackedRows(t *testing.T) {
 // question was withdrawn with it, and nothing asked it again (Carl
 // 2026-12-17: an ask_user shown running, nothing in Waiting on you).
 func TestTaskHub_OwnerWithLiveAskIsNotIdle(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	hub := s.tasks
 	d := dial(t, hs)

@@ -132,6 +132,7 @@ func headerText(h http.Header) string {
 // A session on the far host through the desk's gateway: prompts, and a
 // reattach mid-question replayed through the relay.
 func TestRelayACP(t *testing.T) {
+	t.Parallel()
 	_, deskHS, remote, remoteHS, logs := twoHosts(t)
 	d1 := dialAt(t, deskHS, "/h/remote/a/fake/acp")
 	d1.init()
@@ -183,6 +184,7 @@ func TestRelayACP(t *testing.T) {
 
 // This gateway's own routes: bare as before, and at /h/<its name>/.
 func TestSelfRoutes(t *testing.T) {
+	t.Parallel()
 	_, deskHS, _, _, _ := twoHosts(t)
 	for _, p := range []string{"/agents", "/h/desk/agents"} {
 		c, _, b := get(t, deskHS, p, nil)
@@ -209,6 +211,7 @@ func TestSelfRoutes(t *testing.T) {
 }
 
 func TestHostsList(t *testing.T) {
+	t.Parallel()
 	_, deskHS, _, remoteHS, logs := twoHosts(t)
 	c, h, b := get(t, deskHS, "/hosts", nil)
 	if c != 200 {
@@ -242,6 +245,7 @@ func TestHostsList(t *testing.T) {
 }
 
 func TestRelayErrors(t *testing.T) {
+	t.Parallel()
 	desk, deskHS, _, remoteHS, logs := twoHosts(t)
 	if c, _, b := get(t, deskHS, "/h/nobody/agents", nil); c != http.StatusNotFound {
 		t.Errorf("an unknown host: %d %s", c, b)
@@ -302,6 +306,7 @@ func TestRelayErrors(t *testing.T) {
 // What the far gateway is sent: its token, not the browser's cookies,
 // token or Origin; and what the browser gets back: no cookie of its.
 func TestRelayHeaders(t *testing.T) {
+	t.Parallel()
 	var seen http.Header
 	var seenURL string
 	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -338,6 +343,7 @@ func TestRelayHeaders(t *testing.T) {
 // A WebSocket whose token rides in the subprotocol, as a browser's must:
 // the edge answers that subprotocol, the far gateway is sent none of it.
 func TestRelaySubprotocol(t *testing.T) {
+	t.Parallel()
 	_, deskHS, _, _, _ := twoHosts(t)
 	dl := websocket.Dialer{Subprotocols: []string{TokenProtocolPrefix + "tok"}}
 	ws, resp, err := dl.Dial("ws"+strings.TrimPrefix(deskHS.URL, "http")+"/h/remote/a/fake/acp", http.Header{"Origin": {deskHS.URL}})
@@ -360,6 +366,7 @@ func TestRelaySubprotocol(t *testing.T) {
 // the far agent's fs/read_text_file answered by a desk's unsaved buffer
 // held on this side.
 func TestRelayFiles(t *testing.T) {
+	t.Parallel()
 	root, outside := tree(t)
 	_, deskHS, _, _, _ := twoHosts(t)
 	d := dialAt(t, deskHS, "/h/remote/a/fake/acp")
@@ -417,6 +424,7 @@ func dialFilesAt(t *testing.T, hs *httptest.Server, path string) *fsDesk {
 }
 
 func TestLoadHosts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "hosts.json")
 	if h, err := LoadHosts(p); err != nil || len(h) != 0 {

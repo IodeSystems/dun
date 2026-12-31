@@ -84,6 +84,7 @@ func (w *waits) set(f func()) {
 // still; a file still being written is not probed half-written; one that
 // is gone is not shown at its old version.
 func TestUpdatesSeeAFileChange(t *testing.T) {
+	t.Parallel()
 	uh, home := t.TempDir(), t.TempDir()
 	startsFile := filepath.Join(t.TempDir(), "starts")
 	bin := filepath.Join(uh, ".local", "bin")
@@ -162,6 +163,7 @@ func TestUpdatesSeeAFileChange(t *testing.T) {
 // (TestReleaseInstallOverAnOldDun under load, i_1mb1vknw0fn6xc6st6j71s).
 // The gate: the new file's fake blocks on a FIFO until the test removes it.
 func TestUpdatesKeepAnInstallThatDidNotAnswer(t *testing.T) {
+	t.Parallel()
 	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home := t.TempDir(), t.TempDir()
 	startsFile := filepath.Join(t.TempDir(), "starts")

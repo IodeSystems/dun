@@ -39,6 +39,7 @@ func connPair(t *testing.T) (*conn, *websocket.Conn) {
 // A session/load replays the whole log at once: far more messages than
 // the desk reads meanwhile must all arrive, in order, and not drop it.
 func TestALongReplayIsNotDropped(t *testing.T) {
+	t.Parallel()
 	c, desk := connPair(t)
 	const n = 20000 // > the 8192 messages that once dropped a desk
 	for i := range n {

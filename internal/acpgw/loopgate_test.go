@@ -38,6 +38,7 @@ func pick(d *desk, q got, option string) {
 // skip and the exit code on the loop's info); dun_loop_gate changes it
 // (asking again) and clears it (asking nothing).
 func TestLoopGate(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	clk := useClock(s.loops)
 	d := dial(t, hs)
@@ -96,6 +97,7 @@ func TestLoopGate(t *testing.T) {
 
 // A rejected gate leaves no loop, and no gate on a loop there was.
 func TestLoopGateRejected(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	d := dial(t, hs)
 	d.init()
@@ -120,6 +122,7 @@ func TestLoopGateRejected(t *testing.T) {
 // With no desk on the session, the question waits for one; the tool says
 // so at once.
 func TestLoopGateWaitsForADesk(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	d := dial(t, hs)
 	d.init()
@@ -177,6 +180,7 @@ func TestLoopGateTimeout(t *testing.T) {
 // The gate is kept over a restart, allowed already: an overdue firing
 // runs it, and a failing gate skips without bringing the session back.
 func TestLoopGateAfterRestart(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g1 := newHomeServer(t, home, nil)
 	useClock(g1.s.loops)

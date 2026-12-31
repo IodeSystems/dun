@@ -16,6 +16,7 @@ import (
 )
 
 func TestSubprojectSection(t *testing.T) {
+	t.Parallel()
 	doc := "# Repo\n\nRules.\n\n## Subprojects\n\nIntro.\n\n### Startup\nMake a worktree goal/{slug}.\n\n#### Detail\nkept\n\n### Teardown\nRebase on main.\n```\n## Not a heading\n```\nAsk me.\n\n## Other\n### Startup\nnot this\n"
 	if got := subprojectSection(doc, "startup"); got != "Make a worktree goal/{slug}.\n\n#### Detail\nkept" {
 		t.Errorf("startup: %q", got)
@@ -35,6 +36,7 @@ func TestSubprojectSection(t *testing.T) {
 }
 
 func TestSlugsAndTitles(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Fix the login redirect for SSO users. It loops.": "fix-login-redirect-sso-users",
 		"Please add a dark mode":                          "add-dark-mode",

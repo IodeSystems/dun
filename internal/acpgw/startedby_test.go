@@ -177,6 +177,7 @@ func TestStarterOldAndUnknown(t *testing.T) {
 // first put had none of the logs, and nothing put again until a log
 // changed (the streams fixture's first trial: the stream an ask of its own).
 func TestModelSourceDetectsBeforeItReadsTheLogs(t *testing.T) {
+	t.Parallel()
 	uh := t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	fakeBin(t, bin, "dun", fakeDunEnv("v0.26.0", filepath.Join(t.TempDir(), "starts")))

@@ -35,6 +35,7 @@ func (r *recSink) File(_ context.Context, rep bugreport.Report) (bugreport.Ref, 
 // with one, a report from the token's holder is filed as the gateway's,
 // and the token is in no answer, no log and no filed report.
 func TestGatewayDebugReports(t *testing.T) {
+	t.Parallel()
 	const tok = "gateway-token-0123456789abcdef"
 	var logs strings.Builder
 	var mu sync.Mutex

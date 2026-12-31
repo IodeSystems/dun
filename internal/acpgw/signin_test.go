@@ -97,6 +97,7 @@ func authInfo(t *testing.T, hs *httptest.Server, c *http.Cookie) map[string]any 
 }
 
 func TestSignInSession(t *testing.T) {
+	t.Parallel()
 	idp := oidctest.New(t, "acp-client")
 	s, hs := oidcServer(t, idp, OIDCConfig{Allow: []string{"Carl@Example.com"}})
 
@@ -173,6 +174,7 @@ func TestSignInSession(t *testing.T) {
 }
 
 func TestSignInExpiry(t *testing.T) {
+	t.Parallel()
 	idp := oidctest.New(t, "acp-client")
 	s, hs := oidcServer(t, idp, OIDCConfig{Allow: []string{"carl@example.com"}})
 	sc := sessionCookie(runSignIn(t, hs, idp, "c1"))
@@ -194,6 +196,7 @@ func TestSignInExpiry(t *testing.T) {
 }
 
 func TestSignInGates(t *testing.T) {
+	t.Parallel()
 	idp := oidctest.New(t, "acp-client")
 	_, hs := oidcServer(t, idp, OIDCConfig{Allow: []string{"carl@example.com"},
 		AllowGroups: []string{"desk-users"}, AllowDomains: []string{"@iodesystems.com"}})
@@ -225,6 +228,7 @@ func TestSignInGates(t *testing.T) {
 }
 
 func TestSignInRefusals(t *testing.T) {
+	t.Parallel()
 	idp := oidctest.New(t, "acp-client")
 	_, hs := oidcServer(t, idp, OIDCConfig{Allow: []string{"carl@example.com"}})
 	for i, tc := range []struct {
@@ -269,6 +273,7 @@ func TestSignInRefusals(t *testing.T) {
 }
 
 func TestSignInOff(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	if info := authInfo(t, hs, nil); info["oidc"] != false {
 		t.Errorf("auth/info: %v", info)
@@ -279,6 +284,7 @@ func TestSignInOff(t *testing.T) {
 }
 
 func TestOIDCConfigCheck(t *testing.T) {
+	t.Parallel()
 	allow := []string{"carl@example.com"}
 	for _, tc := range []struct {
 		name string
@@ -310,6 +316,7 @@ func TestOIDCConfigCheck(t *testing.T) {
 }
 
 func TestPreflightOIDC(t *testing.T) {
+	t.Parallel()
 	idp := oidctest.New(t, "acp-client")
 	idp.Set(func(p *oidctest.Provider) { p.Registered = []string{"http://127.0.0.1:7477" + oidclogin.CallbackPath} })
 	s, _ := oidcServer(t, idp, OIDCConfig{Allow: []string{"carl@example.com"}})

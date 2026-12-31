@@ -76,6 +76,7 @@ func readBin(t *testing.T, ws *websocket.Conn) string {
 
 // The far end: /forward/dial is the host's own loopback port, its bytes.
 func TestForwardDial(t *testing.T) {
+	t.Parallel()
 	hs := forwardGW(t)
 	port := echoPort(t)
 	ws, code := wsDial(t, hs, "/forward/dial?port="+strconv.Itoa(port))
@@ -101,6 +102,7 @@ func TestForwardDial(t *testing.T) {
 // connection to it is claimed with /forward/conn; closing the listener's
 // socket closes the port.
 func TestForwardListen(t *testing.T) {
+	t.Parallel()
 	hs := forwardGW(t)
 	lw, code := wsDial(t, hs, "/forward/listen?port=0")
 	if lw == nil {
@@ -164,6 +166,7 @@ func TestForwardListen(t *testing.T) {
 
 // Every route takes the token.
 func TestForwardGated(t *testing.T) {
+	t.Parallel()
 	hs := forwardGW(t)
 	_, res, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(hs.URL, "http")+"/forward/listen?port=0", nil)
 	if err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {

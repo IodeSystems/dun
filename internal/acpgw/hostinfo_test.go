@@ -21,6 +21,7 @@ import (
 // in /agents, the default refused), its MCP servers with their health,
 // and the model step's checks: a key the provider refuses, a local server.
 func TestHostInfo(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	do := func(method, path, body string) (int, string) {

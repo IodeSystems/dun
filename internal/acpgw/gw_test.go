@@ -726,6 +726,7 @@ func chunkText(g got) string {
 }
 
 func TestGate(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/a/fake/acp"
 	if _, resp, err := websocket.DefaultDialer.Dial(u, nil); err == nil || resp.StatusCode != http.StatusUnauthorized {
@@ -750,6 +751,7 @@ func TestGate(t *testing.T) {
 }
 
 func TestInitializeFirst(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	id := d.request("session/new", map[string]any{"cwd": "/"})
@@ -759,6 +761,7 @@ func TestInitializeFirst(t *testing.T) {
 }
 
 func TestPrompt(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	res := string(d.init())
@@ -783,6 +786,7 @@ func TestPrompt(t *testing.T) {
 // (which the fake agent cannot do), gets the conversation and the question,
 // and answers it.
 func TestReattach(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d1 := dial(t, hs)
 	d1.init()
@@ -819,6 +823,7 @@ func TestReattach(t *testing.T) {
 // The desk gets it once, with the load: before, it reached no desk until
 // another load's reattach, and a second load then resent it.
 func TestFirstLoadBringsTheOpenQuestion(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	d.init()
@@ -850,6 +855,7 @@ func TestFirstLoadBringsTheOpenQuestion(t *testing.T) {
 // a pending question to every desk that attaches to the session, which is
 // the shape TestReattach drives. (Salvaged from aw4-clone-unlanded 5dc9592c.)
 func TestApprovalOnAnotherDeviceCompletesOverTheOpaqueFlow(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d1 := dial(t, hs)
 	d1.init()
@@ -916,6 +922,7 @@ func noMore(t *testing.T, d *desk, what string) {
 // Two desks on one session: the other sees the prompt, the updates and the
 // turn's end; the one that prompted gets the response.
 func TestTwoDesks(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d1, d2 := dial(t, hs), dial(t, hs)
 	d1.init()
@@ -937,6 +944,7 @@ func TestTwoDesks(t *testing.T) {
 }
 
 func TestAgentExit(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	d.init()
@@ -955,6 +963,7 @@ func TestAgentExit(t *testing.T) {
 }
 
 func TestAgentsList(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	req, _ := http.NewRequest("GET", hs.URL+"/agents", nil)
 	req.Header.Set("Authorization", "Bearer tok")
@@ -976,6 +985,7 @@ func TestAgentsList(t *testing.T) {
 }
 
 func TestLoadConfig(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := dir + "/agents.json"
 	if c, err := LoadConfig(p); err != nil || len(c.Agents) != 0 {
@@ -1003,6 +1013,7 @@ func TestLoadConfig(t *testing.T) {
 }
 
 func TestAgentDiesAtStart(t *testing.T) {
+	t.Parallel()
 	exe, _ := os.Executable()
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Env: map[string]string{fakeAgentEnv: "die"}}}}, "tok", t.Logf)
 	hs := httptest.NewServer(s)
@@ -1022,6 +1033,7 @@ func TestAgentDiesAtStart(t *testing.T) {
 // e.g. ACPGW_REAL_AGENT="dun acp". dun acp starts a dund that outlives the
 // test, under $DUN_HOME: set it to a scratch home and stop that dund after.
 func TestRealAgent(t *testing.T) {
+	t.Parallel()
 	line := os.Getenv("ACPGW_REAL_AGENT")
 	if line == "" {
 		t.Skip("set ACPGW_REAL_AGENT to an agent command line, e.g. \"dun acp\"")
@@ -1047,6 +1059,7 @@ func TestRealAgent(t *testing.T) {
 // manifest without credentials), the manifest as application/manifest+json
 // and revalidated.
 func TestDeskAppFiles(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Desk = fstest.MapFS{
 		"index.html":           {Data: []byte("<desk>")},
@@ -1076,6 +1089,7 @@ func TestDeskAppFiles(t *testing.T) {
 // files' 405: a newer desk reads a 404 as an absent route and uses an
 // older one (Carl 2026-12-28: Approve printed "GET").
 func TestDeskFilesRefuseAPostAs404(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Desk = fstest.MapFS{"index.html": {Data: []byte("<desk>")}}
 	r, err := http.Post(hs.URL+"/no/such/route", "application/json", strings.NewReader("{}"))
@@ -1093,6 +1107,7 @@ func TestDeskFilesRefuseAPostAs404(t *testing.T) {
 // rpId (docs/desk-integrity.md). Not even from a --desk directory that
 // holds one, and not as the desk's page by fallback.
 func TestDeskServesNoWebAuthnOriginList(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Desk = fstest.MapFS{
 		"index.html":               {Data: []byte("<desk>")},
@@ -1123,6 +1138,7 @@ func TestDeskServesNoWebAuthnOriginList(t *testing.T) {
 }
 
 func TestLoginDesksAndFiles(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	s.Desk = fstest.MapFS{"index.html": {Data: []byte("<desk>")}, "assets/a.js": {Data: []byte("js")}}

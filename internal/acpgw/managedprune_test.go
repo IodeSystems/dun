@@ -16,6 +16,7 @@ import (
 // (2026-12-23), and every prompt failed. A folder let go is removed by the
 // next update.
 func TestManagedPruneKeepsAVersionInUse(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("no flock: current and previous only")
 	}

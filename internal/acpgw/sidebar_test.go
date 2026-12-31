@@ -40,6 +40,7 @@ func sideUpdate(kind string, u map[string]any) msg {
 
 // What a session's messages say of it, and where that leaves it.
 func TestSideTrack(t *testing.T) {
+	t.Parallel()
 	var tr sideTrack
 	if a := tr.activity(false, false, false); a != actYourTurn {
 		t.Errorf("nothing yet: %s", a)
@@ -230,6 +231,7 @@ func TestSidePushedAndListed(t *testing.T) {
 // A log only (the gateway does not hold its session) is listed from its
 // end, scheduled by its loop.
 func TestSideListedFromALog(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: "/bin/false"}}}, "tok", t.Logf)
 	s.Home = t.TempDir()
 	usage := sideUpdate("usage_update", map[string]any{"cost": map[string]any{"amount": 0.07, "currency": "USD"}})
@@ -292,6 +294,7 @@ func fakeDundSched(t *testing.T, es []proto.SchedEntry) string {
 // dund's entries (/loop, /schedule) are the host's loops too, and mark
 // the dund session they belong to; a self-paced one is idle.
 func TestSideDundLoops(t *testing.T) {
+	t.Parallel()
 	tenMin := 10 * time.Minute
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: "/bin/false"}}}, "tok", t.Logf)
 	s.Home = t.TempDir()

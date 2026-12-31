@@ -97,6 +97,7 @@ func refusal(t *testing.T, g got) (int, sandboxAsk) {
 // the person's confirmation, goes with it (once), and the Security
 // window lists it with who confirmed it.
 func TestSandboxMinimumAndConfirmation(t *testing.T) {
+	t.Parallel()
 	s, hs, log, hostKey := sandboxServer(t)
 	host := acpsys.HostID(hostKey)
 	log.set(sandbox.SystemSubject, stamp(t, "balanced"))
@@ -186,6 +187,7 @@ func TestSandboxMinimumAndConfirmation(t *testing.T) {
 // minimum. A named sandbox wins: looser than the default but at or above
 // the minimum, it asks nothing.
 func TestSandboxDefault(t *testing.T) {
+	t.Parallel()
 	s, hs, log, hostKey := sandboxServer(t)
 	host := acpsys.HostID(hostKey)
 	d := dial(t, hs)
@@ -231,6 +233,7 @@ func TestSandboxDefault(t *testing.T) {
 // Widening a running session needs the person's confirmation even with
 // no minimum; tightening it does not.
 func TestSandboxWideningMidSession(t *testing.T) {
+	t.Parallel()
 	_, hs, log, hostKey := sandboxServer(t)
 	d := dial(t, hs)
 	d.init()
@@ -272,6 +275,7 @@ func texts(gs []got) []string {
 // CompareProfiles, by content): the refusal's widens and its words say
 // those dimensions.
 func TestNoSandboxBelowOpenWidensWhatOpenDenies(t *testing.T) {
+	t.Parallel()
 	_, hs, log, hostKey := sandboxServer(t)
 	log.set(sandbox.HostSubject(acpsys.HostID(hostKey)), stamp(t, "open"))
 	d := dial(t, hs)

@@ -40,6 +40,7 @@ func apiCall(t *testing.T, s *Server, method, path, body string) (int, []byte) {
 // reviewed diff of api.graphql, and the desk's documents are generated
 // from it.
 func TestAPISchemaCommitted(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{}, "tok", t.Logf)
 	code, sdl := apiCall(t, s, http.MethodGet, "/api/schema/graphql", "")
 	if code != http.StatusOK || len(sdl) == 0 {
@@ -66,6 +67,7 @@ func TestAPISchemaCommitted(t *testing.T) {
 // The ops' REST paths are not served: /api/ passes gat's routes only, and
 // the bare /model is the old route's.
 func TestAPIServesNoRESTOp(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{}, "tok", t.Logf)
 	if code, b := apiCall(t, s, http.MethodGet, "/api/model", ""); code != http.StatusNotFound {
 		t.Fatalf("GET /api/model: %d %s; want 404", code, b)
@@ -74,6 +76,7 @@ func TestAPIServesNoRESTOp(t *testing.T) {
 
 // gate refuses /api/ without the token, as every host-scoped route.
 func TestAPIGated(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{}, "tok", t.Logf)
 	r := httptest.NewRequest(http.MethodPost, "/api/graphql", strings.NewReader(`{"query":"{model{epoch}}"}`))
 	w := httptest.NewRecorder()
@@ -292,6 +295,7 @@ func TestAPIModelIsGETModel(t *testing.T) {
 // host routing (hosts.go), as every host-scoped route: the far gateway
 // answers (here: its dund is not running, the field's error is its 503).
 func TestAPIRelayed(t *testing.T) {
+	t.Parallel()
 	_, deskHS, _, _, logs := twoHosts(t)
 	a := gql(t, deskHS, "/h/remote/api/graphql", modelVars(0, ""))[0]
 	if len(a.Errors) != 1 || a.Errors[0].Extensions["status"] != float64(http.StatusServiceUnavailable) || !strings.Contains(a.Errors[0].Message, "dund is not running") {
@@ -306,6 +310,7 @@ func TestAPIRelayed(t *testing.T) {
 // setupPolicy: in setup mode an op answers 503 unless its metadata says
 // setup mode serves it; out of it every op runs.
 func TestAPISetupPolicy(t *testing.T) {
+	t.Parallel()
 	s := NewServer(Config{}, "tok", t.Logf)
 	mux := http.NewServeMux()
 	api := humago.New(mux, huma.DefaultConfig("t", "1"))

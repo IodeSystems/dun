@@ -17,6 +17,7 @@ import (
 // The gate: the hub's two reads agree on the empty middle before the
 // content is written, every run.
 func TestFsHubTruncateThenWriteTellsTheContent(t *testing.T) {
+	t.Parallel()
 	real := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(real, []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -68,6 +69,7 @@ func TestFsHubTruncateThenWriteTellsTheContent(t *testing.T) {
 // as the file's new (empty) content: recheck waits for the read to be
 // stable across a settle before telling the desks.
 func TestFsHubRecheckWaitsForStableRead(t *testing.T) {
+	t.Parallel()
 	real := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(real, []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -122,6 +124,7 @@ func TestFsHubRecheckWaitsForStableRead(t *testing.T) {
 // it already has, ahead of the write's own (TestFsProxy and TestRelayFiles
 // under load).
 func TestFsHubRecheckTellsNothingAWriteOvertook(t *testing.T) {
+	t.Parallel()
 	real := filepath.Join(t.TempDir(), "a.txt")
 	if err := os.WriteFile(real, []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)

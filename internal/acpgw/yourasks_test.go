@@ -18,6 +18,7 @@ import (
 // handler's own guard, for a dund that goes between the gate and it, still
 // refuses an operation, and a gateway that does not require dund shows it.)
 func TestYourAsksRoutes(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var answers []proto.PlanAnswer
 	srv, hs := newTestServer(t)

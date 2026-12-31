@@ -19,6 +19,7 @@ import (
 // edit does not, and a close of a step another plan needs reaches that
 // plan's session through XNeeds.
 func TestNotices_SessionAgent(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -73,6 +74,7 @@ func TestNotices_SessionAgent(t *testing.T) {
 // plan needs reaches that plan through XNeeds — the control that records
 // it, and one notice that wakes its session.
 func TestNotices_CloseReachesDependents(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -114,6 +116,7 @@ const noticeBound = 3 * time.Minute
 // Down: a change of a delegated step's contract reaches its task's owner
 // as a diff on its task step.
 func TestNotices_DelegatedContract(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()

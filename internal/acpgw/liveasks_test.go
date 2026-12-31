@@ -12,6 +12,7 @@ import (
 // answered there (the Asks, the phone), it is the request's answer and is
 // withdrawn from the chat's desk; answered once, it is gone.
 func TestLiveAsk_ListedAndAnsweredFromTheList(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	d.init()
@@ -58,6 +59,7 @@ func TestLiveAsk_ListedAndAnsweredFromTheList(t *testing.T) {
 // dun's question as a form carries its briefing and owner in _meta.dun
 // (internal/acp askMeta): the live ask row has them for the queue.
 func TestLiveAsk_FormBrief(t *testing.T) {
+	t.Parallel()
 	params := json.RawMessage(`{"sessionId":"s","message":"Which db?","_meta":{"dun":{"question":"Which db?",` +
 		`"brief":{"tldr":"the cache needs a store","options":[{"label":"SQLite","pros":"one file","cons":"one writer","risks":"none"}],"recommend":"SQLite","why":"one writer","files":["store.go"]},` +
 		`"owner":{"session":"o1","plan":"/p/plan.md","step":"1","parent":"m1","parent_step":"4"}}}}`)
@@ -76,6 +78,7 @@ func TestLiveAsk_FormBrief(t *testing.T) {
 // The mutation answerPlan takes result as a JSON value, and the agent
 // gets it as the route's result would reach it.
 func TestLiveAsk_AnswerPlanResult(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	d.init()

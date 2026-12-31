@@ -69,6 +69,7 @@ func restoredOf(g got) (string, string) {
 // stays open and answerable on the old bridge, and the session moves when
 // its turn ends. Each is pinned to the new build, and the old bridges exit.
 func TestBridgesFollowAnUpdate(t *testing.T) {
+	t.Parallel()
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	bridgeDun(t, bin, bridgeOld)
@@ -176,6 +177,7 @@ func bridgeState(s *Server, id string) string {
 
 // A dun updated from a terminal, with no desk looking: the watcher sees it.
 func TestBridgesWatcher(t *testing.T) {
+	t.Parallel()
 	watch := watchEvery(20 * time.Millisecond)
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
@@ -239,6 +241,7 @@ func (b *busyStarts) start(cmd *exec.Cmd) error {
 // look probes the file again, unchanged, each tick, until it verifies, and
 // the session moves.
 func TestBridgesWatcherAfterABusyProbe(t *testing.T) {
+	t.Parallel()
 	watch := watchEvery(20 * time.Millisecond)
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
@@ -272,6 +275,7 @@ func TestBridgesWatcherAfterABusyProbe(t *testing.T) {
 // transiently: /agents answers the last row while the watcher's background
 // look is in that probe; then the background look verifies it.
 func TestAgentsDoNotWaitOnATransientReprobe(t *testing.T) {
+	t.Parallel()
 	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home := t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
@@ -339,6 +343,7 @@ func TestAgentsDoNotWaitOnATransientReprobe(t *testing.T) {
 
 // The desk's Restart: POST /agents/follow moves that agent's bridges now.
 func TestBridgesFollowRoute(t *testing.T) {
+	t.Parallel()
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	bridgeDun(t, bin, bridgeOld)
@@ -374,6 +379,7 @@ func TestBridgesFollowRoute(t *testing.T) {
 // request it has (no withdrawal, no second request), and its answer after
 // the move is taken.
 func TestBridgesFollowCarriesTheGatewaysQuestion(t *testing.T) {
+	t.Parallel()
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	bridgeDun(t, bin, bridgeOld)
@@ -464,6 +470,7 @@ func stays(t *testing.T, g *detGW, sid string, p *process, n int) {
 // version now, and no look moves the session (it moved every 30 s, each
 // move's new process saying the new version again).
 func TestBridgesWrapperRunsANewerBuildThanDetected(t *testing.T) {
+	t.Parallel()
 	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
@@ -490,6 +497,7 @@ func TestBridgesWrapperRunsANewerBuildThanDetected(t *testing.T) {
 // unchanged: the watcher's look probes it again (a script's file does not
 // say what it runs), the session moves once to the new build, and stays.
 func TestBridgesWrapperMovesOnce(t *testing.T) {
+	t.Parallel()
 	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
@@ -526,6 +534,7 @@ func TestBridgesWrapperMovesOnce(t *testing.T) {
 // says the same version as the old one; the session is not moved toward
 // that install again.
 func TestBridgesMoveToTheSameBuildIsNotRepeated(t *testing.T) {
+	t.Parallel()
 	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")

@@ -41,6 +41,7 @@ func sessionLog(s *Server, agent, sid string) []msg {
 // back; the message is the user's in the target's log, marked with its
 // sender, for its desks and its replay.
 func TestMsgBetweenSessions(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	d := dial(t, hs)
 	d.init()
@@ -91,6 +92,7 @@ func TestMsgBetweenSessions(t *testing.T) {
 // A busy session gets it during its turn: steered where the agent takes
 // it; held for the turn's end, then a prompt, where it does not.
 func TestMsgToBusySession(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		env  string
@@ -124,6 +126,7 @@ func TestMsgToBusySession(t *testing.T) {
 
 // no_wake: an idle session reads it with its next prompt, not before.
 func TestMsgNoWake(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	d := dial(t, hs)
 	d.init()
@@ -157,6 +160,7 @@ func TestMsgNoWake(t *testing.T) {
 // the session's secret; and msg.who / msg.send on the mcpx socket with
 // the session's token (what `dun msg` calls).
 func TestMsgToolsAndSocket(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	s.SetSelfURL(hs.URL)
 	d := dial(t, hs)

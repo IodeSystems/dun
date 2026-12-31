@@ -47,6 +47,7 @@ func loopReplies(s *Server, sid string) int {
 // count ends it; the desk is told the loop and its end; too short an
 // every is refused.
 func TestLoopFiresAndCounts(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	clk := useClock(s.loops)
 	d := dial(t, hs)
@@ -101,6 +102,7 @@ func TestLoopFiresAndCounts(t *testing.T) {
 // A firing due while a turn runs waits for its end, and two due meanwhile
 // are one.
 func TestLoopWaitsForTheTurn(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	clk := useClock(s.loops)
 	d := dial(t, hs)
@@ -124,6 +126,7 @@ func TestLoopWaitsForTheTurn(t *testing.T) {
 
 // A new dun_loop replaces the session's loop; dun_loop_stop ends it.
 func TestLoopReplaceAndStop(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	clk := useClock(s.loops)
 	d := dial(t, hs)
@@ -162,6 +165,7 @@ func TestLoopReplaceAndStop(t *testing.T) {
 // (its session brought back from its log) and goes on from then; a loop
 // whose session ended is dropped.
 func TestLoopAfterRestart(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g1 := newHomeServer(t, home, nil)
 	clk := useClock(g1.s.loops)

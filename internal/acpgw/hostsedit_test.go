@@ -31,6 +31,7 @@ func del(t *testing.T, hs *httptest.Server, path, auth string) (int, string) {
 // host's token_file, a field this version does not know), and /hosts stops
 // listing it at once. Only with the token; never this gateway itself.
 func TestRemoveHostFromHostsJSON(t *testing.T) {
+	t.Parallel()
 	desk, deskHS, _, remoteHS, _ := twoHosts(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "remote.token"), []byte(remoteTok+"\n"), 0o600); err != nil {

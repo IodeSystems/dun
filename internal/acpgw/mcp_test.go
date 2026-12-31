@@ -210,6 +210,7 @@ func echoServer(t *testing.T, via string) ServerEntry {
 }
 
 func TestResolveServers(t *testing.T) {
+	t.Parallel()
 	on, off := true, false
 	g := &ScopeConfig{Servers: []ServerEntry{{ID: "a", Command: "a-mcp"}, {ID: "b", Command: "b-mcp", Via: ViaInline}, {ID: "d", URL: "https://d", Disabled: true}}}
 	p := &ScopeConfig{Servers: []ServerEntry{{ID: "a", On: &off}, {ID: "d", On: &on}}}
@@ -250,6 +251,7 @@ func TestResolveServers(t *testing.T) {
 }
 
 func TestMaskAndPodman(t *testing.T) {
+	t.Parallel()
 	c := &ScopeConfig{Servers: []ServerEntry{{ID: "gh", Command: "gh-mcp", Env: []string{"TOKEN=ghp_secret", "REF=$HOME"},
 		Headers: map[string]string{"X-Key": "k"}, Bearer: "b"}}}
 	m := masked(c)
@@ -308,6 +310,7 @@ func TestProcessPerSession(t *testing.T) {
 // The mcpx socket takes a session's own token only, and calls its
 // servers: one connection across sessions.
 func TestMCPXSocket(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	echo := echoServer(t, ViaMCPX)
 	putJSON(t, hs, "/mcp/global", ScopeConfig{Servers: []ServerEntry{echo}})
@@ -372,6 +375,7 @@ func TestMCPXSocket(t *testing.T) {
 
 // dunctl mcp from the agent's own bash, with the host's dun as dunctl.
 func TestDunctlFromAgentBash(t *testing.T) {
+	t.Parallel()
 	if findDun() == "" {
 		t.Skip("no dun on this host")
 	}
@@ -400,6 +404,7 @@ func TestDunctlFromAgentBash(t *testing.T) {
 // Inline servers go into session/new; a change reloads the session (the
 // fake cannot load: it is rebuilt in a new process).
 func TestInlineAndReload(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	putJSON(t, hs, "/mcp/global", ScopeConfig{Servers: []ServerEntry{echoServer(t, ViaInline)}})
 	d := dial(t, hs)
@@ -443,6 +448,7 @@ func TestInlineAndReload(t *testing.T) {
 // The rules and the mcpx note reach the agent by its route; the prompt
 // route's prefix is not in the session's history.
 func TestInstructionsRoutes(t *testing.T) {
+	t.Parallel()
 	rules := ScopeConfig{Rules: "Answer in French.", Servers: []ServerEntry{echoServer(t, "")}}
 	cases := []struct {
 		name  string
@@ -518,6 +524,7 @@ func TestInstructionsRoutes(t *testing.T) {
 // the prompt's text to start with the slash, and a prefixed command leaks
 // to the model as prompt text (i_1m9vrjzbpc4wsnp8v1rymb).
 func TestInstructionsSlashFirst(t *testing.T) {
+	t.Parallel()
 	rules := ScopeConfig{Rules: "Answer in French.", Servers: []ServerEntry{echoServer(t, "")}}
 	_, hs := mcpServer(t, nil)
 	putJSON(t, hs, "/mcp/global", rules)
@@ -566,6 +573,7 @@ func TestIdleStopAndWake(t *testing.T) {
 // The desk's note reaches an agent the desk initialized, on its route (the
 // prompt's prefix here), with no rules or servers configured.
 func TestDeskNoteSent(t *testing.T) {
+	t.Parallel()
 	_, hs := mcpServer(t, nil)
 	d := dial(t, hs)
 	id := d.request("initialize", map[string]any{"protocolVersion": 1, "clientInfo": map[string]any{"name": "dun-acp-desk"},

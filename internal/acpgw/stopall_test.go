@@ -162,6 +162,7 @@ func TestStopAllDownstream(t *testing.T) {
 }
 
 func TestStopAllLine(t *testing.T) {
+	t.Parallel()
 	r := stopResult{Turn: true, Commands: []string{"a", "b", "c"}, Failed: []string{"job #2 has not exited yet"}}
 	if got := r.line(); got != "Stopped: the turn and 3 commands. Not ended: job #2 has not exited yet." {
 		t.Errorf("line %q", got)

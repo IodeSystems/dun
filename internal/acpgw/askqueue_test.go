@@ -11,6 +11,7 @@ import (
 // is listed for the person to wake or hand over; one at work is not; an
 // ask whose parent's plan is gone is stale.
 func TestJoinAsks_OwnersStepsAndStale(t *testing.T) {
+	t.Parallel()
 	askStep := func(id, owner string) proto.OpenPlanStep {
 		return proto.OpenPlanStep{ID: id, Title: "decide " + id, Status: "blocked", Delegate: owner, AskStep: "which " + id + "?"}
 	}

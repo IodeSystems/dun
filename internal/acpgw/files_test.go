@@ -55,6 +55,7 @@ func tree(t *testing.T) (root, outside string) {
 }
 
 func TestConfine(t *testing.T) {
+	t.Parallel()
 	root, outside := tree(t)
 	roots := []string{root}
 	for _, c := range []struct {
@@ -90,6 +91,7 @@ func TestConfine(t *testing.T) {
 }
 
 func TestSliceLines(t *testing.T) {
+	t.Parallel()
 	ip := func(n int) *int { return &n }
 	s := "1\n2\n3\n4\n"
 	for _, c := range []struct {
@@ -149,6 +151,7 @@ func call(t *testing.T, hs *httptest.Server, method, path string, body any) (int
 func q(p string) string { return "?path=" + strings.ReplaceAll(p, "/", "%2F") }
 
 func TestFileAPI(t *testing.T) {
+	t.Parallel()
 	root, outside := tree(t)
 	_, hs := newTestServer(t)
 	// The person's desk reads anywhere the host user can (personRoots),
@@ -365,6 +368,7 @@ func (f *fsDesk) changed(what string) changedParams {
 // reader, and a change for the path that carries no content is returned as
 // it is, so the call site's content assertion is what fails.
 func TestFsDeskChangedFor(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	f := dialFiles(t, hs)
 	a := filepath.Join(t.TempDir(), "a.txt")
@@ -417,6 +421,7 @@ func turn(d *desk, sid, text string) string {
 // answers reads, a write reaches the disk and every desk with the file
 // open, and both stay inside the session's working directory.
 func TestFsProxy(t *testing.T) {
+	t.Parallel()
 	root, outside := tree(t)
 	hs, d, sid := fileServer(t, root)
 	a := filepath.Join(root, "a.txt")
@@ -650,6 +655,7 @@ func gitUpstream(t *testing.T, dir, branch string) {
 // field), unmerged and untracked entries, paths holding spaces, quotes and
 // " -> " taken whole.
 func TestParseStatusV2(t *testing.T) {
+	t.Parallel()
 	out := strings.Join([]string{
 		"# branch.oid 0123",
 		"# branch.head feat(x)",
@@ -689,6 +695,7 @@ func TestParseStatusV2(t *testing.T) {
 // (starting "HEAD", holding a parenthesis) are named whole; a detached
 // HEAD names none.
 func TestGatewayGitListsOddNamesAndBranches(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -763,6 +770,7 @@ func changedByPath(t *testing.T, out map[string]any) map[string]string {
 // is another, on another branch — so the listing names the branch of the
 // directory's own repository, not the outer one's.
 func TestGatewayGitNamesTheBrowsedDirectoriesOwnBranch(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -805,6 +813,7 @@ func TestGatewayGitNamesTheBrowsedDirectoriesOwnBranch(t *testing.T) {
 // seen until the repository fetches it, as the read fetches nothing. The
 // browsed directory is named relative to the repository's top.
 func TestGatewayGitNamesUpstreamAheadBehindFromLocalRefs(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -867,6 +876,7 @@ func TestGatewayGitNamesUpstreamAheadBehindFromLocalRefs(t *testing.T) {
 // A repository whose working tree differs from HEAD: the listing carries
 // each changed file with its status against HEAD, untracked files listed.
 func TestGatewayGitListsChangedFilesWithStatus(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -982,6 +992,7 @@ func restat(t *testing.T, step int, files ...string) {
 // A rebase the box left open is a state to read around, never to continue:
 // it must still be open after the read.
 func TestGatewayGitHostileConfigRunsNoCommand(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1182,6 +1193,7 @@ func diffSnapshots(before, after map[string]string) []string {
 // modified, untracked — so the read has real work to do and every reason
 // to want to write the index back.
 func TestGatewayGitReadsLeaveTheRepositoryUntouched(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1227,6 +1239,7 @@ func TestGatewayGitReadsLeaveTheRepositoryUntouched(t *testing.T) {
 // non-ASCII path arrives C-quoted ("a\303\251.txt") and would be listed
 // mangled.
 func TestGatewayGitListsNonAsciiPathsWithoutQuoting(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1259,6 +1272,7 @@ func TestGatewayGitListsNonAsciiPathsWithoutQuoting(t *testing.T) {
 // file, no repository in it): it is not a repository, and must not answer
 // as one.
 func TestGatewayGitOutsideARepositoryIsNotAnError(t *testing.T) {
+	t.Parallel()
 	root, _ := tree(t)
 	hs := gitFileServer(t, root)
 	c, out := call(t, hs, "GET", "/fs/list"+q(root)+"&git=1", nil)
@@ -1311,6 +1325,7 @@ const notCommitted = "0000000000000000000000000000000000000000"
 // git's all-zero hash. Outside a repository there is no blame to give, and
 // that is an error, not an empty answer.
 func TestGatewayGitBlameNamesCommitAuthorAndSummary(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1375,6 +1390,7 @@ func TestGatewayGitBlameNamesCommitAuthorAndSummary(t *testing.T) {
 // additions against nothing; a file equal to HEAD is an empty diff, not an
 // error. Outside a repository it is an error.
 func TestGatewayGitDiffShowsTheWorkingTreeSide(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1456,6 +1472,7 @@ func TestGatewayGitDiffShowsTheWorkingTreeSide(t *testing.T) {
 // read. The marker is what the textconv would touch; neither read may
 // leave it, and both still answer.
 func TestGatewayGitBlameAndDiffRunNoTextconv(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1509,6 +1526,7 @@ func TestGatewayGitBlameAndDiffRunNoTextconv(t *testing.T) {
 // staged, diff as all additions against nothing — the listing already
 // names them changed, so the diff must answer, not fail on HEAD.
 func TestGatewayGitDiffWithNoCommits(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1539,6 +1557,7 @@ func TestGatewayGitDiffWithNoCommits(t *testing.T) {
 // A SHA-256 repository's blame headers carry 64-character hashes: the
 // lines must still come back, each naming its commit.
 func TestGatewayGitBlameInASha256Repository(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

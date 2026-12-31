@@ -105,6 +105,7 @@ func checkSandboxed(t *testing.T, what string, h http.Header) {
 }
 
 func TestResolve(t *testing.T) {
+	t.Parallel()
 	root, outside := tree(t)
 	writeTree(t, root, map[string]string{"shot.png": string(tinyPNG), "site/index.html": "<p>hi</p>", "bin.dat": "\x00\x01\x02", "fake.png": "not a png"})
 	srv, hs := newTestServer(t)
@@ -167,6 +168,7 @@ func TestResolve(t *testing.T) {
 }
 
 func TestPreviewFile(t *testing.T) {
+	t.Parallel()
 	root, outside := tree(t)
 	writeTree(t, root, map[string]string{
 		"site/index.html":     `<html><head><link rel="stylesheet" href="/style.css"></head><body><img src='/img/dot.png'><script type="module" src="app.js"></script></body></html>`,
@@ -282,6 +284,7 @@ func TestPreviewFile(t *testing.T) {
 // A port on loopback, through the preview: headers, streaming, the cache,
 // redirects, WebSocket.
 func TestPreviewPort(t *testing.T) {
+	t.Parallel()
 	var seen atomic.Value
 	var hits atomic.Int32
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
@@ -437,6 +440,7 @@ func TestPreviewPort(t *testing.T) {
 }
 
 func TestLoopbackOnly(t *testing.T) {
+	t.Parallel()
 	for h, want := range map[string]bool{"localhost": true, "LOCALHOST.": true, "app.localhost": true, "127.0.0.1": true, "127.1.2.3": true, "::1": true, "[::1]": true, "0.0.0.0": true,
 		"example.com": false, "localtest.me": false, "10.0.0.1": false, "192.168.1.160": false, "localhost.example.com": false, "": false} {
 		if isLoopbackHost(h) != want {
@@ -480,6 +484,7 @@ func TestLoopbackOnly(t *testing.T) {
 // Through another gateway: /h/<host>/preview/c/ passes with no credential
 // (the far host checks the capability); /h/<host>/resolve and open are gated.
 func TestPreviewRelayed(t *testing.T) {
+	t.Parallel()
 	_, deskHS, _, remoteHS, _ := twoHosts(t)
 	root, _ := tree(t)
 	writeTree(t, root, map[string]string{"site/index.html": `<link rel="stylesheet" href="s.css">`, "site/s.css": "p{}"})
@@ -512,6 +517,7 @@ func TestPreviewRelayed(t *testing.T) {
 
 // The desk's note goes to an agent the desk initialized, and only then.
 func TestDeskNote(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestServer(t)
 	a := s.agent("fake")
 	a.mu.Lock()

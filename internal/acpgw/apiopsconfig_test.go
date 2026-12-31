@@ -12,6 +12,7 @@ import (
 // The MCP mutations write what PUT and DELETE /mcp/<scope> write; their
 // refusals are the routes', status and words.
 func TestMCPOpsEqualTheirRoutes(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	const setDoc = `mutation($b: dun_McpScopeArgsInput!) { dun { v1 { %s(body: $b) { saved } } } }`
 	set := func(op string, b map[string]any) (int, string) {
@@ -113,6 +114,7 @@ const shareUseDoc = `mutation($b: dun_ShareUseReqInput!) { dun { v1 { %s(body: $
 
 // useShare and stopShare do what PUT and DELETE /shares/use do.
 func TestShareUseOpsEqualTheirRoutes(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	_, _ = fakeShareDund(t, s)
 	use := func(name string, b map[string]any) (json.RawMessage, string, int) {
@@ -158,6 +160,7 @@ func TestShareUseOpsEqualTheirRoutes(t *testing.T) {
 // subscribePush and unsubscribePush keep and drop what POST and DELETE
 // /push/subscriptions do.
 func TestPushOpsEqualTheirRoutes(t *testing.T) {
+	t.Parallel()
 	// The home before the server: its cleanup (Close, which waits for the
 	// push loop that subscribePush starts) runs before the home's removal.
 	home := t.TempDir()
@@ -200,6 +203,7 @@ const bindDoc = `mutation($b: dun_ArtifactBindArgsInput!) { dun { v1 { bindArtif
 // bindArtifactChat binds what POST /artifacts/chat binds, the next child
 // number either path; refusals are the route's.
 func TestArtifactChatOpEqualsItsRoute(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	base, err := filepath.EvalSymlinks(t.TempDir())

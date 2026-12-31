@@ -248,6 +248,7 @@ func TestDundSessions(t *testing.T) {
 }
 
 func TestSourceOf(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   *proto.ClientState
 		want string

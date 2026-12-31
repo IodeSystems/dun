@@ -109,6 +109,7 @@ func fakeDundPlans(t *testing.T, l proto.PlanListing, answers *[]proto.PlanAnswe
 // and there is no /plans/fork (discussing an ask is its session's chat);
 // /plans/image serves an ask's image only from its roots.
 func TestPlansRoutes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	img := filepath.Join(root, "a.png")
 	if err := os.WriteFile(img, tinyPNG, 0o644); err != nil {
@@ -210,6 +211,7 @@ func TestPlansRoutes(t *testing.T) {
 // already relayed refused (one hop). Two gateways, each with its own fake
 // dund carrying a different plan, so a crossed wire fails.
 func TestPlansRouteIsHostScopedAndRelayed(t *testing.T) {
+	t.Parallel()
 	desk, deskHS, remoteSrv, _, _ := twoHosts(t)
 	var mu sync.Mutex
 	var deskAnswers, remoteAnswers []proto.PlanAnswer
@@ -342,6 +344,7 @@ func TestPlans_SlowDundIsAnErrorNotAnEmptyListing(t *testing.T) {
 // A closed ask is listed without its document; GET /plans/ask has it,
 // and an open ask, one by one.
 func TestPlans_ClosedAskDocumentIsReadByItself(t *testing.T) {
+	t.Parallel()
 	l := proto.PlanListing{
 		Plans: []proto.OpenPlan{{Session: "d-own", Name: "site", Workspace: "/w/site", Goal: "launch", Total: 1,
 			Steps: []proto.OpenPlanStep{{ID: "1", Title: "Mail", Status: "blocked", BlockedBy: "you", Ask: proto.AskApprove}}}},

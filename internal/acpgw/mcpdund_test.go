@@ -16,6 +16,7 @@ import (
 // A server the gateway's scopes only name is dun's: through dund's mcp
 // socket when dund runs, with dund's token, which the agent never sees.
 func TestMCPXThroughDund(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	dir, err := os.MkdirTemp("", "dund")
 	if err != nil {

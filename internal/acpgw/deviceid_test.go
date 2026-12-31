@@ -29,6 +29,7 @@ func errCode(g got) int {
 // it, though the agent names its own (the fake's s1); a prompt under it
 // reaches the agent's session and its updates come back under it.
 func TestNewSessionUnderTheDevicesID(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, nil)
 	d := dial(t, g.hs)
@@ -74,6 +75,7 @@ func TestNewSessionUnderTheDevicesID(t *testing.T) {
 }
 
 func TestNewSessionRefusesAMalformedDeviceID(t *testing.T) {
+	t.Parallel()
 	g := newHomeServer(t, t.TempDir(), nil)
 	d := dial(t, g.hs)
 	d.init()

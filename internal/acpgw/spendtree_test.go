@@ -75,6 +75,7 @@ func asksOf(h hostSpend) map[string]string {
 // own part apart; the stream is its own figure under the ask, no ask of
 // its own; a plan owner the person started stays an ask.
 func TestUsageReadsSpendThroughTheModelsTree(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	dir, day := spendTreeLedger(t)
 	s.UsageStatsDir = dir
@@ -111,6 +112,7 @@ func TestUsageReadsSpendThroughTheModelsTree(t *testing.T) {
 // Then the source read now (no put yet): a dun session's log naming its
 // starter puts its spend under the starter's.
 func TestUsageWithNoTreeIsAsBeforeAndReadsTheSourceWithNoPut(t *testing.T) {
+	t.Parallel()
 	uh := t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	fakeBin(t, bin, "dun", fakeDunEnv("v0.26.0", filepath.Join(t.TempDir(), "starts")))

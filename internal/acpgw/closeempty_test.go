@@ -62,6 +62,7 @@ func gone(p string) bool {
 // it: the agent's answer names what it removed, the gateway's log goes,
 // and the session no longer loads.
 func TestCloseEmpty_DeletesThroughTheAgent(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, map[string]string{fakeDeleteEnv: "1"})
 	d := dial(t, g.hs)
@@ -85,6 +86,7 @@ func TestCloseEmpty_DeletesThroughTheAgent(t *testing.T) {
 // A session a prompt was sent in is kept, as is: its log, and it still
 // takes prompts. The gateway refuses before asking the agent.
 func TestCloseEmpty_KeepsAPromptedSession(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, map[string]string{fakeDeleteEnv: "1"})
 	d := dial(t, g.hs)
@@ -104,6 +106,7 @@ func TestCloseEmpty_KeepsAPromptedSession(t *testing.T) {
 // The agent has the last word: a refusal (dund saw a prompt first) keeps
 // the session and its log.
 func TestCloseEmpty_AgentRefuses(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, map[string]string{fakeDeleteEnv: "refuse"})
 	d := dial(t, g.hs)
@@ -122,6 +125,7 @@ func TestCloseEmpty_AgentRefuses(t *testing.T) {
 // An agent that deletes nothing (claude, codex) has its empty session
 // closed: session/close, the gateway's log gone, its own files its own.
 func TestCloseEmpty_OtherAgentIsClosed(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, nil)
 	d := dial(t, g.hs)
@@ -140,6 +144,7 @@ func TestCloseEmpty_OtherAgentIsClosed(t *testing.T) {
 // the last one's close deletes it. A pop-out that leaves first does not
 // count.
 func TestCloseEmpty_LastDeskDeletes(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, map[string]string{fakeDeleteEnv: "1"})
 	d1 := dial(t, g.hs)
@@ -177,6 +182,7 @@ func TestCloseEmpty_LastDeskDeletes(t *testing.T) {
 // A session whose agent stopped idle is woken (session/load) to be
 // deleted.
 func TestCloseEmpty_WakesAStoppedSession(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	g := newHomeServer(t, home, map[string]string{fakeDeleteEnv: "1", fakeLoadEnv: "1"})
 	d := dial(t, g.hs)

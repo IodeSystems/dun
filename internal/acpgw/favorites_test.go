@@ -13,6 +13,7 @@ import (
 // the order put; a list the side bar could not use is refused, and an
 // unauthorized request is too.
 func TestFavorites(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	do := func(method, body string, auth bool) (int, string) {

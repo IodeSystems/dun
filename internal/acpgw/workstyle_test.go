@@ -13,6 +13,7 @@ import (
 // route) and in the built-in server's, and the session keeps it (its log's
 // header). Vanilla adds nothing; a name that is no profile is refused.
 func TestWorkStyleProfile_AnyAgent(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()

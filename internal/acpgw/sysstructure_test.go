@@ -89,6 +89,7 @@ func callStruct(t *testing.T, endpoint, auth, name string, args map[string]any) 
 // refusing what is outside it; the built-in dun server keeps its four
 // proposal tools and gains none of these.
 func TestSysMCP_StructureTools(t *testing.T) {
+	t.Parallel()
 	_, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()

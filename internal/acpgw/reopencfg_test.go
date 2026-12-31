@@ -10,6 +10,7 @@ import (
 // it is taken, and a desk attaching later is answered with it. The fake's
 // new list has local/new in place of local/qwen (fakeForms.load).
 func TestReopenConfigOptions(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"config", "config-late", "config-early"} {
 		t.Run(how, func(t *testing.T) {
 			g := newHomeServer(t, t.TempDir(), map[string]string{fakeLoadEnv: how})

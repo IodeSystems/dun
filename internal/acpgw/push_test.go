@@ -106,6 +106,7 @@ func (f *fakeItems) read(context.Context) ([]waitItem, bool) {
 }
 
 func TestPush_KeyAndSubscriptions(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	if c, _ := pushReq(t, hs, "GET", "/push/key", "", false); c != http.StatusUnauthorized {
@@ -181,6 +182,7 @@ func pushTest(t *testing.T, titles bool, it ...waitItem) (*Server, *testPushServ
 }
 
 func TestPush_NewItemsCoalescedOnce(t *testing.T) {
+	t.Parallel()
 	old := waitItem{ID: "ask:old", Kind: kindAsk, Title: "Old one", Open: "ask:old"}
 	s, ps, f := pushTest(t, false, old)
 	a1 := waitItem{ID: "ask:a1", Kind: kindAsk, Title: "Which parser?", Open: "ask:a1"}
@@ -212,6 +214,7 @@ func TestPush_NewItemsCoalescedOnce(t *testing.T) {
 }
 
 func TestPush_TitlesOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	s, ps, f := pushTest(t, true)
 	f.set(waitItem{ID: "wait:fake/s1#1", Kind: kindPermission, Title: "Run make test", Open: "wait:fake/s1"})
 	s.pushKick()
@@ -222,6 +225,7 @@ func TestPush_TitlesOnlyWhenAsked(t *testing.T) {
 }
 
 func TestPush_SeenKeptAcrossARestart(t *testing.T) {
+	t.Parallel()
 	s, ps, f := pushTest(t, false)
 	a := waitItem{ID: "ask:a", Kind: kindAsk, Open: "ask:a"}
 	f.set(a)
@@ -240,6 +244,7 @@ func TestPush_SeenKeptAcrossARestart(t *testing.T) {
 }
 
 func TestPush_GoneSubscriptionDropped(t *testing.T) {
+	t.Parallel()
 	s, ps, f := pushTest(t, false)
 	ps.gone.Store(true)
 	done := make(chan error, 1)
@@ -258,6 +263,7 @@ func TestPush_GoneSubscriptionDropped(t *testing.T) {
 }
 
 func TestPayloadFor_CountsKindsOnly(t *testing.T) {
+	t.Parallel()
 	items := []waitItem{{ID: "1", Kind: kindAsk, Title: "secret plan", Open: "ask:1"}, {ID: "2", Kind: kindPermission, Title: "rm -rf", Open: "wait:a/s"}}
 	b := string(payloadFor(items, 5, pushSubRec{Host: "box"}))
 	if strings.Contains(b, "secret") || strings.Contains(b, "rm -rf") {
@@ -280,6 +286,7 @@ func TestPayloadFor_CountsKindsOnly(t *testing.T) {
 }
 
 func TestWaitingItems_APermissionIsOneItem(t *testing.T) {
+	t.Parallel()
 	s, _ := newTestServer(t)
 	a := s.agent("fake")
 	a.mu.Lock()
@@ -299,6 +306,7 @@ func TestWaitingItems_APermissionIsOneItem(t *testing.T) {
 // close: nothing writes the home after Close returns (a scan's seen.json
 // raced TestPushOpsEqualTheirRoutes's TempDir removal under load).
 func TestPushCloseWaitsForTheScan(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	s, hs := newTestServer(t)
 	s.Home = home

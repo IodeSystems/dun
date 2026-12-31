@@ -30,6 +30,7 @@ func woken(t *testing.T, sw *sockWatch, what string) {
 // socket's directory, however the directories' events fall: arm looks
 // again after each watch it adds.
 func TestSockWatchFollowsAPathMadeAtOnce(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	sock := filepath.Join(root, "a", "b", "c", "dund.sock")
 	sw := newSockWatch(sock, t.Logf)

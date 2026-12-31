@@ -117,6 +117,7 @@ func loginPages(t *testing.T) *httptest.Server {
 }
 
 func TestBrowserEngineConfig(t *testing.T) {
+	t.Parallel()
 	no := BrowserConfig{Engines: map[string]EngineConfig{"chrome": {Command: "/nonexistent/chrome"}, "shell": {Command: "/nonexistent/shell"}}}
 	if _, err := no.resolveEngine("chrome"); err == nil || !strings.Contains(err.Error(), "engine chrome") {
 		t.Errorf("a missing command: %v", err)
@@ -174,6 +175,7 @@ func TestBrowserEngineConfig(t *testing.T) {
 // Throwaway windows in either engine: one browser per engine, each its
 // own kind.
 func TestBrowserEngines(t *testing.T) {
+	t.Parallel()
 	needChrome(t)
 	s, hs := homeGateway(t, t.TempDir())
 	a := openWin(t, hs.URL, `{}`)
@@ -201,6 +203,7 @@ func TestBrowserEngines(t *testing.T) {
 // (its browser closes) and across a gateway restart; one browser per
 // named browser; renamed and deleted.
 func TestNamedBrowsers(t *testing.T) {
+	t.Parallel()
 	needChrome(t)
 	home := t.TempDir()
 	s, hs := homeGateway(t, home)
@@ -329,6 +332,7 @@ func waitUntil(t *testing.T, what string, f func() bool) {
 // in a new window of it; refused, then allowed always (the agent joins its
 // list), then not asked.
 func TestNamedBrowserAsk(t *testing.T) {
+	t.Parallel()
 	needChrome(t)
 	s, hs := homeGateway(t, t.TempDir())
 	site := loginPages(t)
@@ -485,6 +489,7 @@ func guardPage(t *testing.T) *httptest.Server {
 // not by clicking on its text, not in a screenshot; script is asked with
 // a warning.
 func TestBrowserPasswordGuard(t *testing.T) {
+	t.Parallel()
 	s, hs := browserGateway(t)
 	page := guardPage(t)
 	d := dial(t, hs)
@@ -659,6 +664,7 @@ func castFrameOf(b []byte) (meta map[string]any, jpg []byte, ok bool) {
 // Frames as binary messages to a desk that says hello; a sharp frame once
 // the page is still.
 func TestBrowserBinaryFrames(t *testing.T) {
+	t.Parallel()
 	s, hs := browserGateway(t)
 	page, _ := testPages(t)
 	info := openWin(t, hs.URL, `{}`)
@@ -698,6 +704,7 @@ func TestBrowserBinaryFrames(t *testing.T) {
 // and chunks, and a keyframe when it asks for one; a desk without video
 // on the same window gets the screencast.
 func TestBrowserVideo(t *testing.T) {
+	t.Parallel()
 	needChrome(t)
 	s, hs := homeGateway(t, t.TempDir())
 	page := animPage(t)
@@ -786,6 +793,7 @@ func animPage(t *testing.T) *httptest.Server {
 }
 
 func TestCaptureExtID(t *testing.T) {
+	t.Parallel()
 	b, err := captureExt.ReadFile("captureext/manifest.json")
 	if err != nil {
 		t.Fatal(err)

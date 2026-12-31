@@ -148,6 +148,7 @@ func fakeTerm(send func(map[string]any), turnID json.RawMessage, sid, text strin
 // ---- tests
 
 func TestTail(t *testing.T) {
+	t.Parallel()
 	tl := tail{limit: 5}
 	tl.add([]byte("éé"))
 	if string(tl.b) != "éé" || tl.truncated {
@@ -196,6 +197,7 @@ func termServer(t *testing.T) (*Server, *httptest.Server, *desk, string, string)
 }
 
 func TestTerminal(t *testing.T) {
+	t.Parallel()
 	_, _, d, sid, root := termServer(t)
 	if got := turn(d, sid, "term echo hello; echo err >&2; pwd; exit 3"); got != `term:{"exitCode":3}|false|hello`+"\nerr\n"+root+"\n" {
 		t.Fatalf("a command: %q", got)
@@ -231,6 +233,7 @@ func TestTerminal(t *testing.T) {
 }
 
 func TestTerminalKillRelease(t *testing.T) {
+	t.Parallel()
 	s, hs, d, sid, _ := termServer(t)
 	got := turn(d, sid, "termkill echo up; sleep 30")
 	if !strings.HasPrefix(got, `killed:{"signal":"SIGTERM"}|after release: `) || !strings.Contains(got, "no terminal") {
@@ -331,6 +334,7 @@ func terminalOf(d *desk) string {
 }
 
 func TestTerminalWatch(t *testing.T) {
+	t.Parallel()
 	_, hs, d, sid, _ := termServer(t)
 	id := d.request("session/prompt", prompt(sid, "term echo one; sleep 0.4; echo two"))
 	tid := terminalOf(d)

@@ -40,6 +40,7 @@ func withdrawnOn(d *desk, id json.RawMessage) {
 // from both; an ask that goes withdraws its request, and a sync raises no
 // second request for one ask. /plans lists the kept ask, not the request.
 func TestProposalRequest(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d1 := dial(t, hs)
 	d1.init()
@@ -164,6 +165,7 @@ func noProposalRequest(t *testing.T, d *desk) {
 // An agent's own request that carries the proposal marker has it taken
 // out: only the gateway's request stands for a proposal.
 func TestProposalMarkerNotForgeable(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	d.init()

@@ -66,6 +66,7 @@ func restartServer(t *testing.T, refuse string) (*desk, string, *httptest.Server
 // answers once it is done; the mutations restartEngine and stopEngine run
 // the same (apiops.go).
 func TestRestartEngineRunsDun(t *testing.T) {
+	t.Parallel()
 	d, argsFile, hs := restartServer(t, "")
 	sid := d.newSessionIn(t.TempDir())
 	id := d.request(methodRestartEngine, map[string]any{"sessionId": sid})
@@ -92,6 +93,7 @@ func TestRestartEngineRunsDun(t *testing.T) {
 
 // dun's refusal is the answer's error, in its words.
 func TestRestartEngineSaysWhyNot(t *testing.T) {
+	t.Parallel()
 	d, _, hs := restartServer(t, "dun session restart: dund is not running, so no engine runs session x")
 	sid := d.newSessionIn(t.TempDir())
 	id := d.request(methodRestartEngine, map[string]any{"sessionId": sid})

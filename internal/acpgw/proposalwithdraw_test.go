@@ -20,6 +20,7 @@ import (
 // lists it (its plan is listed finished), proposal_status says withdrawn, and the session's desks are
 // told the edit (live, not logged).
 func TestProposals_PersonWithdraws(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()

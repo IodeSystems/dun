@@ -403,6 +403,7 @@ func accept(content map[string]any) map[string]any {
 }
 
 func TestFormCapabilityOffered(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	res := string(d.init())
@@ -416,6 +417,7 @@ func TestFormCapabilityOffered(t *testing.T) {
 // its outcome, never the secret; a later desk's replay shows both and
 // opens no form.
 func TestFormTwoDesksFirstWins(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	h := newHomeServer(t, home, nil)
 	d1, d2 := dial(t, h.hs), dial(t, h.hs)
@@ -500,6 +502,7 @@ func firstOf(d *desk, m string) got {
 // A desk that reloads mid-form gets it again, after the replay; it
 // answers decline.
 func TestFormReopened(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d1 := dial(t, hs)
 	d1.init()
@@ -534,6 +537,7 @@ func TestFormReopened(t *testing.T) {
 // The agent withdraws a form: every desk's copy is withdrawn and the log
 // says so.
 func TestFormWithdrawnByAgent(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d1, d2 := dial(t, hs), dial(t, hs)
 	d1.init()
@@ -563,6 +567,7 @@ func TestFormWithdrawnByAgent(t *testing.T) {
 // stays a live ask, in /plans, answered there or by a desk that loads the
 // session.
 func TestFormErrorWaitsForAnotherDesk(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d1, d2 := dial(t, hs), dial(t, hs)
 	d1.init()
@@ -623,6 +628,7 @@ func TestFormErrorWaitsForAnotherDesk(t *testing.T) {
 // Config options: an update keeps the session's info current for a desk
 // that attaches later; a set by one desk reaches the other, and the log.
 func TestConfigOptions(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d1, d2 := dial(t, hs), dial(t, hs)
 	d1.init()
@@ -708,6 +714,7 @@ func TestConfigOptions(t *testing.T) {
 
 // A model switch that takes a while: the answer comes when it is done.
 func TestConfigSlowSwitch(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	d := dial(t, hs)
 	d.init()
@@ -722,6 +729,7 @@ func TestConfigSlowSwitch(t *testing.T) {
 }
 
 func TestFormOutcomeRedacts(t *testing.T) {
+	t.Parallel()
 	schema, _ := json.Marshal(map[string]any{"properties": map[string]any{
 		"a":  map[string]any{"type": "string"},
 		"k":  map[string]any{"type": "string", "_meta": map[string]any{"secret": true}},

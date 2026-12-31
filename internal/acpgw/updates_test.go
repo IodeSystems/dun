@@ -78,6 +78,7 @@ func TestInstallUpdateOrigins(t *testing.T) {
 // a source build: the check, the badge's count, the actions each origin
 // allows, Update automatically, and a release that does not verify.
 func TestUpdatesRoutes(t *testing.T) {
+	t.Parallel()
 	uh, home := t.TempDir(), t.TempDir()
 	starts := filepath.Join(t.TempDir(), "starts")
 	rel := newRelease(t)
@@ -262,6 +263,7 @@ func TestUpdatesRoutes(t *testing.T) {
 // row is out of /updates' installs and out of the badge's count, and both
 // are back when it is shown again (docs/dun-acp.md "A window per host").
 func TestUpdatesSkipHiddenDuns(t *testing.T) {
+	t.Parallel()
 	uh, home := t.TempDir(), t.TempDir()
 	starts := filepath.Join(t.TempDir(), "starts")
 	rel := newRelease(t)
@@ -332,6 +334,7 @@ func TestUpdatesSkipHiddenDuns(t *testing.T) {
 // The update timer's step: dun update for a release dun whose Update
 // automatically is on, and only when the release is newer.
 func TestAutoUpdates(t *testing.T) {
+	t.Parallel()
 	home, dir := t.TempDir(), t.TempDir()
 	on := fakeDun(t, "rel", filepath.Join(dir, "on", "dun")) // v0.20.0
 	off := fakeDun(t, "rel", filepath.Join(dir, "off", "dun"))
@@ -385,6 +388,7 @@ func TestAutoUpdates(t *testing.T) {
 
 // dun update's answer, read: an older dun's refusal says what it lacks.
 func TestRunDunUpdateOld(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "dun")
 	_ = os.WriteFile(p, []byte("#!/bin/sh\necho 'dun: unknown command \"update\" — for a headless task: dun -p \"update\"' >&2\nexit 2\n"), 0o755)
@@ -452,6 +456,7 @@ func TestInstallUpdateChannels(t *testing.T) {
 // dun-acp itself are compared with the newest beta, not the newer release;
 // a press that finds the newest beta says so; a new beta is offered.
 func TestUpdatesUnstableChannel(t *testing.T) {
+	t.Parallel()
 	uh, home := t.TempDir(), t.TempDir()
 	rel := newRelease(t)
 	m := rel.managed(t, filepath.Join(home, "agents"), home)

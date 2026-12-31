@@ -18,6 +18,7 @@ import (
 // period from the stats ledger: tokens and cost, as the ledger reported
 // them.
 func TestUsageRouteTotalsASessionARunAndAPeriod(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	dir := t.TempDir()
 	s.UsageStatsDir = dir
@@ -79,6 +80,7 @@ func TestUsageRouteTotalsASessionARunAndAPeriod(t *testing.T) {
 // carries no cost, a figure the ledger has nothing for is empty, and a
 // mixed-currency period does not fold currencies into one cost.
 func TestUsageRouteCarriesNoFigureTheLedgerDoesNotReport(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	dir := t.TempDir()
 	s.UsageStatsDir = dir
@@ -140,6 +142,7 @@ func TestUsageRouteCarriesNoFigureTheLedgerDoesNotReport(t *testing.T) {
 // Nothing the ledger did not report: an uncosted round has no cost, and
 // currencies are kept apart.
 func TestUsageRouteSpendsByChatInAWindow(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	dir := t.TempDir()
 	s.UsageStatsDir = dir

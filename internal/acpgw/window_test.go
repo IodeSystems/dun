@@ -12,6 +12,7 @@ import (
 // with the newest window's coalesced entries and the snapshot — the state
 // the whole log folds to — not the whole replay.
 func TestWindowedReattach(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	d1 := dial(t, hs)
 	d1.init()
@@ -64,6 +65,7 @@ func TestWindowedReattach(t *testing.T) {
 // Paging: the desk asks for the entries below a window's first seq, and gets
 // them, with hasOlder saying whether more lie below.
 func TestWindowPages(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	d1 := dial(t, hs)
 	d1.init()
@@ -111,6 +113,7 @@ func TestWindowPages(t *testing.T) {
 // Coalescing: consecutive pure-text chunks of one kind merge into one entry
 // with their text joined; anything else stands alone.
 func TestCoalesceChunks(t *testing.T) {
+	t.Parallel()
 	sid := "s"
 	in := []msg{
 		chunkNote(sid, "agent_message_chunk", "Hel"),

@@ -12,6 +12,7 @@ import (
 // device of theirs and across a restart; a list the desk could not use (an
 // entry without its chat or key, one twice a chat) is refused.
 func TestOpenedKept(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	put := func(hs *httptest.Server, body string) int {
 		req, _ := http.NewRequest("PUT", hs.URL+"/opened", strings.NewReader(body))

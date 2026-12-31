@@ -14,6 +14,7 @@ import (
 // file is re-read version-guarded. Without a parent there is nothing
 // to own the chat through, so the bind is refused and records nothing.
 func TestArtifactChatBindsFileToSubagentSession(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	base, err := filepath.EvalSymlinks(t.TempDir())
@@ -108,6 +109,7 @@ func TestArtifactChatBindsFileToSubagentSession(t *testing.T) {
 // child session does not re-read and the next bind reuses its number
 // instead of advancing past a binding that was never persisted.
 func TestArtifactChatBindSaveFailureRecordsNothing(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	base, err := filepath.EvalSymlinks(t.TempDir())

@@ -8,6 +8,7 @@ import (
 // dun-acp's end of a call its turn left running passes a woken session's
 // load; any other update of the replay does not.
 func TestOrphanEndPassesLoad(t *testing.T) {
+	t.Parallel()
 	note := func(update string) msg {
 		return msg{f: fields{"jsonrpc": json.RawMessage(`"2.0"`), "method": json.RawMessage(`"session/update"`),
 			"params": json.RawMessage(`{"sessionId":"s1","update":` + update + `}`)}}

@@ -223,6 +223,7 @@ func TestModelDeltas(t *testing.T) {
 
 // after: deltas past the seq sent; a gap or another epoch is not.
 func TestModelDeltasAfter(t *testing.T) {
+	t.Parallel()
 	push := func(epoch string, seqs ...uint64) modelPush {
 		var a modelPush
 		a.Epoch = epoch
@@ -264,6 +265,7 @@ type subTrust struct {
 // _dunacp/trust carries it; a new subscription gets the state again.
 // Through the relay too: /h/<another host>/api/graphql over WebSocket.
 func TestTrustEvents(t *testing.T) {
+	t.Parallel()
 	desk, deskHS, remote, remoteHS, logs := twoHosts(t)
 	for _, at := range []struct {
 		name string
@@ -320,6 +322,7 @@ func jsonEqual(t *testing.T, a json.RawMessage, b string) bool {
 // not allow is refused, one it allows is served (gat's own check is off:
 // WSSkipOriginCheck).
 func TestSubscriptionsGated(t *testing.T) {
+	t.Parallel()
 	s, hs := gateway(t, "box", "tok", nil)
 	s.Origins = []string{"https://desk.example"}
 	d := websocket.Dialer{Subprotocols: []string{"graphql-transport-ws"}}

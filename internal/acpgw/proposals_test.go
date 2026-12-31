@@ -19,6 +19,7 @@ import (
 // desk's) approves it, and proposal_status says so from the gateway's
 // record, changed for an artifact that is not the one approved.
 func TestProposals_ProposeAnswerStatus(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -111,6 +112,7 @@ func TestProposals_ProposeAnswerStatus(t *testing.T) {
 // a withdrawn proposal leaves /plans' asks for its closed, with its status
 // and edits (docs/decisions.md "Correcting a proposal").
 func TestProposals_ReviseWithdrawByID(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()

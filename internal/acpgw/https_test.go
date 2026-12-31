@@ -6,6 +6,7 @@ import (
 )
 
 func TestViaHTTPS(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		h, v string
 		want bool

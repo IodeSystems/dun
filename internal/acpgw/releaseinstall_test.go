@@ -107,6 +107,7 @@ func sameBytes(t *testing.T, p string, want []byte) bool {
 // symlink when the link leads to the person's own file. Refused: a
 // release that does not verify, a folder it can't write, a source build.
 func TestReleaseInstallOverAnOldDun(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("installs real releases, 74 MB each (3-8 s): not in -short")
 	}
@@ -243,6 +244,7 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 // What replaceTarget refuses, whoever asks: another user's file (through a
 // link), what is not a regular file, a source build, the managed dun.
 func TestReplaceTargetRefuses(t *testing.T) {
+	t.Parallel()
 	uh, home := t.TempDir(), t.TempDir()
 	f := newRelFixture(t, home)
 	src := place(t, fixture(t, "dun-source"), filepath.Join(uh, "src"), "dun", 0o755)
@@ -278,6 +280,7 @@ func TestReplaceTargetRefuses(t *testing.T) {
 // Update automatically for a dun from before dun update: the release is
 // installed over it by the timer's step, never with dun's /upgrade off.
 func TestAutoUpdatesInstallOverAnOldDun(t *testing.T) {
+	t.Parallel()
 	uh, home := t.TempDir(), t.TempDir()
 	f := newRelFixture(t, home)
 	dun := place(t, fixture(t, "dun-v0.19.0"), filepath.Join(uh, "bin"), "dun", 0o755)
@@ -313,6 +316,7 @@ func TestAutoUpdatesInstallOverAnOldDun(t *testing.T) {
 // time: not the replaced file's version as "available" beside a finished
 // run. The gate: the new file's fake blocks on a FIFO.
 func TestReleaseInstallShowsWhatItInstalled(t *testing.T) {
+	t.Parallel()
 	watch := watchEvery(time.Hour) // testlint:timer no tick: the probe stays blocked until the test looks
 	uh, home := t.TempDir(), t.TempDir()
 	self, _ := os.Executable()

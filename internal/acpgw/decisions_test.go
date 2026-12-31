@@ -12,6 +12,7 @@ import (
 // GET /plans lists the decisions made for the person (F13), each with
 // its session as the desk opens it.
 func TestPlans_ListsDecisions(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()
@@ -37,6 +38,7 @@ func TestPlans_ListsDecisions(t *testing.T) {
 // marked reversed; no words, an unknown id and a second reversal are
 // refused.
 func TestPlans_ReverseADecision(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	d := dial(t, hs)
 	d.init()

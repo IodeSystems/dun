@@ -34,6 +34,7 @@ func noteFor(t *testing.T, d *desk, sid, reason string) {
 // releases it, and an unowned window someone watches is used only if the
 // person allows.
 func TestBrowserOwnership(t *testing.T) {
+	t.Parallel()
 	s, hs := browserGateway(t)
 	page, _ := testPages(t)
 	d := dial(t, hs)

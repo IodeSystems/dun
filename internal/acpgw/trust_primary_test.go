@@ -36,6 +36,7 @@ import (
 // drafts then name the split key. A home with no trust setup brings
 // no Authority up.
 func TestTrust_PrimaryHostRunsTheAuthorityInProcess(t *testing.T) {
+	t.Parallel()
 	f := newPrimaryFixture(t)
 	me, _ := user.Current()
 	setup := hosttrust.Setup{Host: "box", User: me.Username, Person: "carl", PersonHome: "/home/carl", Home: f.home, Gateway: f.home, Unit: "dun-acp", Queue: t.TempDir()}

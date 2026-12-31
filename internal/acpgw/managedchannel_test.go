@@ -40,6 +40,7 @@ func (r *release) publishUnstable(version string) {
 // The managed dun follows the gateway's channel (update.json in its home),
 // and goes back to the newest release, lower though it is, on release.
 func TestManagedDun_FollowsChannel(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	rel := newRelease(t)
 	m := rel.managed(t, filepath.Join(home, "agents"), home)
@@ -101,6 +102,7 @@ func (r *release) publishRC(version string) {
 // its managed dun too, and a release dun switched to beta (its dun home's
 // update.json) is compared with the newest rc, not the older release.
 func TestUpdatesBetaChannel(t *testing.T) {
+	t.Parallel()
 	uh, home, dunHome := t.TempDir(), t.TempDir(), t.TempDir()
 	rel := newRelease(t)
 	m := rel.managed(t, filepath.Join(home, "agents"), home)
@@ -158,6 +160,7 @@ func TestUpdatesBetaChannel(t *testing.T) {
 // its rc builds follow release, and a switch speaks its words (unstable is
 // its "beta"; beta it does not know).
 func TestOldDunChannels(t *testing.T) {
+	t.Parallel()
 	dunHome := t.TempDir()
 	if err := os.WriteFile(update.StateFile(dunHome), []byte(`{"channel":"beta"}`), 0o600); err != nil {
 		t.Fatal(err)

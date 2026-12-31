@@ -39,6 +39,7 @@ func getText(t *testing.T, url string) (int, string, http.Header) {
 // told; an edit from an old version refused); the same at /h/<host>/; and
 // a dund session's are dund's.
 func TestLiving_GatewayRoutes(t *testing.T) {
+	t.Parallel()
 	s, hs := tasksServer(t, 3)
 	var mu sync.Mutex
 	var answers []proto.PlanAnswer

@@ -156,6 +156,7 @@ query S($session: String!, $since: String, $until: String) { dun { v1 {
 // same functions; a bad argument is the route's 400, an empty required
 // one huma's 422.
 func TestUsageQueries(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	dir := t.TempDir()
 	s.UsageStatsDir = dir
@@ -258,6 +259,7 @@ const updatesDoc = `query { dun { v1 { updates { ...U } } } }` + updatesFrag
 // clears it, stopLoop stops its loop; deleteSession's mark reaches every
 // desk on the session (an in-process caller: no desk is left out).
 func TestSessionAdminMutations(t *testing.T) {
+	t.Parallel()
 	s, hs := mcpServer(t, nil)
 	d1, d2 := dial(t, hs), dial(t, hs)
 	d1.init()

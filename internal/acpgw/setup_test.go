@@ -822,6 +822,7 @@ func (d *DundStatus) orZero() DundStatus {
 // A gateway that does not require dund (every other test's) has no setup
 // mode: /agents has no "dund", and /setup is not found.
 func TestNoSetupModeWithoutRequire(t *testing.T) {
+	t.Parallel()
 	_, hs := newTestServer(t)
 	if a := agentsOf(t, hs); a.Dund != nil || len(a.Agents) != 1 {
 		t.Fatalf("/agents: %+v %+v", a.Agents, a.Dund)

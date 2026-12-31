@@ -649,6 +649,7 @@ func TestSideFactsAnOlderDundGetsNone(t *testing.T) {
 // watch read the package's knobs (modelPutDelay) and log to the test, so
 // one still running races a test's cleanup.
 func TestCloseEndsTheModelGoroutines(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	s.startModel()

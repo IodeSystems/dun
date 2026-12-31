@@ -25,6 +25,7 @@ func fakeOneCall(send func(map[string]any), sid, user, cid string) {
 // the desk and from the file. Now the saved log stays above the replay,
 // cut at the newest tool call both have.
 func TestReloadKeepsTheEarlierTurns(t *testing.T) {
+	t.Parallel()
 	home, cwd := t.TempDir(), t.TempDir()
 	env := map[string]string{fakeLoadEnv: "compacted"}
 	g1 := newHomeServer(t, home, env)
@@ -77,6 +78,7 @@ func callNote(id string) msg {
 }
 
 func TestSpliceAt(t *testing.T) {
+	t.Parallel()
 	saved := []msg{chunkMsg("user_message_chunk", "a"), callNote("t1"), chunkMsg("agent_message_chunk", "x"), chunkMsg("user_message_chunk", "b"), callNote("t2"), chunkMsg("agent_message_chunk", "y")}
 	for _, c := range []struct {
 		name   string

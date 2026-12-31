@@ -15,6 +15,7 @@ import (
 )
 
 func TestLoopbackOrigin(t *testing.T) {
+	t.Parallel()
 	for origin, want := range map[string]bool{
 		"http://localhost:5173":     true,
 		"http://app.localhost":      true,
@@ -78,6 +79,7 @@ func evalAsked(t *testing.T, w *bwin, endpoint, auth, script, choice string) (as
 // window; the setting on runs script unasked everywhere, off asks again;
 // a post to a new origin is asked under all of them.
 func TestBrowserScriptGrants(t *testing.T) {
+	t.Parallel()
 	s, hs := browserGateway(t)
 	log, hostKey := scriptsLog(s)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -213,6 +215,7 @@ func settingsNow(t *testing.T, base string) scriptSettings {
 // turns it off; the off outlives a restart, and the person's next grant
 // is on again. A host in no system cannot turn it on.
 func TestScriptsAnySiteIsThePersons(t *testing.T) {
+	t.Parallel()
 	s, hs := newTestServer(t)
 	s.Home = t.TempDir()
 	log, hostKey := scriptsLog(s)
