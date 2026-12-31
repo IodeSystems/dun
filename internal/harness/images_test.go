@@ -252,8 +252,11 @@ func TestAskImages_ProbeRecordsVision(t *testing.T) {
 	r := &visionRunner{vision: true}
 	h, img := imageHarness(t, r, VisionConfig{})
 	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
-	if _, err := h.AskImages(context.Background(), "what is [image 1: shot.png 8×8]", in); err != nil {
+	if _, err := h.AskImages(context.Background(), "img1", "what is [image 1: shot.png 8×8]", in); err != nil {
 		t.Fatal(err)
+	}
+	if !hasUser(h, "img1") {
+		t.Fatal("the message's entry is not under its id") // a received message would show twice
 	}
 	if known, vision := h.cfg.Vision.lookup(); !known || !vision {
 		t.Fatalf("record: known=%v vision=%v", known, vision)
@@ -261,7 +264,7 @@ func TestAskImages_ProbeRecordsVision(t *testing.T) {
 	if r.images != 1 || r.sent[0].Parts[1].ImageURL == nil {
 		t.Fatalf("the image was not sent: %d", r.images)
 	}
-	if _, err := h.AskImages(context.Background(), "and [image 1: shot.png 8×8]", in); err != nil {
+	if _, err := h.AskImages(context.Background(), NewMessageID(), "and [image 1: shot.png 8×8]", in); err != nil {
 		t.Fatal(err)
 	}
 	if r.images < 2 {
@@ -294,8 +297,11 @@ func TestAskImages_NoVisionDescribes(t *testing.T) {
 	d := &describer{}
 	h, img := imageHarness(t, r, VisionConfig{Describer: d, DescriberModel: "vl"})
 	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
-	if _, err := h.AskImages(context.Background(), "fix [image 1: shot.png 8×8]", in); err != nil {
+	if _, err := h.AskImages(context.Background(), "img2", "fix [image 1: shot.png 8×8]", in); err != nil {
 		t.Fatal(err)
+	}
+	if !hasUser(h, "img2") {
+		t.Fatal("the described message's entry is not under its id")
 	}
 	if known, vision := h.cfg.Vision.lookup(); !known || vision {
 		t.Fatalf("record: known=%v vision=%v", known, vision)
@@ -314,7 +320,7 @@ func TestAskImages_NoVisionDescribes(t *testing.T) {
 		t.Fatalf("the log has no description: %s", raw)
 	}
 
-	if _, err := h.AskImages(context.Background(), "again [image 1: shot.png 8×8]", in); err != nil {
+	if _, err := h.AskImages(context.Background(), NewMessageID(), "again [image 1: shot.png 8×8]", in); err != nil {
 		t.Fatal(err)
 	}
 	if r.images != 1 || d.calls != 2 {
@@ -329,7 +335,7 @@ func TestAskImages_NoVisionNoDescriberRefuses(t *testing.T) {
 	r := &visionRunner{}
 	h, img := imageHarness(t, r, VisionConfig{})
 	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
-	_, err := h.AskImages(context.Background(), "fix [image 1: shot.png 8×8]", in)
+	_, err := h.AskImages(context.Background(), NewMessageID(), "fix [image 1: shot.png 8×8]", in)
 	var refused *ImageRefusedError
 	if !errors.As(err, &refused) || !strings.Contains(refused.Msg, `"vision_model"`) {
 		t.Fatalf("err %v", err)
@@ -355,7 +361,7 @@ func TestAskImages_DescribeBoundedAndNoted(t *testing.T) {
 	h.cfg.OnMediaNote = func(m string) { notes = append(notes, m) }
 	h.cfg.Vision.record(false, "no images")
 	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
-	if _, err := h.AskImages(context.Background(), "fix [image 1: shot.png 8×8]", in); err != nil {
+	if _, err := h.AskImages(context.Background(), NewMessageID(), "fix [image 1: shot.png 8×8]", in); err != nil {
 		t.Fatal(err)
 	}
 	if d.opts == nil || d.opts.MaxTokens != describeMaxTokens || d.opts.Effort != llm.EffortNone {
@@ -384,7 +390,7 @@ func TestAskImages_DescribeCutSaysWhy(t *testing.T) {
 	h, img := imageHarness(t, r, VisionConfig{Describer: thinker{}, DescriberModel: "vl"})
 	h.cfg.Vision.record(false, "no images")
 	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
-	_, err := h.AskImages(context.Background(), "fix [image 1: shot.png 8×8]", in)
+	_, err := h.AskImages(context.Background(), NewMessageID(), "fix [image 1: shot.png 8×8]", in)
 	var refused *ImageRefusedError
 	if !errors.As(err, &refused) || !strings.Contains(refused.Msg, "length limit") || !strings.Contains(refused.Msg, "thinking") {
 		t.Fatalf("err %v", err)
@@ -415,7 +421,7 @@ func TestAskImages_DescribeInterruptible(t *testing.T) {
 	in := []ImageInput{{img, "[image 1: shot.png 8×8]"}}
 	done := make(chan error, 1)
 	go func() {
-		_, err := h.AskImages(context.Background(), "fix [image 1: shot.png 8×8]", in)
+		_, err := h.AskImages(context.Background(), NewMessageID(), "fix [image 1: shot.png 8×8]", in)
 		done <- err
 	}()
 	<-s.started
@@ -467,4 +473,14 @@ func TestDefaultImageEdge_FollowsTheModel(t *testing.T) {
 	if max(cfg.Width, cfg.Height) != otherImageMaxSide {
 		t.Errorf("scaled to %dx%d, want a %d px long edge", cfg.Width, cfg.Height, otherImageMaxSide)
 	}
+}
+
+// hasUser says h's store has a user entry id.
+func hasUser(h *Harness, id string) bool {
+	for _, e := range h.store.History() {
+		if e.Kind == agent.KindUser && e.ID == id {
+			return true
+		}
+	}
+	return false
 }

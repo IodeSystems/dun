@@ -94,6 +94,9 @@ type sessionStore struct {
 	onCommit func(e agent.Entry, recordSeq uint64)
 	commits  []committed
 	commitMu sync.Mutex
+	// receivedIDs are the messages this store received (received.go),
+	// for dropEntry.
+	receivedIDs map[string]bool
 	// rec writes the session's record (record.go); nil in a store no
 	// engine opened it for (openRecord): a reader of the transcript.
 	rec *sessionRecord
@@ -639,9 +642,10 @@ func (s *sessionStore) setText(id, content string) {
 	}
 }
 
-// dropEntry removes one entry: a message that turned out not to be
-// sendable, which the user gets back instead. The record gets a drop line:
-// the entry is not the session's.
+// dropEntry removes one message: one that turned out not to be sendable,
+// which the user gets back instead. The record gets a drop line when the
+// store has the entry or received the message (a received message whose
+// entry was never written): the message is not the session's.
 func (s *sessionStore) dropEntry(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -651,7 +655,7 @@ func (s *sessionStore) dropEntry(id string) {
 			kept = append(kept, e)
 		}
 	}
-	if len(kept) < len(s.entries) {
+	if len(kept) < len(s.entries) || s.receivedIDs[id] {
 		s.markLocked(recordMark{Mark: markDrop, Entry: id})
 	}
 	s.entries = kept

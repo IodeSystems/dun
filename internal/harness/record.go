@@ -19,6 +19,8 @@ package harness
 //	                                        entries before marker ID are gone; F is the fold's text
 //	                                        (<id>.folds/fold-<ID>.md, relative to the session dir), "" if none
 //	{"dunRecord":"item","item":ID}          dund's work item ID is committed and became no entry (items.go)
+//	{"dunRecord":"received","entry":ID,"text":T} a turn took the person's message ID, T their words, before
+//	                                        its entry (received.go); a drop line with ID gives it back
 //
 // An entry line may end with "dunItems":[IDs]: the work items it is (items.go).
 //
@@ -64,11 +66,12 @@ const (
 
 // The record's mark lines (see the file comment).
 const (
-	markSegment = "segment"
-	markDrop    = "drop"
-	markCleared = "cleared"
-	markGap     = "gap"
-	markItem    = "item"
+	markSegment  = "segment"
+	markDrop     = "drop"
+	markCleared  = "cleared"
+	markGap      = "gap"
+	markItem     = "item"
+	markReceived = "received"
 )
 
 // recordMark is a line of the record that is not an entry. Its keys are
@@ -79,6 +82,7 @@ type recordMark struct {
 	Entry string `json:"entry,omitempty"`
 	File  string `json:"file,omitempty"`
 	Item  string `json:"item,omitempty"`
+	Text  string `json:"text,omitempty"`
 }
 
 // sessionRecord is the engine's writer of one session's record.
@@ -325,13 +329,14 @@ func (s *sessionStore) recordLocked(line []byte, items []string) uint64 {
 	return seq
 }
 
-// markLocked appends a mark to the record. Caller holds mu.
-func (s *sessionStore) markLocked(m recordMark) {
+// markLocked appends a mark to the record and returns its seq, 0 when
+// none was written. Caller holds mu.
+func (s *sessionStore) markLocked(m recordMark) uint64 {
 	if s.rec == nil {
-		return
+		return 0
 	}
 	b, _ := json.Marshal(m)
-	s.rec.write(b)
+	return s.rec.write(b)
 }
 
 // recordHave is what a record already holds, for catchUp.

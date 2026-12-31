@@ -95,11 +95,23 @@ func TestRecord_AnOldEngineBesideIt(t *testing.T) {
 	run(newExe, "--resume", id, "--no-tools", "-p", "third from the new engine")
 	rec := read(record)
 	for _, want := range []string{"first from the new engine", "second from the old engine", "third from the new engine"} {
-		if n := strings.Count(rec, want); n != 1 {
+		if n := countEntryLines(rec, want); n != 1 {
 			t.Fatalf("%q is in the record %d times, want once:\n%s", want, n, rec)
 		}
 	}
 	if i, j := strings.Index(rec, "second from the old engine"), strings.Index(rec, "third from the new engine"); i > j {
 		t.Fatalf("the old engine's turn is after the new one's:\n%s", rec)
 	}
+}
+
+// countEntryLines is how many of the record's entry lines (not its marks:
+// a received message's words are in its mark too) hold s.
+func countEntryLines(rec, s string) int {
+	n := 0
+	for _, l := range strings.Split(rec, "\n") {
+		if !strings.HasPrefix(l, `{"dunRecord":`) && strings.Contains(l, s) {
+			n++
+		}
+	}
+	return n
 }

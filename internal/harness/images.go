@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/iodesystems/agentkit/agent"
 	"github.com/iodesystems/agentkit/llm"
 
@@ -452,12 +451,14 @@ func (h *Harness) ImagesRefused() string {
 	return ""
 }
 
-// AskImages is Ask for a message with images (see the top of this file).
-// An *ImageRefusedError means the message was not sent and is not in the
-// session; the caller hands it back to the user.
-func (h *Harness) AskImages(ctx context.Context, task string, imgs []ImageInput) (agent.TurnResult, error) {
+// AskImages is AskAs for a message with images (see the top of this
+// file): its entry keeps id, the message's (Received). An
+// *ImageRefusedError means the message was not sent and is not in the
+// session (a drop line gives a received one back); the caller hands it
+// back to the user.
+func (h *Harness) AskImages(ctx context.Context, id, task string, imgs []ImageInput) (agent.TurnResult, error) {
 	if len(imgs) == 0 {
-		return h.Ask(ctx, task)
+		return h.AskAs(ctx, id, task)
 	}
 	parts, err := imageParts(task, imgs, h.imageEdge())
 	if err != nil {
@@ -472,9 +473,12 @@ func (h *Harness) AskImages(ctx context.Context, task string, imgs []ImageInput)
 		text, err := h.describeImages(dctx, task, imgs, parts)
 		dend()
 		if err != nil {
+			if refused := (*ImageRefusedError)(nil); errors.As(err, &refused) {
+				h.store.dropEntry(id) // received, never sent
+			}
 			return agent.TurnResult{}, err
 		}
-		return h.Ask(ctx, text)
+		return h.AskAs(ctx, id, text)
 	}
 	ctx, end := h.interruptible(ctx)
 	defer end()
@@ -484,7 +488,7 @@ func (h *Harness) AskImages(ctx context.Context, task string, imgs []ImageInput)
 	h.turnBegin(originPerson)
 	h.planAutoArchive(ctx)
 	h.prepareTurn(ctx)
-	e := agent.Entry{ID: uuid.New().String(), Kind: agent.KindUser, Content: task, Parts: parts,
+	e := agent.Entry{ID: id, Kind: agent.KindUser, Content: task, Parts: parts,
 		CreatedAt: time.Now().UnixNano()}
 	h.store.publish(e)
 	res, err := h.turnThenTriggers(ctx)

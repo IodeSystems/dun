@@ -554,7 +554,11 @@ nodes:
       the gateway loads in full. Also: the write's tool call is pending,
       the dispatch's tool_started moves it to in_progress; a turn's own
       message is named by delivered's entry, not its ids; a steered
-      message's tombstone matches its dunacp/steered id.
+      message's tombstone matches its dunacp/steered id. The person's
+      message is received first: a record mark with its words, written
+      when the turn takes it, before CompleteAsk, Rephrase and the entry;
+      the echo goes from it with its seq, and both history reads show it
+      at its line, the entry of its id not again.
     artifacts:
       - {type: doc, target: "docs/dun-acp.md", title: "docs/dun-acp.md: The incremental load",
          relevance: "the idle rule", implies: "a load of a busy session is the full path"}

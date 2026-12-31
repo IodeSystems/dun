@@ -109,10 +109,11 @@ func engineAsk(em *emitter, in *inputStream) func(actx context.Context, q string
 				said = proto.AnsweredSecret
 			}
 			if a.By == answerByChat {
-				// A reply in the chat: the person's message as they sent it
-				// (every client shows it), then the question closed; the
-				// model reads it as the question's answer.
-				em.emit(&proto.UserEcho{ID: harness.NewMessageID(), Content: a.Value})
+				// A reply in the chat: the question closed with it; the
+				// model reads it as the question's answer, and the
+				// question's tool_result is its line in the history. No
+				// user_echo: the record has no user entry of it, so a
+				// reload would show it twice (the review of 216a3371).
 				em.emit(&proto.Answered{Value: a.Value, AskID: ask.AskID, By: a.By})
 				return harness.AskReplied + a.Value, nil
 			}

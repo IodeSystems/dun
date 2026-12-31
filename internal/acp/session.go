@@ -641,6 +641,9 @@ func (s *session) handle(ev proto.Event) {
 		s.onIdle(p)
 	case *proto.UserEcho:
 		s.onEcho(p)
+		if p.ID != "" { // a received message's seq (its record line) names its lines as a delivered's does
+			s.deliveredSeq(&proto.Delivered{Entry: p.ID}, ev.RecordSeq)
+		}
 	case *proto.Delivered:
 		s.onDelivered(p)
 		s.deliveredSeq(p, ev.RecordSeq) // the message's line is the gateway's own, or the echo's

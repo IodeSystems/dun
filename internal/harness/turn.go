@@ -119,12 +119,13 @@ func SessionHistoryAt(sessionFile string) ([]HistoryItem, uint64) {
 		return nil, 0
 	}
 	plan := planFileOf(sessionFile)
-	seqs := st.withRecord(sessionFile) // recordhistory.go
+	seqs, recv := st.withRecord(sessionFile) // recordhistory.go
 	var r uint64
 	for _, s := range seqs {
 		r = max(r, s)
 	}
-	return withBrief(systemBriefOf(sessionFile), attachEdits(withSpawns(historyItemsSeq(st.History(), newClientNames(plan), seqs), agentSpawns(sessionFile)), st.edits())), r
+	items, r := withReceived(historyItemsSeq(st.History(), newClientNames(plan), seqs), recv, seqs, r)
+	return withBrief(systemBriefOf(sessionFile), attachEdits(withSpawns(items, agentSpawns(sessionFile)), st.edits())), r
 }
 
 // withSpawns names the child on each agent call that spawned one: the call

@@ -4139,11 +4139,37 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         findings 1 and 2 were the same class again: live-only events (an
         echo, a held message, stream tokens) racing the record. So the
         incremental load runs only for a session that is idle: no turn
-        running, no question open, no queued or held message. dund reads
-        that under the session's lock, with the log's last seq; a busy
-        session's snapshot carries no `record_after`, the bridge says no
-        `dun/afterSeq`, and the gateway takes the full path. Most opens
-        are of idle sessions.
+        running (a turn starts at its message's echo), no question open,
+        no message in turn_state's queue. dund reads that under actMu
+        with the log's last seq; a busy session's snapshot carries no
+        `record_after`, the bridge says no `dun/afterSeq`, and the gateway
+        takes the full path. Most opens are of idle sessions.
+      - **The person's message is received first** (built; the final
+        reviews, 2026-12-30). The engine took a turn's message, ran
+        CompleteAsk and Rephrase (either may ask a model) and AskAs's
+        preparation, then wrote the entry; the echo went before all of
+        it. A load in that gap lost the message on both paths. The entry
+        cannot move first: the transcript holds only the rewritten text
+        (the model's input), and the turn's block, asides and healed
+        results go before the message, which ends the prompt
+        (docs/decisions.md "The person's message ends the prompt"). So
+        the record takes the message first, as a mark the model never
+        reads: `{"dunRecord":"received","entry":ID,"text":T}`, the
+        person's words under the message's id, written when the turn
+        takes it. The echo goes from that write with its seq, like an
+        entry's event. Both history reads show a received message as the
+        person's message at its line, and the user entry of the same id
+        (the model's copy) not again: the full path's transcript items
+        take the received text, and a received line with no entry line
+        in the record (the turn failed or stopped) is inserted by seq; the
+        tail after W shows a received line after W, and leaves out an
+        entry whose received line is at or below W. A message given back
+        (images refused) gets a drop mark: its tombstone. dund keeps no
+        store of its own. An answer typed in the chat sends no
+        user_echo: it is the question's tool_result. A message with
+        images is written under its id (AskImages, the describe path).
+        Held and queued messages are not received until a turn takes
+        them, and send no echo before, as before.
       - **A call's state** (built). The write's `tool_call` says `pending` (the
         event's `pending`); the dispatch sends `tool_started`, live only,
         which the bridge sends as a `tool_call_update` to `in_progress`.

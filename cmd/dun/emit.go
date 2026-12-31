@@ -245,6 +245,10 @@ func (e *emitter) emit(payload any) { e.emitSeq(payload, 0) }
 // One per item the history makes of the entry, so the live event and the
 // replayed item agree. A reasoning item is none: it streamed as reasoning.
 func (e *emitter) emitRecorded(r harness.Recorded) {
+	if r.Received { // the person's message, as the turn took it: its echo
+		e.emitSeq(&proto.UserEcho{ID: r.Entry.ID, Content: r.Entry.Content}, r.RecordSeq)
+		return
+	}
 	for _, it := range r.Items {
 		switch it.Kind {
 		case "user":

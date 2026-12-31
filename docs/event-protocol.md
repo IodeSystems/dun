@@ -104,10 +104,14 @@ that write, after it, in record order, with the envelope's `record_seq`
 (the entry's line in the record): a user entry's `delivered`, a reply's
 `message`, a `tool_call`, a `tool_result`. One per item the history makes
 of the entry (`internal/harness/recorded.go`), so a live event and a
-replayed item agree. Other entries send none. The echoes (`user`, the
-turn's and a queued one) carry no `record_seq`: they go before the entry,
-the turn's before CompleteAsk and Rephrase, which can call a model, and a
-held message writes no entry. A client that reads no `record_seq` ignores
+replayed item agree. Other entries send none. A turn's message is
+received first: the record takes the person's words as a `received` mark
+when the turn takes the message, before CompleteAsk, Rephrase and the
+entry (docs/dun-acp.md "The incremental load"), and its echo (`user`, not
+queued) goes from that write with the mark's `record_seq`. A queued echo
+carries none: a queued or held message is not received until a turn
+takes it. An answer typed in the chat sends no echo: the question's
+`tool_result` is its line. A client that reads no `record_seq` ignores
 it.
 The TUI draws a queued message below everything the turn shows, the reply
 still streaming included, and delivered makes it a user row at the end of the

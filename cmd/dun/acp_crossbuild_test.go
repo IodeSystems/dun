@@ -223,10 +223,18 @@ func startCrossDund(t *testing.T, exe, llmURL string, args ...string) *crossDund
 // second dund on the same home after d.stop is a dund restart.
 func startCrossDundIn(t *testing.T, home, exe, llmURL string, args ...string) *crossDund {
 	t.Helper()
+	return startCrossDundEnv(t, home, exe, llmURL, nil, args...)
+}
+
+// startCrossDundEnv is startCrossDundIn with more of dund's environment
+// (its engines inherit it).
+func startCrossDundEnv(t *testing.T, home, exe, llmURL string, more []string, args ...string) *crossDund {
+	t.Helper()
 	d := &crossDund{home: home, env: append(noGitEnv(), "DUN_HOME="+home, "HOME="+home, "XDG_RUNTIME_DIR="+home,
 		"DUN_REGISTRY=off", "DUN_NO_AUTOBUILD=1", "DUN_NO_SELFUPDATE=1", "DUN_MEMORY=0", "DUN_CODE_SEARCH=0",
 		"DUN_USER_RULES=0", "DUN_NO_BROWSER=1", "DUN_URL="+llmURL+"/v1", "DUN_MODEL=m",
 		"DUN_LLM_KEY=k", "DUN_CHILD=", "DUN_DUND=", "INVOCATION_ID=", "XPC_SERVICE_NAME=")}
+	d.env = append(d.env, more...)
 	logPath := filepath.Join(home, "dund.test.log")
 	logf, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // a restart's dund adds to it
 	if err != nil {

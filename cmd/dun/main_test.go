@@ -73,6 +73,12 @@ const quietJobEndEnv = "DUN_TEST_QUIET_JOB_END"
 // (after the model's first token is printed), whatever the box's load.
 const clockGateEnv = "DUN_TEST_CLOCK_GATE"
 
+// echoGateEnv, a FIFO's path, holds each turn of the duns a test runs
+// after its CompleteAsk (afterCompleteAsk), between the message's echo
+// and its write: the dun writes <fifo>.at, then waits for the test to open
+// the FIFO to write.
+const echoGateEnv = "DUN_TEST_ECHO_GATE"
+
 // openClockGate fires the timers armed on the gate fifo: its open meets
 // their opens. Blocks until one is armed.
 func openClockGate(t *testing.T, fifo string) {
@@ -117,6 +123,14 @@ func asDun() {
 				}
 			}()
 			return func() bool { return !stopped.Swap(true) }
+		}
+	}
+	if gate := os.Getenv(echoGateEnv); gate != "" {
+		afterCompleteAsk = func() {
+			_ = os.WriteFile(gate+".at", nil, 0o600)
+			if g, err := os.Open(gate); err == nil {
+				g.Close()
+			}
 		}
 	}
 	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)

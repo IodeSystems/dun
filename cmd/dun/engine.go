@@ -1419,6 +1419,11 @@ func holdWakes(h *harness.Harness, em *emitter) {
 	}
 }
 
+// afterCompleteAsk, when set, runs after a turn's CompleteAsk, before its
+// message is written (a test's: the gap a load meets, docs/dun-acp.md
+// "The incremental load", the person's message is received first).
+var afterCompleteAsk func()
+
 // turn runs one user message to completion. It reports whether the turn
 // succeeded — NOT whether the engine should stop. A failed turn never ends the
 // session: the conversation is on disk and the next message picks up from it.
@@ -1438,7 +1443,9 @@ func turn(ctx context.Context, h *harness.Harness, em *emitter, task string, img
 	// What the user typed, before any rephrase: every client renders the
 	// message from this, not from what it sent itself.
 	mid := harness.NewMessageID()
-	em.emit(&proto.UserEcho{ID: mid, Content: task})
+	if !h.Received(mid, task) { // the record takes it first; its echo goes from the write
+		em.emit(&proto.UserEcho{ID: mid, Content: task})
+	}
 	em.emit(&proto.Turn{Kind: "user"})
 	h.BeginTurnStats()
 	tctx, end := beginTurn(ctx)
@@ -1449,7 +1456,7 @@ func turn(ctx context.Context, h *harness.Harness, em *emitter, task string, img
 	if len(imgs) > 0 {
 		// Not rephrased: a rewrite would move or drop the labels the images
 		// are placed by.
-		res, err := h.AskImages(tctx, task, dunImages(imgs))
+		res, err := h.AskImages(tctx, mid, task, dunImages(imgs))
 		h.Gate().End()
 		var refused *harness.ImageRefusedError
 		if errors.As(err, &refused) {
@@ -1463,6 +1470,9 @@ func turn(ctx context.Context, h *harness.Harness, em *emitter, task string, img
 	// one line saying so; only a blocking open question holds the turn for
 	// their answer, whose wake runs on the brief.
 	c := h.CompleteAsk(tctx, task)
+	if f := afterCompleteAsk; f != nil {
+		f() // a test's: a load between the echo and the entry's write
+	}
 	if c.Note != "" {
 		em.emit(&proto.Notification{Kind: "brief", Text: c.Note})
 	}

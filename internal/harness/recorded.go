@@ -30,6 +30,9 @@ type Recorded struct {
 	// is a lifted one's carrying call (deliverLifted), else "".
 	Queued bool
 	CallID string
+	// Received: the entry is a received mark (received.go): the person's
+	// message as the turn took it, its item the person's words.
+	Received bool
 }
 
 // recordedState is what the hook needs between a call's dispatch and its
@@ -75,6 +78,11 @@ func (h *Harness) noteCarried(id, callID string) {
 func (h *Harness) recorded(e agent.Entry, seq uint64) {
 	on := h.cfg.OnRecorded
 	if on == nil {
+		return
+	}
+	if e.Kind == kindReceived {
+		on(Recorded{Entry: e, RecordSeq: seq, Received: true,
+			Items: []HistoryItem{{Kind: "user", ID: e.ID, Content: e.Content, RecordSeq: seq}}})
 		return
 	}
 	r := &h.recd

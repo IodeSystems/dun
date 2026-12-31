@@ -30,7 +30,8 @@ import (
 // with each entry's record seq, rising; through the release's
 // dund (and so its engine) the same prompt ends as it did, with none.
 // After a dund restart, session/load's replay carries the same seqs
-// (they are the record's, not dund's log's).
+// (they are the record's, not dund's log's), but the received line's: the
+// replay's message line carries its entry's.
 func TestRecordSeq_EndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs two dunds")
@@ -56,7 +57,7 @@ func TestRecordSeq_EndToEnd(t *testing.T) {
 		if stop := a.prompt(sid, "hello"); stop != sdk.StopReasonEndTurn {
 			t.Fatalf("stop %q", stop)
 		}
-		live := a.seqs(2) // the person's message and the reply
+		live := a.seqs(3) // the person's message received, its entry, and the reply
 		for i := 1; i < len(live); i++ {
 			if live[i] <= live[i-1] {
 				t.Fatalf("record seqs %v do not rise", live)
@@ -68,8 +69,10 @@ func TestRecordSeq_EndToEnd(t *testing.T) {
 		d = startCrossDundIn(t, home, newExe, llm.URL, "--dun", newExe) // the restart
 		a = startACP(t, d, newExe)
 		a.load(sid, cwd) // the replay comes before the answer
-		if got := a.seqs(0); !slices.Equal(got, live) {
-			t.Fatalf("after a dund restart the replay's record seqs are %v; live they were %v", got, live)
+		// The replay's user line is the received message with its entry's
+		// seq (the newer): the received line's own seq is live only.
+		if got := a.seqs(0); !slices.Equal(got, live[1:]) {
+			t.Fatalf("after a dund restart the replay's record seqs are %v; live they were %v (the first the received line's)", got, live)
 		}
 	})
 	t.Run("the release's dund", func(t *testing.T) {

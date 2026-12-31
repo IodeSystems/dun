@@ -199,7 +199,7 @@ func TestAfterRecord(t *testing.T) {
 
 // The incremental load runs only for an idle session (docs/dun-acp.md
 // "The incremental load", only when idle): mid-turn, or with a message
-// queued or held, a snapshot by record seq is the full path (no
+// queued, a snapshot by record seq is the full path (no
 // record_after, the whole history); idle again, it is by record seq.
 func TestSnapshotAfterRecordSeq_OnlyWhenIdle(t *testing.T) {
 	svc, _, _ := newSvc(t)
@@ -230,7 +230,7 @@ func TestSnapshotAfterRecordSeq_OnlyWhenIdle(t *testing.T) {
 		by    bool
 	}{
 		{"mid-turn", proto.TurnState{Phase: proto.PhaseWorking, Queued: []proto.QueuedMsg{}}, false},
-		{"a held message", proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{{ID: "m9", Text: "with an image"}}}, false},
+		{"a queued message", proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{{ID: "m9", Text: "next"}}}, false},
 		{"idle", proto.TurnState{Phase: proto.PhaseIdle, Queued: []proto.QueuedMsg{}}, true},
 	} {
 		ses.track(proto.NewEvent(&c.state))

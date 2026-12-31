@@ -193,9 +193,8 @@ type session struct {
 
 	inTurn bool
 	asking bool
-	// queuedMsgs: the person's messages the engine holds for a turn
-	// (turn_state's queued), queued or held. A snapshot by record seq
-	// needs none (idleLast).
+	// queuedMsgs: the person's messages queued for a turn (turn_state's
+	// queued). A snapshot by record seq needs none (idleLast).
 	queuedMsgs int
 	// startFailed: the queue's last start of it failed; pullAnswerAll does
 	// not try again until new work is queued for it (memory only: a
@@ -477,6 +476,9 @@ func (s *session) track(ev proto.Event) {
 			s.worktree = p.Path
 		}
 	case *proto.UserEcho:
+		if !p.Queued && p.ID != "" { // an engine older than ids: its turn_state says
+			s.inTurn = true // the turn starts at its echo: CompleteAsk and Rephrase run before its turn_state says working
+		}
 		s.lastUser = p.Content
 		if harness.PersonText(p.Content) {
 			s.personSeq++
@@ -1775,9 +1777,12 @@ type snapshotHistory struct {
 }
 
 // idleLast is the log's last seq, and whether the session was idle then:
-// no turn, no question, no message queued or held (docs/dun-acp.md "The
-// incremental load", only when idle). Read under actMu, which track holds
-// while it moves that state, so the two agree.
+// no turn (one starts at its message's echo), no question, no message
+// queued (docs/dun-acp.md "The incremental load", only when idle). Both
+// are read under actMu. track moves the state under actMu before the
+// event's Append, so the state may be newer than last: a turn's echo the
+// state has and last does not makes the load the full path, and comes in
+// the replay.
 func (s *session) idleLast() (uint64, bool) {
 	s.actMu.Lock()
 	defer s.actMu.Unlock()
@@ -1812,7 +1817,9 @@ func (s *session) historyRead(recAfter uint64, recMax int) snapshotHistory {
 // since the entry event before it, and a delivered's echoes, by id. The
 // deltas of a turn no entry took (an interrupt's) and an echo whose
 // message is not in the read (queued) stay. An entry event with no seq
-// (an older engine's) and an echo are dropped by the items (sentBy).
+// (an older engine's) and an echo with none are dropped by the items
+// (sentBy). A received message's echo has its record line's seq: dropped
+// by it, as an entry event.
 func afterRecord(items []harness.HistoryItem, replay []proto.Event, r uint64) []proto.Event {
 	drop := make([]bool, len(replay))
 	var deltas []int
@@ -1822,6 +1829,10 @@ func afterRecord(items []harness.HistoryItem, replay []proto.Event, r uint64) []
 		case *proto.Token, *proto.Reasoning:
 			deltas = append(deltas, i)
 		case *proto.UserEcho:
+			if ev.RecordSeq > 0 { // a received message's echo: an entry event (its record line)
+				drop[i] = ev.RecordSeq <= r
+				continue
+			}
 			if p.ID != "" {
 				echoes[p.ID] = i
 			}
@@ -1859,13 +1870,11 @@ func afterRecord(items []harness.HistoryItem, replay []proto.Event, r uint64) []
 }
 
 // byItems: ev is dropped by the snapshot's items when they have its
-// entry (sentBy): an entry event with no seq, or an echo.
+// entry (sentBy): an entry event or an echo with no seq.
 func byItems(ev proto.Event) bool {
 	switch ev.Payload.(type) {
-	case *proto.UserEcho:
-		return true
-	case *proto.Delivered, *proto.Message, *proto.ToolCall, *proto.ToolResult:
-		return ev.RecordSeq == 0
+	case *proto.UserEcho, *proto.Delivered, *proto.Message, *proto.ToolCall, *proto.ToolResult:
+		return ev.RecordSeq == 0 // an echo with a seq is a received message's: by its seq
 	}
 	return false
 }

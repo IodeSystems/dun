@@ -42,22 +42,54 @@ func lineKey(line []byte) (string, bool) {
 	return e.key(), true
 }
 
+// receivedAt is a received mark of the record (received.go) as a
+// history read places it: its seq, the message's id and the person's
+// words, and next and nextKey, the seq and key of the first entry line
+// after it (0: none).
+type receivedAt struct {
+	seq, next         uint64
+	id, text, nextKey string
+}
+
 // recordLines is the record's entry lines by key, for the transcript at
-// path; nil when it has no record.
-func recordLines(path string) map[string]recordAt {
+// path, nil when it has no record; and its received marks since its last
+// cleared or gap mark, a dropped one left out.
+func recordLines(path string) (map[string]recordAt, []receivedAt) {
 	var out map[string]recordAt
+	var recv []receivedAt
+	open := map[int]bool{} // recv's indexes with no entry line after them yet
 	scanRecord(path, func(seq uint64, line []byte, m *recordMark) {
 		if m != nil {
+			switch m.Mark {
+			case markCleared, markGap:
+				recv, open = nil, map[int]bool{}
+			case markReceived:
+				open[len(recv)] = true
+				recv = append(recv, receivedAt{seq: seq, id: m.Entry, text: m.Text})
+			case markDrop:
+				recv = slices.DeleteFunc(recv, func(r receivedAt) bool { return r.id == m.Entry })
+				open = map[int]bool{}
+				for i, r := range recv {
+					if r.next == 0 {
+						open[i] = true
+					}
+				}
+			}
 			return
 		}
-		if k, ok := lineKey(line); ok {
+		k, ok := lineKey(line)
+		for i := range open {
+			recv[i].next, recv[i].nextKey = seq, k
+		}
+		clear(open)
+		if ok {
 			if out == nil {
 				out = map[string]recordAt{}
 			}
 			out[k] = recordAt{seq, line}
 		}
 	})
-	return out
+	return out, recv
 }
 
 // linesByKey is the transcript at path's lines by key.
@@ -93,12 +125,13 @@ func sameLine(rec, tr []byte) bool {
 
 // withRecord gives st's entries, read from the transcript at path, the
 // record's text where the transcript changed them in place, and returns
-// each entry's record seq by key (nil: no record). A line is decoded only
-// when its bytes differ from the transcript's.
-func (st *sessionStore) withRecord(path string) map[string]uint64 {
-	rec := recordLines(path)
+// each entry's record seq by key (nil: no record) and the record's
+// received marks (withReceived). A line is decoded only when its bytes
+// differ from the transcript's.
+func (st *sessionStore) withRecord(path string) (map[string]uint64, []receivedAt) {
+	rec, recv := recordLines(path)
 	if rec == nil {
-		return nil
+		return nil, recv
 	}
 	tr := linesByKey(path)
 	seqs := make(map[string]uint64, len(rec))
@@ -118,7 +151,37 @@ func (st *sessionStore) withRecord(path string) map[string]uint64 {
 		}
 		st.entries[i].Content, st.entries[i].Parts = st.resolved(orig.Content), st.loadMedia(orig.Parts)
 	}
-	return seqs
+	return seqs, recv
+}
+
+// withReceived puts the record's received messages in a full history's
+// items (docs/dun-acp.md "The incremental load", the person's message is
+// received first): a message the items have (its entry, the model's copy)
+// takes the person's words; one they lack is the person's message at its
+// seq (its turn failed or stopped before the entry, or the entry was
+// written after the transcript was read), unless it was folded away: its
+// next entry line is not in the transcript (seqs, its entries' record
+// seqs by key) and older than the transcript's newest entry (r). It
+// returns the items and R with the seqs of the received messages it put
+// in.
+func withReceived(items []HistoryItem, recv []receivedAt, seqs map[string]uint64, r uint64) ([]HistoryItem, uint64) {
+	maxR := r
+	for _, rc := range recv {
+		if i := slices.IndexFunc(items, func(it HistoryItem) bool { return it.Kind == "user" && it.ID == rc.id }); i >= 0 {
+			items[i].Content = rc.text
+			continue
+		}
+		if _, kept := seqs[rc.nextKey]; rc.next != 0 && rc.next <= r && !kept {
+			continue // folded
+		}
+		at := slices.IndexFunc(items, func(it HistoryItem) bool { return it.RecordSeq > rc.seq })
+		if at < 0 {
+			at = len(items)
+		}
+		items = slices.Insert(items, at, HistoryItem{Kind: "user", ID: rc.id, Content: rc.text, RecordSeq: rc.seq})
+		maxR = max(maxR, rc.seq)
+	}
+	return items, maxR
 }
 
 // resolved is content as the store holds it in memory: a blob ref read.
@@ -177,6 +240,7 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 	gone := map[string]bool{}        // ids dropped after after
 	goneBefore := map[string]bool{}  // ids dropped at or before it
 	openBelow := map[string][]byte{} // call id: the line of a call at or below after with no result yet
+	received := map[string]bool{}    // received messages' ids: shown at their marks, not at their entries
 	broken, seen := false, false
 	scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
 		if broken {
@@ -191,6 +255,16 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 				gone[m.Entry] = true
 			case m.Mark == markDrop:
 				goneBefore[m.Entry] = true
+			case m.Mark == markReceived:
+				received[m.Entry] = true
+				seqs[m.Entry] = seq // its entry's line, later, takes the key's seq: the item carries the newer
+				if seq <= after {
+					seen = seen || seq == after // W may be a received message's seq (its echo's line)
+				} else if len(entries) >= max {
+					broken = true
+				} else {
+					entries = append(entries, agent.Entry{ID: m.Entry, Kind: agent.KindUser, Content: m.Text})
+				}
 			}
 			return
 		}
@@ -217,9 +291,12 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 		if json.Unmarshal(line, &e) != nil {
 			return
 		}
+		seqs[recordKey(e.ID, string(e.Kind), e.CreatedAt)] = seq
+		if e.Kind == agent.KindUser && received[e.ID] {
+			return // the model's copy of a received message: its mark is its item
+		}
 		e.Content, e.Parts = st.resolved(e.Content), st.loadMedia(e.Parts)
 		entries = append(entries, e)
-		seqs[recordKey(e.ID, string(e.Kind), e.CreatedAt)] = seq
 	})
 	if broken || !seen {
 		return RecordTail{}, false

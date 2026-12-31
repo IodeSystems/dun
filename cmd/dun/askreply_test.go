@@ -68,8 +68,9 @@ func (r *askRig) next(typ string) map[string]any {
 
 // A message the person sends while the turn waits on their question
 // (ask_user's, dunctl ask's: Skip set) answers it at once with their
-// words, marked as a reply: every client sees the message and the
-// question closed. The next message is not taken: the question is gone.
+// words, marked as a reply: every client sees the question closed with
+// it. The answer sends no user echo: the question's result
+// is its line. The next message is not taken: the question is gone.
 func TestEngineAsk_ChatReplyAnswers(t *testing.T) {
 	r := newAskRig(t)
 	type res struct {
@@ -92,10 +93,24 @@ func TestEngineAsk_ChatReplyAnswers(t *testing.T) {
 	case <-testwait.After(t):
 		t.Fatal("the message did not answer the question")
 	}
-	if e := r.next("user"); e["content"] != "what would Postgres cost us?" || e["queued"] == true {
-		t.Errorf("echo %+v", e)
+	// No user_echo: the answer is the question's tool_result, which the
+	// history shows; an echo had no user entry to match, so a reload
+	// showed the message twice (the review of 216a3371).
+	var a map[string]any
+	for a == nil {
+		select {
+		case ev := <-r.events:
+			switch ev["type"] {
+			case "user":
+				t.Fatalf("the answer was echoed: %+v", ev)
+			case "answered":
+				a = ev
+			}
+		case <-testwait.After(t):
+			t.Fatal("no answered event")
+		}
 	}
-	if a := r.next("answered"); a["ask_id"] != id || a["by"] != answerByChat || a["value"] != "what would Postgres cost us?" {
+	if a["ask_id"] != id || a["by"] != answerByChat || a["value"] != "what would Postgres cost us?" {
 		t.Errorf("answered %+v", a)
 	}
 	if r.in.replyAsk(userMsg{content: "and another"}) {
