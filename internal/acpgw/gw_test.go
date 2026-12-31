@@ -90,6 +90,11 @@ func TestMain(m *testing.M) {
 	updatetest.UseFakeBuilds() // fakedun_test.go's stand-ins have the build information of real builds
 	renameNudgeAfter = -1      // no rename nudge but in names_test.go, which turns it on
 	rawCheck = rawDiff.check   // rawdiff_test.go: every test's messages
+	// No machine git config for any test's git, the gateway's own reads
+	// included (gitFileServer): set once here, so the git tests need no
+	// t.Setenv and run in parallel.
+	os.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	os.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
 	code := m.Run()
 	if rawDiff.failed() && code == 0 {
 		code = 1

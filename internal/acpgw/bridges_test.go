@@ -176,13 +176,11 @@ func bridgeState(s *Server, id string) string {
 
 // A dun updated from a terminal, with no desk looking: the watcher sees it.
 func TestBridgesWatcher(t *testing.T) {
-	old := bridgeWatchEvery
-	bridgeWatchEvery = 20 * time.Millisecond
-	t.Cleanup(func() { bridgeWatchEvery = old })
+	watch := watchEvery(20 * time.Millisecond)
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	bridgeDun(t, bin, bridgeOld)
-	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	g := newDetGW(t, Config{}, home, uh, bin, nil, watch)
 	d := dialAgent(t, g.hs, "dun.local-bin")
 	d.init()
 	sid := d.newSessionIn(cwd)
@@ -241,14 +239,12 @@ func (b *busyStarts) start(cmd *exec.Cmd) error {
 // look probes the file again, unchanged, each tick, until it verifies, and
 // the session moves.
 func TestBridgesWatcherAfterABusyProbe(t *testing.T) {
-	old := bridgeWatchEvery
-	bridgeWatchEvery = 20 * time.Millisecond
-	t.Cleanup(func() { bridgeWatchEvery = old })
+	watch := watchEvery(20 * time.Millisecond)
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	bridgeDun(t, bin, bridgeOld)
 	var busy busyStarts
-	g := newDetGW(t, Config{}, home, uh, bin, nil, func(d *Detector) { d.Start = busy.start })
+	g := newDetGW(t, Config{}, home, uh, bin, nil, watch, func(d *Detector) { d.Start = busy.start })
 	d := dialAgent(t, g.hs, "dun.local-bin")
 	d.init()
 	sid := d.newSessionIn(cwd)
@@ -276,14 +272,12 @@ func TestBridgesWatcherAfterABusyProbe(t *testing.T) {
 // transiently: /agents answers the last row while the watcher's background
 // look is in that probe; then the background look verifies it.
 func TestAgentsDoNotWaitOnATransientReprobe(t *testing.T) {
-	old := bridgeWatchEvery
-	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
-	t.Cleanup(func() { bridgeWatchEvery = old })
+	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home := t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	bridgeDun(t, bin, bridgeOld)
 	var busy busyStarts
-	g := newDetGW(t, Config{}, home, uh, bin, nil, func(d *Detector) { d.Start = busy.start })
+	g := newDetGW(t, Config{}, home, uh, bin, nil, watch, func(d *Detector) { d.Start = busy.start })
 	busy.set(busyTries + 1)
 	bridgeDun(t, bin, bridgeNew)
 	g.agents(t) // sees the file changed; its probe is refused as busy
@@ -470,15 +464,13 @@ func stays(t *testing.T, g *detGW, sid string, p *process, n int) {
 // version now, and no look moves the session (it moved every 30 s, each
 // move's new process saying the new version again).
 func TestBridgesWrapperRunsANewerBuildThanDetected(t *testing.T) {
-	old := bridgeWatchEvery
-	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
-	t.Cleanup(func() { bridgeWatchEvery = old })
+	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	ver := filepath.Join(t.TempDir(), "current")
 	setVer(t, ver, bridgeOld)
 	wrapperDun(t, bin, ver)
-	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	g := newDetGW(t, Config{}, home, uh, bin, nil, watch)
 	setVer(t, ver, bridgeNew) // the build the wrapper runs, updated
 	d := dialAgent(t, g.hs, "dun.local-bin")
 	d.init()
@@ -498,15 +490,13 @@ func TestBridgesWrapperRunsANewerBuildThanDetected(t *testing.T) {
 // unchanged: the watcher's look probes it again (a script's file does not
 // say what it runs), the session moves once to the new build, and stays.
 func TestBridgesWrapperMovesOnce(t *testing.T) {
-	old := bridgeWatchEvery
-	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
-	t.Cleanup(func() { bridgeWatchEvery = old })
+	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	ver := filepath.Join(t.TempDir(), "current")
 	setVer(t, ver, bridgeOld)
 	wrapperDun(t, bin, ver)
-	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	g := newDetGW(t, Config{}, home, uh, bin, nil, watch)
 	d := dialAgent(t, g.hs, "dun.local-bin")
 	d.init()
 	sid := d.newSessionIn(cwd)
@@ -536,9 +526,7 @@ func TestBridgesWrapperMovesOnce(t *testing.T) {
 // says the same version as the old one; the session is not moved toward
 // that install again.
 func TestBridgesMoveToTheSameBuildIsNotRepeated(t *testing.T) {
-	old := bridgeWatchEvery
-	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
-	t.Cleanup(func() { bridgeWatchEvery = old })
+	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	bin := filepath.Join(uh, ".local", "bin")
 	ver := filepath.Join(t.TempDir(), "current")
@@ -552,7 +540,7 @@ func TestBridgesMoveToTheSameBuildIsNotRepeated(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "dun"), []byte(s), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	g := newDetGW(t, Config{}, home, uh, bin, nil)
+	g := newDetGW(t, Config{}, home, uh, bin, nil, watch)
 	if r, _ := g.s.describe("dun.local-bin"); r.Version != bridgeNew {
 		t.Fatalf("the probe: %+v", r)
 	}

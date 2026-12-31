@@ -572,3 +572,8 @@ func TestPinWake(t *testing.T) {
 		t.Fatalf("re-pinned: %+v", h.Agent)
 	}
 }
+
+// watchEvery is a newDetGW option: the bridge watcher looks every d.
+func watchEvery(d time.Duration) func(*Detector) {
+	return func(dt *Detector) { dt.WatchEvery = d }
+}

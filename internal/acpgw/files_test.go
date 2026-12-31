@@ -938,13 +938,16 @@ func TestGatewayGitListsChangedFilesWithStatus(t *testing.T) {
 	}
 }
 
-// gitFileServer is fileServer for the git tests: the gateway's own git
-// reads see no machine config either (GIT_CONFIG_GLOBAL and _SYSTEM are the
-// variables gitEnv keeps), so what they read is the test repository's alone.
+// gitFileServer is fileServer for the git tests. The gateway's own git
+// reads see no machine config either: TestMain sets GIT_CONFIG_GLOBAL and
+// _SYSTEM (the variables gitEnv keeps) to /dev/null for the whole package,
+// so what they read is the test repository's alone, and a git test may
+// run in parallel (no t.Setenv).
 func gitFileServer(t *testing.T, root string) *httptest.Server {
 	t.Helper()
-	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
-	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	if os.Getenv("GIT_CONFIG_GLOBAL") != "/dev/null" || os.Getenv("GIT_CONFIG_SYSTEM") != "/dev/null" {
+		t.Fatal("TestMain sets GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM to /dev/null")
+	}
 	hs, _, _ := fileServer(t, root)
 	return hs
 }

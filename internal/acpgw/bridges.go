@@ -55,8 +55,8 @@ import (
 )
 
 // bridgeWatchEvery is how often the gateway looks at its dun agents'
-// files while a session's process runs. A variable for tests.
-var bridgeWatchEvery = 30 * time.Second
+// files while a session's process runs, unless Detector.WatchEvery says.
+const bridgeWatchEvery = 30 * time.Second
 
 // BridgeStatus is an agent's sessions' processes that run an older build
 // than its install (/agents' "bridges"); nil when none does.
@@ -274,9 +274,16 @@ func (s *Server) runsDun() bool {
 	return false
 }
 
-// watchBridges looks every bridgeWatchEvery (watchLook).
+// watchBridges looks every Detector.WatchEvery, bridgeWatchEvery when 0
+// (watchLook).
 func (s *Server) watchBridges(stop <-chan struct{}) {
-	t := time.NewTicker(bridgeWatchEvery)
+	every := bridgeWatchEvery
+	s.dmu.Lock()
+	if s.det != nil && s.det.d.WatchEvery > 0 {
+		every = s.det.d.WatchEvery
+	}
+	s.dmu.Unlock()
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {

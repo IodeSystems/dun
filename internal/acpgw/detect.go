@@ -145,6 +145,9 @@ type Detector struct {
 	// After waits it (time.After when nil); tests replace it.
 	Settle time.Duration
 	After  func(time.Duration) <-chan time.Time
+	// WatchEvery is how often the bridge watcher looks (watchBridges):
+	// bridgeWatchEvery when 0. Tests shorten it.
+	WatchEvery time.Duration
 	// Start starts a probe's process (cmd.Start when nil); tests replace
 	// it to refuse a start as busy.
 	Start func(*exec.Cmd) error

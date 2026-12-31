@@ -162,9 +162,7 @@ func TestUpdatesSeeAFileChange(t *testing.T) {
 // (TestReleaseInstallOverAnOldDun under load, i_1mb1vknw0fn6xc6st6j71s).
 // The gate: the new file's fake blocks on a FIFO until the test removes it.
 func TestUpdatesKeepAnInstallThatDidNotAnswer(t *testing.T) {
-	old := bridgeWatchEvery
-	bridgeWatchEvery = time.Hour // testlint:timer no tick: the test runs the watcher's look itself
-	t.Cleanup(func() { bridgeWatchEvery = old })
+	watch := watchEvery(time.Hour) // testlint:timer no tick: the test runs the watcher's look itself
 	uh, home := t.TempDir(), t.TempDir()
 	startsFile := filepath.Join(t.TempDir(), "starts")
 	bin := filepath.Join(uh, ".local", "bin")
@@ -177,7 +175,7 @@ func TestUpdatesKeepAnInstallThatDidNotAnswer(t *testing.T) {
 	t.Cleanup(srv.Close)
 	plat := update.Platform(runtime.GOOS, runtime.GOARCH)
 	updatetest.Release{Version: "v0.20.3", Platform: plat, Binaries: map[string][]byte{"dun": []byte(fakeDunScript(exe, "v0.20.3", startsFile))}}.Publish(srv, key)
-	g := newDetGW(t, Config{}, home, uh, bin, nil, func(d *Detector) {
+	g := newDetGW(t, Config{}, home, uh, bin, nil, watch, func(d *Detector) {
 		d.Timeout = time.Second // testlint:timer the gated probe's bound: it never answers within it
 	})
 	c := &update.Checker{ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub}, Home: home, Fetch: &update.Fetcher{AllowHTTP: true}}

@@ -112,9 +112,7 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 	}
 	// The watcher's tick probes again an install whose probe did not
 	// answer in time (a busy box): the row after the install is waited for.
-	oldEvery := bridgeWatchEvery
-	bridgeWatchEvery = 20 * time.Millisecond
-	t.Cleanup(func() { bridgeWatchEvery = oldEvery })
+	watch := watchEvery(20 * time.Millisecond)
 	uh, home := t.TempDir(), t.TempDir()
 	f := newRelFixture(t, home)
 	bin, links, other, ro, srcDir := filepath.Join(uh, "bin"), filepath.Join(uh, "links"), filepath.Join(uh, "other"), filepath.Join(uh, "ro"), filepath.Join(uh, "src")
@@ -130,7 +128,7 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
 
 	path := strings.Join([]string{bin, links, ro, srcDir}, string(os.PathListSeparator))
-	g := newDetGW(t, Config{}, home, uh, path, f.m)
+	g := newDetGW(t, Config{}, home, uh, path, f.m, watch)
 	var mu sync.Mutex
 	var asked []string
 	ran := make(chan SelfUpdateRun, 4)
@@ -315,9 +313,7 @@ func TestAutoUpdatesInstallOverAnOldDun(t *testing.T) {
 // time: not the replaced file's version as "available" beside a finished
 // run. The gate: the new file's fake blocks on a FIFO.
 func TestReleaseInstallShowsWhatItInstalled(t *testing.T) {
-	old := bridgeWatchEvery
-	bridgeWatchEvery = time.Hour // testlint:timer no tick: the probe stays blocked until the test looks
-	t.Cleanup(func() { bridgeWatchEvery = old })
+	watch := watchEvery(time.Hour) // testlint:timer no tick: the probe stays blocked until the test looks
 	uh, home := t.TempDir(), t.TempDir()
 	self, _ := os.Executable()
 	gate := filepath.Join(t.TempDir(), "gate")
@@ -341,7 +337,7 @@ func TestReleaseInstallShowsWhatItInstalled(t *testing.T) {
 	updatetest.Release{Version: "v0.20.3", Platform: plat, Binaries: map[string][]byte{"dun": gated}}.Publish(srv, key)
 	m := &Managed{Dir: filepath.Join(home, "agents"), Home: home, ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub},
 		Fetch: &update.Fetcher{AllowHTTP: true}, Platform: plat}
-	g := newDetGW(t, Config{}, home, uh, bin, m, func(d *Detector) {
+	g := newDetGW(t, Config{}, home, uh, bin, m, watch, func(d *Detector) {
 		d.Timeout = time.Second // testlint:timer the gated probe's bound: it never answers within it
 	})
 	ran := make(chan SelfUpdateRun, 1)
