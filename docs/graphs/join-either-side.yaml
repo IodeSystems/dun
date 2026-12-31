@@ -1,0 +1,204 @@
+name: join-either-side
+kind: structure
+title: "Joining a device or host (F18): today's join, and either side shows the code"
+summary: >-
+  Today (current): D1, a device in the system, shows a link and QR with a
+  pairing code; D2 opens it, runs CPace through the relay, sends its hello;
+  the person approves on D1 with the passkey or the authenticator's code.
+  The change (added, changed; Carl 2026-12-31, docs/relay.md "Either side
+  shows the code"): reverse, D2 shows a QR with an offer secret S and its
+  offer key's hash; D2 watches the offer slot H(S) at the relay; D1 scans,
+  picks the system on the landing page, posts one member-signed sealed drop
+  with the join link; D2 follows it into today's join; D1 takes only a hello
+  signed by the QR's offer key; D2 shows a 2-digit number the person types
+  on D1; then the approval. Forward gets the same typed number (Carl may
+  veto). Making a system is not in it.
+
+nodes:
+  # ---- D1, the device already in
+  - id: deviceLink
+    kind: component
+    status: changed
+    group: "D1: the device already in"
+    title: "relay/ui.tsx: Add a device, Join this system, the arrival dialog"
+    summary: "Add a device shows `<origin>/#join=N-w-w-w`, its QR, the address and code apart; Join this system runs joinAsDevice; the arrival dialog runs issuerPending and Approve. Change: the arrival dialog asks for the typed number in both directions; the link is unchanged."
+    source:
+      - {file: desk/src/relay/ui.tsx, symbol: DeviceLink}
+      - {file: desk/src/shell/systems.ts, symbol: joinLink}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#the-desk-as-built-2026-12-15", title: "The desk, as built: Joining a device",
+         relevance: "the forward join, P1 to P8", implies: "the link and its fragment rules stay; the typed number is the only addition"}
+  - id: issue
+    kind: service
+    status: current
+    group: "D1: the device already in"
+    title: "issue: open a nameplate"
+    summary: "Asks R for a nameplate; on an invite-only relay signs R's nonce with the member key first. Used by both directions: reverse step 4 opens N the same way."
+    source:
+      - {file: desk/src/relay/pair.ts, symbol: issue}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#invite-only-relays", title: "Invite-only relays: pairing codes",
+         relevance: "only a member opens a code", implies: "the offer drop is checked the same way: nothing loosened"}
+  - id: offerPage
+    kind: component
+    status: added
+    group: "D1: the device already in"
+    title: "Add the device showing this code? (reverse)"
+    summary: "At the system's origin after the scan: unlocks if locked, then Cancel left, Continue right. Continue opens N and posts the drop."
+    artifacts:
+      - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "Either side shows the code: steps 3, 4",
+         relevance: "what D1 shows and posts", implies: "a #offer= link does nothing until a member presses Continue (O6)"}
+  - id: sealDrop
+    kind: service
+    status: added
+    group: "D1: the device already in"
+    title: "The drop: sealed with S, signed by the member"
+    summary: "AES-GCM under HKDF(S, dun-offer-key-v1): the system's name, origin, #join=N-w-w-w, D1's key. Signed over OfferBytes. At most 1 KiB."
+    artifacts:
+      - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "The offer slot",
+         relevance: "the drop's contents and signature", implies: "the relay sees a hash of S only (O1)"}
+  - id: issuerPending
+    kind: service
+    status: changed
+    group: "D1: the device already in"
+    title: "issuerPending: the arrival, checked"
+    summary: "Checks the hello's label and keys, then waits for the person. Change: a hello from a reverse join must carry E's key whose hash is the QR's F and E's signature over N and D2's keys (key binding, O2); both directions ask for the typed 2-digit number before the approval."
+    source:
+      - {file: desk/src/relay/flows.ts, symbol: issuerPending}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "Steps 6, 7; the forward diff",
+         relevance: "key binding and the typed number", implies: "one try: a wrong number closes the pairing; the forward number is Carl's to veto"}
+  - id: approve
+    kind: component
+    status: current
+    group: "D1: the device already in"
+    title: "Approve: the grantor's finalization"
+    summary: "Drafts add device or add host at H, draftSays, the passkey or the authenticator's code. Nothing is added before it. Unchanged."
+    source:
+      - {file: desk/src/relay/Approve.tsx, symbol: Approve}
+      - {file: desk/src/relay/log.ts, symbol: draftSays}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md", title: "docs/dun-acp.md: Approving a change",
+         relevance: "the approval contract", implies: "the typed number goes before it, never in place of it"}
+  # ---- the apex
+  - id: landing
+    kind: component
+    status: changed
+    group: "The apex"
+    title: "The landing page"
+    summary: "Lists the systems kept here; Join one I have, Make a new one. Change: takes #offer= (one system: straight through; several: pick; none: open it on a device in a system) and navigates to that origin with the fragment; Join one I have gets Show a code (D2)."
+    source:
+      - {file: desk/src/shell/Landing.tsx, symbol: Landing}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "Step 3",
+         relevance: "the scan lands on the apex", implies: "the apex keeps no system: it only hands the fragment on"}
+  - id: takeJoin
+    kind: service
+    status: changed
+    group: "The apex"
+    title: "takeJoin: the fragment, out before anything runs"
+    summary: "Takes #join= with replaceState. Change: takes #offer= (S, F) and, at a system's origin, the offer seed beside #join= the same way."
+    source:
+      - {file: desk/src/shell/systems.ts, symbol: takeJoin}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#the-desk-as-built-2026-12-15", title: "A code is only in the fragment",
+         relevance: "P1", implies: "S and E's seed follow the code's rules: never a query, a log line, a request, or another origin's storage"}
+  # ---- D2, the new device or host
+  - id: offerQR
+    kind: component
+    status: added
+    group: "D2: the new device or host"
+    title: "Show a code: the offer QR (reverse)"
+    summary: "Makes S and the offer key E; shows <apex>/#offer=<S>.<F>; watches the slot; on the drop shows Join <system>? (Cancel left, Join right), then the number."
+    artifacts:
+      - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "Steps 1, 2, 5, 7",
+         relevance: "what D2 shows", implies: "E, not the device key: a browser's device key is made at the system's origin, which D2 does not know yet"}
+  - id: joinCmd
+    kind: endpoint
+    status: added
+    group: "D2: the new device or host"
+    title: "dun-acp join --relay URL (a host)"
+    summary: "Prints the offer QR and link in the terminal, waits on the slot, asks Join <system> at <origin>? [y/N], claims N as pair does, prints the number."
+    artifacts:
+      - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "Open questions: the host's Cancel; join beside pair",
+         relevance: "a host as D2", implies: "one concept, two commands: open whether pair without a code is the one way"}
+  - id: pairCmd
+    kind: endpoint
+    status: changed
+    group: "D2: the new device or host"
+    title: "dun-acp pair CODE --relay URL (a host, forward)"
+    summary: "Claims the code, runs CPace, sends the host's hello. Change: prints the 2-digit number (Carl may veto)."
+    source:
+      - {file: cmd/dun-acp/main.go, symbol: pair}
+      - {file: internal/pairing/relay.go, symbol: PairHost}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#the-app-hostless-and-adding-hosts", title: "Add a host",
+         relevance: "today's host join", implies: "the reverse join ends in the same claim"}
+  - id: joinAsDevice
+    kind: service
+    status: changed
+    group: "D2: the new device or host"
+    title: "joinAsDevice: claim, CPace, the hello"
+    summary: "Claims N, runs CPace, sends the hello, waits (JoinState). Change: the hello carries offer {E's key, E's signature over N and D2's keys} in a reverse join; the waiting screen shows the 2-digit number in place of keyPrint."
+    source:
+      - {file: desk/src/relay/flows.ts, symbol: joinAsDevice}
+      - {file: desk/src/relay/pair.ts, symbol: claim}
+      - {file: desk/src/relay/flows.ts, symbol: JoinState}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "Step 6; O2, O5",
+         relevance: "the binding rides today's hello", implies: "E's signature names N: an offer moved to another pairing fails"}
+  # ---- the relay
+  - id: servePair
+    kind: endpoint
+    status: current
+    group: "R: the relay"
+    title: "/relay/pair: nameplates and CPace's rendezvous"
+    summary: "Allocate (a member's signed nonce on an invite-only relay), claim, pump. Unchanged."
+    source:
+      - {file: internal/relay/pair.go, symbol: servePair}
+      - {file: internal/relay/invite.go, symbol: PairAuthBytes}
+    artifacts:
+      - {type: doc, target: "docs/relay.md#invite-only-relays", title: "Invite-only relays",
+         relevance: "who may open a code", implies: "the join the drop names is today's, checked as today"}
+  - id: offerSlot
+    kind: endpoint
+    status: added
+    group: "R: the relay"
+    title: "/relay/offer: the offer slot"
+    summary: "GET /relay/offer/<slot> (WebSocket): D2's watch, no auth, one per slot, 5 minutes. POST /relay/offer: one member-signed drop (OfferBytes), at most 1 KiB, read once, memory only; 404 when no one watches, 409 when used."
+    artifacts:
+      - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "The offer slot",
+         relevance: "its endpoints, auth, limits, retention", implies: "not /relay/drop: that name removes members"}
+
+edges:
+  # today
+  - {from: deviceLink, to: issue, kind: calls, status: current}
+  - from: issue
+    to: servePair
+    kind: calls
+    status: current
+    wire:
+      - {file: desk/src/relay/pair.ts, text: 'new URL("/relay/pair", relay)'}
+      - {file: internal/relay/relay.go, text: 'case r.URL.Path == "/relay/pair":'}
+  - {from: deviceLink, to: joinAsDevice, kind: uses, status: current}
+  - from: joinAsDevice
+    to: servePair
+    kind: calls
+    status: current
+    wire:
+      - {file: desk/src/relay/pair.ts, text: 'new URL("/relay/pair", relay)'}
+      - {file: internal/relay/relay.go, text: 'case r.URL.Path == "/relay/pair":'}
+  - {from: pairCmd, to: servePair, kind: calls, status: current}
+  - {from: deviceLink, to: issuerPending, kind: uses, status: current}
+  - {from: deviceLink, to: approve, kind: uses, status: current}
+  # the change
+  - {from: offerQR, to: offerSlot, kind: reads, status: added}
+  - {from: joinCmd, to: offerSlot, kind: reads, status: added}
+  - {from: landing, to: takeJoin, kind: uses, status: added}
+  - {from: takeJoin, to: offerPage, kind: uses, status: added}
+  - {from: offerPage, to: issue, kind: calls, status: added}
+  - {from: offerPage, to: sealDrop, kind: uses, status: added}
+  - {from: sealDrop, to: offerSlot, kind: calls, status: added}
+  - {from: offerPage, to: issuerPending, kind: uses, status: added}
+  - {from: offerQR, to: takeJoin, kind: uses, status: added}
+  - {from: joinCmd, to: servePair, kind: calls, status: added}

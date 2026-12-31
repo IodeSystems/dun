@@ -825,6 +825,8 @@ it would send a part of the code from another origin.
 
 **Joining a device: who sends what, and what each step proves** (2026-12-28).
 
+The new device can show the code too (proposed): "Either side shows the code" below.
+
 Carl: join as soon as the scan opens the page, and approve on the device
 already in with one passkey tap. Flow F18 (pairing); tenet 2 (judgment
 only: the approval is the one step that needs the person).
@@ -1029,6 +1031,142 @@ with no press; both screens show the same key; Alpha approves with the
 passkey, its challenge 48 bytes. Neither code is in any request, frame,
 storage or address of the joining browsers. Not in CI; run it when the
 desk's system flows change.
+
+### Either side shows the code (Carl 2026-12-31)
+
+Proposed; nothing built. Flow F18; tenet 2 (the typed number and the
+approval are the only steps that need the person). The graph:
+`docs/graphs/join-either-side.yaml`.
+
+Carl: joining works like 1Password's: a scannable QR on either side, a
+confirm step, then the grantor's approval. A new desktop usually cannot
+scan, so when the phone is the device already in, the new device shows
+the code.
+
+**Scope.** Adding a device or a host to a system. Making a system is not
+in it and stays as it is. A system made a minute ago is in it: its maker
+is its only device, and that device is the grantor. Either side may show
+the code:
+
+- Made on the desktop, then the phone: the desktop shows its link and QR,
+  the phone scans it (forward, as today).
+- Made on the phone, then the desktop: the desktop shows a QR, the phone
+  scans it (reverse, below).
+
+The grantor's approval needs a host of the system on, as today: D1
+drafts the change at a host. The first host is added as today (D1
+checks the code, the host approves its own addition from the log D1
+made). A device is added only once a host is on (`NoHostError`).
+
+D1 is a device in the system (the grantor), D2 the device or host being
+added, H a host of the system, R the relay, S the offer's secret.
+
+**Reverse: D2 shows the code.**
+
+1. D2 makes S (16 random bytes) and an offer key E (an Ed25519 key pair
+   for this offer only). It shows a QR of `<apex>/#offer=<S>.<F>`, both
+   base64url, F the first 16 bytes of SHA-256 of E's public key. The
+   fragment never reaches a server. A host: `dun-acp join --relay URL
+   [--name NAME]` prints the QR in the terminal and the link under it. A
+   browser: Show a code, on the landing page's Join one I have and on a
+   system origin's Welcome.
+   Why E and not D2's own key: a browser's device key is made at the
+   system's origin and cannot leave it (non-extractable), and D2 at the
+   apex does not know the system yet. E's signature binds D2's keys to
+   the QR (step 6). A host signs with an E too: one shape for both.
+2. D2 watches the offer slot `hex(SHA-256("dun-offer-slot-v1\n" ‖ S)[:16])`
+   at R. A watcher reads the slot; it cannot write one.
+3. D1 scans. The camera opens the apex's landing page with the fragment.
+   One system kept there: straight to its origin; several: the person
+   picks; none: "Open this on a device already in a system." The page
+   navigates to `<origin>/#offer=…`. The origin takes the fragment before
+   anything runs (`takeJoin`'s rule: `replaceState`) and unlocks first if
+   locked.
+4. D1 shows "Add the device showing this code to <system>?", Cancel left,
+   Continue right. Continue opens a nameplate N as today (an invite-only
+   relay: the signed nonce) and posts one drop to the slot, signed by D1's
+   member key. The drop is sealed (AES-GCM, key HKDF-SHA256(S, info
+   `dun-offer-key-v1\n`)) and holds the system's name, its origin, the
+   join link `#join=N-w-w-w` and D1's public key.
+5. R gives the drop to D2's watch and deletes it. D2 opens it and checks
+   D1's signature. It shows "Join <system>?", Cancel left, Join right; a
+   host's terminal asks `Join <system> at <origin>? [y/N]`. On Join, a
+   browser navigates to `<origin>/#join=N-w-w-w&offer=<E's private seed>`
+   (the fragment, taken before anything runs, as `#join=` is); a host
+   claims N with the code as `dun-acp pair` does.
+6. Today's join from its step 3: CPace keyed by the code, then the hello.
+   The hello adds `offer: {key, sig}`: E's public key and its signature
+   over `dun-offer-bind-v1\n` ‖ N ‖ D2's Ed25519 and X25519 keys. D1
+   refuses a hello with no offer, a key whose hash is not F, or a bad
+   signature ("This is not the device that showed the code.") and closes
+   the pairing.
+7. D2 shows a 2-digit number, `07`: HKDF-SHA256(S, info
+   `dun-offer-number-v1\n` ‖ E ‖ D1's key ‖ D2's Ed25519 key ‖ N) mod
+   100. A host prints it. D1 asks "Type the number shown on <name>." in a
+   2-digit field. One try: a wrong number closes the pairing; D1 says
+   "The number did not match. Start again on the other device."; D2 says
+   "The number did not match."
+8. The grantor's approval, today's steps 5 to 7: D1 drafts `add device`
+   (or `add host`), checks it (`draftSays`), the person approves with the
+   passkey, else the authenticator's code. Nothing is added before it.
+
+**The offer slot.** Named so, not "drop slot": `POST /relay/drop`
+already removes members a system dropped.
+
+| | |
+| --- | --- |
+| `GET /relay/offer/<slot>` (WebSocket) | D2's watch. No auth: D2 is in no system yet. R sends the drop as one binary frame when it lands, deletes it, and closes. One watch per slot (a second: close 4409, "watched"); 8 open watches per address; closed after 5 minutes with 4408 ("expired") |
+| `POST /relay/offer` | D1's drop: `{slot, sys, by, at, sealed, sig}`; `sig` is `by`'s Ed25519 signature over `OfferBytes`: `dun-relay-offer-v1\n` ‖ slot ‖ sys (the relay id) ‖ by ‖ at ‖ SHA-256(sealed). R checks: `sealed` at most 1 KiB, `at` within 10 minutes (as redeem's), the signature, and on an invite-only relay that `by` is a member of the admitted `sys` (the check codes use; nothing loosened). An open relay takes any key's, as it opens codes for anyone. A slot no one watches: 404, "nobody is waiting: the code expired". A slot with a drop already: 409, "used". 16 drops open per system, as codes |
+| Retention | in memory only: never on disk or in `admissions.json`. A drop lives until its first read or 5 minutes from its post. A slot used or expired stays refused for 10 minutes, so a replay gets "used" |
+| What R sees | the slot id (a hash of S), D1's key and relay id, the size, two times. Not S, the system's name, its origin or the code |
+| Log and metrics | the log names the first 8 hex of a slot and of a relay id; `dun_relay_offers_total{result}` (read, expired, used, not_admitted, too_big, stale, bad_signature). No slot, key or system in a metric |
+
+**What each step gives, and against what** (P1 to P8 above hold for the
+join from step 6 on):
+
+| | Property | Against |
+| --- | --- | --- |
+| O1 (2, 4, 5) | Only a member writes a slot, once; the drop is sealed with a key from S, which only the QR carries | the relay: it sees a hash of S, never S, the name, the origin or the code; an invite-only relay checks a member's signature, as for codes |
+| O2 (1, 6) | Key binding: D1 takes only a hello signed by the offer key whose hash the QR carries | a shoulder scan: a photo of the QR gives S, not E's private half, so the racer's hello is refused; its read also takes the drop from D2, which then says "Someone else read this code." |
+| O3 (7) | The person types on D1 the number D2 shows | a planted QR (a sticker, a swapped screen, a QR sent to scan): the number on the device in front of the person is not the joining device's, or there is none. Not stopped: a screen the attacker controls that shows its own number, when the person takes that screen for theirs |
+| O4 (7) | Two digits, one try | a blind guess: right 1 in 100. Enough because O1 and O2 already stop a relay in the middle and a racer: the number only proves which screen is in front of the person. Rejected: picking the number from 3 choices (Microsoft's), since a blind tap is right 1 in 3, and tenet 2 says no multiple choice |
+| O5 (2, 4, 6) | One drop per slot, read once, 5 minutes; the code is single use; E's signature names N | a replay: a drop posted again gets "used"; a hello's offer moved to another pairing fails its signature |
+| O6 (3, 4, 5) | A `#offer=` link does nothing until a member presses Continue; D2 joins nothing until its person presses Join; the number is on D2's screen only | a forwarded link: a scanner that runs pages holds no member key and posts nothing; a member who opens a forwarded link still needs the number, which only the forwarder's screen shows. Not stopped: a member told the number by the forwarder |
+| O7 (8) | Nothing is added before the passkey or the authenticator's code on D1 | P5, P6, unchanged |
+
+**Forward: D1 shows the code (the diff).** Carl may veto: adds a typed
+step to the forward flow.
+
+- 3: D2's waiting screen shows the 2-digit number in place of the key
+  (`keyPrint`): HKDF-SHA256(the CPace key, info `dun-join-number-v1\n` ‖
+  D1's key ‖ D2's Ed25519 key ‖ N) mod 100. `dun-acp pair` prints it.
+- 4: D1's arrival dialog asks "Type the number shown on <name>." before
+  Add the device; one try, as reverse step 7.
+- P4: the person ties the arrival to the screen in front of them by
+  typing, not by comparing a key they can click past.
+- One concept both ways: D2 shows the number, D1 takes it typed, then
+  the approval.
+
+**Open questions.**
+
+- A host's Cancel. Today a joining host has none (no `approving`).
+  Reverse: `[y/N]` before the join; after `y`, Ctrl-C. Recommendation: the
+  host answers `approving` with `ready` as a desk does (P8), and a Ctrl-C
+  before `ready` sends `error`.
+- Offline phones. D1 needs R to post and a host on to approve; with no
+  network nothing happens. Recommendation: D1 says "Can't reach the
+  relay" and posts the drop when R answers, within the 5 minutes; no
+  local path for now.
+- A stale QR. After 5 minutes, or once read, D2's watch closes. Its QR
+  turns to "This code expired." with New code (no fresh code on an
+  unattended screen); D1 scanning it gets the 404 and says "This code
+  expired. Show a new one on the other device." Open: whether D2 makes a
+  new code by itself while the window has focus.
+- `dun-acp join` beside `dun-acp pair CODE`: two commands for one
+  concept. Option: `dun-acp pair --relay URL` with no code shows one.
+- E's private seed crosses from the apex to the system's origin in the
+  fragment, in one tab. Alternative: show the code only at a system's
+  origin, which needs the person to know the system's address on D2.
 
 ## Many users on one relay
 
