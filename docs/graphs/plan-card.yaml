@@ -1,0 +1,233 @@
+name: plan-card
+kind: structure
+title: "The person works with plan nodes, asks, proposals and watches (Carl 2026-12-30)"
+summary: >-
+  Today (current, dev at c9110f1d): a chat draws a card per open sub-agent
+  at the call that started it, "Sub-agent 2: <title>  waiting on you  Open"
+  (SubLine, from subCards), and one count line at its end, "6 sub-agents: 6
+  dropped" (SubsLine), there for good once any sub-agent is done or
+  dropped. A sub-agent's asks are left out of the parent's chat: the card
+  stands for them. The plan is a popover of the composer's plan button
+  (PlanPop, PlanSteps), its rows opening a child's window or the queue at
+  a step. The side bar's trees draw a chat that works no step as a row of
+  its own (sessionTree's sub-agent rows, askTree's chatItem). Carl: "why
+  do I need to interface with these subagents directly? shouldn't they be
+  about open asks/proposals/watches/plan nodes?" The change: no sub-agent
+  row, card or count line (1); the plan is one card in the chat, at the
+  place it was made, a row per node with its state word, its ask's card
+  under it, its worker folded as "worked by <name> · show work", done and
+  dropped nodes one count line (2); the composer's plan button goes to
+  that card and its popover goes (3); the trees drop their sub-agent rows,
+  a worker shown only under its step (4). Each increment is a working
+  desk. docs/product.md "The person works with plan nodes, asks,
+  proposals and watches", docs/asks.md "The plan is one card in the chat".
+
+nodes:
+  # ---- the chat
+  - id: sessionTile
+    kind: component
+    status: changed
+    phase: "2"
+    group: "The chat"
+    title: "SessionTile, ChatLog: the chat view"
+    summary: "Today: withLines draws each ask line and each open sub-agent's card before the log row at its anchor, and the sub-agents' count line at the end. Change: (1) no sub-agent card or count line; (2) the plan card at its anchor, the asks of its nodes drawn in it and not again at their own anchors."
+    source:
+      - {file: desk/src/tiles/SessionTile.tsx, symbol: ChatLog}
+    artifacts:
+      - {type: code, target: "desk/src/tiles/SessionTile.tsx#ChatLog", title: "ChatLog: the log with its ask lines",
+         relevance: "where the sub-agent cards and the count line are drawn today, and where the plan card goes", implies: "the plan card is a line like an ask's: placed by its anchor, drawn in the same pass"}
+      - {type: doc, target: "docs/product.md#conversations", title: "docs/product.md: The person works with plan nodes, asks, proposals and watches",
+         relevance: "the rule, Carl's words, what it supersedes", implies: "nothing in a chat is a sub-agent's own row"}
+  - id: chatAsks
+    kind: store
+    status: changed
+    phase: "1"
+    group: "The chat"
+    title: "Change (step 1): useChatAsks, no sub-agent cards"
+    summary: "Today: each sub-agent of the chat is a card (its key sub:<id>), and an item of a sub-agent with a card is left out ('carded'). Change: no sub-agent card; a sub-agent's ask or proposal is a card of its own, 'Sub-agent 2 asked you: …', at the place the chat first saw it, as before increment d."
+    stuck: "'6 sub-agents: 6 dropped' stays at the chat's end for good: a done or dropped sub-agent asks nothing of the person and still has a line."
+    stuck_at:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: SubsLine}
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: useChatAsks}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ChatAsks.tsx#useChatAsks", title: "useChatAsks",
+         relevance: "the sub-agent cards come from here", implies: "dropping them brings the sub-agents' asks back as cards; no new record"}
+  - id: subLine
+    kind: component
+    status: removed
+    phase: "1"
+    group: "The chat"
+    title: "Removed (step 1): SubLine, a sub-agent's card"
+    summary: "'Sub-agent 2: <title>  waiting on you  Open', at the call that started it, while its work is open."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: SubLine}
+    artifacts:
+      - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: A sub-agent's ask (increment d, superseded)",
+         relevance: "what it was built for", implies: "its ask's card stays; the sub-agent's own card goes"}
+  - id: subsLine
+    kind: component
+    status: removed
+    phase: "1"
+    group: "The chat"
+    title: "Removed (step 1): SubsLine, the sub-agents' count line"
+    summary: "'28 sub-agents: 1 waiting on you, 2 working, 25 done' at the chat's end, Open unfolding a row per sub-agent."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: SubsLine}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ChatAsks.tsx#SubsLine", title: "SubsLine",
+         relevance: "Carl: 'Yikes why do we get a persistent 6 sub-agents: 6 dropped at the bottom'", implies: "the done and dropped count moves into the plan card, by node"}
+  - id: subCards
+    kind: service
+    status: removed
+    phase: "1"
+    group: "The chat"
+    title: "Removed (step 1): subCards, subsCount"
+    summary: "A card per chat the parent started, its state the side bar's (chatState, agentWord); the count line's words."
+    source:
+      - {file: desk/src/plans/subcards.ts, symbol: subCards}
+      - {file: desk/src/plans/subcards.ts, symbol: subsCount}
+    artifacts:
+      - {type: code, target: "desk/src/plans/subcards.ts#subCards", title: "subCards",
+         relevance: "its state lookup is what a node's worker needs", implies: "the plan card reads chatState for a node's worker; the file goes"}
+  - id: askLine
+    kind: component
+    status: current
+    group: "The chat"
+    title: "AskLine: an ask's condensed card"
+    summary: "One line: what it wants, its state, Review or Answer at the right; closed, one quiet line. The plan card draws it under a node that waits on the person."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: AskLine}
+    artifacts:
+      - {type: code, target: "desk/src/plans/ChatAsks.tsx#AskLine", title: "AskLine",
+         relevance: "the one ask card", implies: "the plan card uses it as it is: the title bar's jump finds it there (.askLine.waiting)"}
+
+  # ---- the plan
+  - id: planCard
+    kind: component
+    status: added
+    phase: "2"
+    group: "The plan"
+    title: "Change (step 2): the plan card in the chat"
+    summary: "At the place the plan was made (after the log's first call that made or changed the plan, else where the chat first saw one). Condensed: 'Plan: 2 of 5 · 1 waiting on you, 1 working', Show right. Expanded in place: a row per open node, title left, state word right, its ask's card (AskLine) under it while it waits on the person, 'worked by <name> · show work' folded under its title; done and dropped one quiet count line, opening them in place. Files: plans/PlanCard.tsx, plans/plancard.ts, tiles/SessionTile.tsx, plans/plans.css, plans/plancard.test.tsx."
+    artifacts:
+      - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: The plan is one card in the chat",
+         relevance: "the card's parts and its anchor", implies: "at the place it was made, not its last change: the card does not move under the reader"}
+  - id: planNodes
+    kind: service
+    status: added
+    phase: "2"
+    group: "The plan"
+    title: "Change (step 2): planNodes, a node's row in words"
+    summary: "The chat's plan as rows: from the host's model (the chat's node's plan, each step's worker and its state by chatState), else from the session's plan entries (ACP plan, dun's _meta.dun), so the card works with the ask layer absent. Each row: title, state word (working, waiting on you, waiting on <session>, blocked, to do, done, dropped), its worker, its step. Pure."
+    artifacts:
+      - {type: code, target: "desk/src/nav/asktree.ts#chatState", title: "chatState",
+         relevance: "one set of words for a worker, in the side bar and the plan card", implies: "the node's word is its worker's while the step is open"}
+  - id: chatState
+    kind: service
+    status: current
+    group: "The plan"
+    title: "chatState: a chat's state, from its ask, light, step and parent"
+    summary: "working, waiting on you, waiting on <session>, done, dropped, stopped, idle (tree.ts AgentState, agentWord)."
+    source:
+      - {file: desk/src/nav/asktree.ts, symbol: chatState}
+    artifacts:
+      - {type: code, target: "desk/src/nav/asktree.ts#chatState", title: "chatState",
+         relevance: "the worker's state", implies: "unchanged"}
+
+  # ---- the composer
+  - id: chatComposer
+    kind: component
+    status: changed
+    phase: "3"
+    group: "The composer"
+    title: "Change (step 3): ChatComposer's plan item"
+    summary: "Today: the bar's plan item is PlanPop, the ⋮ row a sub-list of the entries. Change: a button, 'Plan: 2 of 5', that goes to the plan card (planJump); the ⋮ row the same, no sub-list."
+    source:
+      - {file: desk/src/tiles/ChatComposer.tsx, symbol: ChatComposer}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#the-composers-bar", title: "docs/dun-acp.md: The composer's bar",
+         relevance: "the plan button's words and its badge", implies: "the count and the dot stay; what a click does changes"}
+  - id: planPop
+    kind: component
+    status: removed
+    phase: "3"
+    group: "The composer"
+    title: "Removed (step 3): PlanPop, PlanSteps, PlanAgentStep"
+    summary: "The popover of the plan's entries over the composer; a child's step opens its window, a step on the person the queue at it."
+    stuck: "Carl: 'by god, the plan viewer on the composer sucks': a popover, away from the chat, that lists entries without their asks."
+    stuck_at:
+      - {file: desk/src/tiles/Composer.tsx, symbol: PlanSteps}
+    source:
+      - {file: desk/src/tiles/Composer.tsx, symbol: PlanPop}
+      - {file: desk/src/tiles/Composer.tsx, symbol: planRow}
+    artifacts:
+      - {type: code, target: "desk/src/tiles/Composer.tsx#PlanPop", title: "PlanPop",
+         relevance: "what goes", implies: "tiles/planpop.test.tsx and plans/rootask.test.tsx's popover cases move to the plan card's tests"}
+  - id: planJump
+    kind: service
+    status: added
+    phase: "3"
+    group: "The composer"
+    title: "Change (step 3): toPlan, the jump to the plan card"
+    summary: "Scrolls the chat's log to its plan card, marks it and expands it; as toCard does for an ask's card. With no card drawn, nothing to jump to: the button is not drawn for an empty plan. Files: plans/PlanCard.tsx (toPlan), tiles/Composer.tsx (PlanButton), tiles/ChatComposer.tsx, tiles/planpop.test.tsx."
+    artifacts:
+      - {type: code, target: "desk/src/plans/ChatAsks.tsx#toCard", title: "toCard: the title bar's jump",
+         relevance: "the same move for a card", implies: "toCard is left as it is (another builder's); toPlan is its own small function"}
+
+  # ---- the side bar
+  - id: sideNav
+    kind: component
+    status: current
+    group: "The side bar"
+    title: "SideNav: a row's tree"
+    summary: "Each row's tree: an ask's (askTree) when grouped by what was asked, else today's (sessionTree)."
+    source:
+      - {file: desk/src/nav/SideNav.tsx, symbol: SideNav}
+    artifacts:
+      - {type: code, target: "desk/src/nav/SideNav.tsx#SideNav", title: "SideNav",
+         relevance: "the trees' caller", implies: "unchanged"}
+  - id: sessionTree
+    kind: service
+    status: changed
+    phase: "4"
+    group: "The side bar"
+    title: "Change (step 4): sessionTree, no sub-agent rows"
+    summary: "Today: its tracked steps, then each sub-agent that works none as a row ('agent:<id>'), with its own steps. Change: the steps only; a sub-agent is its step's worker (the step's click opens its chat)."
+    source:
+      - {file: desk/src/nav/tree.ts, symbol: sessionTree}
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md#plans-and-asks-in-the-desk", title: "docs/dun-acp.md: A tree has nodes and asks; a sub-agent only folded under its node",
+         relevance: "the rule in the side bar", implies: "a sub-agent with no step has no row"}
+  - id: askTree
+    kind: service
+    status: changed
+    phase: "4"
+    group: "The side bar"
+    title: "Change (step 4): askTree, no chat rows"
+    summary: "Today: a node's steps (each worker's own tree under its step), then the chats it started that no step names (chatItem), each a row with its state. Change: the steps only, the worker under its step as today."
+    source:
+      - {file: desk/src/nav/asktree.ts, symbol: askTree}
+    artifacts:
+      - {type: code, target: "desk/src/nav/asktree.ts#askTree", title: "askTree",
+         relevance: "chatItem's rows go", implies: "chatState stays: the plan card reads it"}
+
+edges:
+  # today
+  - {from: sessionTile, to: chatAsks, kind: reads, status: current, label: "the lines and anchors"}
+  - {from: sessionTile, to: askLine, kind: uses, status: current, label: "an ask's card at its anchor"}
+  - {from: sessionTile, to: subLine, kind: uses, status: removed, phase: "1", label: "an open sub-agent's card at its call"}
+  - {from: sessionTile, to: subsLine, kind: uses, status: removed, phase: "1", label: "the count line at the end"}
+  - {from: chatAsks, to: subCards, kind: calls, status: removed, phase: "1", label: "the sub-agent cards"}
+  - {from: subCards, to: chatState, kind: calls, status: removed, phase: "1", label: "each card's state"}
+  - {from: chatComposer, to: planPop, kind: uses, status: removed, phase: "3", label: "the plan's popover, its ⋮ row"}
+  - {from: sideNav, to: sessionTree, kind: calls, status: current, label: "today's tree"}
+  - {from: sideNav, to: askTree, kind: calls, status: current, label: "an ask's tree"}
+  - {from: askTree, to: chatState, kind: calls, status: current, label: "a chat row's state (until 4)"}
+  # the change
+  - {from: sessionTile, to: planCard, kind: uses, status: added, phase: "2", label: "the plan card at its anchor"}
+  - {from: planCard, to: planNodes, kind: calls, status: added, phase: "2", label: "the rows"}
+  - {from: planCard, to: askLine, kind: uses, status: added, phase: "2", label: "a node's ask, under it"}
+  - {from: planNodes, to: chatState, kind: calls, status: added, phase: "2", label: "a worker's state"}
+  - {from: chatComposer, to: planJump, kind: calls, status: added, phase: "3", label: "Plan: 2 of 5"}
+  - {from: planJump, to: planCard, kind: calls, status: added, phase: "3", label: "scroll, mark, expand"}

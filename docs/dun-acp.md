@@ -1410,8 +1410,13 @@ in `desk/src/tiles/composer.ts`):
   quiet Data line says "zero retention", or "not zero retention, on
   <model> (your choice)" with an amber dot on the icon while the session
   runs on such a pick ("The data policy" below).
-- **The plan**: its entries, `done/total` inside the button, an amber dot
-  while the agent asks the person something. Not drawn for an empty plan.
+- **The plan**: `done/total` inside the button, an amber dot while the
+  agent asks the person something. Not drawn for an empty plan. A click
+  scrolls the chat to its plan card and expands it (docs/asks.md "The
+  plan is one card in the chat"), as the title bar's Waiting on you goes
+  to a card; it opens no popover (Carl 2026-12-30: "the plan viewer on
+  the composer sucks"). Until plan-card increment 3 lands it opens a
+  popover of the entries.
 - **Context and cost**, just before Send: the whole percent (14px), then
   the tokens used to three digits (47.2k, 263k, 1.05M) over the chat's
   spend in the person's window with its sub-chats rolled up, named for
@@ -1467,7 +1472,7 @@ Send, which always stays.
 - **The menu**: a labelled row per item given up, in the bar's order:
   "Files", "Terminal", "Browser", "Tool calls: grouped ›", "MCP servers &
   rules", "Background jobs: 2 running ›", "Run until: … ›", "Turn cap: …
-  ›", "Model: … ›", "Thinking: … ›", "Plan: 4/7 ›", and "Usage: 82k / 200k
+  ›", "Model: … ›", "Thinking: … ›", "Plan: 4 of 7" (a row that goes to the plan card and closes the menu), and "Usage: 82k / 200k
   (41%) · ≈ $0.25" as text. A row with › opens its choices in the menu's
   place (a "‹ Model" row heads them), the current one focused; choosing
   one does what the bar's control does and closes the menu. Keys: ↑ ↓
@@ -2405,6 +2410,16 @@ across hosts as it does sessions.
   unopened level draws nothing. The row's count still counts every
   item. Not the section's **Recent (N)** (below), which opens a
   searchable window of rows; this one opens in place.
+- **A tree has nodes and asks; a sub-agent only folded under its node**
+  (Carl 2026-12-30; docs/product.md "The person works with plan nodes,
+  asks, proposals and watches"; docs/graphs/plan-card.yaml increment 4).
+  A step's worker is not a row: the step's row keeps its own signal, its
+  tip says "worked by <name>", and its click opens the worker's chat, as
+  before. Its sub-plan's steps and its asks stay under
+  the step. A sub-agent or stream that works no step of the tree has no
+  row; its asks show in Needs you and in its parent's chat. Until
+  increment 4 lands, today's tree draws such chats as rows, by the rule
+  below.
 - **A sub-agent row says its state** (Carl 2026-12-30; desk/src/nav/tree.ts
   `AgentState`, asktree.ts `chatState`). A chat row in a tree shows one
   state, its word at the row's right in the span a step's move word uses,

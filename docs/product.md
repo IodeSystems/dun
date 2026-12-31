@@ -403,9 +403,28 @@ box wherever it appears. The session's deadline stays the hard stop.
   does not fail the send: the item stays queued, and the person sees the
   start error in the session's log. Only a session that is gone (forgot
   or deleted) refuses it, and its sender is told.
-- **Each sub-agent has its own chat.** The person can open it and talk to
-  that sub-agent about its work, its artifacts and its results, without
-  filling the main chat.
+- **The person works with plan nodes, asks, proposals and watches;
+  sub-agents are how a node gets done, shown only folded under it** (Carl
+  2026-12-30: "why do I need to interface with these subagents directly?
+  shouldn't they be about open asks/proposals/watches/plan nodes?"). No
+  sub-agent has a row, a card or a count of its own in a chat or the side
+  bar. A sub-agent shows through its node's state and its asks' and
+  proposals' cards. A done or dropped sub-agent leaves only its node's
+  state. It supersedes the sub-agent card (docs/asks.md increment d) and
+  the chat's sub-agent count line. docs/graphs/plan-card.yaml is the
+  change.
+- **The plan is one card in the chat** (Carl 2026-12-30: "the plan viewer
+  on the composer sucks"), at the place the plan was made, drawn as an
+  ask's card is, condensed and expanded. Each node: its title, its state
+  word on the right (working, waiting on you, waiting on <session>,
+  blocked, to do, done, dropped), and, when it waits on the person, its
+  ask's card under it. Its worker is folded: "worked by <name> · show
+  work" opens that sub-agent's chat. Done and dropped nodes fold into one
+  quiet count line in the card. The composer's plan button goes to the
+  card and expands it; it opens no popover.
+- **Each sub-agent has its own chat.** The person can open it, from its
+  node's "show work", and talk to that sub-agent about its work, its
+  artifacts and its results, without filling the main chat.
 - **A sub-agent's messages to the main agent** show in the main chat as
   bubbles from that sub-agent: short, with who sent them. A bubble opens the
   sub-agent's chat at that message.
@@ -512,13 +531,11 @@ box wherever it appears. The session's deadline stays the hard stop.
     ended.
   - The title bar's "Waiting on you" scrolls the chat to its latest open
     card; each further click steps to the next.
-  - A sub-agent's ask: its conversation is the sub-agent's chat. The
-    parent's chat has the light card with the sub-agent's status
-    (working, waiting on you, waiting on <session> or its parent, done,
-    dropped, stopped, finished its turn); expanding it opens the
-    sub-agent's chat as the Full Ask View. The ask is never copied up.
-    Only open work is a card of its own; all of them are one count line
-    at the chat's end.
+  - A sub-agent's ask: its conversation is the sub-agent's chat, and
+    that is its Full Ask View. In the parent's chat its card is under its
+    node in the plan card; a sub-agent that works no node, at the place
+    the parent first saw the ask. The sub-agent itself has no card and
+    no count line (the rule above).
   - Waiting on you is the index across sessions (Carl: "an index page
     that is sorta slow and often out of date that spans all of the
     sessions"): fast, from the same live data as the cards, no full

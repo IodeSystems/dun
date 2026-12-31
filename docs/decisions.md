@@ -15555,6 +15555,26 @@ view."
 - The rule: docs/asks.md "Where an ask renders". The change and its
   increments: docs/graphs/ask-card.yaml.
 
+## Sub-agents fold under plan nodes; the plan is a card in the chat (Carl 2026-12-30)
+
+Carl: "Yikes why do we get a persistent '6 sub-agents: 6 dropped' at the
+bottom, shouldn't this be sorta next to the plan?" "by god, the plan
+viewer on the composer sucks." "why do I need to interface with these
+subagents directly? shouldn't they be about open asks/proposals/watches/plan
+nodes?"
+
+- The person works with plan nodes, asks, proposals and watches.
+  Sub-agents are how a node gets done, shown only folded under it.
+- Supersedes the sub-agent card of "An ask is a card in the chat that
+  asked" (increment d) and the chat's sub-agent count line.
+- The plan is one card in the chat, at the place the plan was made, not
+  its last change: a card that moves on each change jumps under the
+  reader, and the composer's button goes to it wherever it is.
+- The composer's plan button goes to the card; its popover goes.
+- The side bar's trees drop their sub-agent rows.
+- The rule: docs/product.md "Conversations", docs/asks.md "The plan is one
+  card in the chat". The change: docs/graphs/plan-card.yaml.
+
 ## CI runs wait for the last one; pushes batch (2026-12-30)
 
 Carl: "I would prefer that a ci waits until the last ci is done, so it

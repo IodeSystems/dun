@@ -276,7 +276,7 @@ nodes:
     phase: d
     group: "The change"
     title: "Change (step d): a sub-agent's light card in the parent's chat"
-    summary: "At the place the sub-agent was started, the light card with the sub-agent's status in stateWords' words (working, waiting on you, waiting on <session>, done, dropped, stopped, idle). Expanding it opens the Full Ask View on the sub-agent's chat. Replaces 'Sub-agent 2 proposed: … · open'. Files: plans/ChatAsks.tsx (useChatAsks: a sub-agent is one card, not one line per item), tiles/SessionTile.tsx, nav/rowstate.ts."
+    summary: "Superseded 2026-12-30 by docs/graphs/plan-card.yaml: no sub-agent card; a sub-agent shows only under its plan node. At the place the sub-agent was started, the light card with the sub-agent's status in stateWords' words (working, waiting on you, waiting on <session>, done, dropped, stopped, idle). Expanding it opens the Full Ask View on the sub-agent's chat. Replaces 'Sub-agent 2 proposed: … · open'. Files: plans/ChatAsks.tsx (useChatAsks: a sub-agent is one card, not one line per item), tiles/SessionTile.tsx, nav/rowstate.ts."
     artifacts:
       - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: A sub-agent's ask",
          relevance: "the card is in the parent, the conversation is the child's", implies: "never copied up; the child's chat is the Full Ask View"}

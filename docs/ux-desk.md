@@ -160,6 +160,16 @@ question waiting in Waiting on you" row opens the question's card in its
 chat, its Full Ask View beside it, not the queue; its steps read the
 same and pass as they were.
 
+### desk-plans: the plan card (Carl 2026-12-30)
+
+The plan as one card in the chat (docs/asks.md "The plan is one card in
+the chat"; docs/graphs/plan-card.yaml). `ux/walks/desk-plans.json`. From
+increment 3 the walk's "the-plan" step clicks the composer's "Plan:"
+button, which scrolls the chat to the plan card and expands it; its
+steps read the same. A step added with increment 2, "the-plan-card": the
+card in the chat, "Plan: 2 of 3", and the node that waits on you with its
+question's card under it.
+
 ### The phone review walks (Carl 2026-12-27)
 
 Four flows of the desk as Carl uses it, phone only (390×844), for a

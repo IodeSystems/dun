@@ -946,30 +946,41 @@ line said neither who answered nor that the turn ended.
   switcher and the index. A `dunctl ask` or `dunctl propose` line whose ask the
   listing does not have yet reads "· Reading…", no act; its act comes
   with the ask.
-- **A sub-agent's ask** (increment d). Its conversation is the sub-agent's
-  chat, and that is what its Full Ask View shows. The parent's chat has
-  the light card at the place the sub-agent was started, with the
-  sub-agent's status in the side bar's words for a sub-agent's row
-  (nav/tree.ts `agentWord`): working, waiting on you, waiting on
-  <session> (its parent, when its turn ended with its step open: the
-  parent owes the next move), done, dropped, stopped, finished its turn
-  (never a bare "idle"). Expanding it opens the Full Ask
-  View on the sub-agent's chat. The ask is never copied up. Built
-  (plans/subcards.ts `subCards`, ChatAsks.tsx `SubLine`, `SubsLine`):
-  a card per chat the parent started in the host's model, "Sub-agent 2:
-  <its step's or brief's whole title>  waiting on you  Open", the title
-  cut by the row's width; its state is the side bar's (nav/asktree.ts
-  `chatState`, nav/tree.ts `agentWord`). Only open work (working,
-  waiting on you) is a row of its own. Every sub-agent is counted in one
-  line at the chat's end, "28 sub-agents: 1 waiting on you, 2 working,
-  25 done", Open there unfolding them all in their number's order (Carl's
-  beta, 2026-12-30: 28 rows, one after another, "idle", sorted as text).
-  An open one whose call the drawn log does not have is a row under that
-  line. A card waiting on you is a stop of the title bar's jump. It is drawn
-  under the `dunctl agent run` call that started it (askcall.ts
-  `spawnOfCall`: dun's "Started child <name> (<id>)"), the context that
-  made it; with no such call in the log, where the chat first saw it. A host with no
-  model: "Sub-agent 2 proposed: …" as before, opening it in full.
+- **A sub-agent's ask** (increment d, superseded 2026-12-30 by
+  docs/product.md "The person works with plan nodes, asks, proposals and
+  watches"; docs/graphs/plan-card.yaml). Its conversation is the
+  sub-agent's chat, and that is what its Full Ask View shows. The ask is
+  never copied up. The sub-agent has no card, row or count line in the
+  parent's chat: its ask's card is under its node in the plan card (below),
+  and a sub-agent's ask on no node is a card at the place the parent's
+  chat first saw it ("Sub-agent 2 asked you: …"). A done or dropped
+  sub-agent leaves only its node's state. Until plan-card increment 1
+  lands, the card "Sub-agent 2: <title>  waiting on you  Open"
+  (plans/subcards.ts, ChatAsks.tsx `SubLine`, `SubsLine`) and the count
+  line "28 sub-agents: 1 waiting on you, 2 working, 25 done" are drawn.
+- **The plan is one card in the chat** (Carl 2026-12-30: "by god, the
+  plan viewer on the composer sucks"; docs/graphs/plan-card.yaml). It
+  sits at the place the plan was made: after the log's first call that
+  made or changed the session's plan (askcall.ts `changesPlans`), else
+  where the chat first saw a plan. Not at its last change: a card that
+  moves on each change jumps under the reader, and the composer's button
+  and the title bar go to it wherever it is. Condensed: "Plan: <done> of
+  <total>", its open nodes' states in words ("1 waiting on you, 2
+  working"), Show at the right. Expanded, in place: a row per open node,
+  its title, its state word on the right (working, waiting on you,
+  waiting on <session>, blocked, to do), and, while it waits on the
+  person, its ask's card (AskLine) under it; the node's worker under its
+  title, folded: "worked by <name> · show work", which opens that
+  sub-agent's chat. Done and dropped nodes are one quiet line at the
+  card's end, "3 done, 1 dropped", which opens them in place. An ask's
+  card under a node is drawn there only, not again at its own anchor;
+  the title bar's jump finds it there (`.askLine.waiting`) and expands
+  the plan card to show it. The nodes: the host's model's plan for this
+  chat (asks/model `Node.plan`, its steps' workers and their states,
+  nav/asktree.ts `chatState`), else the session's plan entries (ACP
+  `plan`, dun's `_meta.dun`), so the card works with the ask layer
+  absent. The composer's plan button scrolls the chat to the card and
+  expands it (tiles/Composer.tsx `PlanButton`); it opens no popover.
 - **Waiting on you stays the cross-session index, and is fast**
   (increment e; nav/SideNav.tsx `QueueRow`, the chat's details' Needs you,
   the switcher). It reads the same live data as the cards (the hosts'
@@ -1031,10 +1042,8 @@ the walk desk-ask-card's step with it, docs/ux-desk.md):
   anchors, latest first; scroll and mark. plans/ChatAsks.tsx
   (`AskWaitLine`, `CountLink`), tiles/SessionTile.tsx, phone/Phone.tsx,
   plans/askwait.test.tsx.
-- **d. A sub-agent's light card.** One card per sub-agent in the parent's
-  chat, its status from `stateWords`; expand opens its chat as the Full
-  Ask View. plans/ChatAsks.tsx (`useChatAsks`), plans/waitqueue.ts
-  (`chatLine`), nav/rowstate.ts, tiles/SessionTile.tsx.
+- **d. A sub-agent's light card.** Superseded (2026-12-30): the plan card,
+  docs/graphs/plan-card.yaml increments 1-4.
 - **e. The index opens the card, fast.** Rows, the details' Needs you, a
   review's Discuss and the empty desk open the card's chat at the card,
   expanded; the queue is the switcher's only. The index reads
