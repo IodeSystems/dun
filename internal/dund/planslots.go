@@ -145,6 +145,7 @@ func (s *Service) planHeld(ses *session, on bool) {
 	ses.actMu.Lock()
 	owner, pull := ses.inQueue(), ses.pull
 	again := ses.owedNow() // the person's message goes past a pause
+	none := len(ses.queued) == 0
 	if !on {
 		// The engine's epoch ends: its Next, the item it was handed and
 		// (below) its slot go with it, the one place they are dropped.
@@ -186,7 +187,7 @@ func (s *Service) planHeld(ses *session, on bool) {
 		// Remove after v0.27.x: a push owner (an engine with no CapPull).
 		s.bg.Go(ses.flushQueued)
 	}
-	if !on && len(ses.queued) == 0 {
+	if !on && none {
 		// A /until run under way when its engine went is owed its next
 		// turn (OwnerNow.Owed). Read with no engine on the file.
 		until := harness.UntilOwedOf(harness.SessionFile(ses.workspace, ses.id))
