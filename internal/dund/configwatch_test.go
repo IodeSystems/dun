@@ -485,7 +485,16 @@ func TestConfigWorkspaceEditRestartsItsEngines(t *testing.T) {
 	if w, m := cfgState(sesB); w || m || spawnsOf(f.sp, b) != 0 {
 		t.Fatal("another workspace's engine was marked")
 	}
-	// .dun/dun.json, made after the watch began, is watched too.
+	// .dun/dun.json, made after the watch began, is watched too. The
+	// directory first, its look run (the watch on it is added before that
+	// look is armed), then the file: written with the directory, the look
+	// the directory's event armed could run before the file was there,
+	// and the file's own look was never fired (a hang at the wait below).
+	before := f.w.lookCount()
+	if err := os.Mkdir(filepath.Join(wsA, ".dun"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.look(t, before)
 	f.edit(t, filepath.Join(wsA, ".dun", "dun.json"), `{"tiers": {"low": {"use": "lookups"}}}`)
 	waitFor(t, func() bool { return spawnsOf(f.sp, a) == 2 })
 }
