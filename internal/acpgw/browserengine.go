@@ -436,10 +436,18 @@ func (p *browserProc) kill() {
 	}
 }
 
+// browserSaveNote is how long a closing browser runs before logf says it
+// is still saving its profile. A message only: nothing is killed then.
+const browserSaveNote = 8 * time.Second
+
 // shutdown closes the browser the way a person quitting it would
-// (Browser.close), so a named browser's cookies and storage are written out,
-// then kills what is left after a few seconds. A browser killed before it
-// exited may not have written them: logf says so.
+// (Browser.close; SIGTERM, Chrome's own clean shutdown, if that is not
+// answered), so a named browser's cookies and storage are written out,
+// and waits for it to exit. Chrome exits only once its network service
+// has saved the cookies; on a busy box that took past the 8 s this used
+// to wait before a kill, and a named browser lost its logins (2026-12-31,
+// TestBrowserShutdownWaitsForTheExit). The kill after the exit ends only
+// helpers that outlived it.
 func (p *browserProc) shutdown(logf func(string, ...any)) {
 	if p.cmd == nil {
 		p.conn.close()
@@ -448,10 +456,16 @@ func (p *browserProc) shutdown(logf func(string, ...any)) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	err := p.conn.call(ctx, "", "Browser.close", nil, nil)
 	cancel()
+	if err != nil {
+		_ = p.cmd.Process.Signal(syscall.SIGTERM)
+	}
+	note := time.NewTimer(browserSaveNote)
+	defer note.Stop()
 	select {
 	case <-p.exited:
-	case <-time.After(8 * time.Second):
-		logf("dun-acp: browser pid %d did not exit within 8s of Browser.close (%v): killed; its profile may not be written", p.cmd.Process.Pid, err)
+	case <-note.C:
+		logf("dun-acp: browser pid %d is still saving its profile %s after Browser.close (%v); waiting for it to exit", p.cmd.Process.Pid, browserSaveNote, err)
+		<-p.exited
 	}
 	p.kill() // its process group: helpers that outlived it
 }

@@ -867,3 +867,13 @@ after the fix above failed 3 other tests at load 73-84:
 - TestBrowserVideo: Chrome's tab capture failed ("Error starting tab
   capture") while the test held all 3 slots. Not fixed: Chrome's own
   failure under load, beside Chromes outside the test.
+- TestNamedBrowsers lost its cookie at load 80-260 (2 of 6 full runs):
+  shutdown killed a named browser 8 s after Browser.close, before
+  Chrome's network service saved the cookies. A product bug: the
+  gateway now waits for the exit (TestBrowserShutdownWaitsForTheExit:
+  a fake browser that exits only when the test opens its gate). The
+  real-Chrome repro stopped the network service: for 15 s the old kill
+  signed the profile out, for 3 s it kept the login. It is not a test:
+  Chrome itself ends a stopped network service about 10.6 s after
+  Browser.close, and under load the window between that and the gateway's
+  8 s was too narrow to hit.

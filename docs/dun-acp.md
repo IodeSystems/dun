@@ -3856,7 +3856,10 @@ the wire are still read, said below.
   open named browser**: each is a Chrome user-data directory, and Chrome
   allows one process per directory; it starts with its first
   window and stops (Browser.close, so its cookies are written) when its
-  last window closes, and with the gateway.
+  last window closes, and with the gateway. The gateway waits for it to
+  exit, however long the save takes (SIGTERM if Browser.close is not
+  answered); past 8 s it logs that the profile is still saving. Closing
+  the last window answers once the browser exited.
 - **A named browser** is `<home>/browser/profiles/<name>/` (0700; the
   directory and file keep their old names):
   `profile.json` (0600: engine, the agents allowed, extensions, created)

@@ -40,6 +40,10 @@ func TestMain(m *testing.M) {
 	if testMainHook != nil && testMainHook() {
 		return
 	}
+	if g := os.Getenv(fakeCDPEnv); g != "" {
+		fakeCDPMain(g) // fakecdp_test.go
+		return
+	}
 	if os.Getenv(fakeMCPServerEnv) != "" {
 		fakeMCPServer() // mcp_test.go
 		return
