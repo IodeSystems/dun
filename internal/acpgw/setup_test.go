@@ -42,6 +42,7 @@ import (
 const (
 	fakeDundSockEnv  = "ACPGW_FAKE_DUND_SOCK"
 	fakeDundLockEnv  = "ACPGW_FAKE_DUND_LOCK"
+	fakeDundGateEnv  = "ACPGW_FAKE_DUND_GATE"
 	fakeDundFailEnv  = "ACPGW_FAKE_DUND_FAIL"
 	fakeDundServeEnv = "ACPGW_FAKE_DUND_SERVE"
 	fakeNoStartEnv   = "ACPGW_FAKE_DUN_NOSTART"
@@ -96,6 +97,11 @@ func fakeDundWake(args []string) {
 		fmt.Println("dund is not running, and nothing waits for it")
 		return
 	}
+	if f, err := os.Open(os.Getenv(fakeDundGateEnv)); err == nil {
+		// The test's holdStarts blocks this start until its letStarts.
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_SH)
+		f.Close()
+	}
 	self, _ := os.Executable()
 	cmd := exec.Command(self)
 	cmd.Env = append(os.Environ(), fakeDundServeEnv+"="+sock)
@@ -142,9 +148,11 @@ func fakeDundServe(sock string) {
 	_ = dund.NewServer(svc, dund.UnixPeer).Serve(ln)
 }
 
-// fakeDundHost is where a test's fake dund listens, and its lock.
+// fakeDundHost is where a test's fake dund listens, its lock, and the
+// gate its starts wait on.
 type fakeDundHost struct {
 	sock string
+	gate *os.File
 }
 
 func newFakeDundHost(t *testing.T) *fakeDundHost {
@@ -162,14 +170,36 @@ func newFakeDundHost(t *testing.T) *fakeDundHost {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
+	if h.gate, err = os.Create(filepath.Join(dir, "gate")); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv(fakeDundSockEnv, h.sock)
 	t.Setenv(fakeDundLockEnv, lock)
+	t.Setenv(fakeDundGateEnv, h.gate.Name())
 	t.Cleanup(func() {
 		h.kill(t)
-		f.Close() // a dund still serving ends
+		f.Close()      // a dund still serving ends
+		h.gate.Close() // a start still held goes on
 		os.RemoveAll(dir)
 	})
 	return h
+}
+
+// holdStarts blocks the fake's `dund wake --start` before it starts dund,
+// until letStarts: the gateway's "starting" stays until the test has seen
+// it.
+func (h *fakeDundHost) holdStarts(t *testing.T) {
+	t.Helper()
+	if err := syscall.Flock(int(h.gate.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (h *fakeDundHost) letStarts(t *testing.T) {
+	t.Helper()
+	if err := syscall.Flock(int(h.gate.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // dund is the gateway's way to it, as dundMainSocket's: the path when the
@@ -496,12 +526,25 @@ func TestSetupAutoStartsDund(t *testing.T) {
 		t.Fatalf("starts of dund: %d, want 1", starts)
 	}
 
+	// Each start is held until the test has seen its "starting" push: the
+	// push reads the setup state after the change it notes, and a start
+	// done by then leaves no "starting" in it.
+	// The follower subscribed: dund up to it ends the time it was down
+	// (setLive), so its stop is started again. GET /setup and /model dial
+	// dund themselves, and say nothing of the follower.
+	testwait.Until(t, "the follower to subscribe to the dund it started", 0, func() bool {
+		s.setup.mu.Lock()
+		defer s.setup.mu.Unlock()
+		return s.setup.live
+	})
 	d := deskDial(t, hs)
+	h.holdStarts(t)
 	h.kill(t) // its socket stays, answering nothing
 	down := modelNote(t, d, func(a modelPush) bool { return a.Setup != nil && !a.Setup.Up })
 	if down.Setup.State != "starting" || down.Setup.Detail != "Starting dund." || down.Setup.Action != "setup" {
 		t.Fatalf("the push when dund died: %+v", down.Setup)
 	}
+	h.letStarts(t)
 	modelNote(t, d, func(a modelPush) bool { return a.Setup != nil && a.Setup.Up })
 	if code, _, body := get(t, hs, "/model", nil); code != 200 {
 		t.Fatalf("/model after dund was started again: %d %s", code, body)
@@ -513,8 +556,10 @@ func TestSetupAutoStartsDund(t *testing.T) {
 	// Down again, after it was up (its start done): a new time down, a
 	// new start.
 	waitSetup(t, hs, "up, the start done", func(st DundStatus) bool { return st.Up })
+	h.holdStarts(t)
 	h.kill(t)
 	modelNote(t, d, func(a modelPush) bool { return a.Setup != nil && !a.Setup.Up && a.Setup.State == "starting" })
+	h.letStarts(t)
 	modelNote(t, d, func(a modelPush) bool { return a.Setup != nil && a.Setup.Up })
 	waitSetup(t, hs, "up, the start done", func(st DundStatus) bool { return st.Up }) // its wake has seen it, too
 	if _, _, starts := s.counts(); starts != 3 {
