@@ -9,7 +9,8 @@
 // small panel (Pop).
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { type ConfigOption, type PlanEntry, type Session } from "../session";
+import { type ConfigOption, type Session } from "../session";
+import { toPlan } from "../plans/PlanCard";
 import * as store from "../store";
 import { currentName, grouped } from "../forms/settings";
 import { configRow } from "../forms/Settings";
@@ -19,17 +20,10 @@ import { openTerminal } from "../term/open";
 import type { Row } from "./cbar";
 import { NONE, approvalKey, loosens, sandboxesOf, type Sandboxes } from "../sandbox";
 import { SandboxConfirm } from "../SandboxConfirm";
-import { asksFirst, contextTitle, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, planAgent, planWaitStep, running, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
+import { asksFirst, contextTitle, dataLine, filterChoices, jobDetail, jobLine, jobMark, jobTime, noZdr, running, usageNums, weightLabel, type DoneWhen, type Weight } from "./composer";
 import { spendCost, spendText, useChatSpend } from "../usage/spend";
 import { useSpendWindow, useWindowBounds } from "../usage/spendwindow";
 import { SpendBreakdown } from "../usage/SpendViews";
-import { refreshBackground } from "../background/background";
-import { useWork, workWord } from "../background/subwork";
-import { SubDot } from "../nav/SessRows";
-import { openWaiting } from "../plans/ChatAsks";
-import { plansNow } from "../plans/plans";
-import { askKey } from "../plans/waitqueue";
-import { sessionKey } from "../hosts";
 
 const Svg = ({ children }: { children: ReactNode }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -557,113 +551,20 @@ function WeightTabs({ id, model, settings }: { id: string; model: ReactNode; set
   );
 }
 
-const planMark = (st: string) => (st === "completed" ? "✓" : st === "in_progress" ? "▸" : "○");
-
-export function PlanPop({ s, count, label }: { s: Session; count: string; label: string }) {
-  return (
-    <Pop
-      icon={<IconPlan />}
-      label={label}
-      name="Plan"
-      right
-      badge={
-        <>
-          <Dot on={!!s.ask} />
-          <Count n={count} />
-        </>
-      }
-    >
-      {(close) => (
-        <>
-          <span className="cPopHead">Plan · {count.replace("/", " of ")}</span>
-          <PlanSteps s={s} close={close} />
-        </>
-      )}
-    </Pop>
-  );
-}
-
 /**
- * The plan's steps (Carl 2026-12-18: "show the working agents, and be able
- * to click on the plan items to nav to the agent window"). A step a
- * child session works says so, and whether it (or one it started) works or
- * waits on you, from Background's rows (background/subwork.ts; read again
- * as the sheet opens); a click opens the child's session window, the one
- * Background and its parent's link open (store.openAgent). A step waiting
- * on you (a main agent's ask node; dun's _meta names its step) opens its
- * item in Waiting on you, where it is answered or discussed (Carl
- * 2026-12-18: the question belongs to the node, not over the main chat).
- * Any other step is not a link. The sheet pins no question of its own: an
- * open one is a line of the log, and the icon's dot.
+ * The plan's button (docs/dun-acp.md "The composer's bar"; Carl
+ * 2026-12-30: "the plan viewer on the composer sucks"): done/total and the
+ * amber dot while the agent asks the person something; a click scrolls the
+ * chat to its plan card and expands it (PlanCard.tsx toPlan), as the title
+ * bar's Waiting on you goes to a card. No popover.
  */
-function PlanSteps({ s, close }: { s: Session; close: () => void }) {
-  useEffect(() => void refreshBackground(s.host), [s.host]);
+export function PlanButton({ s, count, label }: { s: Session; count: string; label: string }) {
   return (
-    <ol className="cPlan">
-      {s.plan.map((p, i) => {
-        const a = planAgent(p, s.id);
-        const w = a ? null : planWaitStep(p);
-        return a ? (
-          <PlanAgentStep key={i} s={s} p={p} id={a.id} title={a.title} close={close} />
-        ) : w ? (
-          <li key={i} className={p.status}>
-            <button
-              type="button"
-              className="cPlanGo wait"
-              title="Open it in Waiting on you"
-              onClick={() => {
-                close();
-                openWaiting(s.key, waitKey(s, w));
-              }}
-            >
-              <span className="cPlanMark">{planMark(p.status)}</span>
-              <span>{p.content}</span>
-              {/* The one row that is the person's: it says so, as the chat's "waiting on you · answer" does. */}
-              <span className="cPlanAct">answer</span>
-            </button>
-          </li>
-        ) : (
-          <li key={i} className={p.status}>
-            <span className="cPlanMark">{planMark(p.status)}</span>
-            <span>{p.content}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** The key of session s's item for plan step `step` in Waiting on you, "" (its first) when the host has not listed it yet. */
-function waitKey(s: Session, step: string): string {
-  const a = plansNow().asks.find((x) => x.step === step && sessionKey(x.host, x.agent, x.sessionId) === s.key);
-  return a ? askKey(a) : "";
-}
-
-function PlanAgentStep({ s, p, id, title, close }: { s: Session; p: PlanEntry; id: string; title: string; close: () => void }) {
-  const w = useWork(s.host, id, true);
-  const word = workWord(w);
-  const who = "child" + (word ? ` · ${word}` : "");
-  return (
-    <li className={p.status}>
-      <button
-        type="button"
-        className="cPlanGo"
-        title="Open the child's window"
-        aria-label={`${title}: ${who}. Open its window`}
-        onClick={() => {
-          close();
-          store.openAgent(s.host, id);
-        }}
-      >
-        <span className="cPlanMark">{planMark(p.status)}</span>
-        <span className="cPlanText">
-          <span>{title}</span>
-          <span className={"cPlanWho" + (w.asking ? " ask" : "")}>
-            <SubDot w={w} /> {who}
-          </span>
-        </span>
-      </button>
-    </li>
+    <button type="button" className="cIcon cWide" aria-label={label} title={label} onClick={() => toPlan(s.key)}>
+      <IconPlan />
+      <Dot on={!!s.ask} />
+      <Count n={count} />
+    </button>
   );
 }
 
@@ -733,9 +634,9 @@ export function jobsRow(s: Session, now = Date.now()): Row {
   return { kind: "sub", label: "Background jobs", value: `${run.length} running`, rows: (s.jobs ?? []).map((j) => ({ kind: "info", label: `${jobMark(j)} ${j.cmd} · ${jobDetail(j, now)}` })) };
 }
 
-/** The plan as a row of ⋮. */
+/** The plan as a row of ⋮: it goes to the plan card and closes the menu. */
 export function planRow(s: Session, count: string): Row {
-  return { kind: "sub", label: "Plan", value: count, rows: s.plan.map((p) => ({ kind: "info", label: `${planMark(p.status)} ${p.content}` })) };
+  return { kind: "action", label: "Plan: " + count.replace("/", " of "), onSelect: () => void toPlan(s.key) };
 }
 
 /** Context and cost, just before Send: the tokens used over the chat's

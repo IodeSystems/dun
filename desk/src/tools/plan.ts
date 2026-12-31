@@ -1,7 +1,8 @@
 // The session's plan's count and the step it is at
 // (docs/dun-acp.md, "The plan"). The plan's own line above the transcript is
 // gone (Carl 2026-12-17): the composer's Plan chip carries it
-// (tiles/Composer.tsx PlanPop).
+// (tiles/Composer.tsx PlanButton), and the plan is a card in the chat
+// (plans/PlanCard.tsx).
 
 import type { PlanEntry } from "../session";
 

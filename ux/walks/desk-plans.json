@@ -118,7 +118,7 @@
     },
     {
       "id": "the-plan",
-      "promise": "I can open the plan and see which steps are done and which waits on me.",
+      "promise": "The composer's Plan button takes me to the plan card in the chat: which steps are done and which waits on me.",
       "actions": [
         {
           "click": {
@@ -126,7 +126,10 @@
             "name": "Plan:",
             "nth": 1
           },
-          "say": "opened the plan (the composer's Plan button)"
+          "say": "pressed the Plan button under the message box"
+        },
+        {
+          "wait_for": "2 done"
         },
         {
           "wait_for": "Pick the version number"
@@ -135,14 +138,15 @@
     },
     {
       "id": "the-step-on-me",
-      "promise": "The step that waits on me opens its question, with my choices.",
+      "promise": "The step that waits on me has its question under it; Answer opens it, with my choices.",
       "actions": [
         {
           "click": {
-            "name": "Pick the version number",
-            "in": "Plan"
+            "role": "button",
+            "name": "Answer",
+            "nth": 0
           },
-          "say": "opened the step that waits on me"
+          "say": "pressed Answer under the step that waits on me"
         },
         {
           "wait_for": "Which version should Friday's release be?",
@@ -164,7 +168,7 @@
     },
     {
       "id": "answered",
-      "promise": "Sending my answer clears it, and nothing else waits on me.",
+      "promise": "Sending my answer clears it, and the assistant finishes the plan with it.",
       "actions": [
         {
           "click": {
@@ -174,14 +178,13 @@
           }
         },
         {
-          "wait_for": "All dun!",
-          "timeout_ms": 30000,
-          "if": "phone"
-        },
-        {
           "wait_for": "All three steps are done",
           "timeout_ms": 60000,
           "if": "desktop"
+        },
+        {
+          "wait_for": "Answered: you chose",
+          "if": "phone"
         }
       ]
     },
@@ -192,11 +195,11 @@
         {
           "click": {
             "role": "button",
-            "name": "dun.managed @ laptop · done",
-            "nth": 0
+            "name": "Plan Friday's release and work through i ›",
+            "exact": true
           },
           "if": "phone",
-          "say": "tapped the greet session in the list"
+          "say": "tapped the chat's name above the question, back to the chat"
         },
         {
           "wait_for": "All three steps are done",
@@ -211,7 +214,10 @@
           "say": "opened the plan again (the composer's Plan button)"
         },
         {
-          "wait_for": "3 of 3"
+          "wait_for": "Plan: 3 of 3"
+        },
+        {
+          "wait_for": "3 done"
         }
       ]
     }

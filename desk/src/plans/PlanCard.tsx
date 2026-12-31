@@ -93,7 +93,7 @@ export function PlanCard({ skey, pr, lines, line }: { skey: string; pr: PlanRows
       {r.worker && (
         <div className="planWorker">
           {"worked by " + r.worker.name + " · "}
-          <button type="button" className="linkish" onClick={() => openWorker(host, r.worker!)} aria-label={`Open the work of ${r.worker.name} on ${r.title}`}>
+          <button type="button" className="linkish" onClick={() => openWorker(host, r.worker!)} aria-label={`Show the work of ${r.worker.name} on ${r.title}`}>
             show work
           </button>
         </div>
@@ -111,7 +111,7 @@ export function PlanCard({ skey, pr, lines, line }: { skey: string; pr: PlanRows
           {head.open && <span className="planSum">{" · " + head.open}</span>}
         </span>
         <button type="button" className="askLineAct planToggle" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
-          {shown ? "Collapse" : "Expand"}
+          {shown ? "Fold" : "Show"}
         </button>
       </div>
       {(rows.length > 0 || (shown && closed.length > 0)) && (

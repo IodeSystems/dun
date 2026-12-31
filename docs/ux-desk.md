@@ -165,10 +165,17 @@ same and pass as they were.
 The plan as one card in the chat (docs/asks.md "The plan is one card in
 the chat"; docs/graphs/plan-card.yaml). `ux/walks/desk-plans.json`. From
 increment 3 the walk's "the-plan" step clicks the composer's "Plan:"
-button, which scrolls the chat to the plan card and expands it; its
-steps read the same. A step added with increment 2, "the-plan-card": the
+button, which scrolls the chat to the plan card and expands it; the
+step on the person is answered from its card under its node (Answer). A step added with increment 2, "the-plan-card": the
 card in the chat, "Plan: 2 of 3", and the node that waits on you with its
 question's card under it.
+
+desk-subagents follows the same rule since increment 3: the helper is
+reached from its step in the plan card, the composer's Plan button
+expanding it ("worked by sub-agent 1 · show work"), not from a row of
+its own; the helper's chat leads back by its "Up to <the assistant's
+chat>". Its old waits ("Check the README and go.mod" in Background, "sub-agent
+of") read rows the desk no longer draws.
 
 ### The phone review walks (Carl 2026-12-27)
 

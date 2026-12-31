@@ -1415,8 +1415,8 @@ in `desk/src/tiles/composer.ts`):
   scrolls the chat to its plan card and expands it (docs/asks.md "The
   plan is one card in the chat"), as the title bar's Waiting on you goes
   to a card; it opens no popover (Carl 2026-12-30: "the plan viewer on
-  the composer sucks"). Until plan-card increment 3 lands it opens a
-  popover of the entries.
+  the composer sucks"; tiles/Composer.tsx `PlanButton`, plans/PlanCard.tsx
+  `toPlan`).
 - **Context and cost**, just before Send: the whole percent (14px), then
   the tokens used to three digits (47.2k, 263k, 1.05M) over the chat's
   spend in the person's window with its sub-chats rolled up, named for

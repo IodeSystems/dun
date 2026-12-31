@@ -7,8 +7,8 @@
 // no open request, its plan has the step waiting on you, and dund keeps
 // the node as the person's ask (node: true, a step, no live request). The
 // main chat shows one quiet line where it was asked and nothing pinned;
-// the plan sheet's step opens the node's item in Waiting on you; the
-// answer there is POST /plans/answer, word for word, and nothing goes to
+// it is a node of the plan card, its card under it (docs/asks.md "The plan
+// is one card in the chat"); the answer is POST /plans/answer, word for word, and nothing goes to
 // main as a message; typing in main's composer stays a message to main.
 
 import { fullAsks } from "./testfull";
@@ -19,7 +19,6 @@ import { applyNotes, newSession, type PlanEntry, type Session } from "../session
 import * as store from "../store";
 import * as wm from "../wm";
 import { SessionTile } from "../tiles/SessionTile";
-import { PlanPop } from "../tiles/Composer";
 import { PlansWin } from "./PlansWin";
 import { resetLaterForTest } from "./QueueView";
 import { resetChatAsksForTest } from "./ChatAsks";
@@ -122,24 +121,18 @@ describe("a main agent's ask node", () => {
     expect(fullAsks(store.get())).toEqual(["hz\npa3"]); // the ask in full
   });
 
-  it("is a step of the plan sheet that opens its item in Waiting on you; the sheet pins no question", () => {
-    const s = store.get().sessions["hz/dun/d0"];
-    act(() => root.render(<PlanPop s={s} count="1/3" label="Plan" />));
-    act(() => host.querySelector<HTMLButtonElement>("button[aria-label=Plan]")!.click());
-    const rows = [...host.querySelectorAll<HTMLLIElement>(".cPlan li")];
-    expect(rows.map((li) => li.textContent)).toEqual(["✓Read the schema", "▸Write the migration", "○Waiting on you: Which database?answer"]);
-    expect(rows[2].querySelector("button")!.className).toBe("cPlanGo wait"); // the person's row, marked and saying what it opens
-    expect(rows[1].querySelector("button")).toBeNull(); // no sub-agent, not waiting on you: not a link
-    expect(host.querySelector(".cPop")!.textContent).toBe("Plan · 1 of 3✓Read the schema▸Write the migration○Waiting on you: Which database?answer");
-    act(() => rows[2].querySelector("button")!.click());
-    expect(store.get().wins[store.PLANS_WIN]).toMatchObject({ view: { queue: "hz\npa3", of: "hz/dun/d0" } });
+  it("is a node of the plan card, its card under it; the composer's Plan button goes to the plan card; nothing is pinned", () => {
+    act(() => root.render(<SessionTile skey="hz/dun/d0" />));
+    const card = host.querySelector<HTMLElement>(".log .planCard")!;
+    expect(card.querySelector(".planNode.you .planNodeHead")!.textContent).toBe("Which database?waiting on you");
+    expect(card.querySelector(".planNode.you .askLine.waiting")!.textContent).toBe("Asked you: Which database?Answer");
+    const plan = host.querySelector<HTMLButtonElement>("button[aria-label^='Plan']")!;
+    expect(plan.getAttribute("aria-haspopup")).toBeNull(); // no popover
+    act(() => plan.click());
+    expect(card.classList.contains("askLineMark")).toBe(true);
+    expect(card.querySelector(".planToggle")!.getAttribute("aria-expanded")).toBe("true");
+    expect([...card.querySelectorAll(".planNodeHead")].map((n) => n.textContent)).toEqual(["Write the migrationworking", "Which database?waiting on you"]);
     expect(host.querySelector(".cPop")).toBeNull();
-    // An in-turn question (a session with no dund, an ask step's owner) is
-    // not pinned there either: it is a line of the log, and the icon's dot.
-    const asking = { ...s, ask: { method: "elicitation/create", rid: "1", answer: () => {}, params: { sessionId: "d0", message: "Which parser?", requestedSchema: { type: "object", properties: { answer: { type: "string", enum: ["A", "B"] } } } } } };
-    act(() => root.render(<PlanPop s={asking} count="1/3" label="Plan" />));
-    act(() => host.querySelector<HTMLButtonElement>("button[aria-label=Plan]")!.click());
-    expect(host.querySelector(".cPop")!.textContent).not.toContain("Which parser?");
   });
 
   it("is answered in its item through /plans/answer, a choice or the person's words as typed; nothing goes to main as a message", async () => {

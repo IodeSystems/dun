@@ -271,7 +271,6 @@ button.navB:hover { background: var(--hover); }
 .navSubDot.ask { fill: var(--ask); }
 .navSubDot.pulse { animation: navPulse 1.4s ease-in-out infinite; }
 @keyframes navPulse { 50% { opacity: .3; } }
-.navSubSolo { flex: none; width: 12px; height: 12px; vertical-align: -2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .navSubDot.pulse { animation: none; }

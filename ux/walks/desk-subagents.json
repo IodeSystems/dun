@@ -105,38 +105,38 @@
     },
     {
       "id": "seeing-it-work",
-      "promise": "I can see the helper is working, without asking.",
+      "promise": "Where the assistant planned the check, the plan card says the step is being worked and by whom, without asking.",
       "actions": [
         {
           "click": {
-            "name": "Menu",
-            "role": "button"
+            "role": "button",
+            "name": "Plan:",
+            "nth": 1
           },
-          "if": "phone",
-          "say": "opened the menu"
+          "say": "pressed the Plan button under the message box"
         },
         {
-          "wait_for": {
-            "name": "Check the README and go.mod",
-            "in": "Background"
-          },
+          "wait_for": "worked by",
           "timeout_ms": 30000
         }
       ]
     },
     {
       "id": "the-helper",
-      "promise": "I can open the helper and see what it is doing and for whom.",
+      "promise": "From the step, I can open the helper's work and see what it is doing and for whom.",
       "actions": [
         {
           "click": {
-            "name": "Check the README and go.mod",
-            "in": "Background"
+            "role": "button",
+            "name": "Show the work of"
           },
-          "say": "opened the helper under Background"
+          "say": "pressed show work under the step"
         },
         {
-          "wait_for": "sub-agent of",
+          "wait_for": {
+            "role": "button",
+            "name": "Up to Have someone check"
+          },
           "timeout_ms": 30000
         }
       ]
@@ -148,10 +148,9 @@
         {
           "click": {
             "role": "button",
-            "name": "greet",
-            "exact": true
+            "name": "Up to Have someone check"
           },
-          "say": "went back to greet"
+          "say": "went back up to the assistant"
         },
         {
           "wait_for": "nothing to fix before Friday",

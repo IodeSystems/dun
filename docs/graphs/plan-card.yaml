@@ -69,7 +69,7 @@ nodes:
     source:
       - {file: desk/src/plans/PlanCard.tsx, symbol: PlanCard}
       - {file: desk/src/plans/PlanCard.tsx, symbol: planAnchor}
-    summary: "Built (step 2). At the place the plan was made (after the log's first call that made or changed the plan, else where the chat first saw one). Condensed: 'Plan: 2 of 5 · 1 waiting on you, 1 working', Expand right. Expanded in place: a row per open node, title left, state word right, its ask's card (AskLine) under it while it waits on the person, 'worked by <name> · show work' folded under its title; done and dropped one quiet count line, opening them in place. Files: plans/PlanCard.tsx, plans/plancard.ts, tiles/SessionTile.tsx, plans/plans.css, plans/plancard.test.tsx."
+    summary: "Built (step 2). At the place the plan was made (after the log's first call that made or changed the plan, else where the chat first saw one). Condensed: 'Plan: 2 of 5 · 1 waiting on you, 1 working', Show right (the Full Ask View's words, Show and Fold). Expanded in place: a row per open node, title left, state word right, its ask's card (AskLine) under it while it waits on the person, 'worked by <name> · show work' folded under its title; done and dropped one quiet count line, opening them in place. Files: plans/PlanCard.tsx, plans/plancard.ts, tiles/SessionTile.tsx, plans/plans.css, plans/plancard.test.tsx."
     artifacts:
       - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: The plan is one card in the chat",
          relevance: "the card's parts and its anchor", implies: "at the place it was made, not its last change: the card does not move under the reader"}
@@ -101,42 +101,27 @@ nodes:
   # ---- the composer
   - id: chatComposer
     kind: component
-    status: changed
-    phase: "3"
+    status: current
     group: "The composer"
-    title: "Change (step 3): ChatComposer's plan item"
-    summary: "Today: the bar's plan item is PlanPop, the ⋮ row a sub-list of the entries. Change: a button, 'Plan: 2 of 5', that goes to the plan card (planJump); the ⋮ row the same, no sub-list."
+    title: "ChatComposer's plan item (step 3 built)"
+    summary: "Was: the bar's plan item PlanPop, the ⋮ row a sub-list of the entries. Built: a button, 'Plan: 2 of 5', that goes to the plan card (planJump); the ⋮ row the same, no sub-list."
     source:
       - {file: desk/src/tiles/ChatComposer.tsx, symbol: ChatComposer}
     artifacts:
       - {type: doc, target: "docs/dun-acp.md#the-composers-bar", title: "docs/dun-acp.md: The composer's bar",
          relevance: "the plan button's words and its badge", implies: "the count and the dot stay; what a click does changes"}
-  - id: planPop
-    kind: component
-    status: removed
-    phase: "3"
-    group: "The composer"
-    title: "Removed (step 3): PlanPop, PlanSteps, PlanAgentStep"
-    summary: "The popover of the plan's entries over the composer; a child's step opens its window, a step on the person the queue at it."
-    stuck: "Carl: 'by god, the plan viewer on the composer sucks': a popover, away from the chat, that lists entries without their asks."
-    stuck_at:
-      - {file: desk/src/tiles/Composer.tsx, symbol: PlanSteps}
-    source:
-      - {file: desk/src/tiles/Composer.tsx, symbol: PlanPop}
-      - {file: desk/src/tiles/Composer.tsx, symbol: planRow}
-    artifacts:
-      - {type: code, target: "desk/src/tiles/Composer.tsx#PlanPop", title: "PlanPop",
-         relevance: "what goes", implies: "tiles/planpop.test.tsx and plans/rootask.test.tsx's popover cases move to the plan card's tests"}
   - id: planJump
-    kind: service
-    status: added
-    phase: "3"
+    kind: component
+    status: current
     group: "The composer"
-    title: "Change (step 3): toPlan, the jump to the plan card"
-    summary: "Scrolls the chat's log to its plan card, marks it and expands it; as toCard does for an ask's card. With no card drawn, nothing to jump to: the button is not drawn for an empty plan. Files: plans/PlanCard.tsx (toPlan), tiles/Composer.tsx (PlanButton), tiles/ChatComposer.tsx, tiles/planpop.test.tsx."
+    title: "PlanButton and toPlan: the jump to the plan card (step 3 built)"
+    summary: "Built (step 3). The button (done/total, the amber dot) and its ⋮ row 'Plan: 1 of 3' scroll the chat's log to its plan card, mark it and expand it, as toCard does for an ask's card. Gone: PlanPop, PlanSteps, PlanAgentStep, the popover of entries (Carl: 'by god, the plan viewer on the composer sucks'), and SessRows.tsx SubDot, which only its rows drew."
+    source:
+      - {file: desk/src/tiles/Composer.tsx, symbol: PlanButton}
+      - {file: desk/src/plans/PlanCard.tsx, symbol: toPlan}
     artifacts:
       - {type: code, target: "desk/src/plans/ChatAsks.tsx#toCard", title: "toCard: the title bar's jump",
-         relevance: "the same move for a card", implies: "toCard is left as it is (another builder's); toPlan is its own small function"}
+         relevance: "the same move for a card", implies: "toCard is left as it is; toPlan is its own small function"}
 
   # ---- the side bar
   - id: sideNav
@@ -179,7 +164,6 @@ edges:
   # today
   - {from: sessionTile, to: chatAsks, kind: reads, status: current, label: "the lines and anchors"}
   - {from: sessionTile, to: askLine, kind: uses, status: current, label: "an ask's card at its anchor"}
-  - {from: chatComposer, to: planPop, kind: uses, status: removed, phase: "3", label: "the plan's popover, its ⋮ row"}
   - {from: sideNav, to: sessionTree, kind: calls, status: current, label: "today's tree"}
   - {from: sideNav, to: askTree, kind: calls, status: current, label: "an ask's tree"}
   - {from: askTree, to: chatState, kind: calls, status: current, label: "a chat row's state (until 4)"}
@@ -188,5 +172,4 @@ edges:
   - {from: sessionTile, to: planNodes, kind: calls, status: current, label: "lineOnRow: an ask on a node is left to the card"}
   - {from: planCard, to: planNodes, kind: calls, status: current, label: "the rows"}
   - {from: planNodes, to: chatState, kind: calls, status: current, label: "a worker's state"}
-  - {from: chatComposer, to: planJump, kind: calls, status: added, phase: "3", label: "Plan: 2 of 5"}
-  - {from: planJump, to: planCard, kind: calls, status: added, phase: "3", label: "scroll, mark, expand"}
+  - {from: chatComposer, to: planJump, kind: uses, status: current, label: "Plan: 2 of 5"}

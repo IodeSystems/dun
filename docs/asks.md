@@ -185,12 +185,11 @@ main agent writes one by hand.
   seems like it's jammed at the top, floating over progress, that's
   annoying too)"). That build still asked in main's turn. With the node,
   main's chat holds no request: the node is one quiet line in its log
-  where it was asked ("Asked you: … · open"), and its step in the plan
-  sheet. The step opens the node's item in Waiting on you (dun acp's plan
-  entry names it, `_meta.dun.step`, entryMeta), where the answer bar sends
-  `/plans/answer` and the item's pane is its discussion. The plan sheet
-  pins no question at its top any more, an in-turn one included: that
-  one is a line of the log, and the icon's dot. An ask node's entry reads
+  where it was asked ("Asked you: … · open"), and its node in the plan
+  card, the ask's card under it (dun acp's plan entry names its step,
+  `_meta.dun.step`, entryMeta; "The plan is one card in the chat"). The
+  composer's plan button pins no question: an in-turn one is a line of
+  the log, and the icon's dot. An ask node's entry reads
   "Waiting on you: <question>", without the node's fixed reason
   (`planfile.AskNodeWhy`). Typing in main's composer stays a message to
   main. Tests: desk `plans/rootask.test.tsx`, Go
@@ -985,7 +984,7 @@ line said neither who answered nor that the turn ended.
   moves on each change jumps under the reader, and the composer's button
   and the title bar go to it wherever it is. Condensed: "Plan: <done> of
   <total>", its open nodes' states in words ("1 waiting on you, 2
-  working"), Expand at the right. Expanded, in place: a row per open node,
+  working"), Show at the right. Expanded, in place: a row per open node,
   its title, its state word on the right (working, waiting on you,
   waiting on <session>, blocked, to do), and, while it waits on the
   person, its ask's card (AskLine) under it; the node's worker under its
@@ -1003,13 +1002,15 @@ line said neither who answered nor that the turn ended.
   Built (plan-card increment 2; plans/PlanCard.tsx `PlanCard`,
   `planAnchor`, plans/plancard.ts, plans/plancard.test.tsx): condensed,
   the head and the nodes that wait on the person, each with its ask's
-  card, so the title bar's jump finds them; Expand opens it in place. A
+  card, so the title bar's jump finds them; Show opens it in place, Fold as the Full Ask View's card does. A
   question the main agent asked by a `dunctl ask` in this log stays a
   card at its call: its node in the plan card says "waiting on you" and
   draws no second card. An ask is on a node when it is on its step, was
   handed from it, or its asker is the node's worker (`lineOnRow`). The
-  fold's ask node (`[fold-ask]`) is no row. Not yet: the composer's
-  button still opens its popover (increment 3).
+  fold's ask node (`[fold-ask]`) is no row. Built (increment 3;
+  tiles/Composer.tsx `PlanButton`, plans/PlanCard.tsx `toPlan`): the
+  button and its ⋮ row "Plan: 1 of 3" go to the card; the popover
+  (`PlanPop`, `PlanSteps`) is gone (plans/rootask.test.tsx).
 - **Waiting on you stays the cross-session index, and is fast**
   (increment e; nav/SideNav.tsx `QueueRow`, the chat's details' Needs you,
   the switcher). It reads the same live data as the cards (the hosts'

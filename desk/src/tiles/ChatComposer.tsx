@@ -13,7 +13,7 @@ import { attach, type Attachment } from "../attach";
 import { useBrowserRow } from "../browser/BrowserChip";
 import { CBar, type Placed } from "./CBar";
 import { stepsFor, type Row } from "./cbar";
-import { CheckMenu, checkMoreRows, Jobs, jobsRow, ModeMenu, modeMoreRow, PcMenu, pcRows, planRow, PlanPop, UsageStack, WeightPop } from "./Composer";
+import { CheckMenu, checkMoreRows, Jobs, jobsRow, ModeMenu, modeMoreRow, PcMenu, pcRows, planRow, PlanButton, UsageStack, WeightPop } from "./Composer";
 import { doneWhen, endKind, modeOf, planIcon, running, usageNums, weightOf } from "./composer";
 import { layoutConfig } from "../forms/settings";
 import { configRow, usageRow } from "../forms/Settings";
@@ -466,7 +466,7 @@ function ComposerBar({ s, phone, end, bare }: { s: Session; phone: boolean; end:
   const w = weightOf(l);
   if (w) items.push({ key: "weight", right: true, bar: <WeightPop s={s} w={w} />, rows: [...l.pickers, ...l.rest].map((o) => configRow(o, skey, s.configBusy?.includes(o.id) ?? false)) });
   const p = planIcon(s.plan, !!s.ask);
-  if (p) items.push({ key: "plan", right: true, bar: <PlanPop s={s} count={p.count} label={p.label} />, rows: [planRow(s, p.count)] });
+  if (p) items.push({ key: "plan", right: true, bar: <PlanButton s={s} count={p.count} label={p.label} />, rows: [planRow(s, p.count)] });
   const usage = usageRow(s);
   if (usage) items.push({ key: "usage", right: true, bar: <UsageStack s={s} />, compact: <UsageStack s={s} compact />, rows: [usage] });
   const keys = items.map((i) => i.key);

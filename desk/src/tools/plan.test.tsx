@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The plan's count and its step in progress (docs/dun-acp.md, "The plan"):
-// the composer's Plan chip says it (tiles/Composer.tsx PlanPop); an empty
+// the composer's Plan chip says it (tiles/Composer.tsx PlanButton); an empty
 // plan update clears the session's plan.
 
 import { describe, expect, it } from "vitest";

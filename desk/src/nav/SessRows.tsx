@@ -419,16 +419,6 @@ function subCircle(w: Work) {
   return <circle className={"navSubDot" + (w.asking ? " ask" : "") + (w.busy ? " pulse" : "")} cx="8" cy="8" r="2.6" stroke="none" />;
 }
 
-/** The sub-agents' dot on its own (the plan sheet's steps); nothing when none works or waits. */
-export function SubDot({ w }: { w: Work }) {
-  if (!w.busy && !w.asking) return null;
-  return (
-    <svg className="navSubSolo" viewBox="0 0 16 16" aria-hidden>
-      {subCircle(w)}
-    </svg>
-  );
-}
-
 /**
  * A session's status, as an icon in the chevron's column (Carl's legend,
  * docs/mockups/sidebar.html): amber ! waiting on you, an amber arc working

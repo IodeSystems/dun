@@ -10,7 +10,7 @@ import { subOf } from "../address";
 import { folderName } from "../hosts";
 import type { Ask, Node } from "../asks/model";
 import { chatState } from "../nav/asktree";
-import { agentWord, threeWords } from "../nav/tree";
+import { agentWord } from "../nav/tree";
 import type { PlanEntry } from "../session";
 import { planAgent, planWaitStep } from "../tiles/composer";
 import type { ChatAskLine } from "./ChatAsks";
@@ -43,12 +43,11 @@ const onPerson = (by: string) => ["you", "person", "the person", "user", "the us
 const closedStates: ReadonlySet<NodeState> = new Set(["done", "dropped"]);
 export const isClosed = (r: Pick<PlanRow, "state">) => closedStates.has(r.state);
 
-/** A worker's name: "sub-agent 2", or its folder when it runs in another. */
-function workerName(id: string, parent: string, title: string, cwd?: string, parentCwd?: string): string {
-  if (cwd && parentCwd && cwd !== parentCwd) return folderName(cwd);
+/** A worker's name: its folder when it runs in another, else "sub-agent 2" by its number, else "a sub-agent" (its record's title is its brief, not a name). */
+function workerName(id: string, cwd?: string, parentCwd?: string): string {
+  if (cwd && parentCwd && folderName(cwd) !== folderName(parentCwd)) return folderName(cwd);
   const sub = subOf(id);
-  if (sub && sub.parent === parent) return "sub-agent " + sub.sub;
-  return threeWords(title) || id;
+  return sub ? "sub-agent " + sub.sub : "a sub-agent";
 }
 
 /** The chat's node in the host's model: the ask whose tree has it (asks: askrows.ts asksByChat). */
@@ -71,7 +70,7 @@ export function rowsOfModel(me: Node, tree: Node[], asks: ReadonlyMap<string, As
       const row: PlanRow = { key: "step:" + st.id, title: st.title, state: "todo", word: "to do", step: st.id };
       const wid = stepWorker(p, st);
       const w = wid !== p.session ? tree.find((n) => n.id === wid) : undefined;
-      if (wid !== p.session) row.worker = { id: wid, name: workerName(wid, p.session, w?.row?.title ?? st.title, w?.cwd, me.cwd), ...(w ? { node: w } : {}) };
+      if (wid !== p.session) row.worker = { id: wid, name: workerName(wid, w?.cwd, me.cwd), ...(w ? { node: w } : {}) };
       if (st.status === "done") return { ...row, state: "done", word: "done" };
       if (st.status === "dropped") return { ...row, state: "dropped", word: "dropped" };
       if (w) {
@@ -101,7 +100,7 @@ export function rowsOfEntries(entries: PlanEntry[], owner: string): PlanRows {
       const you = planWaitStep(e);
       const title = (a?.title ?? e.content).replace(/^Waiting on you: /, "").replace(/^Blocked(?: on [^:]+)?: /, "");
       const row: PlanRow = { key: "entry:" + i, title, state: "todo", word: "to do", ...(you ? { step: you } : {}) };
-      if (a) row.worker = { id: a.id, name: workerName(a.id, owner, a.title) };
+      if (a) row.worker = { id: a.id, name: workerName(a.id) };
       if (e.status === "completed") return { ...row, state: "done", word: "done" };
       if (you) return { ...row, state: "you", word: "waiting on you" };
       if (m?.status === "blocked") {

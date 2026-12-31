@@ -86,7 +86,7 @@ describe("the plan card in the chat", () => {
     const c = at((k) => k.classList.contains("planCard"));
     expect(at((k) => k.textContent === "After the plan.")).toBeLessThan(c); // column-reverse: the newer first
     expect(c).toBeLessThan(at((k) => k.textContent === "Before the plan."));
-    expect(card()!.querySelector(".planHead")!.textContent).toBe("Plan: 1 of 3 · 1 waiting on you, 1 workingExpand");
+    expect(card()!.querySelector(".planHead")!.textContent).toBe("Plan: 1 of 3 · 1 waiting on you, 1 workingShow");
     expect(nodes()).toEqual(["Pick the version numberwaiting on you"]);
     expect(card()!.querySelector(".planNode .askLine.waiting")!.textContent).toBe("Asked you: Which version should Friday's release be?Answer");
     expect(el.querySelectorAll(".askLine.waiting:not(.planHead)")).toHaveLength(1); // not again at its own anchor
@@ -124,7 +124,7 @@ describe("the plan card in the chat", () => {
     });
     draw(s.key);
     act(() => card()!.querySelector<HTMLButtonElement>(".planToggle")!.click());
-    expect(card()!.querySelector(".planHead")!.textContent).toBe("Plan: 1 of 2 · 1 workingCollapse");
+    expect(card()!.querySelector(".planHead")!.textContent).toBe("Plan: 1 of 2 · 1 workingFold");
     expect(nodes()).toEqual(["Check the README and go.modworking"]);
     expect(card()!.querySelector(".planWorker")!.textContent).toBe("worked by sub-agent 1 · show work");
     expect(card()!.querySelector(".planClosedGo")!.textContent).toBe("1 done, 1 dropped");

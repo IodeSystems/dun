@@ -156,8 +156,17 @@
         {
           "wait_for": {
             "role": "button",
+            "name": "Fold",
+            "in": "Which greeting should Friday's release print?"
+          },
+          "if": "desktop"
+        },
+        {
+          "wait_for": {
+            "role": "button",
             "name": "Fold"
-          }
+          },
+          "if": "phone"
         }
       ]
     },
@@ -168,22 +177,51 @@
         {
           "click": {
             "role": "button",
+            "name": "Fold",
+            "in": "Which greeting should Friday's release print?"
+          },
+          "say": "folded the question",
+          "if": "desktop"
+        },
+        {
+          "click": {
+            "role": "button",
             "name": "Fold"
           },
-          "say": "folded the question"
+          "say": "folded the question",
+          "if": "phone"
+        },
+        {
+          "wait_for": {
+            "role": "button",
+            "name": "Show",
+            "in": "Which greeting should Friday's release print?"
+          },
+          "if": "desktop"
         },
         {
           "wait_for": {
             "role": "button",
             "name": "Show"
-          }
+          },
+          "if": "phone"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Show",
+            "in": "Which greeting should Friday's release print?"
+          },
+          "say": "showed it again",
+          "if": "desktop"
         },
         {
           "click": {
             "role": "button",
             "name": "Show"
           },
-          "say": "showed it again"
+          "say": "showed it again",
+          "if": "phone"
         },
         {
           "wait_for": {

@@ -1,16 +1,18 @@
 // @vitest-environment happy-dom
-// The composer's plan sheet (tiles/Composer.tsx PlanPop; Carl 2026-12-18:
-// "the composer plan button has a bad sheet that gets chopped off"): it
-// fits in what shows of its tile and the screen, scrolling inside itself.
+// A composer's sheet (tiles/Composer.tsx Pop; Carl 2026-12-18: "the
+// composer plan button has a bad sheet that gets chopped off"): it fits in
+// what shows of its tile and the screen, scrolling inside itself. The plan
+// has no sheet since plan-card increment 3: its button goes to the plan
+// card (plans/plancard.test.tsx).
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { newSession, type PlanEntry, type Session } from "../session";
 import * as store from "../store";
-import { PlanPop, popRoom } from "./Composer";
+import { Pop, popRoom } from "./Composer";
 import { planAgent } from "./composer";
-import { resetBackgroundForTest, setBackgroundForTest, type BgItem } from "../background/background";
+import { resetBackgroundForTest } from "../background/background";
 import { setLoggedForTest } from "../recent";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,7 +44,7 @@ const rect = (left: number, top: number, right: number, bottom: number) => new D
 const entries = (n: number): PlanEntry[] => Array.from({ length: n }, (_, i) => ({ content: `Step ${i + 1}`, status: i === 0 ? "completed" : "pending" }));
 const sess = (plan: PlanEntry[]): Session => ({ ...newSession("d1", "dun", "/w/api", "hz"), plan });
 
-describe("the plan sheet", () => {
+describe("a sheet over the composer (Pop)", () => {
   // The tile clips what is outside it (overflow hidden): a sheet taller
   // than the room above its icon in a short tile lost its head and first
   // steps, with nothing to scroll to them. Its room is from its bottom to
@@ -53,7 +55,9 @@ describe("the plan sheet", () => {
     act(() =>
       root.render(
         <div className="tile" style={{ overflow: "hidden" }}>
-          <PlanPop s={s} count="1/30" label="Plan" />
+          <Pop icon={<span />} label="Plan" name="Plan" right>
+            {() => <ol>{s.plan.map((p, i) => <li key={i}>{p.content}</li>)}</ol>}
+          </Pop>
         </div>,
       ),
     );
@@ -102,49 +106,9 @@ describe("the plan sheet", () => {
 // Carl 2026-12-18: "show the working agents, and be able to click on the
 // plan items to nav to the agent window". A step's child is a dund session
 // of its own (6d; dun's _meta names it, 6f); Background's rows say which work.
-describe("the plan sheet's children", () => {
-  const sub = (id: string, state: string, parent = "d1"): BgItem => ({ host: "hz", kind: "agent", key: `agent:dun:${id}`, agent: "dun", sessionId: id, parent, cwd: "/w/api", title: "x", state, dund: true });
+// A step's child as dun's plan entries name it (tiles/composer.ts planAgent): the plan card's worker (plans/plancard.ts rowsOfEntries).
+describe("a plan entry's child", () => {
   const owned = (content: string, id: string, status = "in_progress"): PlanEntry => ({ content: `${content} (a child session works it)`, status, _meta: { dun: { session: id } } });
-  const open = (plan: PlanEntry[]) => {
-    const s = sess(plan);
-    store.set({ sessions: { [s.key]: s }, wins: {} });
-    act(() => root.render(<PlanPop s={s} count="0/4" label="Plan" />));
-    act(() => host.querySelector<HTMLButtonElement>("button[aria-label=Plan]")!.click());
-    return s;
-  };
-  const rows = () => [...host.querySelectorAll<HTMLLIElement>(".cPlan li")];
-
-  it("says each step's child and whether it works or waits on you; one no child works is not a link", () => {
-    setBackgroundForTest("hz", [sub("k2", "busy"), sub("k3", "asking"), sub("k5a", "asking", "k5")]);
-    open([owned("Parse", "k2"), owned("Lint", "k3"), { content: "Ship", status: "pending" }, owned("Docs", "k4"), owned("Index", "k5")]);
-    const r = rows();
-    expect(r.map((li) => li.querySelector(".cPlanWho")?.textContent?.trim() ?? null)).toEqual([
-      "child · working",
-      "child · waiting on you",
-      null,
-      "child", // idle: not listed, still its window
-      "child · waiting on you", // its own child asks
-    ]);
-    expect(r[0].querySelector(".cPlanText > span")!.textContent).toBe("Parse"); // the title, not the text's "(a child session works it)"
-    expect(r[2].querySelector("button")).toBeNull();
-    expect(r[0].querySelector(".navSubDot.pulse:not(.ask)")).not.toBeNull();
-    expect(r[1].querySelector(".navSubDot.ask:not(.pulse)")).not.toBeNull();
-    expect(r[3].querySelector(".navSubDot")).toBeNull();
-  });
-
-  it("opens the child's session window, the one Background opens, and closes the sheet", () => {
-    setBackgroundForTest("hz", [sub("k2", "busy")]);
-    setLoggedForTest("hz", [{ host: "hz", agent: "dun", sessionId: "k2", cwd: "/w/api", updated: "2026-12-29T09:00:00Z", size: 1, live: true, dund: true, spawnedBy: "d1" }]);
-    open([owned("Parse", "k2")]);
-    act(() => rows()[0].querySelector<HTMLButtonElement>("button")!.click());
-    const subs = Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "k2");
-    expect(subs).toEqual([expect.objectContaining({ host: "hz", agent: "dun" })]);
-    expect(host.querySelector(".cPop")).toBeNull();
-    // Background's row for it opens the same window, not a second.
-    store.resumeSession("hz", "dun", "k2", "/w/api");
-    expect(Object.values(store.get().wins).filter((w) => w.kind === "session" && w.sessionId === "k2")).toHaveLength(1);
-  });
-
   it("reads the child from dun's meta, or an older dun acp's in-process child N as its own session", () => {
     expect(planAgent(owned("Parse", "k2"), "d1")).toEqual({ id: "k2", title: "Parse" });
     expect(planAgent({ content: "Parse (child 2: working)", status: "in_progress", _meta: { dun: { child: 2, title: "Parse" } } }, "d1")).toEqual({ id: "d1.2", title: "Parse" });
