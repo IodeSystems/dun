@@ -93,10 +93,12 @@ func TestMsgBetweenSessions(t *testing.T) {
 // it; held for the turn's end, then a prompt, where it does not.
 func TestMsgToBusySession(t *testing.T) {
 	t.Parallel()
+	// The steering turn ends only once it took the message: a "slow 2"
+	// turn ended before it at load 84 (2026-12-31). The other's message
+	// waits for its turn's end either way.
 	for _, tc := range []struct {
-		name string
-		env  string
-	}{{"steering", ""}, {"no steering", fakeNoSteerEnv}} {
+		name, env, turn string
+	}{{"steering", "", "slow steered"}, {"no steering", fakeNoSteerEnv, "slow 2"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, hs := mcpServer(t, func(c *AgentConfig) {
 				if tc.env != "" {
@@ -107,7 +109,7 @@ func TestMsgToBusySession(t *testing.T) {
 			d.init()
 			cwd := t.TempDir()
 			s1, s2 := d.newSessionIn(cwd), d.newSessionIn(cwd)
-			busy := d.request("session/prompt", prompt(s2, "slow 2"))
+			busy := d.request("session/prompt", prompt(s2, tc.turn))
 			d.until("s2's turn ticking", func(g got) bool { return strings.HasPrefix(chunkText(g), "agent_message_chunk:tick") })
 			r, err := s.msg.send(context.Background(), "fake", s1, s2, "reply held", false, 15*time.Second)
 			if err != nil {

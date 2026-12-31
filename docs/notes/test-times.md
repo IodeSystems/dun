@@ -854,3 +854,16 @@ copies of the pair at load 40-65 failed both.
   the write to green. Now: one poke by you, the rest dun's start or plan
   change runs, and exactly one run saw the change.
 After: 120 copies of each, 0 failures.
+
+**Fixed bounds that load 73-84 broke (2026-12-31).** The proof runs
+after the fix above failed 3 other tests at load 73-84:
+- TestBridgesWrapperMovesOnce: testDetector's 3 s probe bound failed a
+  good probe, so the look moved nothing and the desk read waited 1103 s.
+  testDetector's bound is now the test's deadline. Tests whose probe
+  never answers set their own bound.
+- TestMsgToBusySession/steering: its "slow 2" turn ended before the
+  message came. It now runs "slow steered", which ends only once it takes
+  the message.
+- TestBrowserVideo: Chrome's tab capture failed ("Error starting tab
+  capture") while the test held all 3 slots. Not fixed: Chrome's own
+  failure under load, beside Chromes outside the test.

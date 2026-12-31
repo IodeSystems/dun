@@ -101,8 +101,11 @@ func settled(time.Duration) <-chan time.Time {
 
 // testDetector is a detector whose world is a temp home: PATH is path
 // only, no install folders, and dun has a model unless needs says not.
+// A probe may take to the test's deadline to answer: a 3 s bound failed a
+// good probe at load 84 (TestBridgesWrapperMovesOnce, 2026-12-31). A test
+// whose probe never answers sets its own bound.
 func testDetector(t *testing.T, home, userHome, path string) *Detector {
-	return &Detector{Home: home, UserHome: userHome, PATH: path, Table: KnownAgents, Timeout: 3 * time.Second,
+	return &Detector{Home: home, UserHome: userHome, PATH: path, Table: KnownAgents, Timeout: time.Until(testwait.Deadline(t)),
 		Env: cleanEnv(os.Environ()), NeedsModel: func() string { return "" }, Logf: t.Logf, After: settled}
 }
 
