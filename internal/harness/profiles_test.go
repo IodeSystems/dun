@@ -235,7 +235,7 @@ func Test_StepChildReport(t *testing.T) {
 	// The whole report is saved, the step's result names it, the notice
 	// gives the path.
 	rel := h.reportPath("1")
-	if b, err := os.ReadFile(rel); err != nil || string(b) != "ok\n" {
+	if b, err := os.ReadFile(rel); err != nil || string(b) != "ok\n"+emptyBlock+"\n" {
 		t.Errorf("report file %s: %q %v", rel, b, err)
 	}
 	if got := h.currentPlan().Get("1").Result; got != rel || !strings.Contains(queued, "The whole report: "+rel) {

@@ -56,7 +56,10 @@ type stepKid struct {
 	told map[string]string
 	// reviews is how many critics this child's reports have had (critic.go).
 	reviews int
-	at      time.Time
+	// nudged: a turn of its ended without a report and dun asked it once
+	// for one (noReport); its next such turn goes to the parent.
+	nudged bool
+	at     time.Time
 }
 
 // ownerChild is the spawned child an owner line names ("child <id>", an
@@ -355,8 +358,12 @@ func (h *Harness) msgChild(k *stepKid, words string) bool {
 // the send-back or the critic's start is done, or with the message.
 func (h *Harness) StepReported(from, fromName string, rep proto.StepReport, item string) {
 	r := h
+	n := r.currentPlan().Get(rep.Step)
 	r.control.mu.Lock()
 	k := r.control.steps[rep.Step]
+	if k == nil {
+		k = r.adoptKid(n, from, fromName)
+	}
 	if k != nil && k.id == from {
 		k.running = false
 	} else {
@@ -382,9 +389,42 @@ func (h *Harness) StepReported(from, fromName string, rep proto.StepReport, item
 	}
 }
 
+// adoptKid is step n's child from, recorded again by a parent that
+// restarted since it started it (control.steps is this process's): n is
+// open and its owner line names from. nil: not its. control.mu held.
+func (r *Harness) adoptKid(n *taskgraph.Node, from, fromName string) *stepKid {
+	if n == nil || n.Status == taskgraph.Done || n.Status == taskgraph.Dropped || n.Owner != childOwner(from) {
+		return nil
+	}
+	k := &stepKid{id: from, name: nameOr(fromName, from), running: true, at: time.Now()}
+	r.control.steps[n.ID] = k
+	return k
+}
+
+// noReport is how a step's child's turn ended without a report (docs/
+// plan-format.md "A turn that ends without a report"): it failed (dund's
+// Ended), its reply is empty, or its reply has no closing block. "" a
+// report, or a turn that asked its parent (its report is the question).
+func noReport(rep proto.StepReport) string {
+	reply := strings.TrimSpace(rep.Reply)
+	switch {
+	case rep.Ended != "":
+		return rep.Ended
+	case rep.Run != nil && rep.Run.Asked:
+		return ""
+	case reply == "":
+		return "its reply was empty"
+	}
+	if _, ok := parseStructured(reply); !ok {
+		return "its reply has no closing block"
+	}
+	return ""
+}
+
 // stepDone is a step's child's report: checked, reviewed by a critic for
-// a step with review: critic (critic.go), then stepJoin. control.joining
-// was raised for it.
+// a step with review: critic (critic.go), then stepJoin. A turn with no
+// report sends the child back once (noReport); the next such turn goes to
+// the parent as one, with rep.Ended set. control.joining was raised for it.
 func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 	done := func() {
 		r.control.mu.Lock()
@@ -396,7 +436,30 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 		run = &proto.StepRun{}
 	}
 	reply := strings.TrimSpace(rep.Reply)
-	extra, back, pre := r.checkBeforeDone(step, k, run)
+	how := noReport(rep)
+	if how != "" {
+		r.control.mu.Lock()
+		first := !k.nudged
+		k.nudged, k.running = true, first
+		r.control.mu.Unlock()
+		if first && r.msgChild(k, fmt.Sprintf("[dun] Your turn ended without a report (%s). End your turn with your report on step %s: "+
+			"its first line what was done and whether done when passed, or what is not done and why; then the closing block:\n%s\n"+
+			"If something blocks you, say what in the report. If you need an answer, run dunctl ask \"<question>\" and end your turn.",
+			how, step, structuredBlock)) {
+			done()
+			return
+		}
+		r.control.mu.Lock()
+		k.running = false
+		r.control.mu.Unlock()
+		rep.Ended = how // to the parent as one: no check first, no critic
+	}
+	var extra string
+	var back bool
+	var pre *doneCheck
+	if how == "" {
+		extra, back, pre = r.checkBeforeDone(step, k, run)
+	}
 	if back {
 		r.control.mu.Lock()
 		k.passed = false
@@ -433,7 +496,7 @@ func (r *Harness) stepDone(step string, k *stepKid, rep proto.StepReport) {
 	// A step for review: a critic reads the change before the join
 	// (critic.go); its verdict resumes the report.
 	verdict := ""
-	if extra == "" && !run.Asked {
+	if extra == "" && !run.Asked && how == "" {
 		var held bool
 		if held, verdict = r.criticStart(step, k, rep, reply, changed, pre); held {
 			done()
@@ -469,6 +532,10 @@ func (r *Harness) stepJoin(step string, k *stepKid, rep proto.StepReport, reply 
 		node = pl.Get(step)
 	}
 	path := r.saveStepReport(step, reply)
+	if rep.Ended != "" {
+		// No report: its outcome's line says so, the desk's "Not done: …".
+		_ = plansvc.WriteOutcome(r.planDir(), step, proto.StepOutcome{Summary: k.name + " ended its turn without a report: " + rep.Ended})
+	}
 	cross := r.crossWrite(step, k, changed, node)
 	r.control.mu.Lock()
 	st := r.stat(step)
@@ -497,7 +564,7 @@ func (r *Harness) stepJoin(step string, k *stepKid, rep proto.StepReport, reply 
 		Isolation: snap.Isolation, Tokens: snap.Tokens, Rounds: snap.Rounds, Reads: snap.Reads, Rereads: snap.Rereads,
 		Who: StepWho{Model: snap.Model, Provider: snap.Provider, Tier: snap.Tier, Effort: snap.Effort}, Cost: cost,
 		FilesChanged: changed, Deviations: snap.Deviations})
-	body := r.stepReportBody(step, k, reply, path)
+	body := r.stepReportBody(step, k, reply, path, rep.Ended)
 	if verdict != "" {
 		body += "\n" + verdict
 	}
@@ -641,8 +708,22 @@ func (r *Harness) noteClosed(step string) {
 
 // stepReportBody is a step's child's report as the model reads it: its
 // short form, the saved report's path and the step's done when.
-func (r *Harness) stepReportBody(step string, k *stepKid, report, path string) string {
+func (r *Harness) stepReportBody(step string, k *stepKid, report, path, ended string) string {
 	var b strings.Builder
+	if ended != "" {
+		fmt.Fprintf(&b, "step %s: child %s (%s) ended its turn without a report (%s), after %s. "+
+			"Its step is open and yours to check: close it, send it back, or dunctl msg %s \"…\" asks it again.", step, k.name, k.id, ended, roundDur(time.Since(k.at)), k.id)
+		if report != "" {
+			b.WriteString("\nIts last words: " + shortReport(report))
+			if path != "" {
+				b.WriteString("\nThe whole reply: " + path + ".")
+			}
+		}
+		if n := r.currentPlan().Get(step); n != nil && n.DoneWhen != "" {
+			b.WriteString("\ndone when: " + n.DoneWhen)
+		}
+		return b.String()
+	}
 	fmt.Fprintf(&b, "step %s: child %s (%s) done after %s: ", step, k.name, k.id, roundDur(time.Since(k.at)))
 	switch {
 	case report == "":

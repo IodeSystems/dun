@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -77,13 +78,27 @@ func kidAt(t *testing.T, h *Harness, step string) *stepKid {
 }
 
 // reportStep is dund's settle report of step's child: its reply and run,
-// sent to the spawner as dund does (proto.PeerMsg.Step). It returns once
+// sent to the spawner as dund does (proto.PeerMsg.Step). A reply with no
+// closing block gets an empty one: a report (noReport). It returns once
 // the report's notice is made (control.joining back to 0).
 func reportStep(t *testing.T, h *Harness, step, reply string, run *proto.StepRun) *stepKid {
 	t.Helper()
-	k := kidAt(t, h, step)
-	h.StepReported(k.id, k.name, proto.StepReport{Step: step, Reply: reply, Run: run}, "")
-	waitUntil(t, "step "+step+"'s report joined", func() bool {
+	if _, ok := parseStructured(reply); !ok {
+		reply += "\n" + emptyBlock
+	}
+	return sendStepReport(t, h, proto.StepReport{Step: step, Reply: reply, Run: run})
+}
+
+// emptyBlock is a report's closing block with nothing in it.
+const emptyBlock = "```json\n{\"files_changed\": [], \"deviations\": []}\n```"
+
+// sendStepReport is reportStep's report as given: rep goes as dund sends
+// it, whatever it holds.
+func sendStepReport(t *testing.T, h *Harness, rep proto.StepReport) *stepKid {
+	t.Helper()
+	k := kidAt(t, h, rep.Step)
+	h.StepReported(k.id, k.name, rep, "")
+	waitUntil(t, "step "+rep.Step+"'s report joined", func() bool {
 		h.control.mu.Lock()
 		defer h.control.mu.Unlock()
 		return h.control.joining == 0
@@ -276,6 +291,93 @@ func TestStepChild_StopClearsTheOwnerLine(t *testing.T) {
 	h.StepReported(k.id, k.name, proto.StepReport{Step: "1", Reply: "late"}, "")
 	if h.kidOn("1") != nil || h.ChildrenRunning() != 0 {
 		t.Error("a stopped child's report was joined")
+	}
+}
+
+// A turn with no report (Carl's beta 2026-12-30: 28 children waiting on a
+// parent never told): the child is asked once for its report, its parent
+// told nothing; the next such turn goes to the parent as a notice, the
+// step stays [>] and its outcome says so. A failed turn (dund's Ended)
+// counts as one; a reopen's new child gets its own once.
+func TestStepChild_NoReportAsksOnceThenTellsTheParent(t *testing.T) {
+	parallel(t)
+	h, _, link := stepHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `true`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	before := queuedText(h)
+	k := sendStepReport(t, h, proto.StepReport{Step: "1", Reply: "Let me read the parser next.", Run: &proto.StepRun{Rounds: 3}})
+	back := link.sentTo(k.id)
+	if len(back) != 1 || !strings.Contains(back[0], "Your turn ended without a report (its reply has no closing block)") ||
+		!strings.Contains(back[0], "files_changed") {
+		t.Fatalf("asked: %q", back)
+	}
+	if got := queuedText(h); got != before {
+		t.Errorf("the parent was told before the child was asked:\n%s", strings.TrimPrefix(got, before))
+	}
+	if h.ChildrenRunning() != 1 {
+		t.Errorf("%d children running after the ask, want 1", h.ChildrenRunning())
+	}
+	sendStepReport(t, h, proto.StepReport{Step: "1", Ended: "its turn failed: max rounds"})
+	if back := link.sentTo(k.id); len(back) != 1 {
+		t.Errorf("asked again: %q", back)
+	}
+	note := strings.TrimPrefix(queuedText(h), before)
+	if !strings.Contains(note, "step 1: child site:kid1 (kid1) ended its turn without a report (its turn failed: max rounds)") ||
+		!strings.Contains(note, "dunctl msg kid1") || !strings.Contains(note, "done when: `true`") {
+		t.Errorf("the parent's notice:\n%s", note)
+	}
+	if n := h.currentPlan().Get("1"); n.Status != taskgraph.Doing || n.Owner != "child kid1" {
+		t.Errorf("step 1: status %v owner %q", n.Status, n.Owner)
+	}
+	if o, _ := plansvc.ReadOutcome(h.planDir(), "1"); o.Summary != "site:kid1 ended its turn without a report: its turn failed: max rounds" {
+		t.Errorf("outcome: %+v", o)
+	}
+	if h.ChildrenRunning() != 0 {
+		t.Errorf("%d children running after the notice", h.ChildrenRunning())
+	}
+	// A report with its block is one: joined, nobody asked.
+	sendStepReport(t, h, proto.StepReport{Step: "1", Reply: "Done: read it. Check `true` passed.\n" + emptyBlock})
+	if back := link.sentTo(k.id); len(back) != 1 {
+		t.Errorf("a report was asked for again: %q", back)
+	}
+	// A question is no missing report.
+	sendStepReport(t, h, proto.StepReport{Step: "1", Reply: "Which parser?", Run: &proto.StepRun{Asked: true}})
+	if back := link.sentTo(k.id); len(back) != 1 {
+		t.Errorf("a question was asked for a report: %q", back)
+	}
+}
+
+// A parent restarted since it started a step's child (control.steps is
+// one process's) reads the child's report as its step's while the owner
+// line names it, not as a stranger's "no longer its".
+func TestStepChild_ReportAfterTheParentRestarted(t *testing.T) {
+	parallel(t)
+	h, _, _ := stepHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `true`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	k := kidAt(t, h, "1")
+	h.control.mu.Lock()
+	delete(h.control.steps, "1") // a new engine: nothing recorded
+	h.control.mu.Unlock()
+	h.StepReported(k.id, k.name, proto.StepReport{Step: "1", Reply: "Done: did a.\n" + emptyBlock}, "")
+	waitUntil(t, "step 1's report joined", func() bool {
+		return strings.Contains(queuedText(h), "step 1: child site:kid1 (kid1) done after")
+	})
+	if strings.Contains(queuedText(h), "is no longer its") {
+		t.Errorf("read as a stranger's:\n%s", queuedText(h))
+	}
+	// Another session's report on it is still a stranger's.
+	h.StepReported("other", "other", proto.StepReport{Step: "1", Reply: "hi"}, "")
+	if k := h.kidOn("1"); k == nil || k.id != "kid1" {
+		t.Errorf("step 1's child: %+v", k)
 	}
 }
 
