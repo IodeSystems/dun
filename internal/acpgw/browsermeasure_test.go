@@ -21,6 +21,7 @@ func TestBrowserTransportMeasure(t *testing.T) {
 	if os.Getenv("DUN_ACP_MEASURE") == "" {
 		t.Skip("DUN_ACP_MEASURE=1 measures the transports")
 	}
+	browserAlone(t) // video and the screencast, measured: alone
 	needChrome(t)
 	_, hs := homeGateway(t, t.TempDir())
 	page := scrollPage(t)

@@ -830,3 +830,15 @@ read os.UserHomeDir; newFakeDundHost's env for the fake dund; DUN_HOME),
 the rest set a package knob (sharpAfter, idleTick/idleIn/probeIdle,
 maxLogEntries, gateTimeout, listedTTL, killGrace, bgCallMin, and smaller
 ones). The way to move one: a field on its owner, as above.
+
+**Browser slots (2026-12-31).** With every browser test in parallel,
+TestBrowserVideo's tab capture failed ("Error starting tab capture") in 2
+of 4 full -race runs. Now the tests that start a browser share 3 slots
+(browserSlot in browser_test.go, taken by needBrowser), and a capture
+test takes all 3 (browserAlone: TestBrowserVideo,
+TestBrowserTransportMeasure). Every taker queues on one mutex, so a
+capture test is not overtaken by later ones: a first cut without that
+ran it last, after every other browser test, and the package took 94-139 s.
+After: 4 runs 30.6, 27.8, 56.7, 31.1 s (load 39-51); -race 184 and 174 s
+(load 37-49); TestBrowserVideo passed all 6 (2.9-32 s). Before, 34.6 and
+34.1 s at load 59-67, -race 222-304 s: no cost seen at these loads.

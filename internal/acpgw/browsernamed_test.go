@@ -56,6 +56,7 @@ func engineConfig(t *testing.T) BrowserConfig {
 // engines.
 func homeGateway(t *testing.T, home string) (*Server, *httptest.Server) {
 	t.Helper()
+	needBrowser(t) // its slot before the server, so the browser closes first
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -705,6 +706,7 @@ func TestBrowserBinaryFrames(t *testing.T) {
 // on the same window gets the screencast.
 func TestBrowserVideo(t *testing.T) {
 	t.Parallel()
+	browserAlone(t) // a tab capture: no other Chrome beside it
 	needChrome(t)
 	s, hs := homeGateway(t, t.TempDir())
 	page := animPage(t)

@@ -38,8 +38,52 @@ func needBrowser(t *testing.T) string {
 	if err != nil {
 		t.Skipf("no browser for the cobrowsing tests (%v): install Chromium, or npx playwright install chromium-headless-shell", err)
 	}
+	browserSlot(t, 1)
 	return bin
 }
+
+// browserSlots bounds the browsers the package's parallel tests run at
+// once. A tab capture runs alone (browserAlone): with several Chromes
+// beside it, "Error starting tab capture" failed TestBrowserVideo in 2 of
+// 4 -race runs (2026-12-31).
+const browserSlots = 3
+
+var (
+	browserSem   = make(chan struct{}, browserSlots)
+	browserAll   sync.Mutex // one test at a time takes its slots
+	browserTests sync.Map   // testing.TB -> true: its slots are taken
+)
+
+// browserSlot takes n of the browser slots for t until its end, once a
+// test: a later call is a no-op. It is taken before t starts a browser,
+// so the browser's own cleanup runs first.
+func browserSlot(t testing.TB, n int) {
+	t.Helper()
+	if _, held := browserTests.LoadOrStore(t, true); held {
+		return
+	}
+	// Each taker queues on browserAll: a test gathering every slot is not
+	// overtaken by the ones that start after it, and two gatherers never
+	// hold half the slots each.
+	browserAll.Lock()
+	defer browserAll.Unlock()
+	for range n {
+		select {
+		case browserSem <- struct{}{}:
+		case <-testwait.After(t):
+			t.Fatalf("no browser slot by the test's deadline (%d of %d taken)", len(browserSem), browserSlots)
+		}
+	}
+	t.Cleanup(func() {
+		for range n {
+			<-browserSem
+		}
+	})
+}
+
+// browserAlone takes every browser slot for t: no other test's browser
+// runs beside it. Call it before needBrowser or needChrome.
+func browserAlone(t testing.TB) { browserSlot(t, browserSlots) }
 
 // sandboxedShell is a headless shell installed with what its sandbox
 // needs (an AppArmor profile, or a setuid sandbox helper): the tests run
