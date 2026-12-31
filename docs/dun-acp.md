@@ -4094,6 +4094,33 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
     MiB, 22.3 before.
   - **The incremental load, as the review ruled (2026-12-30)** (graph
     `docs/graphs/session-history.yaml`, nodes "Change (I2a)" to "(I2d)"):
+    - **The redesign (R1-R4), as the architecture review ruled
+      (2026-12-30)** (nodes "Change (R1)" to "(R4)"). Three review rounds
+      found one bug class: an entry existed three times, in three orders
+      (its event, its record line, its commit event the bridge held). The
+      order was dun's choice: agentkit writes through dun's store. The
+      bullets below that describe the commit event, its holding, the
+      replay from W's commit and the text tombstone are replaced one
+      increment at a time:
+      - R1, the engine: the store calls its after-write hook for each
+        entry it writes, after the write, in record order, with the seq.
+        The entry's event goes from there with `record_seq`: a reply's
+        `message` (each assistant entry with text), a `tool_call`, a
+        `tool_result` (the dispatch's notes kept by call id until the
+        write), a user entry's `delivered` (one per entry, the turn's own
+        message included). The echoes stay live-only, with no seq: the
+        turn's goes before CompleteAsk and Rephrase, which can call a
+        model, and a held message writes no entry. The load drops an echo
+        with its delivered, by id.
+      - R2, the bridge: the seq goes on the entry's own update. Deleted:
+        `committed`, the holding and the done flush.
+      - R3, dund: last first; the record's tail after W to its last line
+        R; from the log after last, every event but the entry events at
+        or below R, their deltas and their echoes. Deleted: the replay
+        from W's commit, the retry.
+      - R4, the gateway: a tombstone is a dropped entry's seq; the
+        gateway removes the line that carries it and the message lines it
+        names. No text match.
     - **The engine stamps the seq.** `enterLocked` returns the entry's
       record seq; the engine puts it on the entry's commit event, not on
       each chunk. dund carries it as a plain `proto.Event` field

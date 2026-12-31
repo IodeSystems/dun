@@ -27,6 +27,11 @@ summary: >-
   seq on live events; I2b on replayed items; I2c the incremental load
   (watermark W, the tail cut, the replay appended, one numbering); I2d
   the tracks folded in the read pass, which reads only the file's tail.
+  Three review rounds found one bug class (an entry's event, its record
+  line and its commit event in three orders), so the architecture review
+  (2026-12-30) ruled R1-R4: each entry's event comes from the store's
+  write, in record order, with its seq; the commit event, the bridge's
+  holding and dund's replay from W's commit go.
 
 nodes:
   # ---- the engine (internal/harness)
@@ -453,6 +458,87 @@ nodes:
       - {type: code, target: "internal/acpgw/loadlong_test.go#BenchmarkSessionLoadAfterW", title: "BenchmarkSessionLoadAfterW",
          relevance: "the load this increment is for", implies: "the proof is the 8000-turn number against the held case (held-8000)"}
 
+  # ---- the redesign (the architecture review, 2026-12-30): an entry is
+  # written once, and its one event goes from that write, in record order.
+  - id: loadR1
+    kind: service
+    status: added
+    phase: "R1"
+    group: Gateway
+    title: "Change (R1): the entry's event from the store's write"
+    summary: >-
+      The store calls its after-write hook (OnRecorded) for each entry it
+      writes to the record, after the write, in record order, with the
+      entry's seq. The harness makes the entry's items with the history's
+      mapping (historyItemsSeq, one entry, the session's clientNames), and
+      the engine emits the entry's event from them with record_seq: a
+      reply's message (each assistant entry with text, the prose before a
+      call included; no message at the turn's end), a tool call (at its
+      write: agentkit writes a round's calls before it runs the first), a
+      tool result (the dispatch's notes, elapsed, edits, shown result, ran,
+      kept by call id from the dispatch's end until the write), a user
+      entry's delivered (one per entry, the turn's own message included).
+      Other entries send no event: the bridge replays no item of theirs.
+      The turn's echo and the queued echo stay live-only, with no seq: the
+      turn's goes before CompleteAsk and Rephrase, which can call a model,
+      and a held message writes no entry. The committed event stays until
+      R2. An old client ignores record_seq.
+    artifacts:
+      - {type: doc, target: "docs/event-protocol.md", title: "docs/event-protocol.md",
+         relevance: "the entry events' record_seq", implies: "committed goes in R2"}
+  - id: loadR2
+    kind: service
+    status: added
+    phase: "R2"
+    group: Gateway
+    title: "Change (R2): the seq on the entry's own update"
+    summary: >-
+      The bridge puts _meta["dun/recordSeq"] on the entry's update: the
+      tool_call, the result's tool_call_update, a whole reply's
+      agent_message_chunk. A streamed reply (its chunks went out before
+      the write) and a delivered message (its line is the gateway's own)
+      send a session_info_update with the seq alone, at the event. The
+      replay does the same per item. The gateway reads the seq from any
+      update's _meta. Deleted: proto.Committed, the engine's emitCommit,
+      the bridge's commits (the holding and the done flush).
+    artifacts:
+      - {type: doc, target: "docs/acp.md", title: "docs/acp.md",
+         relevance: "the bridge's updates", implies: "the seq rides the entry's update, not a commit line after it"}
+  - id: loadR3
+    kind: service
+    status: added
+    phase: "R3"
+    group: dund
+    title: "Change (R3): the ordered load"
+    summary: >-
+      dund takes the log's last seq first, then reads the record's tail
+      after W to its last line R (or the whole history and R), then
+      replays from last: an entry event with a seq at or below R is
+      dropped, with the deltas (token, reasoning) since the entry event
+      before it and, for a delivered, the echoes of its ids. Everything
+      else goes. An entry event with no seq (an older engine) is dropped
+      by id against the items (afterSnapshot). Snapshot.After is last. No
+      retry: an entry written during the read has its event after last.
+      Deleted: afterW, committedAt, proto.Log.Each, historyAt's retry.
+    artifacts:
+      - {type: code, target: "internal/acpgw/loadlong_test.go#BenchmarkSessionLoadAfterW", title: "BenchmarkSessionLoadAfterW",
+         relevance: "the load this changes", implies: "the numbers at R3 against I2d's"}
+  - id: loadR4
+    kind: service
+    status: added
+    phase: "R4"
+    group: Gateway
+    title: "Change (R4): tombstones by seq"
+    summary: >-
+      dund's snapshot names the dropped entries at or below W by seq
+      alone, every drop the record has. The gateway removes the line that
+      carries the seq and the message lines it names (dun/message, the
+      user chunk's; dun/prompt, the gateway's own prompt lines); a seq it
+      no longer has is no change. No text match, no count.
+    artifacts:
+      - {type: doc, target: "docs/dun-acp.md", title: "docs/dun-acp.md: The incremental load",
+         relevance: "the cut and the tombstone", implies: "a tombstone is a seq; the line names its message"}
+
   # ---- the desk
   - id: deskPages
     kind: store
@@ -599,3 +685,7 @@ edges:
   - {from: loadI2c, to: gwStartLog, kind: uses, status: added, phase: "I2c"}
   - {from: loadI2c, to: gwReplay, kind: uses, status: added, phase: "I2c"}
   - {from: loadI2d, to: gwSavedRead, kind: uses, status: added, phase: "I2d"}
+  - {from: loadR1, to: store, kind: uses, status: added, phase: "R1"}
+  - {from: loadR2, to: bridgeReplay, kind: uses, status: added, phase: "R2"}
+  - {from: loadR3, to: historyAt, kind: uses, status: added, phase: "R3"}
+  - {from: loadR4, to: gwRestore, kind: uses, status: added, phase: "R4"}
