@@ -1304,27 +1304,24 @@ func main() {
 		default: // a stuck emitter drops a hint rather than a server start
 		}
 	}
-	cfg.OnToolStart = func(c harness.ToolStart) {
-		em.emit(&proto.ToolCall{CallID: c.CallID, Tool: c.Tool, Args: c.Args, Agent: c.Agent, TitleForUser: c.TitleForUser})
-	}
-	cfg.OnToolEnd = func(r harness.ToolEnd) {
-		ran := ""
-		if r.Ran != "" {
-			ran = r.Ran + "(" + shortArgs(r.RanArgs) + ")"
-		}
-		em.emit(&proto.ToolResult{CallID: r.CallID, Tool: r.Tool, Result: r.Result,
-			IsError: r.IsError, ElapsedMS: r.Elapsed.Milliseconds(), Agent: r.Agent,
-			Edits: editsProto(r.Edits), Ran: ran})
-	}
 	cfg.OnNotify = func(text string) { em.emit(&proto.Notification{Text: text, Agent: harness.NoticeAgent(text)}) }
+	// A call an earlier engine wrote and this one runs again (Replay): its
+	// write's event went then, so its start is sent, with no record seq.
+	cfg.OnToolStart = func(c harness.ToolStart) {
+		if c.Again {
+			em.emit(&proto.ToolCall{CallID: c.CallID, Tool: c.Tool, Args: c.Args, Agent: c.Agent, TitleForUser: c.TitleForUser})
+		}
+	}
+	// An entry's event, from its write (recorded.go): a tool call and
+	// result, a reply, a user entry's delivered. Then its committed event.
+	cfg.OnRecorded = em.emitRecorded
 	cfg.OnCommit = em.emitCommit // the entry's record seq (docs/event-protocol.md "committed")
 	// A model-only note (the turn-end check, a repair): the chip the TUI
 	// draws for it live, as the replay's history item draws it. The ACP
 	// bridge drops notification kinds it does not know, so the note stays
 	// out of an ACP client's transcript.
 	cfg.OnMetaNote = func(tag, text string) { em.emit(&proto.Notification{Kind: "meta", Tag: tag, Text: text}) }
-	cfg.OnDelivered = func(d harness.Delivery) {
-		em.emit(&proto.Delivered{IDs: d.IDs, CallID: d.CallID})
+	cfg.OnDelivered = func(harness.Delivery) { // each message's delivered went from its write (emitRecorded)
 		if h, _ := started.Load().(*harness.Harness); h != nil {
 			em.emit(&proto.Queued{Count: h.Queued()})
 		}

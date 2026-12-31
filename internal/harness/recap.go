@@ -845,7 +845,7 @@ func (h *Harness) keepWhole(out string) {
 // asking "why did it not see the last line?" was misled by their own screen.
 // The harness has to say what actually happened.
 func (h *Harness) cappedReporter() func(string, map[string]any, string) {
-	if h.cfg.OnToolEnd == nil {
+	if !h.hearsResults() {
 		return nil
 	}
 	return func(tool string, args map[string]any, result string) {

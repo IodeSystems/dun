@@ -313,7 +313,7 @@ func (h *Harness) Replay(ctx context.Context) (res agent.TurnResult, ok bool, er
 func (h *Harness) replayRun(ctx context.Context, p *PendingAsk) (agent.TurnResult, error) {
 	tc := llm.ToolCall{ID: p.CallID, Type: "function"}
 	tc.Function.Name, tc.Function.Arguments = p.Tool, p.Args
-	out, derr := h.Session.Dispatch(ctx, tc)
+	out, derr := h.Session.Dispatch(context.WithValue(ctx, againKey{}, true), tc)
 	if h.store.isSuspended(p.CallID) {
 		return agent.TurnResult{}, ErrSuspended
 	}

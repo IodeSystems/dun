@@ -245,6 +245,44 @@ func (e *emitter) emitCommit(c harness.Commit) {
 	e.emitSeq(&proto.Committed{Kind: c.Kind, ID: c.ID, CallID: c.CallID}, c.RecordSeq)
 }
 
+// emitRecorded sends an entry's event from its write, with its record
+// seq (docs/event-protocol.md "record_seq"): a user entry's delivered, a
+// reply's message, a tool call, a tool result with its dispatch's notes.
+// One per item the history makes of the entry, so the live event and the
+// replayed item agree. A reasoning item is none: it streamed as reasoning.
+func (e *emitter) emitRecorded(r harness.Recorded) {
+	for _, it := range r.Items {
+		switch it.Kind {
+		case "user":
+			e.emitSeq(&proto.Delivered{IDs: []string{it.ID}, CallID: r.CallID}, r.RecordSeq)
+		case "assistant":
+			e.emitSeq(&proto.Message{Role: "assistant", Content: it.Content, ID: it.ID}, r.RecordSeq)
+		case "tool_call":
+			e.emitSeq(&proto.ToolCall{CallID: it.CallID, Tool: it.Tool, Args: it.Args, Agent: it.Agent, TitleForUser: it.TitleForUser}, r.RecordSeq)
+		case "tool_result":
+			e.emitSeq(toolResultOf(it, r.End), r.RecordSeq)
+		}
+	}
+}
+
+// toolResultOf is a result item's event: the dispatch's notes when it
+// made some (the shown text, the time, the edits, the call as it ran),
+// else the item's.
+func toolResultOf(it harness.HistoryItem, end *harness.ToolEnd) *proto.ToolResult {
+	r := &proto.ToolResult{CallID: it.CallID, Tool: it.Tool, Result: it.Content, IsError: it.IsError, Agent: it.Agent, Edits: editsProto(it.Edits)}
+	if end == nil {
+		return r
+	}
+	r.Result, r.IsError, r.ElapsedMS, r.Edits = end.Result, end.IsError, end.Elapsed.Milliseconds(), editsProto(end.Edits)
+	if end.Agent != 0 {
+		r.Agent = end.Agent
+	}
+	if end.Ran != "" {
+		r.Ran = end.Ran + "(" + shortArgs(end.RanArgs) + ")"
+	}
+	return r
+}
+
 // emitSeq is emit with recordSeq on the payload's envelope (0: none).
 func (e *emitter) emitSeq(payload any, recordSeq uint64) {
 	e.mu.Lock()

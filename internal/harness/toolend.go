@@ -186,9 +186,10 @@ func (h *Harness) endOrphan(id, reason string) bool {
 		h.pendingWrite(nil)
 	}
 	text := EndedText(reason)
+	told := h.tellOrphanEnd(call, text)
 	h.store.appendSilent(agent.Entry{ID: uuid.New().String(), Kind: agent.KindToolResult, ToolCallID: id,
 		ToolName: call.ToolName, Content: text, CreatedAt: time.Now().UnixNano()})
-	h.tellOrphanEnd(call, text)
+	told()
 	return true
 }
 

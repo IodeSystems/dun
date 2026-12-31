@@ -176,9 +176,9 @@ func editPaths(ft *filetools.Toolset, workspace, name, args string) []string {
 // withEdits reads the files a call may change before and after it, and
 // hands what changed to the call's tool_result event (toolCur) and the
 // session's edits sidecar. Only when a client hears tool results: a
-// sub-agent's calls and an embedder without OnToolEnd are not read.
+// sub-agent's calls and an embedder that hears no results are not read.
 func withEdits(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset) agent.ToolDispatcher {
-	if h.cfg.OnToolEnd == nil {
+	if !h.hearsResults() {
 		return inner
 	}
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
@@ -205,7 +205,7 @@ func withEdits(inner agent.ToolDispatcher, h *Harness, ft *filetools.Toolset) ag
 // noteCallEdits hands a call's edits to its tool_result event and the
 // edits sidecar, when a client hears tool results (see withEdits).
 func (h *Harness) noteCallEdits(id string, edits []FileEdit) {
-	if h.cfg.OnToolEnd == nil || len(edits) == 0 {
+	if !h.hearsResults() || len(edits) == 0 {
 		return
 	}
 	edits = capCall(edits)

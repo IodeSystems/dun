@@ -4102,7 +4102,7 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       bullets below that describe the commit event, its holding, the
       replay from W's commit and the text tombstone are replaced one
       increment at a time:
-      - R1, the engine: the store calls its after-write hook for each
+      - R1 (built), the engine: the store calls its after-write hook for each
         entry it writes, after the write, in record order, with the seq.
         The entry's event goes from there with `record_seq`: a reply's
         `message` (each assistant entry with text), a `tool_call`, a
@@ -4111,7 +4111,11 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         message included). The echoes stay live-only, with no seq: the
         turn's goes before CompleteAsk and Rephrase, which can call a
         model, and a held message writes no entry. The load drops an echo
-        with its delivered, by id.
+        with its delivered, by id. `committed` still follows each entry's
+        event until R2. A tool call shows at its write: a round's second
+        call shows before the first ends. The bridge says one delivered
+        per prompt (a steered message that started a turn gets the
+        engine's too).
       - R2, the bridge: the seq goes on the entry's own update. Deleted:
         `committed`, the holding and the done flush.
       - R3, dund: last first; the record's tail after W to its last line

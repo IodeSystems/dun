@@ -1,0 +1,99 @@
+package harness
+
+// recorded.go — an entry's event from the store's write (docs/dun-acp.md
+// "The incremental load", R1). The store calls its after-write hook for
+// each entry it writes to the record, after the write, in record order,
+// with the entry's seq (deliverCommits). Config.OnRecorded gets the items
+// the history makes of the entry (historyItemsSeq, one entry), so a live
+// event and its replayed item come from one mapping.
+
+import (
+	"sync"
+
+	"github.com/iodesystems/agentkit/agent"
+)
+
+// Recorded is an entry the record took, as Config.OnRecorded gets it.
+type Recorded struct {
+	Entry     agent.Entry
+	RecordSeq uint64
+	// Items are what the history makes of the entry: its reasoning's item
+	// first when it has one. None for an entry the history shows nothing
+	// of (an empty reply).
+	Items []HistoryItem
+	// End is a tool result's dispatch notes (withToolEvents): the shown
+	// result, the time, the edits, the call as its tool ran it. nil when
+	// the dispatch noted none (a result dun wrote itself).
+	End *ToolEnd
+	// CallID is a user entry's carrying call: the tool call whose result
+	// lifted the message into the turn (deliverLifted). "" otherwise.
+	CallID string
+}
+
+// recordedState is what the hook needs between a call's dispatch and its
+// result's write. mu orders the hook's calls with the dispatch's notes.
+type recordedState struct {
+	mu sync.Mutex
+	// names is the live clientNames: a result is named by its call.
+	names *clientNames
+	// ends are the dispatch's notes by call id, from the dispatch's end
+	// until the result's write takes them.
+	ends map[string]ToolEnd
+	// carried is a lifted message's carrying call, by entry id, from
+	// deliverLifted until the message's write takes it.
+	carried map[string]string
+}
+
+// noteEnd keeps a call's dispatch notes for its result's write.
+func (h *Harness) noteEnd(e ToolEnd) {
+	r := &h.recd
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ends == nil {
+		r.ends = map[string]ToolEnd{}
+	}
+	r.ends[e.CallID] = e
+}
+
+// noteCarried keeps the call whose result lifts message id.
+func (h *Harness) noteCarried(id, callID string) {
+	r := &h.recd
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.carried == nil {
+		r.carried = map[string]string{}
+	}
+	r.carried[id] = callID
+}
+
+// recorded is the store's after-write hook: entry e is at record line
+// seq. Called in record order, outside the store's lock.
+func (h *Harness) recorded(e agent.Entry, seq uint64) {
+	on := h.cfg.OnRecorded
+	if on == nil {
+		return
+	}
+	r := &h.recd
+	r.mu.Lock()
+	if r.names == nil {
+		r.names = newClientNames("")
+		r.names.ask = h.askClient // as the live call was named (withToolEvents)
+	}
+	r.names.plan, r.names.native = h.planPath(), h.show.nativeSet()
+	out := Recorded{Entry: e, RecordSeq: seq,
+		Items: historyItemsSeq([]agent.Entry{e}, r.names, map[string]uint64{recordKey(e.ID, string(e.Kind), e.CreatedAt): seq})}
+	switch e.Kind {
+	case agent.KindToolResult:
+		if end, ok := r.ends[e.ToolCallID]; ok {
+			delete(r.ends, e.ToolCallID)
+			out.End = &end
+		}
+	case agent.KindUser:
+		if c, ok := r.carried[e.ID]; ok {
+			delete(r.carried, e.ID)
+			out.CallID = c
+		}
+	}
+	r.mu.Unlock()
+	on(out)
+}

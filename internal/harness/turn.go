@@ -101,12 +101,6 @@ func (h *Harness) RoundUsages() []agent.EntryUsage {
 	return out
 }
 
-// ReplyID is the id of the reply the turn that just ended wrote: its
-// history item's, which the message event carries so a service can tell a
-// reply it already sent from a new one with the same text. "" when the turn
-// wrote none.
-func (h *Harness) ReplyID() string { return h.store.lastReplyID() }
-
 // SessionHistory is History read straight from a session file, with no
 // harness: what a service sends a client that has fallen too far behind to
 // replay. A missing file is an empty conversation.
@@ -448,16 +442,18 @@ func (h *Harness) healOrphans(ctx context.Context, result func(name string) stri
 		}
 		if silent {
 			e.Content = content
+			told := h.tellOrphanEnd(o, content)
 			h.store.appendSilent(e)
-			h.tellOrphanEnd(o, content)
+			told()
 			continue
 		}
 		if i == len(orphans)-1 {
 			content = h.liftQueued(o.ToolCallID, content)
 		}
 		e.Content = content
+		told := h.tellOrphanEnd(o, content)
 		h.store.publish(e)
-		h.tellOrphanEnd(o, content)
+		told()
 	}
 	return len(orphans)
 }
@@ -468,11 +464,13 @@ func (h *Harness) healOrphans(ctx context.Context, result func(name string) stri
 // came, and the desk showed the call running for good: an ask_user
 // ("Asking approval to merge …") whose window said no question was open,
 // after a restart that did not ask it again (Carl). As the clients were
-// told it: a lone dunctl ask is ask_user (askClient).
-func (h *Harness) tellOrphanEnd(o agent.Entry, result string) {
+// told it: a lone dunctl ask is ask_user (askClient). Called before the
+// result's write, which takes the end's notes (recorded.go); the func it
+// returns calls OnToolEnd, after the write.
+func (h *Harness) tellOrphanEnd(o agent.Entry, result string) func() {
 	end := h.cfg.OnToolEnd
-	if end == nil {
-		return
+	if end == nil && h.cfg.OnRecorded == nil {
+		return func() {}
 	}
 	raw, _ := splitShow(o.Content)
 	var args map[string]any
@@ -481,5 +479,13 @@ func (h *Harness) tellOrphanEnd(o agent.Entry, result string) {
 	if _, ok := askArgs(o.ToolName, raw); ok {
 		tool = "ask_user"
 	}
-	end(ToolEnd{CallID: o.ToolCallID, Tool: tool, Result: result, IsError: true})
+	te := ToolEnd{CallID: o.ToolCallID, Tool: tool, Result: result, IsError: true}
+	if h.cfg.OnRecorded != nil {
+		h.noteEnd(te)
+	}
+	return func() {
+		if end != nil {
+			end(te)
+		}
+	}
 }

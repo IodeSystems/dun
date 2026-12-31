@@ -15,9 +15,9 @@ The engine emits events as line-delimited JSON objects. Each has a `"type"` fiel
 | `ready` | The engine takes messages; servers still starting join later | `tools[]`, `servers[]`, `hint`, `startup` (`total_ms`, `phases[]` of `name`, `ms`: where the start's time went), `caps` (as `link_hello`'s: `private-tmp`) |
 | `server` | Server status changed (`/rag`, `/mcp`) | `id`, `action`, `message`, `tools[]`, `servers[]` |
 | `token` | Streaming assistant text | `text` (chunk) |
-| `tool_call` | A tool call started | `call_id`, `tool`, `args`. A root's bash call that is only `dunctl ask …` (and shown to the user) is sent as `tool` `ask_user` with `args` `question`, `options[]`, `recommended[]`, `multi`, as are its `tool_result` and the `history` items: the ask panel and question row are its row, no bash row. Other bash calls are `exec` |
-| `tool_result` | Tool returned | `call_id`, `tool`, `result`, `is_error`, `elapsed_ms`, `edits[]` (see File edits), `ran` (the call as dun ran it, one line, `exec(command=…)`: dun's tool name and its arguments, clipped; only for a call its tool reported; `dun -p` prints it) |
-| `message` | Turn reply finalized | `role`, `content`, `id` (the reply's history item id) |
+| `tool_call` | A tool call is in the session's record (its write, before its dispatch: agentkit writes a round's calls before it runs the first). A call an earlier engine wrote and this one runs again (a replayed question) sends it again at the dispatch, with no `record_seq` | `call_id`, `tool`, `args`. A root's bash call that is only `dunctl ask …` (and shown to the user) is sent as `tool` `ask_user` with `args` `question`, `options[]`, `recommended[]`, `multi`, as are its `tool_result` and the `history` items: the ask panel and question row are its row, no bash row. Other bash calls are `exec` |
+| `tool_result` | A tool result is in the session's record (the dispatch's notes, `elapsed_ms`, `edits`, `ran`, kept by call id until the write) | `call_id`, `tool`, `result`, `is_error`, `elapsed_ms`, `edits[]` (see File edits), `ran` (the call as dun ran it, one line, `exec(command=…)`: dun's tool name and its arguments, clipped; only for a call its tool reported; `dun -p` prints it) |
+| `message` | A reply is in the session's record: each assistant entry with text, the prose before a tool call included. None at the turn's end | `role`, `content`, `id` (the reply's history item id) |
 | `committed` | An entry is in the session's record (`<id>.record.jsonl`), in the record's order; the entry's own event is sent apart, before or after it | `kind` (the entry's: `user`, `assistant`, `tool_call`, `tool_result`, `notification`, …), `id`, `call_id`, and on the envelope `record_seq` (the entry's line in the record). dund passes `record_seq` through as a plain field; the ACP bridge sends it as a `session_info_update` with `_meta["dun/recordSeq"]` (docs/dun-acp.md "The incremental load") |
 | `suggestions` | Predicted next messages | `items[]` |
 | `notification` | Proactive notification (RAG, background) | `kind`, `text` |
@@ -92,7 +92,21 @@ sidecar with the transcript.
 
 A message typed while a turn runs is echoed as `user {id, queued: true}`; the
 engine later sends `delivered {ids}` or `withdrawn {ids}` for it
-(`session-events.md`).
+(`session-events.md`). `delivered` goes from the user entry's write, one
+per entry, with `record_seq`; a turn's own message gets one too.
+
+### Entry events and `record_seq`
+
+An entry the store writes to the session's record sends its event from
+that write, after it, in record order, with the envelope's `record_seq`
+(the entry's line in the record): a user entry's `delivered`, a reply's
+`message`, a `tool_call`, a `tool_result`. One per item the history makes
+of the entry (`internal/harness/recorded.go`), so a live event and a
+replayed item agree. Other entries send none. The echoes (`user`, the
+turn's and a queued one) carry no `record_seq`: they go before the entry,
+the turn's before CompleteAsk and Rephrase, which can call a model, and a
+held message writes no entry. A client that reads no `record_seq` ignores
+it.
 The TUI draws a queued message below everything the turn shows, the reply
 still streaming included, and delivered makes it a user row at the end of the
 conversation, where it already was (`internal/tui/tui_scroll.go` drawOrder).

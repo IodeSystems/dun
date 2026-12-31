@@ -42,6 +42,10 @@ type prompt struct {
 	// is said to the client": one note per message). A prompt said as nothing
 	// is settled by no note.
 	announced bool
+	// delivered: its delivered went out (a steering note or a queue note).
+	// The engine sends a delivered for each user entry, the turn's own
+	// included (emitRecorded), so a steered message's second one is none.
+	delivered bool
 	inTurn    bool   // the model has it: the running turn's end answers it
 	ran       bool   // inTurn, and its turn has started: an idle engine ended it (settle)
 	slash     bool   // a command: its reply answers it
@@ -388,7 +392,10 @@ func (s *session) onEcho(u *proto.UserEcho) {
 	// A steered message dund did not queue started a turn as its input
 	// (its engine was idle: the turn the client saw had just ended). dund
 	// says no delivered of it, so the bridge does.
-	started := mine != nil && mine.steer && !u.Queued
+	started := mine != nil && mine.steer && !u.Queued && !mine.delivered
+	if started {
+		mine.delivered = true
+	}
 	s.mu.Unlock()
 	if say {
 		s.queueNote(mine, queueQueued, "")
@@ -408,8 +415,8 @@ func (s *session) onDelivered(d *proto.Delivered) {
 	s.mu.Lock()
 	var steered, plain []*prompt
 	for _, p := range s.prompts {
-		if p.id != "" && slices.Contains(d.IDs, p.id) {
-			p.inTurn = true
+		if p.id != "" && slices.Contains(d.IDs, p.id) && !p.delivered {
+			p.inTurn, p.delivered = true, true
 			if d.CallID != "" {
 				p.ran = true
 			}

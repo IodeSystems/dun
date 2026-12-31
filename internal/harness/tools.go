@@ -327,7 +327,7 @@ func withNames(inner agent.ToolDispatcher, h *Harness, direct map[string]bool) a
 			var m map[string]any
 			_ = json.Unmarshal([]byte(tc.Function.Arguments), &m)
 			if c := canon(tc.Function.Name, m); c != tc.Function.Name {
-				if h.cfg.OnToolStart != nil || h.cfg.OnToolEnd != nil {
+				if h.cfg.OnToolStart != nil || h.hearsResults() {
 					h.alias.Store(tc.ID, tc.Function.Name) // read (and deleted) by withToolEvents
 				}
 				tc.Function.Name = c

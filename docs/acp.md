@@ -229,7 +229,7 @@ prompt ends. Not yet run against an editor.
 
 | dun event | ACP `session/update` |
 |---|---|
-| `token` | `agent_message_chunk`; a final `message` is sent only when its text came whole |
+| `token` | `agent_message_chunk`; a `message` (one per reply entry) sends its text only when it came whole, not as tokens |
 | `reasoning` | `agent_thought_chunk` |
 | `tool_call` | `tool_call`, `in_progress`, kind from the table below, `title` the call's `title_for_user` when the model sent one (the line it wrote for the person watching; docs/decisions.md "title_for_user"), else the tool and its main argument (exec as `bash: <command>`, first line, 80 characters), `locations` the files its arguments name, `rawInput` the arguments |
 | `tool_result` | `tool_call_update`, `completed` or `failed` (`is_error`); content: the result text, then a `diff` per `edits[]` file (`oldText` absent for a created file); a `skipped` edit is a text line naming the file and why |

@@ -63,6 +63,7 @@ func (h *Harness) deliverLifted(e agent.Entry) {
 	}
 	ids := make([]string, 0, len(items))
 	for _, q := range items {
+		h.noteCarried(q.id, e.ToolCallID)
 		h.deliverMidTurn(q)
 		ids = append(ids, q.id)
 	}

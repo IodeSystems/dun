@@ -32,7 +32,17 @@ type ToolStart struct {
 	// TitleForUser is the call's line for the person watching, the
 	// title_for_user the model sent with it (titleforuser.go); "" for none.
 	TitleForUser string
+	// Again: a call an earlier engine wrote and this one runs again
+	// (Replay). Its write sent its event then; this start is the one the
+	// clients get of it now.
+	Again bool
 }
+
+// againKey marks a dispatch of a call an earlier engine wrote (Replay).
+type againKey struct{}
+
+// isAgain reads againKey.
+func isAgain(ctx context.Context) bool { v, _ := ctx.Value(againKey{}).(bool); return v }
 
 // ToolEnd is a tool call's result, as the person is shown it (the capped
 // form, cappedReporter), whether it failed, and how long it ran.
@@ -170,11 +180,19 @@ func (c *toolCur) noteEdits(id string, e []FileEdit) {
 	}
 }
 
+// hearsResults: a client hears this session's tool results, by OnToolEnd
+// or by the result's write (OnRecorded). The notes for them (edits, the
+// capped text) are made only then.
+func (h *Harness) hearsResults() bool {
+	return h.cfg.OnToolEnd != nil || h.cfg.OnRecorded != nil
+}
+
 // withToolEvents is outside every other wrapper: every dispatched call
 // starts and ends, even one a gate refused without reporting it.
 func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher {
 	start, end := h.cfg.OnToolStart, h.cfg.OnToolEnd
-	if start == nil && end == nil {
+	keep := h.cfg.OnRecorded != nil // the result's write takes the notes (recorded.go)
+	if start == nil && end == nil && !keep {
 		return inner
 	}
 	return func(ctx context.Context, tc llm.ToolCall) (llm.ToolResult, error) {
@@ -197,7 +215,7 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 		}
 		if start != nil {
 			start(ToolStart{CallID: tc.ID, Tool: name, Args: args, Agent: agentArgID(name, args), Alias: alias,
-				TitleForUser: callShow(ctx)})
+				TitleForUser: callShow(ctx), Again: isAgain(ctx)})
 		}
 		fr := h.toolCur.begin(tc.ID, tc.Function.Name)
 		t0 := time.Now()
@@ -213,10 +231,16 @@ func withToolEvents(inner agent.ToolDispatcher, h *Harness) agent.ToolDispatcher
 		}
 		// A question the engine's stop suspended has not ended: the next
 		// engine asks it again (replay.go).
-		if end != nil && !h.store.isSuspended(tc.ID) {
-			end(ToolEnd{CallID: tc.ID, Tool: name, Result: shown,
+		if (end != nil || keep) && !h.store.isSuspended(tc.ID) {
+			te := ToolEnd{CallID: tc.ID, Tool: name, Result: shown,
 				IsError: failed || ToolFailed(name, shown), Elapsed: time.Since(t0), Agent: agentNum,
-				Edits: edits, Ran: notes.ran, RanArgs: notes.ranArgs})
+				Edits: edits, Ran: notes.ran, RanArgs: notes.ranArgs}
+			if keep {
+				h.noteEnd(te)
+			}
+			if end != nil {
+				end(te)
+			}
 		}
 		return out, err
 	}

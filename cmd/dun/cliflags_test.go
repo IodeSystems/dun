@@ -162,8 +162,10 @@ func TestHeadless_AttachesMediaToTheFirstMessage(t *testing.T) {
 	img := filepath.Join(dir, "shot.png")
 	writeTestPNG(t, img)
 	c := &capture{}
+	var em *emitter
 	h, err := harness.Start(context.Background(), harness.Config{Workspace: dir, Client: c, NoTools: true,
 		SessionFile: filepath.Join(dir, "s.jsonl"),
+		OnRecorded:  func(r harness.Recorded) { em.emitRecorded(r) }, // the reply's message, as main wires it
 		Vision:      harness.VisionConfig{Key: "http://llm m", StateFile: filepath.Join(dir, "vision.json")}})
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +178,7 @@ func TestHeadless_AttachesMediaToTheFirstMessage(t *testing.T) {
 	pr := newHeadlessPrinter(true, in.answer)
 	var out, errw strings.Builder
 	pr.out, pr.errw = &out, &errw
-	em := &emitter{sink: pr.see, halts: true}
+	em = &emitter{sink: pr.see, halts: true}
 	em.turn = newTurnTracker(em, func() *harness.Harness { return h })
 	runProgrammatic(context.Background(), h, em, in, nil, firstTurn{task: "what is wrong here", images: protoImages(mediaFlag{img}.inputs())}, closeCtx{})
 	if why := pr.finish(); why != "" || out.String() != "ok\n" {

@@ -355,9 +355,6 @@ func TestMidTurnKeepsOneTurnStart(t *testing.T) {
 	for _, e := range entries[:7] {
 		h.store.appendSilent(e)
 	}
-	if got := h.store.lastReplyID(); got != "a1" {
-		t.Errorf("lastReplyID = %q, want the turn's reply a1", got)
-	}
 	a := h.noteAsk(context.Background())
 	if a.text != "fix the build" {
 		t.Errorf("the fold's ask is %q, want the task", a.text)

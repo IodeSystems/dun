@@ -355,6 +355,11 @@ type Config struct {
 	// with its record seq, in the record's order (record.go): the engine's
 	// commit event (docs/dun-acp.md "The incremental load").
 	OnCommit func(c Commit)
+	// OnRecorded fires for each entry the store writes to the record,
+	// after the write, in record order, with its seq and the items the
+	// history makes of it (recorded.go): where the engine sends an
+	// entry's event from. Before OnCommit's call for the same entry.
+	OnRecorded func(Recorded)
 	// OnMetaNote fires when a model-only note is injected (modelsNote: the
 	// turn-end check, an empty-reply or malformed-call repair) — the note
 	// the person never sees as a message, and the UI draws as a chip: the
@@ -816,6 +821,8 @@ type Harness struct {
 	// alias is call id -> the alias name the model sent (aliases),
 	// held from withNames to withToolEvents.
 	alias sync.Map
+	// recd is the after-write hook's state (recorded.go).
+	recd recordedState
 	// showOff: a provider refused title_for_user's schema; off for the rest of
 	// the session (titleforuser.go). show is the rest of what it knows.
 	showOff atomic.Bool
@@ -1062,11 +1069,6 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 	}
 	store.onNotify = cfg.OnNotify
 	store.onMetaNote = cfg.OnMetaNote
-	if on := cfg.OnCommit; on != nil {
-		store.onCommit = func(e agent.Entry, seq uint64) {
-			on(Commit{Kind: string(e.Kind), ID: e.ID, CallID: e.ToolCallID, RecordSeq: seq})
-		}
-	}
 	// The engine writes the session's record (record.go): seeded or caught
 	// up with the transcript here, before anything is appended.
 	store.openRecord()
@@ -1076,6 +1078,15 @@ func Start(ctx context.Context, cfg Config) (*Harness, error) {
 		sideCalls: &sideCallStats{}, surfacing: &surfacingStats{}, cache: &cacheStats{},
 		procs: &procstat.Sampler{}}
 	store.onToolResult = h.deliverLifted
+	if cfg.OnRecorded != nil || cfg.OnCommit != nil {
+		on := cfg.OnCommit
+		store.onCommit = func(e agent.Entry, seq uint64) {
+			h.recorded(e, seq)
+			if on != nil {
+				on(Commit{Kind: string(e.Kind), ID: e.ID, CallID: e.ToolCallID, RecordSeq: seq})
+			}
+		}
+	}
 	if cfg.StepOf != "" {
 		h.stepTrack = &track{}                                   // a step's child counts its own run (stepchild.go)
 		h.stepWatch = newStepWatch(h.Workspace(), cfg.StepFiles) // and its bash writes into the plan's files: (stepwatch.go)

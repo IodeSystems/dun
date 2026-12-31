@@ -1271,10 +1271,7 @@ func endContinue(ctx, tctx context.Context, h *harness.Harness, em *emitter, res
 		emitTurnError(ctx, h, em, err)
 		return h.Gate().News() != mark
 	}
-	if strings.TrimSpace(res.Reply) != "" {
-		em.emit(&proto.Message{Role: "assistant", Content: res.Reply, ID: replyID(h, res.Reply)})
-	}
-	em.emit(usageEvent(h, res.Usage))
+	em.emit(usageEvent(h, res.Usage)) // the reply's message went from its write (emitRecorded)
 	em.emit(&proto.Done{})
 	return true
 }
@@ -1507,19 +1504,9 @@ func endTurn(ctx, tctx context.Context, h *harness.Harness, em *emitter, res age
 		emitTurnError(ctx, h, em, err)
 		return false
 	}
-	em.emit(&proto.Message{Role: "assistant", Content: res.Reply, ID: replyID(h, res.Reply)})
-	em.emit(usageEvent(h, res.Usage))
+	em.emit(usageEvent(h, res.Usage)) // the reply's message went from its write (emitRecorded)
 	em.emit(&proto.Done{})
 	return true
-}
-
-// replyID is the id of the turn's reply entry (the message event's id), or
-// "" for a turn with no reply text.
-func replyID(h *harness.Harness, reply string) string {
-	if strings.TrimSpace(reply) == "" {
-		return ""
-	}
-	return h.ReplyID()
 }
 
 // emitInterrupted ends a turn the user stopped. Not an error: the transcript

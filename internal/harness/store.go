@@ -472,26 +472,6 @@ func (s *sessionStore) History() []agent.Entry {
 	return out
 }
 
-// lastReplyID is the id of the newest reply since the newest user message
-// (the turn's own), or "" when that turn wrote none.
-func (s *sessionStore) lastReplyID() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := len(s.entries) - 1; i >= 0; i-- {
-		switch s.entries[i].Kind {
-		case agent.KindAssistant:
-			if strings.TrimSpace(s.entries[i].Content) != "" {
-				return s.entries[i].ID
-			}
-		case agent.KindUser:
-			if turnInput(s.entries[i]) { // a mid-turn message is inside the turn (midreply.go)
-				return ""
-			}
-		}
-	}
-	return ""
-}
-
 // lastRoundEntry is the newest entry a round wrote (a reply, a tool call or
 // result) or the newest user message, notifications skipped: an aside can
 // land between a reply and the idle check that reads it.
