@@ -348,10 +348,24 @@ func TestReleaseInstallShowsWhatItInstalled(t *testing.T) {
 	c := &update.Checker{ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub}, Home: home, Fetch: &update.Fetcher{AllowHTTP: true}}
 	g.s.EnableUpdates(&Updates{Checker: c, Platform: plat, ran: func(_ string, r SelfUpdateRun) { ran <- r }})
 
-	ans, code, raw := updatesOf(t, g, "POST", "/updates/check", "")
-	u, ok := installAt(ans, dun)
-	if code != 200 || !ok || u.Current != "v0.19.0" || u.Action != ActionReleaseInstall {
-		t.Fatalf("before: %d %s", code, raw)
+	if _, code, raw := updatesOf(t, g, "POST", "/updates/check", ""); code != 200 {
+		t.Fatalf("check: %d %s", code, raw)
+	}
+	// The old dun's probe is bound by the same 1 s: on a busy box (-race,
+	// the package's tests in parallel) it may not answer in time, and the
+	// background look probes it again.
+	var u InstallUpdate
+	testwait.Until(t, "the old dun's row", 0, func() bool {
+		ans, _, _ := updatesOf(t, g, "GET", "/updates", "")
+		var ok bool
+		if u, ok = installAt(ans, dun); ok && u.Current == "v0.19.0" {
+			return true
+		}
+		g.s.watchLook()
+		return false
+	})
+	if u.Action != ActionReleaseInstall {
+		t.Fatalf("before: %+v", u)
 	}
 	if _, code, raw := updatesOf(t, g, "POST", "/updates/run", `{"id":"`+u.ID+`"}`); code != 200 {
 		t.Fatalf("press: %d %s", code, raw)
@@ -359,8 +373,8 @@ func TestReleaseInstallShowsWhatItInstalled(t *testing.T) {
 	if r := testwait.Recv(t, "the install's end", 0, ran); r.State != "done" || r.To != "v0.20.3" {
 		t.Fatalf("run: %+v", r)
 	}
-	ans, _, raw = updatesOf(t, g, "GET", "/updates", "")
-	if u, ok = installAt(ans, dun); !ok || u.Current != "v0.20.3" || u.State != "current" || !strings.Contains(u.Note, "Not answering") {
+	ans, _, raw := updatesOf(t, g, "GET", "/updates", "")
+	if u, ok := installAt(ans, dun); !ok || u.Current != "v0.20.3" || u.State != "current" || !strings.Contains(u.Note, "Not answering") {
 		t.Fatalf("after the install, its probe blocked: %s", raw)
 	}
 }

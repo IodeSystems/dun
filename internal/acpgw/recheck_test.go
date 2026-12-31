@@ -182,10 +182,20 @@ func TestUpdatesKeepAnInstallThatDidNotAnswer(t *testing.T) {
 	})
 	c := &update.Checker{ManifestURL: srv.ManifestURL(), Keys: []update.PublicKey{key.Pub}, Home: home, Fetch: &update.Fetcher{AllowHTTP: true}}
 	g.s.EnableUpdates(&Updates{Checker: c, Platform: plat})
-	ans, code, raw := updatesOf(t, g, "POST", "/updates/check", "")
-	if u, ok := installAt(ans, dun); code != 200 || !ok || u.Current != "v0.19.0" {
-		t.Fatalf("before: %d %s", code, raw)
+	if _, code, raw := updatesOf(t, g, "POST", "/updates/check", ""); code != 200 {
+		t.Fatalf("check: %d %s", code, raw)
 	}
+	// Its first probe is bound by the same 1 s: on a busy box (-race, the
+	// package's tests in parallel) it may not answer in time either, and
+	// the background look probes it again.
+	testwait.Until(t, "the row at v0.19.0", 0, func() bool {
+		ans, _, _ := updatesOf(t, g, "GET", "/updates", "")
+		if u, ok := installAt(ans, dun); ok && u.Current == "v0.19.0" {
+			return true
+		}
+		g.s.watchLook()
+		return false
+	})
 
 	// Installed again; its probe does not answer.
 	gate := filepath.Join(t.TempDir(), "gate")
@@ -193,7 +203,7 @@ func TestUpdatesKeepAnInstallThatDidNotAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	replaceAt(t, dun, []byte("#!/bin/sh\n"+fakeGateEnv+"='"+gate+"' "+strings.TrimPrefix(fakeDunScript(exe, "v0.20.3", startsFile), "#!/bin/sh\n")))
-	ans, _, raw = updatesOf(t, g, "GET", "/updates", "")
+	ans, _, raw := updatesOf(t, g, "GET", "/updates", "")
 	u, ok := installAt(ans, dun)
 	if !ok || u.Current != "v0.19.0" || !strings.Contains(u.Note, "did not answer initialize within 1s") {
 		t.Fatalf("the install that did not answer: %s", raw)
