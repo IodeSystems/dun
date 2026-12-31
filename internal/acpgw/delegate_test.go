@@ -30,7 +30,9 @@ func TestSubprojectAnswersADunCallerWithItsStepsLines(t *testing.T) {
 	a := s.agents["fake"]
 	dunIs := func(v bool) {
 		a.mu.Lock()
-		a.cfg.Dun = &v
+		c := a.config()
+		c.Dun = &v
+		a.cfg.Store(&c)
 		a.mu.Unlock()
 	}
 	sessions := func() int {

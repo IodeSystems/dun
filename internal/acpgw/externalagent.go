@@ -47,7 +47,7 @@ func (s *Server) EnableAgentData(blessed func(id string) bool) {
 // external reports whether a is an agent other than dun: it carries no
 // sandbox and cannot be shown to honour zero data retention.
 // a.mu is held, or initRes is not written meanwhile.
-func (a *Agent) external() bool { return !(a.isDun() || isDunAgent(a.cfg)) }
+func (a *Agent) external() bool { return !(a.isDun() || isDunAgent(a.config())) }
 
 // agentZDRAsk is a refusal's data: what the person confirms.
 type agentZDRAsk struct {

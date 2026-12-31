@@ -445,13 +445,12 @@ func (s *Server) oldDundIs(ctx context.Context, a *Agent) bool {
 // asked (it does not run, or its help hangs) is not judged old: the start
 // says what is wrong.
 func (s *Server) dunCanStart(ctx context.Context, a *Agent) bool {
-	a.mu.Lock()
-	command := a.cfg.Command
+	cfg := a.config()
+	command := cfg.Command
 	env := cleanEnv(os.Environ())
-	for k, v := range a.cfg.Env {
+	for k, v := range cfg.Env {
 		env = append(env, k+"="+v)
 	}
-	a.mu.Unlock()
 	path, err := exec.LookPath(command)
 	if err != nil {
 		return true
@@ -755,9 +754,8 @@ func (s *Server) restartOld(ctx context.Context, sock string) error {
 	if a == nil {
 		return fmt.Errorf("no dun on %s to restart dund onto", s.Name)
 	}
-	a.mu.Lock()
-	exe := a.cfg.Command
-	a.mu.Unlock()
+	cfg := a.config()
+	exe := cfg.Command
 	ver := s.dunVersionOf(ctx, a)
 	if !dundask.Upgrade(sock, exe, ver, "dun-acp "+s.Version) {
 		return fmt.Errorf("dund did not take the restart (a service manager may run it): restart it on %s with `dun dund service restart`", s.Name)

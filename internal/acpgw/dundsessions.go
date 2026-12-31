@@ -118,9 +118,8 @@ func (s *Server) dunAgent(ctx context.Context) *Agent {
 		if a == nil || a.isGone() || !s.isDunAgent(a) {
 			return false
 		}
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		return !a.shared() && (len(a.cfg.Args) == 0 || a.cfg.Args[0] == "acp") // its command is dun itself
+		args := a.config().Args
+		return !a.shared() && (len(args) == 0 || args[0] == "acp") // its command is dun itself
 	}
 	if a := s.agent(def); isDun(a) {
 		return a
@@ -166,13 +165,12 @@ func (s *Server) listDund(ctx context.Context, a *Agent, n int) *dundListing {
 	}
 	d.mu.Unlock()
 
-	a.mu.Lock()
-	command := a.cfg.Command
+	cfg := a.config()
+	command := cfg.Command
 	env := cleanEnv(os.Environ())
-	for k, v := range a.cfg.Env {
+	for k, v := range cfg.Env {
 		env = append(env, k+"="+v)
 	}
-	a.mu.Unlock()
 	l := &dundListing{agent: a.Name, n: n, at: time.Now()}
 	ctx, cancel := context.WithTimeout(ctx, dundListTimeout)
 	defer cancel()

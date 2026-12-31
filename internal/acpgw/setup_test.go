@@ -794,7 +794,7 @@ func TestSetupModeOldDund(t *testing.T) {
 		t.Fatalf("POST /setup: %d %s", code, body)
 	}
 	u := testwait.Recv(t, "the upgrade asked of the old dund", 0, old.upgrades)
-	if u.Exe != s.agent("dun").cfg.Command {
+	if u.Exe != s.agent("dun").config().Command {
 		t.Fatalf("the restart onto %+v", u)
 	}
 	old.ln.Close()

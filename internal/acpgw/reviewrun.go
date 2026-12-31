@@ -122,13 +122,12 @@ func (e *reviewEngine) run(ctx context.Context, prompts [][]json.RawMessage, sta
 	e.waiting = map[string]chan msg{}
 	e.said = make(chan struct{}, 1)
 	a := e.agent
-	a.mu.Lock()
-	command, args := a.cfg.Command, append([]string(nil), a.cfg.Args...)
+	cfg := a.config()
+	command, args := cfg.Command, append([]string(nil), cfg.Args...)
 	env := cleanEnv(os.Environ())
-	for k, v := range a.cfg.Env {
+	for k, v := range cfg.Env {
 		env = append(env, k+"="+v)
 	}
-	a.mu.Unlock()
 	env = append(env, reviewEnv+"="+e.kind)
 	cmd := exec.Command(command, args...)
 	cmd.Env, cmd.Dir = env, e.cwd
@@ -290,8 +289,8 @@ func (e *reviewEngine) say(ctx context.Context, sid, line string) (string, error
 // isDunInit reports whether the agent is dun, by its config or its
 // initialize answer.
 func isDunInit(a *Agent, res json.RawMessage) bool {
-	if a.cfg.Dun != nil {
-		return *a.cfg.Dun
+	if d := a.config().Dun; d != nil {
+		return *d
 	}
 	var r struct {
 		Info struct {

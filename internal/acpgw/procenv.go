@@ -116,8 +116,8 @@ func (t *toolsDir) get() string {
 
 // isDun reports whether the agent is dun. a.mu is held.
 func (a *Agent) isDun() bool {
-	if a.cfg.Dun != nil {
-		return *a.cfg.Dun
+	if d := a.config().Dun; d != nil {
+		return *d
 	}
 	var r struct {
 		Info struct {
@@ -129,12 +129,12 @@ func (a *Agent) isDun() bool {
 }
 
 // shared reports whether the agent runs one process for every session.
-func (a *Agent) shared() bool { return a.cfg.Process == ProcessShared }
+func (a *Agent) shared() bool { return a.config().Process == ProcessShared }
 
 // route is the instructions route in effect. a.mu is held.
 func (a *Agent) route() InstructionsRoute {
-	if a.cfg.Instructions != nil {
-		return *a.cfg.Instructions
+	if i := a.config().Instructions; i != nil {
+		return *i
 	}
 	if takesSystemPrompt(a.initRes) {
 		return InstructionsRoute{Route: "param"}
@@ -384,17 +384,18 @@ func (a *Agent) instrFile(r InstructionsRoute, text string) (string, string) {
 // procCmd is a session process's command line and environment: the
 // agent's, the session's mcpx socket and token, and the instructions when
 // the route is arg or env. It returns the folder of an instructions file
-// to remove at exit ("" none). a.mu is held.
-func (a *Agent) procCmd(token, sock, instr string) (args, env []string, rm string) {
-	args = append([]string(nil), a.cfg.Args...)
+// to remove at exit ("" none). cfg is a's config (spawnExe's snapshot).
+// a.mu is held.
+func (a *Agent) procCmd(cfg AgentConfig, token, sock, instr string) (args, env []string, rm string) {
+	args = append([]string(nil), cfg.Args...)
 	env = cleanEnv(os.Environ())
-	keys := make([]string, 0, len(a.cfg.Env))
-	for k := range a.cfg.Env {
+	keys := make([]string, 0, len(cfg.Env))
+	for k := range cfg.Env {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		env = append(env, k+"="+a.cfg.Env[k])
+		env = append(env, k+"="+cfg.Env[k])
 	}
 	env = append(env, a.sessionEnv(token, sock)...)
 	r := a.route()

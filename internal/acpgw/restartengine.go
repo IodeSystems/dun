@@ -59,13 +59,12 @@ func (s *Server) restartEngine(a *Agent, sid, verb string) *opErr {
 // session …` and `dun sessions` are run: its stdout, or the last line of
 // its stderr as the error.
 func (a *Agent) runDun(ctx context.Context, args ...string) ([]byte, error) {
-	a.mu.Lock()
-	command := a.cfg.Command
+	cfg := a.config()
+	command := cfg.Command
 	env := cleanEnv(os.Environ())
-	for k, v := range a.cfg.Env {
+	for k, v := range cfg.Env {
 		env = append(env, k+"="+v)
 	}
-	a.mu.Unlock()
 	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.Env, cmd.Dir = env, "/"
 	out, err := cmd.Output()

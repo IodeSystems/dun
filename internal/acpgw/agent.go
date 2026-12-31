@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/dun/internal/sandbox"
@@ -55,8 +56,11 @@ var (
 // is started on first use, and a session whose process stopped (idle, or
 // reloaded) is brought back on its next use.
 type Agent struct {
-	Name  string
-	cfg   AgentConfig
+	Name string
+	// cfg is the agent's config: read it with config(). A detection
+	// moves its Command and Args (setEntry) while readers run, so it is
+	// replaced whole, never written in place.
+	cfg   atomic.Pointer[AgentConfig]
 	logf  func(string, ...any)
 	logs  *logStore // its sessions' logs on disk (logs.go); nil keeps none
 	files *fileHub  // answers the agent's fs/* (fsagent.go)
@@ -355,15 +359,20 @@ type process struct {
 
 func newAgent(name string, cfg AgentConfig, logf func(string, ...any)) *Agent {
 	a := &Agent{
-		Name: name, cfg: cfg, logf: logf,
+		Name: name, logf: logf,
 		out: map[string]*outReq{}, in: map[string]*inReq{}, procs: map[*process]bool{},
 		sessions: map[string]*session{}, peers: map[peer]bool{}, stopIdle: make(chan struct{}),
 	}
+	a.cfg.Store(&cfg)
 	a.tick, a.idleOverride, a.probeLimit = idleTick, idleIn, probeIdle
 	a.nudgeAfter = renameNudgeAfter
 	go a.idleLoop()
 	return a
 }
+
+// config is a snapshot of a's config, in any lock state: one per use, so
+// its Command and Args go together.
+func (a *Agent) config() AgentConfig { return *a.cfg.Load() }
 
 func (a *Agent) gid() json.RawMessage {
 	a.next++
@@ -505,9 +514,10 @@ func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error
 		}
 	}
 	p := &process{done: make(chan struct{}), errDone: make(chan struct{}), sids: map[string]string{}, last: time.Now()}
-	args := a.cfg.Args
+	cfg := a.config()
+	args := cfg.Args
 	env := cleanEnv(os.Environ())
-	for k, v := range a.cfg.Env {
+	for k, v := range cfg.Env {
 		env = append(env, k+"="+v)
 	}
 	if own {
@@ -519,11 +529,11 @@ func (a *Agent) spawnExe(cwd, sid string, own bool, exe string) (*process, error
 		if p.token != "" {
 			sock = a.mcpx.listen()
 		}
-		args, env, p.rmDir = a.procCmd(p.token, sock, st.instr)
+		args, env, p.rmDir = a.procCmd(cfg, p.token, sock, st.instr)
 		p.termEnv = a.sessionEnv(p.token, sock)
 		p.instr = st.instr
 	}
-	command := a.cfg.Command
+	command := cfg.Command
 	if exe != "" {
 		command = exe
 	}
@@ -1656,7 +1666,7 @@ func (a *Agent) running() int {
 
 // idleAfter is how long a session's process may sit idle; 0 never.
 func (a *Agent) idleAfter() time.Duration {
-	switch m := a.cfg.IdleMinutes; {
+	switch m := a.config().IdleMinutes; {
 	case m < 0:
 		return 0
 	case m == 0:

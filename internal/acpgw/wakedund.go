@@ -51,13 +51,12 @@ func (s *Server) WakeDund(ctx context.Context) string {
 // by wakeTimeout: the answer's last line, or an error with the last line
 // of what it said on stderr ("dun dund wake: …").
 func (s *Server) dunDund(ctx context.Context, a *Agent, args ...string) (string, error) {
-	a.mu.Lock()
-	command := a.cfg.Command
+	cfg := a.config()
+	command := cfg.Command
 	env := cleanEnv(os.Environ())
-	for k, v := range a.cfg.Env {
+	for k, v := range cfg.Env {
 		env = append(env, k+"="+v)
 	}
-	a.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, wakeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command, append([]string{"dund"}, args...)...)

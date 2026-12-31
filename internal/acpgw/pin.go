@@ -76,7 +76,9 @@ func (a *Agent) setEntry(r Detected) {
 	a.gone = false
 	a.label, a.version = r.Label, r.Version
 	if r.Source != SourceConfig && r.Command != "" {
-		a.cfg.Command, a.cfg.Args = r.Command, r.Args
+		c := a.config() // a.mu orders the writers
+		c.Command, c.Args = r.Command, r.Args
+		a.cfg.Store(&c)
 	}
 }
 

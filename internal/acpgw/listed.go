@@ -133,13 +133,12 @@ func (s *Server) listAgent(ctx context.Context, a *Agent, n int) *agentListing {
 	if l := fresh(); l != nil {
 		return l
 	}
-	a.mu.Lock()
-	command, args := a.cfg.Command, append([]string(nil), a.cfg.Args...)
+	cfg := a.config()
+	command, args := cfg.Command, append([]string(nil), cfg.Args...)
 	env := cleanEnv(os.Environ())
-	for k, v := range a.cfg.Env {
+	for k, v := range cfg.Env {
 		env = append(env, k+"="+v)
 	}
-	a.mu.Unlock()
 	l := &agentListing{n: n, at: time.Now()}
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
@@ -340,9 +339,7 @@ type claudeLive struct {
 // claudeConfigDir is Claude Code's config folder for agent a's processes:
 // its CLAUDE_CONFIG_DIR, else the gateway's, else ~/.claude.
 func claudeConfigDir(a *Agent) string {
-	a.mu.Lock()
-	dir := a.cfg.Env["CLAUDE_CONFIG_DIR"]
-	a.mu.Unlock()
+	dir := a.config().Env["CLAUDE_CONFIG_DIR"]
 	if dir == "" {
 		dir = os.Getenv("CLAUDE_CONFIG_DIR")
 	}
