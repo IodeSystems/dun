@@ -2,14 +2,18 @@ package plansvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
@@ -31,10 +35,7 @@ func watched(t *testing.T, s *Service) (*Watcher, string) {
 	// The temp dir first: its removal is a cleanup too, and cleanups run
 	// last first, so the watcher closes (its writes done) before it goes.
 	path := filepath.Join(SessionDir(t.TempDir(), "claude", "s1"), PlanName)
-	w, err := NewWatcher(s)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w := NewWatcher(s)
 	t.Cleanup(w.Close)
 	if err := w.Watch("p", path, "p"); err != nil {
 		t.Fatal(err)
@@ -111,6 +112,40 @@ func TestWatcher_SaveAppliesOrErrors(t *testing.T) {
 	}
 	// The host is told after the block is written: wait for it.
 	testwait.Until(t, "the host told the error", 0, func() bool { mu.Lock(); defer mu.Unlock(); return len(told) == 1 })
+}
+
+// A box out of inotify instances: the watcher is made all the same, a
+// save still applies (a look on a timer), and once a watch can be made
+// the files are watched and a save applies. Before, NewWatcher
+// failed and the gateway ran with no watcher: a save never applied, and
+// TestNotices_CloseReachesDependents waited 1,150 s for it under load
+// (i_1mb6anan95am0gw41ydswz).
+func TestWatcher_NoInotifyStillApplies(t *testing.T) {
+	t.Parallel()
+	var can atomic.Bool
+	s := &Service{Store: &MapStore{}, Runner: shRunner}
+	path := filepath.Join(SessionDir(t.TempDir(), "claude", "s1"), PlanName)
+	w := newWatcher(s, func() (*fsnotify.Watcher, error) {
+		if !can.Load() {
+			return nil, errors.New("too many open files")
+		}
+		return fsnotify.NewWatcher()
+	}, 20*time.Millisecond) // the stand-in for the watch's events: this test is of it
+	t.Cleanup(w.Close)
+	if w.WatchErr() == nil {
+		t.Fatal("watched with no inotify")
+	}
+	if err := w.Watch("p", path, "p"); err != nil {
+		t.Fatal(err)
+	}
+	save(t, path, watchPlan)
+	testwait.Until(t, "the save applied with no watch", 0, func() bool { return len(s.Plan("p", "").Stored().Nodes) == 2 })
+
+	can.Store(true)
+	testwait.Until(t, "the watch made", 0, func() bool { return w.WatchErr() == nil })
+	text := strings.Replace(read(t, path), "## 1 [ ] build\n", "## 1 [ ] build it\n", 1)
+	save(t, path, text)
+	testwait.Until(t, "the save applied with the watch", 0, func() bool { return s.Plan("p", "").Stored().Get("1").Title == "build it" })
 }
 
 // A save written in place (os.WriteFile: the file truncated, then

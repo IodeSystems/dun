@@ -821,6 +821,13 @@ What changed:
 - Two tests bound every probe by 1 s, the first too; in parallel under
   -race the first did not answer. They wait for the row, probing again.
 
+- Parallel tests run the box out of inotify instances (128 per user;
+  each gateway makes several). The plan watcher then failed and the
+  gateway ran with none: no save applied
+  (TestNotices_CloseReachesDependents waited 1,150 s,
+  i_1mb6anan95am0gw41ydswz). It looks on a timer now until a watch can
+  be made, as the logs' and the socket's watches do.
+
 Slowest after (run 1): TestNamedBrowsers 10.5, TestReleaseInstallOverAnOldDun
 10.5, TestNamedBrowserAsk 8.9, TestBrowserVideo 6.7, TestBrowserEngines
 6.3 s: real Chrome, and the release install, side by side.

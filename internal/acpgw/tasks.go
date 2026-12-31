@@ -202,11 +202,10 @@ func (h *taskHub) open() {
 	}
 	h.told = map[string]string{}
 	h.xneeds = &plansvc.XNeeds{Plans: plansvc.StorePlans{Store: h.store, IDs: h.planIDs, Names: h.planName}, Writer: h, Waker: h, State: h.state}
-	if w, err := plansvc.NewWatcher(nil); err != nil {
-		log.Printf("dun-acp: tasks: the plan files are not watched: %v", err)
-	} else {
-		h.watch = w
-		w.Errors = h.planErrors
+	h.watch = plansvc.NewWatcher(nil)
+	h.watch.Errors = h.planErrors
+	if err := h.watch.WatchErr(); err != nil {
+		log.Printf("dun-acp: tasks: the plan files are not watched (%v): each is looked at on a timer until a watch can be made", err)
 	}
 	h.lives = h.newLive() // living.go
 	h.asks = plansvc.OpenAsks(h.state, h.dir)
