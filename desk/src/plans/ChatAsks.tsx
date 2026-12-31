@@ -41,13 +41,30 @@ export interface ChatAskLine {
   outcome?: string;
   /** The item's question: a `dunctl ask` in the log for it is its line instead (askOfCall). */
   question?: string;
+  /** Its plan node (plancard.ts nodeOfLine): the plan and step it is on, the session that asked, the step it was handed from. */
+  on?: LineOn;
+}
+
+/** Where a line's item sits in the plans: plan (its owner's dund id) and step, "" when none; asker, the dund id of the session that asked; from, the parent's step it was handed from. */
+export interface LineOn {
+  plan: string;
+  step: string;
+  asker: string;
+  from?: { plan: string; step: string };
+}
+
+function onOf(it: QueueItem): LineOn {
+  if (it.kind === "step") return { plan: it.s.plan, step: it.s.step, asker: "" };
+  const a = it.a;
+  const o = a.owner;
+  return { plan: a.plan || a.session, step: a.step, asker: a.session, ...(o?.parent && o.parentStep ? { from: { plan: o.parent, step: o.parentStep } } : {}) };
 }
 
 // Where each line goes, by session and item: the log's length when this
 // page first saw the item (the gateway's log has no times on a replay), so
 // a line stays where it was made as the log grows. With what it said, so
 // a line stays once its item is answered. For this page's life.
-const seen = new Map<string, Map<string, { anchor: number; text: string; answered?: boolean; question?: string }>>();
+const seen = new Map<string, Map<string, { anchor: number; text: string; answered?: boolean; question?: string; on?: LineOn }>>();
 export const resetChatAsksForTest = () => {
   seen.clear();
   wanted.clear();
@@ -99,7 +116,7 @@ export function useChatAsks(skey: string, len: number): ChatAskLine[] {
       const was = mine.get(it.key);
       // An empty log may be one not loaded yet: placed at its end once it is.
       const anchor = was && was.anchor >= 0 ? was.anchor : len > 0 ? len : -1;
-      mine.set(it.key, { anchor, text: chatLine(it, who), question: who === "" ? questionOf(it) : undefined });
+      mine.set(it.key, { anchor, text: chatLine(it, who), question: who === "" ? questionOf(it) : undefined, on: onOf(it) });
     }
     for (const a of st.answered) {
       const v = mine.get(askKey(a));
@@ -107,7 +124,7 @@ export function useChatAsks(skey: string, len: number): ChatAskLine[] {
     }
     const at = (n: number) => (n < 0 ? Infinity : n);
     return [...mine].map(([key, v]): ChatAskLine => {
-      return { key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) };
+      return { key, text: v.text, anchor: at(v.anchor), ...(v.question ? { question: v.question } : {}), ...(v.on ? { on: v.on } : {}), ...(open.has(key) ? {} : { outcome: v.answered ? "answered" : "closed" }) };
     });
   }, []);
 }

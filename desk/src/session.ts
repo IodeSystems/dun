@@ -78,7 +78,7 @@ export interface PlanEntry {
   status: string; // pending, in_progress, completed
   priority?: string;
   /** dun's (internal/acp convert.go entryMeta): a step a spawned child works names its session (6f); an older dun acp's in-process child N, "child", and the step's own title; one waiting on you its step id. */
-  _meta?: { dun?: { session?: string; child?: number; title?: string; waitingOn?: string; step?: string } };
+  _meta?: { dun?: { session?: string; child?: number; title?: string; status?: string; waitingOn?: string; step?: string } };
 }
 
 export interface Mode {

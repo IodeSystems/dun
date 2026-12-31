@@ -258,3 +258,19 @@ button.waitWhat:hover .waitName { text-decoration: underline; }
 .plBriefK { color: var(--faint); }
 .plBriefWhy { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .plBriefSee { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin: 0; font-size: var(--fs-sm); }
+
+/* The plan card (PlanCard.tsx; docs/asks.md "The plan is one card in the chat"): the ask card's look, a row per node, its state word right, its worker one quiet line under its title. No borders, no indentation. */
+.msg.planCard { display: flex; flex-direction: column; padding: 0; }
+.planCard.askLineMark { background: var(--hover); }
+.planHead { display: flex; align-items: baseline; gap: var(--sp-2); color: var(--faint); font-size: var(--fs-sm); padding: 2px 0; }
+.planSum { color: var(--muted); }
+.planNodes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.planNodeHead { display: flex; align-items: baseline; gap: var(--sp-2); }
+.planNodeTitle { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planNodeWord { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.planNode.you .planNodeWord { color: var(--wait); }
+.planNode.done, .planNode.dropped { color: var(--faint); }
+.planWorker { color: var(--faint); font-size: var(--fs-sm); }
+.planWorker .linkish, .planClosedGo { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+.planClosed { color: var(--faint); font-size: var(--fs-sm); }
+.planClosedGo { color: var(--faint); }

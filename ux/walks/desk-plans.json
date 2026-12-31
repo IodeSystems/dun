@@ -104,15 +104,29 @@
       ]
     },
     {
+      "id": "the-plan-card",
+      "promise": "Where the assistant made the plan, the chat shows it as one card: how far it is, and the step that waits on me.",
+      "actions": [
+        {
+          "wait_for": "Plan: 2 of 3",
+          "timeout_ms": 30000
+        },
+        {
+          "wait_for": "Pick the version number"
+        }
+      ]
+    },
+    {
       "id": "the-plan",
       "promise": "I can open the plan and see which steps are done and which waits on me.",
       "actions": [
         {
           "click": {
             "role": "button",
-            "name": "Plan:"
+            "name": "Plan:",
+            "nth": 1
           },
-          "say": "opened the plan"
+          "say": "opened the plan (the composer's Plan button)"
         },
         {
           "wait_for": "Pick the version number"
@@ -161,7 +175,13 @@
         },
         {
           "wait_for": "All dun!",
-          "timeout_ms": 30000
+          "timeout_ms": 30000,
+          "if": "phone"
+        },
+        {
+          "wait_for": "All three steps are done",
+          "timeout_ms": 60000,
+          "if": "desktop"
         }
       ]
     },
@@ -185,9 +205,10 @@
         {
           "click": {
             "role": "button",
-            "name": "Plan:"
+            "name": "Plan:",
+            "nth": 1
           },
-          "say": "opened the plan again"
+          "say": "opened the plan again (the composer's Plan button)"
         },
         {
           "wait_for": "3 of 3"

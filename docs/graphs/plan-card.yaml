@@ -26,11 +26,10 @@ nodes:
   # ---- the chat
   - id: sessionTile
     kind: component
-    status: changed
-    phase: "2"
+    status: current
     group: "The chat"
     title: "SessionTile, ChatLog: the chat view"
-    summary: "withLines draws each ask line before the log row at its anchor; since step 1 no sub-agent card or count line. Change (2): the plan card at its anchor, the asks of its nodes drawn in it and not again at their own anchors."
+    summary: "withLines draws each ask line before the log row at its anchor; since step 1 no sub-agent card or count line. Built (2): the plan card at its anchor, the asks of its nodes drawn in it and not again at their own anchors."
     source:
       - {file: desk/src/tiles/SessionTile.tsx, symbol: ChatLog}
     artifacts:
@@ -64,20 +63,25 @@ nodes:
   # ---- the plan
   - id: planCard
     kind: component
-    status: added
-    phase: "2"
+    status: current
     group: "The plan"
-    title: "Change (step 2): the plan card in the chat"
-    summary: "At the place the plan was made (after the log's first call that made or changed the plan, else where the chat first saw one). Condensed: 'Plan: 2 of 5 · 1 waiting on you, 1 working', Show right. Expanded in place: a row per open node, title left, state word right, its ask's card (AskLine) under it while it waits on the person, 'worked by <name> · show work' folded under its title; done and dropped one quiet count line, opening them in place. Files: plans/PlanCard.tsx, plans/plancard.ts, tiles/SessionTile.tsx, plans/plans.css, plans/plancard.test.tsx."
+    title: "The plan card in the chat (step 2 built)"
+    source:
+      - {file: desk/src/plans/PlanCard.tsx, symbol: PlanCard}
+      - {file: desk/src/plans/PlanCard.tsx, symbol: planAnchor}
+    summary: "Built (step 2). At the place the plan was made (after the log's first call that made or changed the plan, else where the chat first saw one). Condensed: 'Plan: 2 of 5 · 1 waiting on you, 1 working', Expand right. Expanded in place: a row per open node, title left, state word right, its ask's card (AskLine) under it while it waits on the person, 'worked by <name> · show work' folded under its title; done and dropped one quiet count line, opening them in place. Files: plans/PlanCard.tsx, plans/plancard.ts, tiles/SessionTile.tsx, plans/plans.css, plans/plancard.test.tsx."
     artifacts:
       - {type: doc, target: "docs/asks.md#as-built-2026-12-17", title: "docs/asks.md: The plan is one card in the chat",
          relevance: "the card's parts and its anchor", implies: "at the place it was made, not its last change: the card does not move under the reader"}
   - id: planNodes
     kind: service
-    status: added
-    phase: "2"
+    status: current
     group: "The plan"
-    title: "Change (step 2): planNodes, a node's row in words"
+    title: "plancard.ts: a node's row in words (step 2 built)"
+    source:
+      - {file: desk/src/plans/plancard.ts, symbol: rowsOfModel}
+      - {file: desk/src/plans/plancard.ts, symbol: rowsOfEntries}
+      - {file: desk/src/plans/plancard.ts, symbol: lineOnRow}
     summary: "The chat's plan as rows: from the host's model (the chat's node's plan, each step's worker and its state by chatState), else from the session's plan entries (ACP plan, dun's _meta.dun), so the card works with the ask layer absent. Each row: title, state word (working, waiting on you, waiting on <session>, blocked, to do, done, dropped), its worker, its step. Pure."
     artifacts:
       - {type: code, target: "desk/src/nav/asktree.ts#chatState", title: "chatState",
@@ -180,9 +184,9 @@ edges:
   - {from: sideNav, to: askTree, kind: calls, status: current, label: "an ask's tree"}
   - {from: askTree, to: chatState, kind: calls, status: current, label: "a chat row's state (until 4)"}
   # the change
-  - {from: sessionTile, to: planCard, kind: uses, status: added, phase: "2", label: "the plan card at its anchor"}
-  - {from: planCard, to: planNodes, kind: calls, status: added, phase: "2", label: "the rows"}
-  - {from: planCard, to: askLine, kind: uses, status: added, phase: "2", label: "a node's ask, under it"}
-  - {from: planNodes, to: chatState, kind: calls, status: added, phase: "2", label: "a worker's state"}
+  - {from: sessionTile, to: planCard, kind: uses, status: current, label: "the plan card at its anchor"}
+  - {from: sessionTile, to: planNodes, kind: calls, status: current, label: "lineOnRow: an ask on a node is left to the card"}
+  - {from: planCard, to: planNodes, kind: calls, status: current, label: "the rows"}
+  - {from: planNodes, to: chatState, kind: calls, status: current, label: "a worker's state"}
   - {from: chatComposer, to: planJump, kind: calls, status: added, phase: "3", label: "Plan: 2 of 5"}
   - {from: planJump, to: planCard, kind: calls, status: added, phase: "3", label: "scroll, mark, expand"}

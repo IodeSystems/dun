@@ -985,7 +985,7 @@ line said neither who answered nor that the turn ended.
   moves on each change jumps under the reader, and the composer's button
   and the title bar go to it wherever it is. Condensed: "Plan: <done> of
   <total>", its open nodes' states in words ("1 waiting on you, 2
-  working"), Show at the right. Expanded, in place: a row per open node,
+  working"), Expand at the right. Expanded, in place: a row per open node,
   its title, its state word on the right (working, waiting on you,
   waiting on <session>, blocked, to do), and, while it waits on the
   person, its ask's card (AskLine) under it; the node's worker under its
@@ -1000,6 +1000,16 @@ line said neither who answered nor that the turn ended.
   `plan`, dun's `_meta.dun`), so the card works with the ask layer
   absent. The composer's plan button scrolls the chat to the card and
   expands it (tiles/Composer.tsx `PlanButton`); it opens no popover.
+  Built (plan-card increment 2; plans/PlanCard.tsx `PlanCard`,
+  `planAnchor`, plans/plancard.ts, plans/plancard.test.tsx): condensed,
+  the head and the nodes that wait on the person, each with its ask's
+  card, so the title bar's jump finds them; Expand opens it in place. A
+  question the main agent asked by a `dunctl ask` in this log stays a
+  card at its call: its node in the plan card says "waiting on you" and
+  draws no second card. An ask is on a node when it is on its step, was
+  handed from it, or its asker is the node's worker (`lineOnRow`). The
+  fold's ask node (`[fold-ask]`) is no row. Not yet: the composer's
+  button still opens its popover (increment 3).
 - **Waiting on you stays the cross-session index, and is fast**
   (increment e; nav/SideNav.tsx `QueueRow`, the chat's details' Needs you,
   the switcher). It reads the same live data as the cards (the hosts'

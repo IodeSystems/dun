@@ -29,7 +29,7 @@ import { endOf, grown, later, MOST, nextWin, PAGE, shifted, trimmed, type Win } 
 import { blocksOf, preview, undelivered, type Queued } from "../queue";
 import { FormCard } from "../forms/FormCard";
 import { Answered, ChoiceList } from "../forms/ChoiceList";
-import type { Session } from "../session";
+import type { PlanEntry, Session } from "../session";
 import "../agents/agents.css";
 import { MakerLink } from "../tools/maker";
 import { useChain, useKids } from "../model/chain";
@@ -39,6 +39,8 @@ import { AskLayer, askSafe } from "../asklayer";
 import { liveAskOf, refreshPlans } from "../plans/plans";
 import { AskLine as AskLineOf, answerNotice as answerNoticeOf, autoTrace, callOutcomes as callOutcomesOf, callToPerson as callToPersonOf, changesPlans as changesPlansOf, resolvedAsks as resolvedAsksOf, openLineItem, takeWantedCard, useChatAsks, withdrawnWords, type ChatAskLine } from "../plans/ChatAsks";
 import { isPersonAsk } from "../forms/form";
+import { planAnchor, PlanCard as PlanCardOf, usePlanRows } from "../plans/PlanCard";
+import { lineOnRow } from "../plans/plancard";
 import { FailedOnFolder } from "../MissingFolder";
 import { noFolder } from "../folders";
 import { subOf } from "../address";
@@ -53,6 +55,12 @@ const AskLine = (p: Parameters<typeof AskLineOf>[0]) => (
     <AskLineOf {...p} />
   </AskLayer>
 );
+const PlanCard = (p: Parameters<typeof PlanCardOf>[0]) => (
+  <AskLayer where="chat: the plan card">
+    <PlanCardOf {...p} />
+  </AskLayer>
+);
+const noEntries: PlanEntry[] = [];
 const answerNotice = (text: string) => askSafe("chat: an answer's notice", () => answerNoticeOf(text), false);
 const callToPerson = (t: Parameters<typeof callToPersonOf>[0]) => askSafe("chat: a call to the person", () => callToPersonOf(t), undefined);
 const changesPlans = (t: Parameters<typeof changesPlansOf>[0]) => askSafe("chat: a plan call", () => changesPlansOf(t), false);
@@ -342,6 +350,7 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
   // Its kept asks and proposals, and its sub-agents' items: a line each
   // where it was made; the cards are in Waiting on you (plans/ChatAsks.tsx).
   const askLines = useChatAsks(skey, s?.items.length ?? 0);
+  const planRows = usePlanRows(skey, s?.plan ?? noEntries);
   // The card the index opened this chat for (ChatAsks.tsx openCard): marked once drawn.
   useEffect(() => {
     if (!discussion) takeWantedCard(skey);
@@ -800,16 +809,21 @@ export function ChatLog({ skey, discussion, head, pending }: { skey: string; dis
             // (rows: [its first item, the row], in order).
             const withLines = (rows: [number, ReactElement][]) => {
               const out: ReactElement[] = [];
-              const ls = askLines.filter((l) => !l.question || !asked.has(l.question)).sort((x, y) => x.anchor - y.anchor);
-              let k = 0;
+              const free = askLines.filter((l) => !l.question || !asked.has(l.question));
+              // An ask on a plan node is drawn under its node in the plan card, not again at its own anchor (docs/asks.md "The plan is one card in the chat").
+              const onPlan = planRows && !discussion ? free.filter((l) => planRows.rows.some((r) => askSafe("chat: an ask's node", () => lineOnRow(l, r, planRows), false))) : [];
               // A line of the plan's own (an ask its import or a write made): how it ended, as its notice says it, else the queue's word.
               const byQ = resolvedAsks(s.items);
               const line = (l: ChatAskLine) => <AskLine key={"ask " + l.key} text={l.text} outcome={l.outcome && l.question ? byQ.get(l.question) ?? l.outcome : l.outcome} onOpen={discussion ? undefined : () => openLineItem(skey, l.key)} askKey={l.key} />;
+              const ls: { anchor: number; el: ReactElement }[] = free.filter((l) => !onPlan.includes(l)).map((l) => ({ anchor: l.anchor, el: line(l) }));
+              if (planRows && !discussion) ls.push({ anchor: planAnchor(skey, s.items, s.tools, changesPlans), el: <PlanCard key="plan" skey={skey} pr={planRows} lines={onPlan} line={line} /> });
+              ls.sort((x, y) => x.anchor - y.anchor);
+              let k = 0;
               for (const [at, el] of rows) {
-                for (; k < ls.length && ls[k].anchor <= at; k++) out.push(line(ls[k]));
+                for (; k < ls.length && ls[k].anchor <= at; k++) out.push(ls[k].el);
                 out.push(el);
               }
-              for (; k < ls.length && (!cut || ls[k].anchor < end); k++) out.push(line(ls[k])); // one below the let-go end comes back with its rows
+              for (; k < ls.length && (!cut || ls[k].anchor < end); k++) out.push(ls[k].el); // one below the let-go end comes back with its rows
               return out;
             };
             // What is queued comes last, in queue order, as the person's
