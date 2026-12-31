@@ -61,7 +61,7 @@ func Split(host string) (label, base string, ok bool) {
 // Errors of the checks.
 var (
 	ErrDeep        = errors.New("a system's origin is exactly <id>.<apex>: one label, no deeper names")
-	ErrUnknownID   = errors.New("no such system here")
+	ErrUnknownID   = errors.New("not a system's origin: the first name is a system's id, 32 hex")
 	ErrOtherHost   = errors.New("this request is for another system's origin")
 	ErrOtherOrigin = errors.New("a page of another system's origin may not call this one")
 	ErrNoSystem    = errors.New("this host is in no system; a system's origin names one")
@@ -278,15 +278,18 @@ func contains(xs []string, x string) bool {
 // App routes the hostless app's requests by Host (docs/relay.md "One
 // origin per system"): under an apex, the apex is the landing page and
 // <id>.<apex> a system's origin, both served by next; a deeper name is
-// 421, a first label that is no id, or an id known says is no system
-// here, 404. GET /healthz answers "ok" on the apex and on any one-label
-// name under it, before the id is looked at (a proxy's health check
-// exercises the wildcard certificate with a fixed name), and says nothing
-// about any system. Hosts under no apex go to next as they come. known nil
-// knows every id.
-func App(apexes Apexes, known func(label string) bool, next http.Handler) http.Handler {
+// 421, a first label that is no id 404. Any id of a label's shape is
+// served, admitted by the relay or not (docs/relay.md "An id the relay
+// does not admit gets the app"): its desk is where a not-admitted system
+// redeems an invite and a revoked one is forgotten, and the page is the
+// same for every id, so serving it says nothing of which ids exist. GET
+// /healthz answers "ok" on the apex and on any one-label name under it
+// (a proxy's health check exercises the wildcard certificate with a
+// fixed name), and says nothing about any system. Hosts under no apex go
+// to next as they come.
+func App(apexes Apexes, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		label, _, under, err := apexes.Route(r.Host)
+		_, _, under, err := apexes.Route(r.Host)
 		if !under {
 			next.ServeHTTP(w, r)
 			return
@@ -302,9 +305,6 @@ func App(apexes Apexes, known func(label string) bool, next http.Handler) http.H
 			http.Error(w, err.Error(), http.StatusMisdirectedRequest)
 			return
 		case err != nil:
-			http.Error(w, ErrUnknownID.Error(), http.StatusNotFound)
-			return
-		case label != "" && known != nil && !known(label):
 			http.Error(w, ErrUnknownID.Error(), http.StatusNotFound)
 			return
 		}

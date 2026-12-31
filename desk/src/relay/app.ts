@@ -27,6 +27,7 @@ import { openRTC, supported as rtcSupported, type RTCAnswer, type RTCOffer } fro
 import { afterAttempt, afterDrop, afterNetworkChange, connectionChanged, freshRTC, idleRTC, rtcBackoff, rtcWhyNot, type NetKind, type RTCView } from "./pathplan";
 import { watchSocket } from "../debug/instrument";
 import type { SentJoin } from "../shell/systems";
+import { apexOrigin, placeOf } from "../shell/origin";
 
 /** What the app knows of a host's direct path on this machine (docs/relay.md "As built (direct: loopback)"). */
 export interface DirectView {
@@ -532,6 +533,18 @@ export async function forget() {
   sealedReach = null;
   forgetTicket();
   set({ sys: null, view: null, hosts: [], phase: "setup", relaySys: "", admission: null, admissionError: "", seen: {}, relayStarted: 0, dialog: null, lock: { state: "fresh", why: "", until: 0, name: "", passkey: false } });
+}
+
+/**
+ * Forget, for a system its relay removed (docs/relay.md "Invite-only
+ * relays"): forget deletes the system and this device's keys from this
+ * origin, then the page goes to the app's page (the apex) to make or join
+ * another. Off a system's origin it reloads at the root.
+ */
+export async function forgetHere(go: (href: string) => void = (h) => location.assign(h)) {
+  await forget();
+  const p = placeOf();
+  go(p.kind === "system" ? apexOrigin(p.apex) + "/" : "/");
 }
 
 const tunnels = new Map<string, HostTunnel>(); // by mailbox

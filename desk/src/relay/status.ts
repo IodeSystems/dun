@@ -14,7 +14,7 @@ export type Cause =
   | "connecting"
   | "not_admitted" // the invite-only relay does not admit the system
   | "admission_unknown" // the admission check failed: the way in stays offered
-  | "revoked" // the relay's operator withdrew the system
+  | "revoked" // the relay's operator removed the system from the relay
   | "removed" // a device of the system removed the host
   | "offline" // the host is not on the relay
   | "refused" // the host's list differs: it refused this device's handshake
@@ -147,8 +147,8 @@ function hostlessStatus(i: StatusInput): HostStatus {
     return {
       cause: "revoked",
       down: true,
-      label: "System withdrawn by the relay's operator",
-      detail: "The relay's operator withdrew this system's admission: its hosts and devices cannot use this relay. Ask the operator why, or run your own relay (dun-acp serve --hostless).",
+      label: "Removed from this relay",
+      detail: "The relay's operator removed this system from this relay: its hosts and devices cannot use it, and it cannot be admitted again. Forget it in the System dialog, or run your own relay (dun-acp serve --hostless).",
       fixes: [],
     };
   if ((adm && adm.invite && !adm.admitted) || (!open && t?.cause === "not_admitted"))

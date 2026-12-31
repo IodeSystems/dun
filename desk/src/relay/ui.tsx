@@ -779,7 +779,7 @@ export function Admission({ startOpen = false }: { startOpen?: boolean }) {
         {adm.admitted ? (
           <>The relay is invite-only; this system is admitted{done ? ": its hosts reconnect within half a minute" : ""}.</>
         ) : adm.revoked ? (
-          <span className="err">The relay's operator withdrew this system's admission.</span>
+          <span className="err">This system was removed from this relay: its hosts and devices cannot use it, and it cannot be admitted again. Forget deletes it and this device's keys from this browser and goes back to the app's page.</span>
         ) : (
           <span className="err">This relay is invite-only, and this system is not admitted: its hosts and devices cannot use it until you redeem an invite from the relay's operator.</span>
         )}{" "}
@@ -793,7 +793,35 @@ export function Admission({ startOpen = false }: { startOpen?: boolean }) {
         </Buttons>
       )}
       {!adm.admitted && !adm.revoked && form}
+      {adm.revoked && <ForgetRemoved />}
     </div>
+  );
+}
+
+/** Forget, for a system its relay removed: no way back on this relay, so the page starts over. */
+function ForgetRemoved() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      {err && <p className="err">{err}</p>}
+      <Buttons>
+        <button
+          className="primary danger"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setErr(null);
+            app.forgetHere().catch((e) => {
+              setErr(String((e as Error).message || e));
+              setBusy(false);
+            });
+          }}
+        >
+          {busy ? "Forgetting…" : "Forget"}
+        </button>
+      </Buttons>
+    </>
   );
 }
 
@@ -1114,6 +1142,11 @@ export function SystemNav({ done }: { done: (f: () => void) => () => void }) {
       {adm?.invite && !adm.admitted && !adm.revoked && (
         <button className="navMore sysNavWarn" onClick={done(() => app.openDialog({ kind: "system", redeem: true }))} title="This relay is invite-only and does not admit this system">
           Not admitted: redeem an invite
+        </button>
+      )}
+      {adm?.revoked && (
+        <button className="navMore sysNavWarn" onClick={done(() => app.openDialog({ kind: "system" }))} title="The relay's operator removed this system from this relay">
+          Removed from this relay: forget it
         </button>
       )}
       {!adm && admErr && inviteOnly && (

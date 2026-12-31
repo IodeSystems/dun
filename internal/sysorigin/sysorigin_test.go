@@ -178,24 +178,29 @@ func TestRoute(t *testing.T) {
 }
 
 func TestApp(t *testing.T) {
-	h := App(Apexes{"beta.dun.example.org"}.With(), func(l string) bool { return l == la },
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
+	// App asks no one about an id: an admitted system (la), one an
+	// invite-only relay has not admitted, and a revoked one (lb, any id)
+	// all get the same app, where the desk shows its fix.
+	h := App(Apexes{"beta.dun.example.org"}.With(),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200); _, _ = w.Write([]byte("app")) }))
 	for _, c := range []struct {
 		host, path string
 		want       int
 		body       string
 	}{
-		{"beta.dun.example.org", "/", 204, ""},                    // the landing page
-		{la + ".beta.dun.example.org", "/", 204, ""},              // a known system
-		{lb + ".beta.dun.example.org", "/", 404, ""},              // an id this app does not know
-		{"hzcheck.beta.dun.example.org", "/", 404, ""},            // no id
-		{"hzcheck.beta.dun.example.org", "/healthz", 200, "ok\n"}, // the health check, any one label
+		{"beta.dun.example.org", "/", 200, "app"},                  // the landing page
+		{la + ".beta.dun.example.org", "/", 200, "app"},            // an admitted system
+		{lb + ".beta.dun.example.org", "/", 200, "app"},            // not admitted, or revoked: the app, to redeem or forget
+		{lb + ".beta.dun.example.org", "/assets/x.js", 200, "app"}, // and its files
+		{"hzcheck.beta.dun.example.org", "/", 404, ""},             // no id
+		{lb[:31] + "g.beta.dun.example.org", "/", 404, ""},         // not an id's shape
+		{"hzcheck.beta.dun.example.org", "/healthz", 200, "ok\n"},  // the health check, any one label
 		{lb + ".beta.dun.example.org", "/healthz", 200, "ok\n"},
 		{"beta.dun.example.org", "/healthz", 200, "ok\n"},
 		{"a.hzcheck.beta.dun.example.org", "/healthz", 421, ""}, // deeper: refused, health check or not
 		{"a." + la + ".beta.dun.example.org", "/", 421, ""},
-		{"127.0.0.1:7600", "/healthz", 204, ""}, // under no apex: next decides
-		{la + ".localhost:7600", "/", 204, ""},
+		{"127.0.0.1:7600", "/healthz", 200, "app"}, // under no apex: next decides
+		{la + ".localhost:7600", "/", 200, "app"},
 	} {
 		r := httptest.NewRequest("GET", c.path, nil)
 		r.Host = c.host
@@ -204,7 +209,7 @@ func TestApp(t *testing.T) {
 		if w.Code != c.want || (c.body != "" && w.Body.String() != c.body) {
 			t.Errorf("%s%s: %d %q, want %d", c.host, c.path, w.Code, w.Body.String(), c.want)
 		}
-		if c.path == "/healthz" && w.Code == 200 && w.Body.String() != "ok\n" {
+		if c.path == "/healthz" && c.body == "ok\n" && w.Body.String() != "ok\n" {
 			t.Errorf("/healthz says more than ok: %q", w.Body.String())
 		}
 	}

@@ -49,9 +49,9 @@ describe("a host's status", () => {
     expect(hostStatus({ ...base, admission: null, admissionError: "x", tunnel: { state: "open", why: "", cause: "" } }).cause).toBe("ok");
   });
 
-  it("says when the operator withdrew the system, with nothing to click", () => {
+  it("says when the operator removed the system from the relay; Forget is in the System dialog, not on the row", () => {
     const s = hostStatus({ ...base, admission: { invite: true, admitted: false, revoked: true } });
-    expect(s).toMatchObject({ cause: "revoked", down: true, fixes: [] });
+    expect(s).toMatchObject({ cause: "revoked", down: true, label: "Removed from this relay", fixes: [] });
   });
 
   it("is offline with when it was last seen and the restart line for its OS", () => {

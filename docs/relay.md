@@ -643,10 +643,22 @@ label, so:
 | --- | --- | --- |
 | the apex itself | the landing page (the desk) | the desk, as on its address |
 | `<label>.<apex>`, an admitted system (any id on an open relay) | the desk, that system's origin | served only when the label is its own system's; 421 otherwise |
-| `<label>.<apex>`, an id an invite-only relay has not admitted | 404 | 421 |
+| `<label>.<apex>`, an id an invite-only relay has not admitted, or revoked | the desk, that system's origin (it learns "not admitted" or "removed" from the relay) | 421 |
 | a deeper name (`a.<label>.<apex>`, `a.b.<apex>`) | 421 | 421 |
 | one label that is no id (`hzcheck.<apex>`) | 404, but `GET /healthz` is `ok` | 421 |
 | under no apex (an address, another name) | as before | as before |
+
+**An id the relay does not admit gets the app.** The desk at that origin
+is the only place its fix is: Redeem an invite (a system made before the
+relay was invite-only, or one whose create stopped before its invite was
+redeemed), or Forget (a revoked system). A 404 there left a page the
+person could not fix or remove. Serving it reveals nothing: ids are
+random (a hash of 16 random bytes), the page is the same static bundle
+for every id, and it is served before any admission is looked at, so
+the answer is the same for an admitted, an unadmitted, a revoked and a
+never-made id. Whether an id is admitted is what `GET
+/relay/admitted?sys=` says (the user only to a member who signs) and the
+4403 at a mailbox; the 404 hid nothing those do not say.
 
 `GET /healthz` answers `ok` on the apex and on any one-label name under
 it, before the id is looked at (hz's HTTPS check uses a fixed name such
@@ -1427,7 +1439,10 @@ browser that is in "Personal", and redeem it from the System dialog.
   rest; a system it admitted is revoked by its relay id.
 - A revoked system's hosts are dropped at once and refused after; its
   devices cannot open codes or reach its mailboxes; its relay id cannot
-  be admitted again.
+  be admitted again. Its desk still loads (the app is served for any id)
+  and says "Removed from this relay"; the System dialog's **Forget**
+  deletes the system and this device's keys from this origin and goes
+  to the app's page (the apex), where a new system can be made.
 - The relay learns, for each admitted system, which keys belong to it:
   it can now tell that two mailboxes are one person's (the price of
   admitting systems rather than mailboxes). It also sees device keys
@@ -2324,7 +2339,7 @@ used everywhere, from what the app, the relay and the host know:
 |---|---|---|
 | not admitted (the relay's admission, or the tunnel's 4403) | Not admitted (a host reached directly, on this machine, still works: a note) | Redeem an invite (on the row) |
 | the admission check failed, invite-only relay | the error | Redeem an invite, Try again |
-| revoked by the operator | System withdrawn by the relay's operator | none: ask the operator |
+| revoked by the operator | Removed from this relay | Forget (the System dialog; the side bar's "Removed from this relay: forget it" opens it) |
 | removed (4410, or /relay/seen) | Removed from the system | Try again (sync), Remove |
 | offline (4404) | Offline: last seen N ago | the restart line, Try again, Pair it again, Remove |
 | refused (the handshake closed before it finished) | Refuses this device: its list differs | Pair it again, Try again, Remove |

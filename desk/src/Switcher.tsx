@@ -185,7 +185,7 @@ export function Switcher() {
     if (hl.on && hl.sys) {
       rows.push({ kind: "window", label: "System…", detail: `${hl.sys.name}: its devices and hosts, the relay, this device`, rank: 5.1, run: () => relayApp.openDialog({ kind: "system" }) });
       if (hl.invite || hl.admission?.invite) {
-        const why = hl.admission ? (hl.admission.admitted ? "this system is admitted" : hl.admission.revoked ? "withdrawn by the relay's operator" : "this relay does not admit this system yet") : hl.admissionError ? "the relay's admission check failed" : "an invite-only relay";
+        const why = hl.admission ? (hl.admission.admitted ? "this system is admitted" : hl.admission.revoked ? "removed from this relay" : "this relay does not admit this system yet") : hl.admissionError ? "the relay's admission check failed" : "an invite-only relay";
         rows.push({ kind: "window", label: "Redeem an invite", detail: why, rank: hl.admission?.admitted ? 7.5 : 4.5, run: () => relayApp.openDialog({ kind: "system", redeem: true }) });
       }
       rows.push({ kind: "window", label: "Add a device", detail: "a pairing code for another browser", rank: 7.3, run: () => relayApp.openDialog({ kind: "addDevice" }) });

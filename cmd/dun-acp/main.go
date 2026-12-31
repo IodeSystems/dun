@@ -699,7 +699,7 @@ func serveHostless(gw gateway, addr, desk string, origins, apexes []string, publ
 	// An origin per system: <id>.<apex> for the apexes (docs/relay.md "One
 	// origin per system"); /healthz on any one-label name under one.
 	ap := sysorigin.Apexes(apexes).With(sysorigin.Base(publicURL))
-	routed := sysorigin.App(ap, rs.KnownSystem, h)
+	routed := sysorigin.App(ap, h) // any id gets the app: docs/relay.md "An id the relay does not admit gets the app"
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
