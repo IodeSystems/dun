@@ -92,7 +92,7 @@ func (d *dundRag) findIn(index, project, query, want string, tags ...string) {
 	}) {
 		return
 	}
-	d.t.Fatalf("%q in %q (tags %v): no %s after 30s: %+v", query, project, tags, want, hits)
+	d.t.Fatalf("%q in %q (tags %v): no %s by the test's deadline: %+v", query, project, tags, want, hits)
 }
 
 func (d *dundRag) none(project, query string, tags ...string) {
@@ -135,7 +135,11 @@ func TestMemoryNotesGoToDund(t *testing.T) {
 		t.Fatalf("project add: %q", out)
 	}
 	out = memoryCall(t, h, map[string]any{"action": "add", "scope": "global", "content": "The user wants zebra-sized fragments, not prose."})
-	if !strings.HasSuffix(out, "(global)") {
+	// The first note in the global index opens it; on a busy box that can
+	// pass memory's bound on a dund call (ragCallTimeout), and the reply
+	// then says so. The note is saved either way, and dund's ingest runs on
+	// to its end with no deadline: d.find waits for it to the test's.
+	if !strings.HasPrefix(out, "saved ") || !strings.Contains(out, "(global)") || strings.Contains(out, "not reachable") {
 		t.Fatalf("global add: %q", out)
 	}
 	proj := memory.KeyFor(ws)
