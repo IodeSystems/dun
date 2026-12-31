@@ -1,6 +1,7 @@
 package acpgw
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -149,12 +150,35 @@ func TestLoopGateWaitsForADesk(t *testing.T) {
 }
 
 // A gate past its time is killed, its process group too, and the firing
-// skipped.
+// skipped. The run's deadline is the gate's word, not the clock: the gate
+// starts a sleep, writes its pid to a fifo, and waits; the test's deadline
+// fires once it reads that pid.
 func TestLoopGateTimeout(t *testing.T) {
-	old := gateTimeout
-	gateTimeout = 300 * time.Millisecond
-	t.Cleanup(func() { gateTimeout = old })
 	cwd := t.TempDir() // made first, so it is removed after the server stops writing in it
+	fifo := filepath.Join(cwd, "pid")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pids := make(chan int, 1)
+	old := gateDeadline
+	gateDeadline = func(parent context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithCancel(parent)
+		go func() {
+			b, _ := os.ReadFile(fifo) // blocks until the gate opens it and writes
+			pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+			pids <- pid
+			cancel() // the deadline passes with the pid known
+		}()
+		return ctx, cancel
+	}
+	t.Cleanup(func() {
+		gateDeadline = old
+		// Frees the reader if the gate never ran (a writer that opens
+		// and closes gives it EOF).
+		if f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = f.Close()
+		}
+	})
 	s, hs := mcpServer(t, nil)
 	clk := useClock(s.loops)
 	d := dial(t, hs)
@@ -165,14 +189,13 @@ func TestLoopGateTimeout(t *testing.T) {
 	testwait.Recv(t, "dun_loop's answer", 0, res)
 	clk.add(time.Minute)
 	s.loops.tick()
+	pid := testwait.Recv(t, "the gate's sleep pid", 0, pids)
+	if pid <= 0 {
+		t.Fatalf("pid: %d", pid)
+	}
 	testwait.Until(t, "the gate's skip", 0, func() bool { return s.loops.info("fake", sid).Skips == 1 })
 	if in := s.loops.info("fake", sid); in.Skips != 1 || in.LastExit == nil || *in.LastExit != -1 || loopReplies(s, sid) != 0 {
 		t.Fatalf("a gate past its time: %+v", in)
-	}
-	b, _ := os.ReadFile(filepath.Join(cwd, "pid"))
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
-		t.Fatalf("pid: %q", b)
 	}
 	testwait.Until(t, "the gate's sleep killed", 0, func() bool { return syscall.Kill(pid, 0) != nil })
 }

@@ -33,6 +33,9 @@ var (
 	// gateTimeout bounds a gate's run: past it the group is killed, and
 	// the firing skipped.
 	gateTimeout = 60 * time.Second
+	// gateDeadline makes a gate's run context from its timeout; a test
+	// swaps it to end the run on an event instead of the clock.
+	gateDeadline = context.WithTimeout
 	// gateOutMax caps the gate's output kept (for the debug log).
 	gateOutMax = 4 << 10
 	// cappedOut caps a done-when check's output (tasks.go).
@@ -49,7 +52,7 @@ var (
 // exit code (-1: it did not start, or ran past timeout and its group was
 // killed) and the start of its output.
 func runGate(cwd, gate string, timeout time.Duration) proto.GateRun {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := gateDeadline(context.Background(), timeout)
 	defer cancel()
 	r := trigger.Shell(ctx, cwd, gate, trigger.ShellOpts{Max: gateOutMax, Prep: func(c *exec.Cmd) { dieWithParent(c.SysProcAttr) }})
 	run := proto.GateRun{At: time.Now(), Exit: r.Code, First: gateFirst(r.Output)}
