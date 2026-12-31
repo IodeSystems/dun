@@ -783,3 +783,48 @@ ship).
 - The badge and make tag read the test job: unchanged.
 - tools/unstable-changed-test.sh checks it on fixture file lists and a
   throwaway repo (1.6 s); make test and test-changed run it.
+
+## acpgw in parallel (2026-12-31)
+
+internal/acpgw alone: `go test -json -count=1 ./internal/acpgw/`, same
+box, load the 1-minute average at start and end. Before: dev at
+1f7bf6d0, 410 top-level tests, none t.Parallel.
+
+| run | before (s) | after (s) |
+|---|---:|---:|
+| wall, run 1 | 214 (load 55-73) | 34.6 (load 59-64) |
+| wall, run 2 | 157 (load 55-34) | 34.1 (load 64-67) |
+| -race wall | 717 reported (load 40) | 223 (load 67-95) |
+
+After: 340 tests parallel, 70 serial. Serial phase 15 s, parallel phase
+16 s. Under -race the serial phase is still the larger: 118 of 197 s.
+
+What changed:
+- t.Parallel on every test that, with the package funcs it calls, writes
+  no package var, stores no package atomic, and calls no
+  Setenv/Unsetenv/Chdir (found by an ast walk). Go runs the serial tests
+  first, so their knobs never reach a parallel one.
+- Knobs moved off package vars: Detector.WatchEvery (bridgeWatchEvery),
+  modelHub.putDelay (modelPutDelay), dundSessions.noReuse (dundTTL),
+  nudgeOn per agent (renameNudgeAfter). TestMain sets GIT_CONFIG_GLOBAL
+  and _SYSTEM to /dev/null, so the git tests need no t.Setenv.
+- The real-release install tests (74 MB binaries, fsynced) write on
+  /dev/shm (testfixture.ShmDir; dund's ragRoot uses it too).
+  TestAutoUpdatesInstallOverAnOldDun 49.8 s and
+  TestReleaseInstallOverAnOldDun 33.9 s in one run, 1.7 s and 2.7 s in
+  the next: a single fsync waited 4.3 s on the SATA disk.
+- TestBrowserVideo fails when the capture falls back to the screencast
+  (vid.failed), with its reason, not at the test's deadline
+  (i_1mb5kqr8w7v3h78gapfkgv: 1054 s).
+- Two tests bound every probe by 1 s, the first too; in parallel under
+  -race the first did not answer. They wait for the row, probing again.
+
+Slowest after (run 1): TestNamedBrowsers 10.5, TestReleaseInstallOverAnOldDun
+10.5, TestNamedBrowserAsk 8.9, TestBrowserVideo 6.7, TestBrowserEngines
+6.3 s: real Chrome, and the release install, side by side.
+
+Left serial: 70 tests. 40 call t.Setenv (projectsServer's HOME: projects
+read os.UserHomeDir; newFakeDundHost's env for the fake dund; DUN_HOME),
+the rest set a package knob (sharpAfter, idleTick/idleIn/probeIdle,
+maxLogEntries, gateTimeout, listedTTL, killGrace, bgCallMin, and smaller
+ones). The way to move one: a field on its owner, as above.
