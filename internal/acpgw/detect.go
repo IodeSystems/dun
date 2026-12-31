@@ -131,7 +131,13 @@ type Detector struct {
 	Dirs     []string // InstallDirs, ~ expanded
 	Table    []KnownAgent
 	Managed  *Managed // nil: none
-	Timeout  time.Duration
+	// Timeout bounds a probe's wait for the initialize answer, from its
+	// start (DefaultProbeTimeout when 0).
+	Timeout time.Duration
+	// TimeoutOf, when set, is the bound for the probe of the file found
+	// at the path it is given, in place of Timeout (0: Timeout). Tests
+	// bound a hanging fake short and the answering ones long.
+	TimeoutOf func(found string) time.Duration
 	// Env is what a probe runs with (cleanEnv(os.Environ())), before an
 	// agents.json entry's own env.
 	Env []string
@@ -712,6 +718,11 @@ func (d *Detector) probe(ctx context.Context, c candidate) probeResult {
 		res.SrcDir, res.Release = goBuild(c.real)
 	}
 	timeout := d.Timeout
+	if d.TimeoutOf != nil {
+		if t := d.TimeoutOf(c.found); t > 0 {
+			timeout = t
+		}
+	}
 	if timeout <= 0 {
 		timeout = DefaultProbeTimeout
 	}

@@ -103,7 +103,7 @@ func settled(time.Duration) <-chan time.Time {
 // only, no install folders, and dun has a model unless needs says not.
 // A probe may take to the test's deadline to answer: a 3 s bound failed a
 // good probe at load 84 (TestBridgesWrapperMovesOnce, 2026-12-31). A test
-// whose probe never answers sets its own bound.
+// whose probe never answers bounds that file short (Detector.TimeoutOf).
 func testDetector(t *testing.T, home, userHome, path string) *Detector {
 	return &Detector{Home: home, UserHome: userHome, PATH: path, Table: KnownAgents, Timeout: time.Until(testwait.Deadline(t)),
 		Env: cleanEnv(os.Environ()), NeedsModel: func() string { return "" }, Logf: t.Logf, After: settled}
@@ -135,13 +135,22 @@ func TestDetect(t *testing.T) {
 		t.Fatal(err)
 	}
 	fakeBin(t, npmBin, "claude-code-acp", map[string]string{fakeAgentEnv: "1", fakeNameEnv: "@zed-industries/claude-code-acp", fakeVersionEnv: "0.5.1", fakeStartsEnv: log})
-	fakeBin(t, junk, "codex-acp", map[string]string{fakeAgentEnv: "hang", fakeStartsEnv: log})
+	hanging := fakeBin(t, junk, "codex-acp", map[string]string{fakeAgentEnv: "hang", fakeStartsEnv: log})
+	// Only the hanging fake gets a short bound: the answering ones wait to
+	// the test's deadline (a 1.5 s bound for all failed a good fake at
+	// load 68, aw4 i_1mb66ha888jj0bzkx538jx).
+	hangBound := func(found string) time.Duration {
+		if found == hanging {
+			return 1500 * time.Millisecond
+		}
+		return 0
+	}
 	_ = os.WriteFile(filepath.Join(junk, "gemini"), []byte("#!/bin/sh\necho 'gemini: unknown flag --experimental-acp'\nexit 1\n"), 0o755)
 	_ = os.WriteFile(filepath.Join(junk, "notanagent"), []byte("#!/bin/sh\ntouch "+filepath.Join(home, "ran")+"\n"), 0o755)
 	path := strings.Join([]string{linkBin, localBin, optBin, npmBin, junk}, ":")
 
 	d := testDetector(t, home, uh, path)
-	d.Timeout = 1500 * time.Millisecond
+	d.TimeoutOf = hangBound
 	d.NeedsModel = func() string { return "dun needs a model: run `dun --setup` on the host" }
 	t0 := time.Now()
 	rows := d.Detect(context.Background(), Config{}, LookAnswer)
@@ -200,9 +209,9 @@ func TestDetect(t *testing.T) {
 	// a request reuses every failure; a background look runs the transient
 	// ones, a retry every failure.
 	// Counted as probes begun (d2.Start), not the fakes' log: under load a
-	// fake can be killed at the 1.5 s timeout before it logs its start.
+	// hanging fake can be killed at its 1.5 s bound before it logs its start.
 	d2 := testDetector(t, home, uh, path) // a new gateway: the cache is on disk
-	d2.Timeout = 1500 * time.Millisecond
+	d2.TimeoutOf = hangBound
 	var (
 		mu    sync.Mutex
 		begun []string // the files probed since the last ran()
