@@ -114,7 +114,7 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 	// The watcher's tick probes again an install whose probe did not
 	// answer in time (a busy box): the row after the install is waited for.
 	watch := watchEvery(20 * time.Millisecond)
-	uh, home := t.TempDir(), t.TempDir()
+	uh, home := testfixture.ShmDir(t), testfixture.ShmDir(t) // 74 MB binaries, fsynced: on a tmpfs
 	f := newRelFixture(t, home)
 	bin, links, other, ro, srcDir := filepath.Join(uh, "bin"), filepath.Join(uh, "links"), filepath.Join(uh, "other"), filepath.Join(uh, "ro"), filepath.Join(uh, "src")
 	dun := place(t, fixture(t, "dun-v0.19.0"), bin, "dun", 0o750)
@@ -245,7 +245,7 @@ func TestReleaseInstallOverAnOldDun(t *testing.T) {
 // link), what is not a regular file, a source build, the managed dun.
 func TestReplaceTargetRefuses(t *testing.T) {
 	t.Parallel()
-	uh, home := t.TempDir(), t.TempDir()
+	uh, home := testfixture.ShmDir(t), testfixture.ShmDir(t)
 	f := newRelFixture(t, home)
 	src := place(t, fixture(t, "dun-source"), filepath.Join(uh, "src"), "dun", 0o755)
 	managed := place(t, fixture(t, "dun-v0.19.0"), filepath.Join(f.m.Dir, "dun", "v0.19.0"), "dun", 0o755)
@@ -281,7 +281,7 @@ func TestReplaceTargetRefuses(t *testing.T) {
 // installed over it by the timer's step, never with dun's /upgrade off.
 func TestAutoUpdatesInstallOverAnOldDun(t *testing.T) {
 	t.Parallel()
-	uh, home := t.TempDir(), t.TempDir()
+	uh, home := testfixture.ShmDir(t), testfixture.ShmDir(t)
 	f := newRelFixture(t, home)
 	dun := place(t, fixture(t, "dun-v0.19.0"), filepath.Join(uh, "bin"), "dun", 0o755)
 	if err := editUpdateSettings(home, func(st *updateSettings) { st.Auto["dun.bin"] = AutoInstall{Path: dun, On: true} }); err != nil {
