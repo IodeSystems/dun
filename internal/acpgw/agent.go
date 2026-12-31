@@ -974,9 +974,11 @@ func (a *Agent) fromClientLocked(c peer, m msg) {
 			}
 		}
 		if method == "session/prompt" {
-			m = withHeld(s, m)      // msg.go
-			m = a.withNotices(s, m) // tasks.go: the plan's notices that waited for this prompt
-			a.notePrompt(c, s, m)
+			m = withHeld(s, m)                                  // msg.go
+			m = a.withNotices(s, m)                             // tasks.go: the plan's notices that waited for this prompt
+			key := strconv.FormatInt(time.Now().UnixNano(), 36) // names the prompt's lines (recordseq.go promptKey)
+			m = withPromptKey(m, key)
+			a.notePrompt(c, s, m, key)
 			m = a.withContext(s, m)
 			m = a.withInstructions(s, m)
 		}
@@ -1192,7 +1194,9 @@ func withResultSessionID(m msg, sid string) msg {
 
 // notePrompt records a prompt in the session's log as the user's message,
 // as session/load would replay it, and tells the session's other desks.
-func (a *Agent) notePrompt(c peer, s *session, m msg) {
+// Each chunk carries the prompt's key (promptKey), by which a tombstone
+// finds it.
+func (a *Agent) notePrompt(c peer, s *session, m msg, key string) {
 	var p struct {
 		Prompt []json.RawMessage `json:"prompt"`
 	}
@@ -1200,7 +1204,7 @@ func (a *Agent) notePrompt(c peer, s *session, m msg) {
 	for _, block := range p.Prompt {
 		u := notification("session/update", map[string]any{
 			"sessionId": s.id,
-			"update":    map[string]any{"sessionUpdate": "user_message_chunk", "content": block},
+			"update":    map[string]any{"sessionUpdate": "user_message_chunk", "content": block, "_meta": map[string]string{promptKey: key}},
 		})
 		s.record(u)
 		s.broadcast(u, c)

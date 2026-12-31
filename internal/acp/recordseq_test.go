@@ -133,3 +133,52 @@ func TestRecordSeq_OnTheEntrysUpdate(t *testing.T) {
 		t.Fatalf("updates %s, want %s", got, want)
 	}
 }
+
+// A delivered message's seq line names its lines for a tombstone (R4):
+// this client's prompt by the gateway's key it came with, a message from
+// elsewhere by dun's id, which its echo carries too.
+func TestRecordSeq_DeliveredNamesItsLines(t *testing.T) {
+	r := newRig(t)
+	sid := r.newSession()
+	ch := make(chan promptResult, 1)
+	go func() {
+		res, err := r.cc.Prompt(context.Background(), sdk.PromptRequest{SessionId: sid, Prompt: []sdk.ContentBlock{sdk.TextBlock("look")},
+			Meta: sdk.Meta{promptKey: jsonString("k1")}})
+		ch <- promptResult{res.StopReason, err}
+	}()
+	if c := r.d.next(); c.Type != "user" {
+		t.Fatalf("sent %s", c.Type)
+	}
+	r.barrier()
+	r.ed.take()
+	delivered := func(id string, seq uint64) proto.Event {
+		ev := proto.NewEvent(&proto.Delivered{IDs: []string{id}})
+		ev.RecordSeq = seq
+		return ev
+	}
+	r.d.emit(&proto.UserEcho{ID: "m1", Content: "look"}, &proto.Turn{Kind: "user"})
+	r.d.emitEvents(delivered("m1", 7))
+	r.d.emit(&proto.UserEcho{ID: "m2", Content: "from the tui", Queued: true})
+	r.d.emitEvents(delivered("m2", 8))
+	r.d.emit(&proto.Message{Role: "assistant", Content: "ok"}, &proto.Done{})
+	if res := waitPrompt(t, ch); res.err != nil {
+		t.Fatalf("prompt: %+v", res)
+	}
+	r.barrier()
+	var got []string
+	for _, u := range r.ed.take() {
+		b, _ := json.Marshal(u)
+		var x struct {
+			Kind string                     `json:"sessionUpdate"`
+			Meta map[string]json.RawMessage `json:"_meta"`
+		}
+		_ = json.Unmarshal(b, &x)
+		if x.Meta[promptKey] != nil || x.Meta[messageKey] != nil {
+			got = append(got, fmt.Sprintf("%s %s %s%s", x.Kind, string(x.Meta[recordSeqKey]), string(x.Meta[promptKey]), string(x.Meta[messageKey])))
+		}
+	}
+	want := `[session_info_update 7 "k1" user_message_chunk  "m2" session_info_update 8 "m2"]`
+	if fmt.Sprint(got) != want {
+		t.Fatalf("named lines %v, want %s", got, want)
+	}
+}

@@ -46,13 +46,17 @@ type prompt struct {
 	// The engine sends a delivered for each user entry, the turn's own
 	// included (emitRecorded), so a steered message's second one is none.
 	delivered bool
-	inTurn    bool   // the model has it: the running turn's end answers it
-	ran       bool   // inTurn, and its turn has started: an idle engine ended it (settle)
-	slash     bool   // a command: its reply answers it
-	cmd       string // a command's line, without its slash
-	dund      bool   // one of dund's commands: dund's reply to cid answers it (dundcmd.go)
-	gap       bool   // in a turn when a snapshot stood in for missed events (gapIdle)
-	done      chan outcome
+	// key is the gateway's name for the prompt's lines in its log
+	// (_meta["dun/prompt"]), said again on the message's record seq line
+	// so a tombstone finds them. "" from a client that sent none.
+	key    string
+	inTurn bool   // the model has it: the running turn's end answers it
+	ran    bool   // inTurn, and its turn has started: an idle engine ended it (settle)
+	slash  bool   // a command: its reply answers it
+	cmd    string // a command's line, without its slash
+	dund   bool   // one of dund's commands: dund's reply to cid answers it (dundcmd.go)
+	gap    bool   // in a turn when a snapshot stood in for missed events (gapIdle)
+	done   chan outcome
 	// n numbers the session's prompts for the trace; at is when it was sent;
 	// stuck: the trace said it is stuck (watch.go), once.
 	n     int
@@ -404,7 +408,13 @@ func (s *session) onEcho(u *proto.UserEcho) {
 		s.steering(mine, steerDelivered, "", "")
 	}
 	if mine == nil {
-		s.update(sdk.UpdateUserMessageText(u.Content))
+		// Named by dun's id on it and on its record seq line (onDelivered),
+		// so a tombstone finds it.
+		up := sdk.UpdateUserMessageText(u.Content)
+		if u.ID != "" {
+			up.UserMessageChunk.Meta = sdk.Meta{messageKey: jsonString(u.ID)}
+		}
+		s.update(up)
 	}
 }
 

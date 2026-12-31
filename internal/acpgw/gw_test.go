@@ -174,6 +174,9 @@ func fakeAgent() {
 			} `json:"prompt"`
 			ClientCapabilities json.RawMessage `json:"clientCapabilities"`
 			MCPServers         json.RawMessage `json:"mcpServers"`
+			Meta               struct {
+				Prompt string `json:"dun/prompt"`
+			} `json:"_meta"`
 		}
 		_ = json.Unmarshal(m.Params, &p)
 		switch m.Method {
@@ -312,7 +315,7 @@ func fakeAgent() {
 			if forms.prompt(m.ID, p.SessionID, text) {
 				break
 			}
-			if fakeRecordPrompt(send, m.ID, p.SessionID, text) { // fakerecord_test.go
+			if fakeRecordPrompt(send, m.ID, p.SessionID, text, p.Meta.Prompt) { // fakerecord_test.go
 				break
 			}
 			if cid, ok := strings.CutPrefix(text, "call "); ok { // one tool call by its id (earlier_test.go)

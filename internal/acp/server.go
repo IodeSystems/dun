@@ -563,7 +563,8 @@ func (a *Agent) Prompt(_ context.Context, p sdk.PromptRequest) (sdk.PromptRespon
 			a.trace.note(string(p.SessionId), "session/prompt turn_running=false action=started")
 		}
 	}
-	pr, err := s.submit(text, imgs...)
+	key := promptKeyOf(p.Meta) // the gateway's name for the prompt's lines (loadafter.go)
+	pr, err := s.submitWith(text, func(pr *prompt) { pr.key = key }, imgs...)
 	if err != nil {
 		return sdk.PromptResponse{}, err
 	}

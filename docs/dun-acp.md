@@ -4132,9 +4132,9 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
         id. The snapshot's `after` is last. Deleted: the replay from W's
         commit, `committed`, the retry. `BenchmarkSessionLoadAfterW` at 8000 turns
         after R3: 95 ms gateway CPU, held 17 ms (load 33).
-      - R4, the gateway: a tombstone is a dropped entry's seq; the
-        gateway removes the line that carries it and the message lines it
-        names. No text match.
+      - R4 (built), the gateway: a tombstone is a dropped entry's seq;
+        the gateway removes the line that carries it and the message
+        lines it names. No text match, no count.
     - **The engine stamps the seq.** `enterLocked` returns the entry's
       record seq; the engine puts it on the entry's event (R1), not on
       each chunk. dund carries it as a plain `proto.Event` field
@@ -4172,8 +4172,8 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       `record_max`); dund's snapshot says `record_after` back only when
       the record has W and nothing after it that it cannot replay (a
       gap mark, a `/clear`, more than `record_max` entries), with
-      `dropped`, the entries at or below W dropped since (`{seq, text,
-      later}`). The
+      `dropped`, every entry at or below W the record says was dropped
+      (`{seq}`). The
       bridge's answer then says `_meta["dun/afterSeq"]` W, and
       `["dun/dropped"]`. With no `dun/afterSeq` in the answer (an older
       bridge or dund, a gap, over the cap) the replay is the whole
@@ -4183,13 +4183,15 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
       them (the restore's note is sent again), and appends the replay.
       The file is cut to that line's end and appended to; a tombstone
       rewrites it (rare: a person's message the engine gave back). A
-      tombstone removes its seq line and its message, with the blocks
-      that are not text right after it. The message is the user chunk of
-      the entry's text found counting back from W's line, past `later`
-      others of that text (dund counts the ones after it up to W, not
-      dropped). Not every user chunk since the seq line before, nor the
-      nearest of its text: a turn's seqs come together at its end, after
-      all its messages. The load's
+      tombstone (R4) removes the line that carries its seq and the user
+      chunks that line names: `_meta["dun/prompt"]`, the key the gateway
+      put on the `session/prompt` and on each chunk it logged of it, which
+      the bridge says again on the message's seq line; or
+      `_meta["dun/message"]`, dun's id, on the bridge's echo of a message
+      from elsewhere and on its seq line. A replayed message carries its
+      seq itself. A seq the log no longer has is no change. A steered
+      message's lines carry no key: its tombstone removes the seq line
+      only. The load's
       own `_meta` keys stay out of the header's `info`.
     - A fold's entries are left out of the tail, not emitted live. A
       recap's summary replaces entries the desk has, and the bridge sends

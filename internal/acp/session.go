@@ -641,7 +641,7 @@ func (s *session) handle(ev proto.Event) {
 		s.onEcho(p)
 	case *proto.Delivered:
 		s.onDelivered(p)
-		s.recordSeq(ev.RecordSeq) // the message's line is the gateway's own, or the echo's
+		s.deliveredSeq(p, ev.RecordSeq) // the message's line is the gateway's own, or the echo's
 	case *proto.Withdrawn:
 		s.onWithdrawn(p.IDs)
 	case *proto.Request:

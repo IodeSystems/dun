@@ -22,6 +22,11 @@ const (
 	afterSeqKey     = "dun/afterSeq"
 	afterMaxKey     = "dun/max"
 	droppedKey      = "dun/dropped"
+	// promptKey names a prompt's lines in the gateway's log (on
+	// session/prompt's _meta); messageKey is dun's id of a message the
+	// bridge echoed. Either goes on the message's record seq line.
+	promptKey  = "dun/prompt"
+	messageKey = "dun/message"
 )
 
 var loadAfterCaps = sdk.Meta{loadAfterCapKey: json.RawMessage(`true`)}
@@ -46,8 +51,8 @@ func loadAfterOf(m sdk.Meta) loadAfter {
 }
 
 // loadAfterMeta is the answer's _meta for a load dund answered with the
-// record's entries after seq: the seq, and the dropped entries ({seq,
-// text}). nil when it answered with the whole conversation.
+// record's entries after seq: the seq, and the dropped entries ({seq}).
+// nil when it answered with the whole conversation.
 func loadAfterMeta(seq uint64, dropped []proto.DroppedEntry) sdk.Meta {
 	if seq == 0 {
 		return nil
@@ -58,6 +63,48 @@ func loadAfterMeta(seq uint64, dropped []proto.DroppedEntry) sdk.Meta {
 		m[droppedKey] = b
 	}
 	return m
+}
+
+// promptKeyOf is a session/prompt's promptKey, "" for none.
+func promptKeyOf(m sdk.Meta) string {
+	var k string
+	_ = json.Unmarshal(m[promptKey], &k)
+	return k
+}
+
+// jsonString is s as a JSON string.
+func jsonString(s string) json.RawMessage {
+	b, _ := json.Marshal(s)
+	return b
+}
+
+// deliveredSeq sends a delivered message's record seq alone, naming its
+// lines: the gateway's prompt (promptKey) when the message is one of this
+// client's prompts with a key, else dun's id (messageKey, as its echo
+// says). 0: none.
+func (s *session) deliveredSeq(d *proto.Delivered, seq uint64) {
+	if seq == 0 {
+		return
+	}
+	u := recordSeqUpdate(seq)
+	m, _ := u.SessionInfoUpdate.Meta.Value()
+	for _, id := range d.IDs {
+		s.mu.Lock()
+		key := ""
+		for _, p := range s.prompts {
+			if p.id == id && p.key != "" {
+				key = p.key
+			}
+		}
+		s.mu.Unlock()
+		if key != "" {
+			m[promptKey] = jsonString(key)
+		} else if id != "" {
+			m[messageKey] = jsonString(id)
+		}
+	}
+	u.SessionInfoUpdate.Meta = sdk.PatchSet(m)
+	s.update(u)
 }
 
 // recordSeq sends an entry's seq alone, for an entry whose own update

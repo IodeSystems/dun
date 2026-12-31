@@ -11,12 +11,9 @@ package acpgw
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"os"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -27,6 +24,12 @@ const (
 	afterSeqKey     = "dun/afterSeq"
 	afterMaxKey     = "dun/max"
 	droppedKey      = "dun/dropped"
+	// promptKey names a prompt the gateway sent: on session/prompt's
+	// _meta and on each user chunk it logged of it; the bridge says it
+	// again on the message's record seq line. messageKey is dun's id of
+	// a message from elsewhere: on the bridge's echo and on its seq line.
+	promptKey  = "dun/prompt"
+	messageKey = "dun/message"
 )
 
 var recordSeqMark = []byte(`"` + recordSeqKey + `"`)
@@ -74,35 +77,27 @@ func loadedAfter(result json.RawMessage) (seq uint64, dropped []droppedEntry) {
 }
 
 // droppedEntry is one of a load's dropped entries (_meta["dun/dropped"]):
-// its record seq, and its text.
+// its record seq.
 type droppedEntry struct {
-	Seq   uint64 `json:"seq"`
-	Text  string `json:"text,omitempty"`
-	Later int    `json:"later,omitempty"`
+	Seq uint64 `json:"seq"`
 }
 
-// withTombstones removes from log the entries in dropped, at or below w,
-// and reports whether it removed any. A dropped entry is a person's
-// message the engine gave back (dropEntry): what goes is its seq line
-// and its message, with the blocks that are not text right after it (its
-// prompt's other blocks). Its message is found by its text, counted back
-// from W's line: the user chunk of that text after Later others of it
-// (dund counts them in the record). Not the chunks between the seq line
-// before it and its own, nor the nearest of its text before its seq
-// line: a turn's seqs come together at its end, after all its messages.
-// A message not found is left.
-func (s *session) withTombstones(dropped []droppedEntry, w uint64) bool {
+// withTombstones removes from log the entries in dropped, and reports
+// whether it removed any. A dropped entry is a person's message the
+// engine gave back (dropEntry), named by its record seq: what goes is
+// the line that carries the seq and the user chunks that line names
+// (promptKey: the gateway's own lines of the prompt; messageKey: the
+// bridge's echo of a message from elsewhere). A replayed message carries
+// its seq itself. A seq the log no longer has is no change. No text
+// match (docs/dun-acp.md "The incremental load", R4).
+func (s *session) withTombstones(dropped []droppedEntry) bool {
 	if len(dropped) == 0 {
 		return false
 	}
 	at := map[uint64]int{} // record seq: its line
-	wi := -1
 	for i, m := range s.log {
 		if seq, ok := recordSeqOf(m); ok {
 			at[seq] = i
-			if seq == w {
-				wi = i
-			}
 		}
 	}
 	keep := make([]bool, len(s.log))
@@ -110,36 +105,25 @@ func (s *session) withTombstones(dropped []droppedEntry, w uint64) bool {
 		keep[i] = true
 	}
 	cut := false
-	// Newest first: an older one's Later does not count a newer dropped
-	// one, whose chunk is gone by then.
-	slices.SortFunc(dropped, func(a, b droppedEntry) int { return cmp.Compare(b.Seq, a.Seq) })
 	for _, d := range dropped {
 		i, ok := at[d.Seq]
 		if !ok {
 			continue
 		}
 		keep[i], cut = false, true
-		if m := s.log[i]; m.updateKind() == "user_message_chunk" {
+		if s.log[i].updateKind() == "user_message_chunk" {
 			continue // the seq is on the message itself (a replayed one)
 		}
-		text, skip := strings.TrimSpace(d.Text), d.Later
-		for j := max(wi, i); j >= 0 && text != ""; j-- {
-			kind, t, ok := textChunkOf(s.log[j])
-			if !keep[j] || !ok || kind != "user_message_chunk" || strings.TrimSpace(t) != text {
+		for _, k := range []string{promptKey, messageKey} {
+			name := updateMeta(s.log[i], k)
+			if name == "" {
 				continue
 			}
-			if skip > 0 {
-				skip--
-				continue
-			}
-			keep[j] = false
-			for k := j + 1; k < len(s.log) && s.log[k].updateKind() == "user_message_chunk"; k++ {
-				if _, _, isText := textChunkOf(s.log[k]); isText {
-					break // the next message
+			for j := range i {
+				if keep[j] && s.log[j].updateKind() == "user_message_chunk" && updateMeta(s.log[j], k) == name {
+					keep[j] = false
 				}
-				keep[k] = false
 			}
-			break
 		}
 	}
 	if !cut {
@@ -154,6 +138,34 @@ func (s *session) withTombstones(dropped []droppedEntry, w uint64) bool {
 	}
 	s.log, s.logSizes, s.logSeqs, s.logBytes = log, sizes, seqs, n
 	return true
+}
+
+// updateMeta is the string at update._meta[key] of a session/update, ""
+// for none.
+func updateMeta(m msg, key string) string {
+	if m.raw != nil && !bytes.Contains(m.raw, []byte(`"`+key+`"`)) {
+		return ""
+	}
+	c := m.at != nil
+	return stringOf(objectField(objectField(objectField(m.get("params"), "update", c), "_meta", c), key, c))
+}
+
+// withPromptKey puts key on a session/prompt's _meta (promptKey).
+func withPromptKey(m msg, key string) msg {
+	var p map[string]json.RawMessage
+	if json.Unmarshal(m.get("params"), &p) != nil || p == nil {
+		return m
+	}
+	var meta map[string]json.RawMessage
+	_ = json.Unmarshal(p["_meta"], &meta)
+	if meta == nil {
+		meta = map[string]json.RawMessage{}
+	}
+	meta[promptKey], _ = json.Marshal(key)
+	p["_meta"], _ = json.Marshal(meta)
+	out := m.withID(m.get("id"))
+	out.f["params"], _ = json.Marshal(p)
+	return out
 }
 
 // cutLog cuts the log file at path to end and opens it for appending.

@@ -135,7 +135,7 @@ func TestHistoryAfter(t *testing.T) {
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("after %d: %v, want %v", w, got, want)
 	}
-	if len(dropped) != 1 || dropped[0] != (DroppedEntry{Seq: seq["u1"], Text: "text u1"}) {
+	if len(dropped) != 1 || dropped[0] != (DroppedEntry{Seq: seq["u1"]}) {
 		t.Fatalf("dropped %v, want [{%d text u1}]", dropped, seq["u1"])
 	}
 	if _, ok := HistoryAfter(path, w, 1); ok {
@@ -231,33 +231,35 @@ func TestHistoryAfter_RecapIsNotNew(t *testing.T) {
 	}
 }
 
-// A dropped message says how many of its text came after it, up to W,
-// not dropped: the client finds it among alike ones by that count.
-func TestHistoryAfter_DroppedAmongAlike(t *testing.T) {
+// Dropped names every drop of an entry at or below W by its seq alone
+// (R4): one whose mark came before W too (the client removes it if it
+// still has it), and one after; no text.
+func TestHistoryAfter_DroppedBySeq(t *testing.T) {
 	parallel(t)
 	path := testSessionFile(t, t.TempDir())
 	ctx := context.Background()
 	s := engineStore(t, path)
-	for i, id := range []string{"u1", "a1", "u2", "u3"} {
-		kind, text := agent.KindUser, "again"
+	for i, id := range []string{"u1", "a1", "u2"} {
+		kind := agent.KindUser
 		if id[0] == 'a' {
-			kind, text = agent.KindAssistant, "ok"
+			kind = agent.KindAssistant
 		}
-		s.Append(ctx, "x", agent.Entry{ID: id, Kind: kind, Content: text, CreatedAt: int64(i + 1)})
+		s.Append(ctx, "x", agent.Entry{ID: id, Kind: kind, Content: "again", CreatedAt: int64(i + 1)})
 	}
-	var w uint64
+	s.dropEntry("u1") // its mark below W
+	s.Append(ctx, "x", agent.Entry{ID: "u3", Kind: agent.KindUser, Content: "again", CreatedAt: 4})
+	seq := map[string]uint64{}
 	for _, l := range readRecord(path).Lines {
-		if l.Entry != nil && l.Entry.ID == "u3" {
-			w = l.Seq
+		if l.Entry != nil {
+			seq[l.Entry.ID] = l.Seq
 		}
 	}
-	s.dropEntry("u3") // dropped too: not counted
-	s.dropEntry("u1")
-	tail, ok := HistoryAfter(path, w, 10)
+	s.dropEntry("u3") // its mark after W
+	tail, ok := HistoryAfter(path, seq["u3"], 10)
 	if !ok {
 		t.Fatal("not ok")
 	}
-	if fmt.Sprint(tail.Dropped) != "[{1 again 1} {4 again 0}]" {
-		t.Fatalf("dropped %v, want u1 with 1 later (u2), u3 with 0", tail.Dropped)
+	if want := fmt.Sprint([]DroppedEntry{{seq["u1"]}, {seq["u3"]}}); fmt.Sprint(tail.Dropped) != want {
+		t.Fatalf("dropped %v, want %s", tail.Dropped, want)
 	}
 }

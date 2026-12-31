@@ -10,6 +10,7 @@ package harness
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"os"
 	"slices"
@@ -136,8 +137,9 @@ type RecordTail struct {
 	// Items are the history items of the record's entries after the seq,
 	// in the record's order, each with its seq.
 	Items []HistoryItem
-	// Dropped are the entries at or below it dropped since (a drop mark),
-	// in seq order: the client removes them.
+	// Dropped are the entries at or below it the record says were
+	// dropped (a drop mark, before or after it), in seq order: the client
+	// removes those it still has.
 	Dropped []DroppedEntry
 	// Open are the tool calls at or below it with no result in the
 	// record: running as far as a client that has them knows. Its bridge
@@ -151,17 +153,11 @@ type RecordTail struct {
 }
 
 // DroppedEntry is an entry dropped from the session (dropEntry: a
-// person's message the engine gave back): its record seq, and its text,
-// by which a client finds the message it showed.
-//
-// Later is how many messages of the same text came after it up to the
-// seq asked after, not dropped: the client counts them back from that
-// seq's line to find this one among same-text messages (the seqs of a
-// turn come together at its end, after all its messages).
+// person's message the engine gave back), by its record seq: the client
+// removes the line that carries the seq and the message it names
+// (docs/dun-acp.md "The incremental load", R4).
 type DroppedEntry struct {
-	Seq   uint64
-	Text  string
-	Later int
+	Seq uint64
 }
 
 // HistoryAfter is the record after record seq after: what entered the
@@ -179,7 +175,7 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 	var entries []agent.Entry
 	seqs := map[string]uint64{}
 	gone := map[string]bool{}        // ids dropped after after
-	goneBefore := map[string]bool{}  // ids dropped at or before it: the client removed them
+	goneBefore := map[string]bool{}  // ids dropped at or before it
 	openBelow := map[string][]byte{} // call id: the line of a call at or below after with no result yet
 	broken, seen := false, false
 	scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
@@ -244,46 +240,15 @@ func HistoryAfter(sessionFile string, after uint64, max int) (tail RecordTail, o
 		}
 		kept = append(kept, e)
 	}
-	below := map[uint64]bool{} // the seqs of the dropped entries at or below after
 	for id := range gone {
+		goneBefore[id] = true
+	}
+	for id := range goneBefore { // every drop of an entry at or below after
 		if s, have := seqs[id]; have && s <= after {
-			below[s] = true
+			tail.Dropped = append(tail.Dropped, DroppedEntry{Seq: s})
 		}
 	}
-	if len(below) > 0 { // rare: read the user lines from the first again, for their text
-		first := after
-		for s := range below {
-			first = min(first, s)
-		}
-		type userLine struct {
-			seq  uint64
-			text string
-			gone bool
-		}
-		var users []userLine
-		scanRecord(sessionFile, func(seq uint64, line []byte, m *recordMark) {
-			if m != nil || seq < first || seq > after {
-				return
-			}
-			var e lightEntry
-			if json.Unmarshal(line, &e) != nil || (e.Kind != agent.KindUser && e.Kind != kindDelivered) {
-				return
-			}
-			users = append(users, userLine{seq: seq, text: strings.TrimSpace(st.resolved(e.Content)), gone: below[seq] || goneBefore[e.ID]})
-		})
-		for i, u := range users {
-			if !below[u.seq] {
-				continue
-			}
-			d := DroppedEntry{Seq: u.seq, Text: u.text}
-			for _, v := range users[i+1:] {
-				if !v.gone && v.text == u.text {
-					d.Later++
-				}
-			}
-			tail.Dropped = append(tail.Dropped, d)
-		}
-	}
+	slices.SortFunc(tail.Dropped, func(a, b DroppedEntry) int { return cmp.Compare(a.Seq, b.Seq) })
 	// The calls open at after go through the items too, so a result after
 	// after is named as its call was (ask_user: clientNames), and are then
 	// left out: the client has them.

@@ -186,65 +186,47 @@ func TestRecordSeq_LoadTombstone(t *testing.T) {
 	}
 }
 
-// Seqs flushed together (a turn's end) share the updates before them: a
-// tombstone removes its own message, found by its text, not the
-// neighbour's that sits between the same seq lines.
-func TestRecordSeq_TombstoneLeavesTheNeighbour(t *testing.T) {
-	user := func(text string) string {
-		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"` + text + `","type":"text"},"sessionUpdate":"user_message_chunk"}}}`
+// A tombstone is a seq (R4): the gateway removes the line that carries
+// it and the user chunks that line names: a prompt's own lines (its
+// text and its image) by the prompt's key, a message from elsewhere by
+// dun's id. Two messages of one text are two keys; a message replayed
+// with its seq on itself goes alone; a seq the log no longer has is no
+// change.
+func TestRecordSeq_TombstoneBySeq(t *testing.T) {
+	chunk := func(content, key, name string) string {
+		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"` + key + `":"` + name + `"},"content":` + content + `,"sessionUpdate":"user_message_chunk"}}}`
 	}
-	image := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"type":"image","data":"AA==","mimeType":"image/png"},"sessionUpdate":"user_message_chunk"}}}`
-	seq := func(n int) string {
-		return fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"dun/recordSeq":%d},"sessionUpdate":"session_info_update"}}}`, n)
+	text := func(t string) string { return `{"text":"` + t + `","type":"text"}` }
+	image := `{"type":"image","data":"AA==","mimeType":"image/png"}`
+	seq := func(n int, key, name string) string {
+		return fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"dun/recordSeq":%d,"`+key+`":"`+name+`"},"sessionUpdate":"session_info_update"}}}`, n)
+	}
+	replayed := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"dun/recordSeq":5},"content":{"text":"again","type":"text"},"sessionUpdate":"user_message_chunk"}}}`
+	lines := []string{
+		chunk(text("again"), promptKey, "p1"), chunk(image, promptKey, "p1"), seq(1, promptKey, "p1"),
+		chunk(text("again"), promptKey, "p2"), seq(2, promptKey, "p2"),
+		chunk(text("from the tui"), messageKey, "m3"), seq(3, messageKey, "m3"),
+		replayed,
 	}
 	s := &session{}
-	for _, l := range []string{user("look at this"), image, user("and this"), seq(1), seq(2)} {
+	for _, l := range lines {
 		m, err := parseMsg([]byte(l))
 		if err != nil {
 			t.Fatal(err)
 		}
 		s.remember(m)
 	}
-	if !s.withTombstones([]droppedEntry{{Seq: 1, Text: "look at this"}}, 2) {
+	if s.withTombstones([]droppedEntry{{Seq: 9}}) {
+		t.Fatal("a seq the log does not have changed it")
+	}
+	if !s.withTombstones([]droppedEntry{{Seq: 1}, {Seq: 3}, {Seq: 5}}) {
 		t.Fatal("nothing removed")
 	}
 	var got []string
 	for _, m := range s.log {
 		got = append(got, string(m.raw))
 	}
-	if want := []string{user("and this"), seq(2)}; strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("log after the tombstone:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-}
-
-// Two messages of one text, their seqs together after both (a turn's
-// end): dropping the first removes the first, not the one nearest its
-// seq line. dund says how many of that text came after it (Later), and
-// the gateway counts them back from W's line.
-func TestRecordSeq_TombstoneOfTwoAlike(t *testing.T) {
-	user := func(text string) string {
-		return `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"` + text + `","type":"text"},"sessionUpdate":"user_message_chunk"}}}`
-	}
-	reply := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"ok","type":"text"},"sessionUpdate":"agent_message_chunk"}}}`
-	seq := func(n int) string {
-		return fmt.Sprintf(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"_meta":{"dun/recordSeq":%d},"sessionUpdate":"session_info_update"}}}`, n)
-	}
-	s := &session{}
-	for _, l := range []string{user("again"), reply, user("again"), seq(1), seq(2), seq(3)} {
-		m, err := parseMsg([]byte(l))
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.remember(m)
-	}
-	if !s.withTombstones([]droppedEntry{{Seq: 1, Text: "again", Later: 1}}, 3) {
-		t.Fatal("nothing removed")
-	}
-	var got []string
-	for _, m := range s.log {
-		got = append(got, string(m.raw))
-	}
-	if want := []string{reply, user("again"), seq(2), seq(3)}; strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("log after the tombstone:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if want := []string{lines[3], lines[4]}; strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("log after the tombstones:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

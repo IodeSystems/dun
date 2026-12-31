@@ -48,19 +48,23 @@ func fakeRecordLines() (ids []string, drops []uint64) {
 }
 
 // fakeRecordEntry sends entry seq (id cid) as the bridge does: its
-// updates, then its record seq. A replay has the person's message; live,
-// the gateway logs the desk's prompt itself.
-func fakeRecordEntry(send func(map[string]any), sid, cid string, seq int, replay bool) {
+// updates, then its record seq. A replay ("" prompt) has the person's
+// message; live, the gateway logs the desk's prompt itself, and the seq
+// line names it (promptKey).
+func fakeRecordEntry(send func(map[string]any), sid, cid string, seq int, prompt string) {
 	user := ""
-	if replay {
+	meta := map[string]any{recordSeqKey: seq}
+	if prompt == "" {
 		user = "rec " + cid
+	} else {
+		meta[promptKey] = prompt
 	}
 	fakeOneCall(send, sid, user, cid)
 	send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sid, "update": map[string]any{
-		"sessionUpdate": "session_info_update", "_meta": map[string]any{recordSeqKey: seq}}}})
+		"sessionUpdate": "session_info_update", "_meta": meta}}})
 }
 
-func fakeRecordPrompt(send func(map[string]any), id json.RawMessage, sid, text string) bool {
+func fakeRecordPrompt(send func(map[string]any), id json.RawMessage, sid, text, prompt string) bool {
 	cid, ok := strings.CutPrefix(text, "rec ")
 	if !ok || os.Getenv(fakeRecordEnv) == "" {
 		return false
@@ -71,7 +75,7 @@ func fakeRecordPrompt(send func(map[string]any), id json.RawMessage, sid, text s
 		f.Close()
 	}
 	ids, _ := fakeRecordLines()
-	fakeRecordEntry(send, sid, cid, len(ids), false)
+	fakeRecordEntry(send, sid, cid, len(ids), prompt)
 	send(map[string]any{"id": id, "result": map[string]any{"stopReason": "end_turn"}})
 	return true
 }
@@ -100,7 +104,7 @@ func fakeRecordLoad(send func(map[string]any), id json.RawMessage, sid string, p
 	}
 	for i := from; i < len(ids); i++ {
 		if !gone[i+1] {
-			fakeRecordEntry(send, sid, ids[i], i+1, true)
+			fakeRecordEntry(send, sid, ids[i], i+1, "")
 		}
 	}
 	res := map[string]any{"modes": map[string]any{"currentModeId": "code", "availableModes": []any{map[string]any{"id": "code", "name": "Code"}}}}
@@ -109,7 +113,7 @@ func fakeRecordLoad(send func(map[string]any), id json.RawMessage, sid string, p
 		var dropped []droppedEntry
 		for _, d := range drops {
 			if int(d) <= after {
-				dropped = append(dropped, droppedEntry{Seq: d, Text: "rec " + ids[d-1]})
+				dropped = append(dropped, droppedEntry{Seq: d})
 			}
 		}
 		if len(dropped) > 0 {
