@@ -28,14 +28,15 @@ import (
 	"github.com/iodesystems/dun/proto"
 )
 
+// dundTTL is how long a listing is reused: every desk's list, the
+// switcher and the empty desk ask at once. dundSessions.noReuse: never.
+const dundTTL = 5 * time.Second
+
 var (
 	// dundListN is how many of dund's sessions /sessions lists by default,
 	// dundListMax the most a desk may ask for (?dund=N, "More…").
 	dundListN   = 30
 	dundListMax = 500
-	// dundTTL is how long a listing is reused: every desk's list, the
-	// switcher and the empty desk ask at once.
-	dundTTL = 5 * time.Second
 	// dundListTimeout bounds `dun sessions`.
 	dundListTimeout = 15 * time.Second
 	// originsMax bounds the origins remembered (dund-origins.json).
@@ -83,6 +84,9 @@ type dundSessions struct {
 	mu   sync.Mutex
 	last *dundListing
 	run  sync.Mutex // one `dun sessions` at a time
+	// noReuse: each listing runs `dun sessions`, none is reused for
+	// dundTTL. Tests set it before the first listing.
+	noReuse bool
 
 	omu     sync.Mutex
 	origins map[string]originSeen // by dund session id
@@ -143,11 +147,12 @@ func (s *Server) isDunAgent(a *Agent) bool {
 }
 
 // listDund runs `dun sessions --all --json -n N` with a's command and
-// environment, or reuses a listing of at least n made within dundTTL.
+// environment, or reuses a listing of at least n made within dundTTL
+// (never with noReuse).
 func (s *Server) listDund(ctx context.Context, a *Agent, n int) *dundListing {
 	d := &s.dund
 	d.mu.Lock()
-	if l := d.last; l != nil && l.agent == a.Name && l.n >= n && time.Since(l.at) < dundTTL {
+	if l := d.last; l != nil && l.agent == a.Name && l.n >= n && !d.noReuse && time.Since(l.at) < dundTTL {
 		d.mu.Unlock()
 		return l
 	}
@@ -155,7 +160,7 @@ func (s *Server) listDund(ctx context.Context, a *Agent, n int) *dundListing {
 	d.run.Lock()
 	defer d.run.Unlock()
 	d.mu.Lock()
-	if l := d.last; l != nil && l.agent == a.Name && l.n >= n && time.Since(l.at) < dundTTL {
+	if l := d.last; l != nil && l.agent == a.Name && l.n >= n && !d.noReuse && time.Since(l.at) < dundTTL {
 		d.mu.Unlock()
 		return l // another request ran it meanwhile
 	}

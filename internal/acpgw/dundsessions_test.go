@@ -95,8 +95,7 @@ func rowOf(a sessionsAnswer, id string) (loggedSession, bool) {
 // time; opening one is a session/load on the dun agent, whose replay
 // reaches the desk; a load dun refuses says why.
 func TestDundSessions(t *testing.T) {
-	dundTTL = 0
-	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +109,7 @@ func TestDundSessions(t *testing.T) {
 		"other": {Command: exe, Env: map[string]string{fakeAgentEnv: "1"}},
 	}}
 	s := NewServer(cfg, "tok", t.Logf)
+	s.dund.noReuse = true
 	s.Home = t.TempDir()
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
@@ -276,8 +276,7 @@ func TestSourceOf(t *testing.T) {
 // SpawnedBy, every level, deepest first (treeUnder); a legacy `S.n` row's
 // parent comes from its id (the one loader).
 func TestTreeUnder(t *testing.T) {
-	dundTTL = 0
-	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -288,6 +287,7 @@ func TestTreeUnder(t *testing.T) {
 	s := NewServer(Config{Agents: map[string]AgentConfig{
 		"fake": {Command: exe, Dun: &yes, Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile}},
 	}}, "tok", t.Logf)
+	s.dund.noReuse = true
 	t.Cleanup(s.Close)
 	writeRows(t, rowsFile, dundRowsT{
 		{"id": "root", "status": "running"},

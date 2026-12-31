@@ -70,8 +70,7 @@ func itemOf(a bgGot, key string) (bgItem, bool) {
 // dund's running engines and the sub-agents it hosts (a held session's
 // engine under the gateway's id), and nothing ended or saved.
 func TestBackgroundListsEachKind(t *testing.T) {
-	dundTTL = 0
-	t.Cleanup(func() { dundTTL = 5 * time.Second; bgCallMin.Store(int64(30 * time.Second)) })
+	t.Cleanup(func() { bgCallMin.Store(int64(30 * time.Second)) })
 	bgCallMin.Store(int64(time.Hour))
 	exe, err := os.Executable()
 	if err != nil {
@@ -82,6 +81,7 @@ func TestBackgroundListsEachKind(t *testing.T) {
 	yes := true
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Dun: &yes,
 		Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile}}}}, "tok", t.Logf)
+	s.dund.noReuse = true
 	s.Home = t.TempDir()
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
@@ -233,8 +233,7 @@ func TestPinnedKept(t *testing.T) {
 // running). Its parent is named as the desk holds it: a held parent's
 // gateway id, so its row's owner link opens the parent's own window.
 func TestBackgroundSubAgentWhileItWorks(t *testing.T) {
-	dundTTL = 0
-	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -243,6 +242,7 @@ func TestBackgroundSubAgentWhileItWorks(t *testing.T) {
 	yes := true
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Dun: &yes,
 		Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile}}}}, "tok", t.Logf)
+	s.dund.noReuse = true
 	s.Home = t.TempDir()
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })

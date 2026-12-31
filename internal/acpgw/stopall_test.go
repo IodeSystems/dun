@@ -49,8 +49,7 @@ func fakeStopAll(send func(map[string]any), id json.RawMessage, params json.RawM
 // the same way, paused and let go; the session is told what ended. An
 // agent without the method has its turn stopped.
 func TestStopAllDownstream(t *testing.T) {
-	dundTTL = 0
-	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -62,6 +61,7 @@ func TestStopAllDownstream(t *testing.T) {
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Dun: &yes,
 		Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile}},
 		"other": {Command: exe, Dun: &no, Env: map[string]string{fakeAgentEnv: "1"}}}}, "tok", t.Logf)
+	s.dund.noReuse = true
 	s.Home = t.TempDir()
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
@@ -174,8 +174,7 @@ func TestStopAllLine(t *testing.T) {
 // (`dun session <id> stop-tree --json`) after its own turn: the line
 // counts them.
 func TestStopAllSpawnedTree(t *testing.T) {
-	dundTTL = 0
-	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -186,6 +185,7 @@ func TestStopAllSpawnedTree(t *testing.T) {
 	tree := `{"agents":["c1","g1","c2"],"jobs":["job #1 killed — ` + "`make`" + `"]}`
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Dun: &yes,
 		Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile, fakeDunArgsEnv: argsFile, fakeDunTreeEnv: tree}}}}, "tok", t.Logf)
+	s.dund.noReuse = true
 	s.Home = t.TempDir()
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
@@ -235,8 +235,7 @@ func TestStopAllSpawnedTree(t *testing.T) {
 // first (`stop-tree`, as Stop all), then each is archived with it. Before
 // 2026-12-29 the archive marked them and left their engines running.
 func TestArchiveStopsTheTreeFirst(t *testing.T) {
-	dundTTL = 0
-	t.Cleanup(func() { dundTTL = 5 * time.Second })
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -246,6 +245,7 @@ func TestArchiveStopsTheTreeFirst(t *testing.T) {
 	yes := true
 	s := NewServer(Config{Agents: map[string]AgentConfig{"fake": {Command: exe, Dun: &yes,
 		Env: map[string]string{fakeAgentEnv: "1", fakeDunSessionsEnv: rowsFile, fakeDunArgsEnv: argsFile, fakeDunTreeEnv: `{"agents":["c1","g1"]}`}}}}, "tok", t.Logf)
+	s.dund.noReuse = true
 	s.Home = t.TempDir()
 	hs := httptest.NewServer(s)
 	t.Cleanup(func() { hs.Close(); s.Close() })
