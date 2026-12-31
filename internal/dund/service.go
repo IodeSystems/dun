@@ -901,7 +901,7 @@ func (s *Service) StopEngine(principal, id string) error {
 		return fmt.Errorf("session %s is a sub-agent of session %s and runs in its engine: stop %s", id, ses.host.id, ses.host.id)
 	}
 	ses.log.Append(proto.NewEvent(&proto.EngineState{State: "stopping", Reason: "stopped (asked)"}))
-	ses.mu.Lock()
+	ses.lockSettled() // an attach under way would clear it
 	ses.personStopped = true
 	ses.mu.Unlock()
 	return s.Stop(principal, id)

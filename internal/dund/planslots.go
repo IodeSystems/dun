@@ -363,22 +363,11 @@ func (h planHost) StartOwner(id string) error {
 	if ses.host != nil {
 		return errLegacyChild(ses)
 	}
-	// mayStart, again, under the session's mu: paused, forgotten or given
-	// up since the queue chose it (a Stop all, a forget) starts nothing,
-	// and a stop after it sees the engine this starts.
-	may := func() error {
-		ses.actMu.Lock()
-		defer ses.actMu.Unlock()
-		if !ses.mayStartLocked(ses.gaveUp) {
-			return errNoStart
-		}
-		return nil
-	}
 	if ses.loaded() && ses.pulls() {
 		h.s.answerNext(ses) // its pending Next, if any; else its next one ends the slot
 		return nil
 	}
-	if err := ses.start(may); errors.Is(err, errNoStart) {
+	if err := ses.start(ses.mayGate); errors.Is(err, errNoStart) {
 		return err
 	} else if err != nil {
 		ses.startFailedNow(err)
@@ -417,6 +406,19 @@ func (s *session) mayStartLocked(gaveUp bool) bool {
 	return s.spend.Paused == "" || s.personHead()
 }
 
+// mayGate is mayStart as start's gate, under mu: paused, forgotten or
+// given up since the caller looked (a Stop all, a forget) starts
+// nothing (errNoStart), and a stop after it sees the engine the start
+// makes.
+func (s *session) mayGate() error {
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	if !s.mayStartLocked(s.gaveUp) {
+		return errNoStart
+	}
+	return nil
+}
+
 // mayStart is mayStartLocked with no lock of s held.
 func (s *session) mayStart() bool {
 	s.mu.Lock()
@@ -449,10 +451,19 @@ func (s *session) startFailedNow(err error) {
 // Stream, a socket's subscribe), unless mayStart refuses: a viewer starts
 // no paused, forgotten or given-up session, and one whose start failed.
 func (s *session) startForViewer() error {
-	if !s.mayStart() {
+	if s.host != nil {
+		return errLegacyChild(s)
+	}
+	// The rule is read again under mu (mayGate): a Stop all between a
+	// look and the start starts nothing.
+	err := s.start(s.mayGate)
+	if errors.Is(err, errNoStart) {
 		return nil
 	}
-	return s.ensureRunning()
+	if err != nil {
+		s.svc.startFailed(s.id, err) // as ensureRunning: the asks that wait on it go up the chain
+	}
+	return err
 }
 
 // wakeToStart owes s an engine with no waking item (engineOwed): a crash's

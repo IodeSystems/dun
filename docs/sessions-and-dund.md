@@ -663,6 +663,14 @@ closed", and nothing in the log said why. What now holds:
 - **At most 4 engine starts at once** (`maxEngineStarts`): ~60 resumes in
   one second had started 60 engines together. The rest wait their turn,
   said in the log, outside the session's lock.
+- **The spawn runs off the session's lock.** start reads its gate, its
+  flags and its refusals under mu, marks the start under way
+  (`starting`), spawns with mu free (the process start, a link engine's
+  handshake), and attaches under mu. A list, the plans loop's look at
+  every session, a send's check and a viewer answer during a slow spawn.
+  A second start waits for the first. A stop, the person's Stop, Stop
+  all's mark and an upgrade's detach wait for the start under way
+  (`lockSettled`) and act on the engine it made.
 - **The pidfile is locked** (flock) by its dund for its life
   (`internal/dundcli/pidlock.go`). A zombie or a process that reused the
   pid no longer counts as running; an unlocked pidfile counts only when it

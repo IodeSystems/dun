@@ -78,6 +78,12 @@ type session struct {
 	ew      *engWriter // eng's input: the one writer (enginewriter.go); under mu
 
 	engDone chan struct{} // closed when eng has exited
+	// starting is the engine start under way (start): set under mu before
+	// the spawn, which runs off mu, and closed under mu once the engine is
+	// attached or the spawn failed. A caller that must see the engine the
+	// start makes (a stop, Stop all's mark, an upgrade's detach) takes mu
+	// with lockSettled; any other reads running as it is.
+	starting chan struct{}
 	// exitMu orders a reader's exit writes (readEvents, after Wait) against
 	// a stop that gave up on it: dropFor is the engDone of the run whose
 	// exit writes are dropped (stop set it), so none lands after Close.
@@ -683,9 +689,9 @@ type sessionSum struct {
 
 // listWait bounds how long a list waits for its sessions' summaries, all of
 // them together. A summary takes the session's locks (actMu, then mu); one
-// held for long — an engine start holds mu through its handshake, and on
-// 2026-12-11 a session's lock was held for hours — made every list (the
-// TUI's, dun sessions, doctor, the desk) wait with it. Past listWait the
+// held for long (an engine start held mu through its spawn until start
+// ran it off mu; on 2026-12-11 a session's lock was held for hours) made
+// every list (the TUI's, dun sessions, doctor, the desk) wait with it. Past listWait the
 // list shows that session's last summary (or its id, workspace and owner)
 // and the summary goes on in the background, for the next list.
 var listWait = 250 * time.Millisecond
@@ -1144,9 +1150,13 @@ func (s *session) ensureRunning() error {
 // start is ensureRunning's start of this session's own engine. gate, when
 // set, is looked at under mu before the engine is spawned: its error
 // refuses the start (the queue's start of a paused owner, StartOwner).
-// A stop that takes mu after it sees the engine it started.
+// The spawn (the process start, a link engine's handshake) runs off mu:
+// one slow spawn holds no list, no queue's look and no send. A start
+// under way is waited for (starting), never doubled. A stop that comes
+// during the spawn waits for it (lockSettled) and stops the engine it
+// started.
 func (s *session) start(gate func() error) error {
-	s.mu.Lock()
+	s.lockSettled()
 	running := s.running
 	s.mu.Unlock()
 	if running {
@@ -1162,38 +1172,32 @@ func (s *session) start(gate func() error) error {
 	defer release()
 	// The config as it is before the spawn, read off the session's lock:
 	// the engine reads it after (cfgSeen). So is the spawner's grant: it
-	// takes the spawner's locks (grants.go).
+	// takes the spawner's locks (grants.go). And the workspace's stat: a
+	// hung mount holds no lock.
 	seen := s.svc.cfgWatch().seen(s.workspace)
 	spawner, clamp := s.svc.spawnerGrant(s)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.running {
-		return nil
-	}
-	if s.deleting {
-		return errDeleted
-	}
-	if s.ended.Load() {
-		return errClientEnded
-	}
-	if s.svc.isClosing() {
-		return errors.New(proto.ErrServiceClosing)
-	}
-	if gate != nil {
-		if err := gate(); err != nil {
-			return err
-		}
-	}
-	if err := s.blocked(); err != nil {
+	st, statErr := os.Stat(s.workspace)
+	s.lockSettled()
+	args, err := s.startArgs(gate, spawner, clamp)
+	if err != nil || args == nil {
+		s.mu.Unlock()
 		return err
 	}
 	// A workspace deleted since the session started: an engine there has
 	// no tree to work in, and its tools fail one by one. Say so once,
 	// plainly.
-	if st, err := os.Stat(s.workspace); err != nil || !st.IsDir() {
+	if statErr != nil || !st.IsDir() {
+		s.mu.Unlock()
 		return fmt.Errorf("the workspace %s no longer exists: this session cannot start there", s.workspace)
 	}
-	eng, err := s.svc.spawnEngine(s.workspace, s.spawnArgs(spawner, clamp), s.clientEng)
+	ch := make(chan struct{})
+	s.starting = ch
+	s.mu.Unlock()
+	eng, err := s.svc.spawnEngine(s.workspace, args, s.clientEng)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.starting = nil
+	defer close(ch) // after the attach: a waiter sees the engine
 	if err != nil {
 		return err
 	}
@@ -1202,6 +1206,46 @@ func (s *session) start(gate func() error) error {
 	s.engineOwed = false // this engine is the one owed
 	s.actMu.Unlock()
 	return nil
+}
+
+// startArgs is start's look under mu before the spawn: nil args and no
+// error when an engine runs already; an error when the start is refused.
+func (s *session) startArgs(gate func() error, spawner grant.Grant, clamp bool) ([]string, error) {
+	if s.running {
+		return nil, nil
+	}
+	if s.deleting {
+		return nil, errDeleted
+	}
+	if s.ended.Load() {
+		return nil, errClientEnded
+	}
+	if s.svc.isClosing() {
+		return nil, errors.New(proto.ErrServiceClosing)
+	}
+	if gate != nil {
+		if err := gate(); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.blocked(); err != nil {
+		return nil, err
+	}
+	return s.spawnArgs(spawner, clamp), nil
+}
+
+// lockSettled takes mu once no engine start is under way (starting):
+// what the caller reads of the engine (eng, running) is not about to
+// change by an attach, and what it sets (stopping, personStopped) is not
+// reset by one.
+func (s *session) lockSettled() {
+	s.mu.Lock()
+	for s.starting != nil {
+		ch := s.starting
+		s.mu.Unlock()
+		<-ch
+		s.mu.Lock()
+	}
 }
 
 // spawnArgs is how an engine is started on this conversation. A spawned
@@ -1610,7 +1654,7 @@ func (s *session) stop() { s.stopEngine(false) }
 // budget (StopOwner, plansvc.YieldPaused), decided while it was paused,
 // whenever this runs (stopPaused).
 func (s *session) stopEngine(paused bool) {
-	s.mu.Lock()
+	s.lockSettled() // a start under way: its engine is the one stopped
 	eng, done := s.eng, s.engDone
 	s.stopping = true
 	s.actMu.Lock()

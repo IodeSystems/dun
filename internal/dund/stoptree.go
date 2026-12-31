@@ -167,15 +167,16 @@ func (s *Service) treeLevels(id string) [][]*session {
 // slot or had commands waiting (a start the queue had chosen, not yet
 // begun).
 func (s *Service) markStopped(c *session) (live bool) {
-	c.mu.Lock()
-	running := c.running
-	c.mu.Unlock()
-	live = running || s.plans.Queued(c.id)
+	queued := s.plans.Queued(c.id)
+	// Under mu, as start's gate looks: a queue's start after this sees the
+	// pause; one under way is waited for and is running, its stop in step 2.
+	c.lockSettled()
 	c.actMu.Lock()
-	live = live || len(c.queued) > 0
+	live = c.running || queued || len(c.queued) > 0
 	c.spend.Paused = plansvc.PausedStopped
 	c.queued = nil
 	c.actMu.Unlock()
+	c.mu.Unlock()
 	s.plans.Forget(c.id)
 	return live
 }

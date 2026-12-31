@@ -29,7 +29,7 @@ type fallbackRec struct {
 // adoptable: the engine is on the link, so an upgrade's restart leaves it
 // running and the next dund adopts it.
 func (s *session) adoptable() bool {
-	s.mu.Lock()
+	s.lockSettled() // an engine starting: its link engine is handed on too
 	defer s.mu.Unlock()
 	_, ok := s.eng.(*linkEngine)
 	return ok && s.running
