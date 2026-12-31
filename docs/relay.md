@@ -909,9 +909,11 @@ bound to this system's address, which a typed code is not.
   `approving`, and the race stays for it. A host that joins has no Cancel:
   no `approving`.
   The key is its id's first 16 hex (`keyPrint`: the mailbox id, `HostID`
-  in Go). D2 does not know the system's name before D1 approves (the
+  in Go); since increment d, the join number replaces it once D1 sends
+  `number` ("Either side shows the code", the forward diff). D2 does not know the system's name before D1 approves (the
   name comes in `join`), so the heading is "Join this system".
-- 4: D1 shows the arrival's key the same way under its name.
+- 4: D1 shows the arrival's key the same way under its name; to a hello
+  with `number: true` (increment d) it asks for the number instead.
 - 5: the challenge is the change's hash then 16 random bytes. D1 checks
   the hash H gave is SHA-256 of what D1 signed, and that the challenge
   begins with it, before it asks for the passkey. A host before this
@@ -1034,7 +1036,7 @@ desk's system flows change.
 
 ### Either side shows the code (Carl 2026-12-31)
 
-Proposed; increments a (the relay), b (the desk) and c (a host shows the code) built 2026-12-31. Flow F18; tenet 2 (the typed number and the
+Proposed; increments a (the relay), b (the desk), c (a host shows the code) and d (the forward number) built 2026-12-31. Flow F18; tenet 2 (the typed number and the
 approval are the only steps that need the person). The graph:
 `docs/graphs/join-either-side.yaml`. Revised the same day after the
 architecture review: one pairing mechanism (`/relay/pair`), the scanner
@@ -1190,7 +1192,8 @@ join from step 6 on):
 | O8 (8) | Nothing is added before the passkey or the authenticator's code on D1 | P5, P6, unchanged |
 
 **Forward: D1 shows the code (the diff).** Carl may veto: adds a typed
-step to the forward flow.
+step to the forward flow. Built 2026-12-31 (increment d): every desk's and
+host's hello sets `number: true`.
 
 - The number, one in both directions: HKDF-SHA256(the CPace key, no
   salt, info `dun-join-number-v1\n` ‖ D1's Ed25519 key ‖ D2's Ed25519 key
@@ -1202,12 +1205,20 @@ step to the forward flow.
   anything else; D2 shows the number from then. S never reaches the
   system's origin.
 - 3: D2's waiting screen shows the number in place of the key
-  (`keyPrint`). `dun-acp pair CODE` prints it.
+  (`keyPrint`) once D1's `number` arrives; until then, and to a D1 before
+  this that sends none, it shows the key. `dun-acp pair CODE` prints
+  "Type this number on the other device: NN"; install.sh's `--pair` runs
+  it, so its output carries the line.
 - 4: D1's arrival dialog asks "Type the number shown on <name>." before
-  Add the device; one try, as reverse step 7.
+  Add the device; one try, as reverse step 7. A host's the same, the
+  first host's before the authenticator's code; the New host window
+  (`tiles/NewHost.tsx` ApproveStep) asks it before the name and code, and
+  a wrong one says "The number did not match. Get a new code and run the
+  new line."
 - Old peers: D1 asks for the number only when the hello sets `number:
   true`, as `commit: true` gates `approving`. A D2 before this (an older
-  desk or host) joins as today, with the key to compare.
+  desk or host) joins as today, with the key to compare: in the forward
+  join only; a reverse join refuses it (step 6).
 - P4: the person ties the arrival to the screen in front of them by
   typing, not by comparing a key they can click past.
 
@@ -1223,7 +1234,7 @@ step to the forward flow.
   gets Scan its code; a first host's number goes before the
   authenticator's code.
 - d. The forward number, gated by the hello's `number: true` (Carl may
-  veto).
+  veto). Built 2026-12-31: `joinAsDevice` and `PairHost` always set it.
 
 **Open questions.**
 

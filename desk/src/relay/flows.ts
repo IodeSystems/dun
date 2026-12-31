@@ -123,10 +123,11 @@ export interface Hello {
   /** A device's: it answers `approving` with `ready` while it has not cancelled (JoinState). An older desk's has none. */
   commit?: boolean;
   /**
-   * A device's: it shows the join number (docs/relay.md "Either side shows
-   * the code"), so the issuer answers `number` with its key and asks the
-   * person to type it before the approval. Set on the reverse join only
-   * (increment b); a hello without it joins as before.
+   * It shows the join number (docs/relay.md "Either side shows the
+   * code"), so the issuer answers `number` with its key and asks the person
+   * to type it before the approval. Every desk's and host's sets it since
+   * increment d; an older one's has none: it joins as before in the
+   * forward join, and a reverse join refuses it.
    */
   number?: boolean;
 }
@@ -413,13 +414,14 @@ export class JoinState {
 /**
  * The side that typed the code: a new device joining. label: this origin's
  * system label, when it has one (the system must be that one). js: its
- * Cancel (JoinState). number: the reverse join's hello, which shows the
- * join number (js.numbered) once the other device sends its key.
+ * Cancel (JoinState). Its hello sets number: it shows the join number
+ * (js.numbered) once the other device sends its key; an older other
+ * device sends none.
  */
-export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName: string, label?: string, js: JoinState = new JoinState(), number = false): Promise<LocalSystem> {
+export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName: string, label?: string, js: JoinState = new JoinState()): Promise<LocalSystem> {
   js.ch = ch;
   try {
-    await ch.send({ t: "hello", kind: "device", name: deviceName, sign: b64(keys.sign.pub), dh: b64(keys.dh.pub), label: label ?? "", commit: true, ...(number ? { number: true } : {}) });
+    await ch.send({ t: "hello", kind: "device", name: deviceName, sign: b64(keys.sign.pub), dh: b64(keys.dh.pub), label: label ?? "", commit: true, number: true });
     type Said = { t: string; entries?: Entry[]; log?: LogCopy; system?: { id: string; name: string; members: MemberRec[] }; relay?: string; error?: string; sign?: string };
     let j: Said;
     for (;;) {
@@ -430,7 +432,7 @@ export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName
         js.changed("approving");
         await ch.send({ t: "ready" });
       } else if (j.t === "number") {
-        if (number && typeof j.sign === "string") js.numbered(await ch.number(fromB64(j.sign), keys.sign.pub));
+        if (typeof j.sign === "string") js.numbered(await ch.number(fromB64(j.sign), keys.sign.pub));
       } else if (j.t === "waiting") {
         js.state = "waiting";
         js.changed("waiting");

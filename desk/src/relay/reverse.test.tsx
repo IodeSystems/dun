@@ -3,7 +3,8 @@
 // The reverse join (docs/relay.md "Either side shows the code"), D1's side
 // and the number, through a relay in memory (testdata/fakerelay.ts) with
 // the real pairing, CPace and flows: the number in both directions, one
-// try; Add a device's Scan its code (the camera mocked: it reads what the
+// try; the forward number (increment d) and an older D2's key; Add a
+// device's Scan its code (the camera mocked: it reads what the
 // test shows it) refusing another relay's code, sending the join link, the
 // number typed right or wrong, the approval's words; and D2's waiting
 // screen at the system's origin showing the number.
@@ -106,15 +107,15 @@ afterEach(() => {
   app.testSet({ on: false, sys: null, dialog: null, join: null, label: "" });
 });
 
-/** D2's join to D1's code: a claim, then its hello (number: as the reverse join's). */
-async function d2Joins(code: string, number: boolean) {
+/** D2's join to D1's code: a claim, then today's hello (with number). */
+async function d2Joins(code: string) {
   const { keys } = await generate();
   const js = new flows.JoinState();
   let shownNumber = "";
   js.numbered = (n) => (shownNumber = n);
   const c = (await import("./system")).parseCode(code)!;
   const ch = await pair.claim(RELAY, c);
-  const done = flows.joinAsDevice(ch, keys, "Laptop", HERE, js, number);
+  const done = flows.joinAsDevice(ch, keys, "Laptop", HERE, js);
   done.catch(() => {});
   return { keys, done, number: () => shownNumber };
 }
@@ -157,7 +158,7 @@ describe("the join number", () => {
   it("D2 shows the number D1 expects; the approval waits for it; right lets it go", async () => {
     const iss = await pair.issue(RELAY);
     const accepted = iss.accept();
-    const d2 = await d2Joins(iss.code, true);
+    const d2 = await d2Joins(iss.code);
     const p = await flows.issuerPending(await accepted, sys, d1Keys, ops, async () => {});
     expect(p.needsNumber).toBe(true);
     await until(() => /^\d\d$/.test(d2.number()));
@@ -171,7 +172,7 @@ describe("the join number", () => {
   it("a wrong number refuses D2 in its words; one try", async () => {
     const iss = await pair.issue(RELAY);
     const accepted = iss.accept();
-    const d2 = await d2Joins(iss.code, true);
+    const d2 = await d2Joins(iss.code);
     const p = await flows.issuerPending(await accepted, sys, d1Keys, ops, async () => {});
     await until(() => d2.number() !== "");
     const wrong = String((Number(d2.number()) + 1) % 100).padStart(2, "0");
@@ -180,16 +181,15 @@ describe("the join number", () => {
     expect(await p.checkNumber(d2.number())).toBe(false);
   });
 
-  it("a hello without number joins as today: no number sent or asked", async () => {
+  it("an older desk's hello, without number, joins as today in forward: no number sent or asked", async () => {
     const iss = await pair.issue(RELAY);
     const accepted = iss.accept();
-    const d2 = await d2Joins(iss.code, false);
+    const d2 = await rawHello(iss.code, "device");
     const p = await flows.issuerPending(await accepted, sys, d1Keys, ops, async () => {});
     expect(p.needsNumber).toBe(false);
     expect(await p.checkNumber("")).toBe(true);
     await p.refuse();
-    await expect(d2.done).rejects.toThrow();
-    expect(d2.number()).toBe("");
+    expect(await d2.said).toEqual({ t: "refuse", error: "the person refused it in the app" });
   });
 });
 
@@ -276,7 +276,7 @@ describe("D1: Add a device, Scan its code", () => {
     expect(d.origin).toBe(ORIGIN);
     expect(d.link).toMatch(/^#join=\d+-[a-z]+-[a-z]+-[a-z]+$/);
     await until(() => text().includes("Sent. On the new device, choose Join."));
-    const d2 = await d2Joins(d.link.slice("#join=".length), true);
+    const d2 = await d2Joins(d.link.slice("#join=".length));
     await until(() => !!el.querySelector("#joinNumber"));
     expect(text()).toContain("This device showed you its code. Type the number shown on Laptop.");
     const row = [...el.querySelectorAll(".sysButtons")].pop()!;
@@ -294,7 +294,7 @@ describe("D1: Add a device, Scan its code", () => {
     await opened();
     await click("Scan its code");
     await act(async () => void show(w.link));
-    const d2 = await d2Joins((await drop).link.slice("#join=".length), true);
+    const d2 = await d2Joins((await drop).link.slice("#join=".length));
     await until(() => !!el.querySelector("#joinNumber") && d2.number() !== "");
     await type("#joinNumber", String((Number(d2.number()) + 1) % 100).padStart(2, "0"));
     await submit();
@@ -309,10 +309,39 @@ describe("D1: Add a device, Scan its code", () => {
     await opened();
     await click("Scan its code");
     await act(async () => void show(w.link));
-    const d2 = await d2Joins((await drop).link.slice("#join=".length), true);
+    const d2 = await d2Joins((await drop).link.slice("#join=".length));
     await until(() => !!el.querySelector("#joinNumber"));
     await click("Refuse");
     await expect(d2.done).rejects.toThrow("refused");
+  });
+});
+
+describe("the forward number (increment d): D1 shows the code, D2 types it", () => {
+  async function opened() {
+    app.openDialog({ kind: "addDevice" });
+    await shown(<Dialogs />);
+    await until(() => !!el.querySelector('[aria-label="The code"]'));
+    return el.querySelector('[aria-label="The code"]')!.textContent!;
+  }
+
+  it("today's D2: D1 asks for the number, not the key; right lets the approval go", async () => {
+    const d2 = await d2Joins(await opened());
+    await until(() => !!el.querySelector("#joinNumber") && d2.number() !== "");
+    expect(text()).toContain("Type the number shown on Laptop.");
+    expect(text()).not.toContain("This device showed you its code");
+    expect(text()).not.toContain("Its key:");
+    await type("#joinNumber", d2.number());
+    await submit();
+    await until(() => text().includes("Device Laptop wants to join Work."));
+    expect(text()).not.toContain("Its key:");
+  });
+
+  it("an older D2 (no number in its hello): the key to compare, no number asked", async () => {
+    const d2 = await rawHello(await opened(), "device");
+    d2.said.catch(() => {}); // the dialog closes the pairing at the test's end
+    await until(() => text().includes("Device Laptop wants to join Work."));
+    await until(() => text().includes("Its key:"));
+    expect(el.querySelector("#joinNumber")).toBeNull();
   });
 });
 

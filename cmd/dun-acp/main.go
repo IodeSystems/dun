@@ -793,8 +793,8 @@ func pair(dir string, args []string) error {
 	if code == "" {
 		sys, err = pairShow(ctx, os.Stdout, os.Stdin, *relayURL, *name, h)
 	} else {
-		log.Printf("dun-acp: pairing as %q through %s; confirm it in the app with the authenticator code", *name, *relayURL)
-		sys, err = pairing.PairHost(ctx, *relayURL, c, *name, h, nil)
+		log.Printf("dun-acp: pairing as %q through %s; confirm it in the app", *name, *relayURL)
+		sys, err = pairing.PairHost(ctx, *relayURL, c, *name, h, printNumber(os.Stdout))
 	}
 	if err != nil {
 		return fmt.Errorf("pairing: %w", err)

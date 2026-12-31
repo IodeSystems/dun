@@ -372,6 +372,8 @@ describe("a code at another system's address joins nothing", () => {
         while (!q[me].length) await new Promise<void>((r) => w[me].push(r));
         return q[me].shift();
       },
+      /** The join number: one for both ends (PairChannel.number). */
+      number: async () => "42",
       close() {},
     });
     return [end(0), end(1)] as const;
@@ -426,6 +428,8 @@ describe("a code at another system's address joins nothing", () => {
       const joined = flows.joinAsDevice(dev as any, dk, "phone", undefined, js);
       joined.catch(() => {});
       const p = await flows.issuerPending(iss as any, sys, await app.deviceKeys(), ops as any, async () => {});
+      expect(p.needsNumber).toBe(true); // today's joiner shows the number (increment d)
+      expect(await p.checkNumber("42")).toBe(true);
       return { p, js, made, joined, became };
     }
 

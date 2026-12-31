@@ -252,7 +252,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
   const [sent] = useState(() => app.get().join);
   const [code, setCode] = useState(joinOnly ? (sent?.code ?? "") : "");
   const [myKey, setMyKey] = useState("");
-  const [myNumber, setMyNumber] = useState(""); // the join number (a reverse join: Show a code), once the other device sent its key
+  const [myNumber, setMyNumber] = useState(""); // the join number, once the other device sent its key (an older one sends none: the key stays)
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const extractable = app.useHostless((s) => s.extractable);
@@ -313,7 +313,6 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
     const run = { js: new JoinState() };
     run.js.changed = (s) => pairing.current === run && setApproving(s === "approving");
     run.js.numbered = (n) => pairing.current === run && setMyNumber(n);
-    const number = !!sent?.number && joinOnly;
     pairing.current = run;
     try {
       setBusy("Connecting…");
@@ -323,7 +322,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
       const keys = await app.deviceKeys();
       setMyKey(await keyPrint(keys.sign.pub));
       setBusy("Waiting for the other device to approve.");
-      const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined, run.js, number);
+      const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined, run.js);
       await app.adopt(sys, true, "fresh");
       await store.afterSystem();
     } catch (e) {
@@ -461,7 +460,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
                 <span className="small">Type this number on the other device:</span> <span className="mono">{myNumber}</span>
               </p>
             )}
-            {myKey && !(sent?.number && joinOnly) && (
+            {myKey && !myNumber && !(sent?.number && joinOnly) && (
               <p className="small">
                 It shows this device's key: <span className="mono">{myKey}</span>. If it doesn't, don't approve.
               </p>

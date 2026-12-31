@@ -132,7 +132,7 @@ nodes:
     status: changed
     group: "D2: the new device or host"
     title: "dun-acp pair --relay URL (a host)"
-    summary: "With a code: claims it, runs CPace, sends the host's hello. Change: with no code (increment c, built 2026-12-31), checks pair_for, prints the reverse QR and link (a new one when the slot dies), asks Join <system> at <origin>? [y/N] (a terminal only), then claims N with number: true and prints the number; with a code, the number too (increment d)."
+    summary: "With a code: claims it, runs CPace, sends the host's hello. Change: with no code (increment c, built 2026-12-31), checks pair_for, prints the reverse QR and link (a new one when the slot dies), asks Join <system> at <origin>? [y/N] (a terminal only), then claims N with number: true and prints the number; with a code, the number too (increment d, built)."
     source:
       - {file: cmd/dun-acp/main.go, symbol: pair}
       - {file: cmd/dun-acp/pairshow.go, symbol: pairShow}
@@ -146,7 +146,7 @@ nodes:
     status: changed
     group: "D2: the new device or host"
     title: "joinAsDevice: claim, CPace, the hello"
-    summary: "Claims N, runs CPace, sends the hello, waits (JoinState). Change: the hello sets number: true and the waiting screen shows the 2-digit number in place of keyPrint. Otherwise the hello is today's."
+    summary: "Claims N, runs CPace, sends the hello, waits (JoinState). Change (increment d, built 2026-12-31): the hello always sets number: true, forward and reverse; the waiting screen shows the 2-digit number in place of keyPrint once D1 sends its key (an older D1 sends none: the key stays). Otherwise the hello is today's."
     source:
       - {file: desk/src/relay/flows.ts, symbol: joinAsDevice}
       - {file: desk/src/relay/pair.ts, symbol: claim}

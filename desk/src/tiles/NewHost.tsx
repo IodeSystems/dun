@@ -119,7 +119,12 @@ function usePairing() {
     void pd?.refuse();
     setP({ phase: "failed", why: "refused", error: "You refused it: nothing was added.", name: p.phase === "arrived" ? p.name : undefined });
   };
-  return { p, approve, joined, refuse, pending, again: () => setRound((r) => r + 1) };
+  /** The number typed wrong: the host was refused (checkNumber), the pairing is spent. */
+  const numberWrong = (name: string) => {
+    pending.current = null;
+    setP({ phase: "failed", why: "refused", error: "The number did not match. Get a new code and run the new line.", name });
+  };
+  return { p, approve, joined, refuse, numberWrong, pending, again: () => setRound((r) => r + 1) };
 }
 
 function useClock(on: boolean): number {
@@ -166,7 +171,7 @@ function FoldersStep({ host }: { host: string }) {
 }
 
 function PairHost() {
-  const { p, approve, joined, refuse, pending, again } = usePairing();
+  const { p, approve, joined, refuse, numberWrong, pending, again } = usePairing();
   const [separate, setSeparate] = useState(true);
   const user = separate ? SEPARATE_USER : "";
   const now = useClock(p.phase === "waiting");
@@ -224,7 +229,7 @@ function PairHost() {
               <div className="nhD">If the script stops with an install.sh: line, that line says why: fix it and run the same line again while the code is good.</div>
             </>
           )}
-          {s.id === "approve" && (p.phase === "arrived" || p.phase === "approving") && <ApproveStep name={p.name} busy={p.phase === "approving"} pending={pending.current} onApprove={approve} onJoin={joined} onRefuse={refuse} />}
+          {s.id === "approve" && (p.phase === "arrived" || p.phase === "approving") && <ApproveStep name={p.name} busy={p.phase === "approving"} pending={pending.current} onApprove={approve} onJoin={joined} onRefuse={refuse} onNumberWrong={numberWrong} />}
           {s.id === "folders" && s.state === "now" && host && iso?.separate && <FoldersStep host={host.name} />}
           {s.id === "dun" && s.state !== "ok" && host?.reachable && <InstallDun h={host} />}
           {s.id === "model" && s.state === "now" && host && <ModelSetup host={host.name} />}
@@ -292,15 +297,44 @@ function StepRow({ n, s, children, act }: { n: number; s: Step; children?: React
 }
 
 /**
- * Approve and name it: its name (the host's hostname as it said;
- * renamable), then the approval. The first host's is the authenticator's
- * code, checked here; a later host's is the Approve window's (relay/
- * Approve.tsx: a passkey or the code, at a host of the system). Refuse on
- * the left, Add on the right.
+ * Approve and name it: first the number the host prints, when its hello
+ * asked (docs/relay.md "Either side shows the code"; one try); then its
+ * name (the host's hostname as it said; renamable), then the approval.
+ * The first host's is the authenticator's code, checked here; a later
+ * host's is the Approve window's (relay/Approve.tsx: a passkey or the
+ * code, at a host of the system). Refuse on the left, Add on the right.
  */
-export function ApproveStep({ name: said, busy, pending, onApprove, onJoin, onRefuse }: { name: string; busy: boolean; pending: Pending | null; onApprove: (code: string, name: string) => void; onJoin: (r: Approved1, name: string) => void; onRefuse: () => void }) {
+export function ApproveStep({ name: said, busy, pending, onApprove, onJoin, onRefuse, onNumberWrong }: { name: string; busy: boolean; pending: Pending | null; onApprove: (code: string, name: string) => void; onJoin: (r: Approved1, name: string) => void; onRefuse: () => void; onNumberWrong: (name: string) => void }) {
   const [name, setName] = useState(said);
   const [code, setCode] = useState("");
+  const [number, setNumber] = useState("");
+  const [numberOK, setNumberOK] = useState(false);
+  if (pending?.needsNumber && !numberOK)
+    return (
+      <form
+        className="nhForm"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void pending.checkNumber(number).then((ok) => (ok ? setNumberOK(true) : onNumberWrong(said)));
+        }}
+      >
+        <p className="nhD">
+          Type the number shown on <strong>{said}</strong>.
+        </p>
+        <label className="sr" htmlFor="nhNumber">
+          The number shown on {said}
+        </label>
+        <input id="nhNumber" className="mono" inputMode="numeric" autoComplete="off" maxLength={2} value={number} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ""))} autoFocus />
+        <span className="msButtons">
+          <button type="button" onClick={onRefuse}>
+            Refuse
+          </button>
+          <button type="submit" className="primary" disabled={number.length !== 2}>
+            Next
+          </button>
+        </span>
+      </form>
+    );
   const nameOK = hostNameOK(name.trim());
   const nameField = (
     <>

@@ -41,6 +41,7 @@ vi.mock("../relay/pair", async (orig) => {
 
 let confirmWith: [string, string | undefined][] = [];
 let confirmAnswer: () => Promise<any> = async () => ({});
+let hostNumber = ""; // the number the host prints (its hello asked: increment d); "" none
 vi.mock("../relay/flows", async (orig) => {
   const real: any = await orig();
   return {
@@ -51,6 +52,8 @@ vi.mock("../relay/flows", async (orig) => {
       first: !!sys.totpPending,
       ask: (name?: string) => ({ op: "add", kind: "host", key: "a2V5", dh: "ZGg=", name: name ?? "pi5" }),
       admit: async () => {},
+      needsNumber: hostNumber !== "",
+      checkNumber: async (t: string) => t === hostNumber,
       confirmFirst: (code: string, name?: string) => {
         confirmWith.push([code, name]);
         return confirmAnswer();
@@ -135,6 +138,7 @@ beforeEach(async () => {
   posts = [];
   confirmWith = [];
   confirmAnswer = async () => ({});
+  hostNumber = "";
   const { keys } = await generate();
   const made = await createSystem("Personal", "Chrome on Linux", keys, "https://app.example");
   vi.spyOn(app, "deviceKeys").mockResolvedValue(keys);
@@ -298,6 +302,28 @@ describe("the pairing's failures", () => {
     expect(confirmWith).toEqual([["123456", "pi5"]]);
     expect(step("approve").textContent).toContain("This pairing is spent");
     expect(button("New code")).toBeTruthy();
+  });
+
+  it("a host that prints a number: typed first, then the code; a wrong one spends the pairing", async () => {
+    hostNumber = "42";
+    await act(async () => ctl.accept({}));
+    await flush();
+    expect(step("approve").textContent).toContain("Type the number shown on pi5.");
+    expect(el.querySelector("#nhCode")).toBeNull();
+    await act(async () => type(el.querySelector("#nhNumber") as HTMLInputElement, "42"));
+    await submit(el.querySelector(".nhForm")!);
+    await until(() => expect(el.querySelector("#nhCode")).toBeTruthy());
+    expect(el.querySelector("#nhNumber")).toBeNull();
+    // Again, typed wrong.
+    await click(button("Refuse"));
+    await click(button("New code"));
+    await act(async () => ctl.accept({}));
+    await flush();
+    await act(async () => type(el.querySelector("#nhNumber") as HTMLInputElement, "41"));
+    await submit(el.querySelector(".nhForm")!);
+    await until(() => expect(state("approve")).toBe("bad"));
+    expect(step("approve").textContent).toContain("The number did not match.");
+    expect(confirmWith).toEqual([]);
   });
 
   it("Refuse: nothing is added", async () => {

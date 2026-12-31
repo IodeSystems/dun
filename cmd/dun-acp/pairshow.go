@@ -45,7 +45,7 @@ func pairShow(ctx context.Context, out io.Writer, in io.Reader, relayURL, name s
 			a := strings.ToLower(strings.TrimSpace(line))
 			return a == "y" || a == "yes", nil
 		},
-		Numbered: func(n string) { fmt.Fprintf(out, "Type this number on the other device: %s\n", n) },
+		Numbered: printNumber(out),
 	})
 	if errors.Is(err, pairing.ErrNotJoined) {
 		return "", errors.New("not joined: nothing changed. The other device's code expires unused")
@@ -61,4 +61,9 @@ func terminalQR(text string) string {
 		return "(the QR could not be drawn: " + err.Error() + ")\n"
 	}
 	return q.ToSmallString(false)
+}
+
+// printNumber prints the join number, both ways the host joins.
+func printNumber(out io.Writer) func(string) {
+	return func(n string) { fmt.Fprintf(out, "Type this number on the other device: %s\n", n) }
 }

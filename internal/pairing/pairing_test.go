@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/iodesystems/dun/internal/acpsys"
 	"github.com/iodesystems/dun/internal/relay"
 	"github.com/iodesystems/dun/internal/tunnel"
+	"github.com/iodesystems/std/testwait"
 )
 
 func TestParseCode(t *testing.T) {
@@ -113,6 +115,70 @@ func TestPairHost(t *testing.T) {
 	// The code is spent: a second claim finds no nameplate.
 	if _, err := Claim(context.Background(), rs.URL, is.Code); err == nil || !strings.Contains(err.Error(), "no such code") {
 		t.Fatalf("a second claim: %v", err)
+	}
+}
+
+// The forward number (docs/relay.md "Either side shows the code",
+// increment d): the host's hello sets number; an issuer that answers with
+// its key gets the number the host shows; an older issuer sends none, and
+// the host joins as before.
+func TestPairHostNumber(t *testing.T) {
+	for _, answers := range []bool{true, false} {
+		rs := relayServer(t)
+		ctx := testwait.Ctx(t)
+		is, err := Allocate(ctx, rs.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, _ := acpsys.OpenHost(t.TempDir())
+		pub, dev, _ := ed25519.GenerateKey(rand.Reader)
+		expect := make(chan string, 1)
+		ierr := make(chan error, 1)
+		go func() {
+			ch, err := is.Wait()
+			if err != nil {
+				ierr <- err
+				return
+			}
+			defer ch.Close()
+			var hello Hello
+			if err := ch.Recv(&hello); err != nil || !hello.Number {
+				ierr <- fmt.Errorf("hello %+v: %v", hello, err)
+				return
+			}
+			if answers {
+				_ = ch.Send(Join{T: "number", Sign: pub})
+				expect <- ch.Number(pub, hello.Sign)
+			}
+			now := time.Now()
+			secret := []byte("0123456789abcdef0123")
+			id := make([]byte, 16)
+			_, _ = rand.Read(id)
+			g := acpsys.Entry{System: id, Op: acpsys.OpCreate, Kind: acpsys.KindDevice, Key: pub, DH: make32(1), Name: "phone", SysName: "Personal", At: now.UnixMilli()}
+			g.Sign(dev)
+			add := acpsys.Entry{System: id, Seq: 1, Prev: g.Hash(), Op: acpsys.OpAdd, Kind: hello.Kind, Key: hello.Sign, DH: hello.DH, Name: hello.Name, At: now.UnixMilli()}
+			add.Sign(dev)
+			_ = ch.Send(Join{T: "join", Entries: []acpsys.Entry{g, add}, TOTPSecret: secret, TOTP: acpsys.HOTP(secret, acpsys.TOTPCounter(now))})
+			var d Done
+			ierr <- ch.Recv(&d)
+		}()
+		var shown []string
+		name, err := PairHost(ctx, rs.URL, is.Code, "box", h, func(n string) { shown = append(shown, n) })
+		if err != nil || name != "Personal" {
+			t.Fatalf("answers %v: %q %v", answers, name, err)
+		}
+		if err := testwait.Recv(t, "the issuer's end", 0, ierr); err != nil {
+			t.Fatal(err)
+		}
+		if !answers {
+			if len(shown) != 0 {
+				t.Fatalf("an older issuer: shown %q", shown)
+			}
+			continue
+		}
+		if want := testwait.Recv(t, "the issuer's number", 0, expect); len(shown) != 1 || shown[0] != want {
+			t.Fatalf("shown %q, the issuer expects %s", shown, want)
+		}
 	}
 }
 

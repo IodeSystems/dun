@@ -5,7 +5,8 @@
 // the landing page.
 //
 //   1. The landing page makes Alpha: its own origin, its authenticator,
-//      its first host. Alpha's switcher makes Beta (kept in Alpha's
+//      its first host (the number dun-acp pair prints typed, then the
+//      code). Alpha's switcher makes Beta (kept in Alpha's
 //      switcher: the one declared crossing, a name and an address).
 //   2. Each origin seeded with canaries: a browser one in its storage, and
 //      one planted in its host (Devices: Prove isolation).
@@ -27,12 +28,13 @@
 //      &scan=1. A second Chrome (its own profile: the corp desk's
 //      browser) opens the copied link: the Join form, the code filled,
 //      nothing claimed until Join; then by its landing page's Join one I
-//      have, Join, its key shown; Alpha shows the same key. It cancels:
-//      Alpha's dialog says it gave up, Close only. A new code, the copied
-//      link, Join: Alpha approves with the code. Alpha's browser gets a passkey (a CDP virtual
+//      have, Join, its number shown (the forward number, in place of the
+//      key); Alpha asks for it, with no key. It cancels: Alpha's dialog
+//      says it gave up, Close only. A new code, the copied link, Join:
+//      Alpha takes the number typed, then approves with the code. Alpha's browser gets a passkey (a CDP virtual
 //      authenticator). A third Chrome opens the QR's link: it joins with
-//      no press and waits with no form: its key and name, Cancel; Alpha
-//      shows that key under its name and approves with the passkey (a
+//      no press and waits with no form: its number and name, Cancel; Alpha
+//      takes that number typed and approves with the passkey (a
 //      48-byte challenge: the change's hash and 16 bytes). Neither code is in any request, frame, storage
 //      or address of the joining browsers after; the second browser's
 //      apex keeps only Alpha's name and address.
@@ -309,7 +311,17 @@ async function makeSystem(name, hname, port) {
   const env = { DUN_ACP_HOME: `${D}/${hname}` };
   const pr = run(`pair-${hname}`, ["pair", code, "--relay", RELAY, "--name", hname], env);
   const paired = new Promise((r) => (pr.exitCode !== null ? r(pr.exitCode) : pr.once("exit", r)));
-  await B.waitFor(`!!document.querySelector('#nhCode')`, `${name}: ${hname} asks to join (the first host: the code)`, 30000);
+  // The forward number (increment d): dun-acp pair prints it; the New host window asks for it before the code.
+  await B.waitFor(`!!document.querySelector('#nhNumber')`, `${name}: ${hname} asks to join (its number first)`, 30000);
+  const printed = () => /Type this number on the other device: (\d\d)\n/.exec(logs[`pair-${hname}`]);
+  for (let i = 0; i < 200 && !printed(); i++) await sleep(150); // its stdout, read as it comes
+  const said = printed();
+  check(!!said, `${name}: dun-acp pair ${hname} prints the number`);
+  check(!(await B.js(`!!document.querySelector('#nhCode')`)), `${name}: no code asked before the number`);
+  await B.set(`document.querySelector('#nhNumber')`, said[1]);
+  await B.waitFor(`!![...document.querySelectorAll('.nhForm button')].find((b) => b.textContent.trim() === "Next" && !b.disabled)`, "Next is enabled");
+  await B.click(`[...document.querySelectorAll('.nhForm button')].find((b) => b.textContent.trim() === "Next" && !b.disabled)`);
+  await B.waitFor(`!!document.querySelector('#nhCode')`, `${name}: ${hname}'s number matched (the first host: the code)`, 30000);
   await B.set(`document.querySelector('#nhCode')`, await totp());
   await B.click(btn("Add the host"));
   await B.waitFor(`document.querySelector('[data-step=approve]')?.dataset.state === 'ok'`, `${name}: ${hname} is in the system`, 30000);
@@ -535,19 +547,27 @@ try {
     }
   };
   const inDialog = (t) => `!!document.querySelector('.sysDialog')?.innerText.includes(${JSON.stringify(t)})`;
-  // A join waiting for approval: words only (no field, no Join), this device's key and name, Cancel.
+  // A join waiting for approval: words only (no field, no Join), this device's number and name, Cancel.
   const waitingOf = `(document.querySelector('.sysJoinWait')?.innerText ?? '')`;
-  const keyOf = `(document.querySelector('.sysJoinWait .mono')?.textContent ?? '')`;
+  const numberOf = `(document.querySelector('[aria-label="The number to type on the other device"] .mono')?.textContent ?? '')`;
+  const numbered = `${waitingOf}.includes('Waiting for the other device to approve.') && /^\\d\\d$/.test(${numberOf})`;
   const formGone = `!document.querySelector('.sysMake input, .sysMake form') && !${btn("Join")} && !!${btn("Cancel")}`;
-  /** The waiting view's lines, exactly; returns this device's key and name. */
+  /** The waiting view's lines, exactly (the forward number in place of the key); returns this device's number and name. */
   const waits = async (b, who) => {
-    const key = await b.js(keyOf);
+    const number = await b.js(numberOf);
     const lines = (await b.js(`[...document.querySelectorAll('.sysJoinWait p')].map((p) => p.textContent)`)) ?? [];
     const name = /^This device: (.+)\. You can rename it in Devices later\.$/.exec(lines[2] ?? "")?.[1] ?? "";
-    check(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/.test(key) && name !== "", `${who} shows its key: ${key}, and its name: ${name}`);
-    check(lines.length === 3 && lines[0] === "Waiting for the other device to approve." && lines[1] === `It shows this device's key: ${key}. If it doesn't, don't approve.`, `${who}: the words the person reads`);
+    check(/^\d\d$/.test(number) && name !== "", `${who} shows its number: ${number}, and its name: ${name}`);
+    check(lines.length === 3 && lines[0] === "Waiting for the other device to approve." && lines[1] === `Type this number on the other device: ${number}`, `${who}: the words the person reads, no key`);
     check(await b.js(formGone), `${who}: no field and no Join while it waits; Cancel`);
-    return { key, name };
+    return { number, name };
+  };
+  /** Alpha asks for the forward join's number (no reverse words, no key); typed, Next. */
+  const typeNumber = async (who, number) => {
+    await B.waitFor(`!!document.querySelector('#joinNumber') && ${inDialog(`Type the number shown on ${who}.`)}`, `Alpha asks for ${who}'s number`, 30000);
+    check(!(await B.js(inDialog("This device showed you its code"))) && !(await B.js(inDialog("Its key:"))), "Alpha: the forward words, no key");
+    await B.set(`document.querySelector('#joinNumber')`, number);
+    await B.click(`[...document.querySelectorAll('.sysDialog button')].find((b) => b.textContent.trim() === "Next" && !b.disabled)`); // the dialog's, not the tour's
   };
 
   // 6a. The copied link, opened as is: the Join form, the code filled, and nothing claimed until Join.
@@ -571,14 +591,15 @@ try {
   check((await C.js(`location.href`)) === A.url + "/" && (await C.js(`document.querySelector('#joinCode').value`)) === J1.code, "the code taken off the address, and filled in");
   check((await C.js(waitingOf)) === "" && (await C.js(`!!${btn("Join")}`)), "Join one I have's hand-off waits for Join");
   await C.click(btn("Join"));
-  await C.waitFor(`${waitingOf}.includes('Waiting for the other device to approve.') && ${keyOf} !== ''`, "the second browser waits for the other device, its key shown", 30000);
-  const { key: keyC, name: nameC } = await waits(C, "the second browser");
-  await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: the new device asks to be approved (the code)", 30000);
-  await B.waitFor(inDialog(`Its key: ${keyC}.`), "Alpha shows the second browser's key");
+  await C.waitFor(numbered, "the second browser waits for the other device, its number shown", 30000);
+  const { name: nameC } = await waits(C, "the second browser");
+  await B.waitFor(`!!document.querySelector('#joinNumber') && ${inDialog(`Type the number shown on ${nameC}.`)}`, "Alpha: the new device asks for its number", 30000);
+  check(!(await B.js(inDialog("Its key:"))), "Alpha: no key to compare");
+  await B.shot("09b-forward-number");
   await C.click(btn("Cancel"));
   await C.waitFor(`!!document.querySelector('#joinCode') && !!${btn("Join")} && !document.querySelector('.sysMake .err')`, "the second browser's Cancel: the form again, no error");
   await B.waitFor(inDialog(`${nameC} gave up the join.`), "Alpha's dialog: it gave up the join", 30000);
-  check((await B.js(`JSON.stringify([...document.querySelectorAll('.sysDialog button')].map((b) => b.textContent.trim()))`)) === '["Close"]' && !(await B.js(`!!document.querySelector('#approveCode')`)), "Alpha: Close only, nothing to approve");
+  check((await B.js(`JSON.stringify([...document.querySelectorAll('.sysDialog button')].map((b) => b.textContent.trim()))`)) === '["Close"]' && !(await B.js(`!!document.querySelector('#approveCode, #joinNumber')`)), "Alpha: Close only, nothing to approve");
   await B.shot("10a-gave-up");
   await B.click(btn("Close"));
   // Again, with a new code, by the copied link and the Join press: the code approves.
@@ -587,9 +608,11 @@ try {
   await C.go(J1b.link);
   await C.waitFor(`!!document.querySelector('#joinCode') && document.querySelector('#joinCode').value === ${JSON.stringify(J1b.code)}`, "the second browser: the new link, the code filled");
   await C.click(btn("Join"));
-  await C.waitFor(`${waitingOf}.includes('Waiting for the other device to approve.') && ${keyOf} === ${JSON.stringify(keyC)}`, "the second browser waits again, the same key", 30000);
-  await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: it asks again (the code)", 30000);
-  await B.waitFor(inDialog(`Its key: ${keyC}.`), "Alpha shows the second browser's key");
+  await C.waitFor(numbered, "the second browser waits again, its number shown", 30000);
+  const { number: numC } = await waits(C, "the second browser, again");
+  await typeNumber(nameC, numC);
+  await B.waitFor(`!!document.querySelector('#approveCode')`, "Alpha: the number matched; it asks to be approved (the code)", 30000);
+  check(await B.js(inDialog(`Device ${nameC} wants to join Alpha.`)), "Alpha: the forward approval's words");
   await B.set(`document.querySelector('#approveCode')`, await A.totp());
   await B.click(btn("Add the device"));
   await C.waitFor(`!!document.querySelector('.sysSwitchCur')`, "the second browser is in Alpha: its desk", 30000);
@@ -620,13 +643,13 @@ try {
   const J2 = await addDevice("11-add-device-qr");
   const Dv = await browser(CDP + 1, "prof3");
   await Dv.go(J2.scan);
-  await Dv.waitFor(`location.origin === ${JSON.stringify(A.url)} && ${waitingOf}.includes('Waiting for the other device to approve.') && ${keyOf} !== ''`, "the scanned link joins at once: waiting for the other device", 30000);
-  const { key: keyD, name: nameD } = await waits(Dv, "the third browser");
+  await Dv.waitFor(`location.origin === ${JSON.stringify(A.url)} && ${numbered}`, "the scanned link joins at once: waiting for the other device, its number shown", 30000);
+  const { number: numD, name: nameD } = await waits(Dv, "the third browser");
   check((await Dv.js(`location.href`)) === A.url + "/", "the code and scan taken off the address");
   await Dv.shot("12-scan-waiting");
-  await B.waitFor(inDialog(`Device ${nameD} wants to join Alpha.`), `Alpha: ${nameD} asks to be approved`, 30000);
-  await B.waitFor(inDialog(`Its key: ${keyD}.`), "Alpha shows the same key under its name");
-  check(keyD !== keyC, "each device its own key");
+  await typeNumber(nameD, numD);
+  await B.waitFor(inDialog(`Device ${nameD} wants to join Alpha.`), `Alpha: the number matched; ${nameD} asks to be approved`, 30000);
+  check(!(await B.js(inDialog("Its key:"))), "Alpha: no key to compare");
   check(!(await B.js(`!!document.querySelector('#approveCode')`)), "Alpha approves with its passkey: no code asked");
   await B.shot("13-scan-approve");
   const before6 = await signs();
