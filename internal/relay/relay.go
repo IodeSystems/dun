@@ -695,7 +695,7 @@ func (s *Server) serveHost(w http.ResponseWriter, r *http.Request) {
 		h.chans = map[uint32]*devLink{}
 		h.mu.Unlock()
 		for _, d := range chans {
-			d.shut()
+			d.endAfterQueued()
 		}
 		s.Logf("relay: host %s gone", short(mb))
 	}()
@@ -736,8 +736,11 @@ type devLink struct {
 	out  chan []byte
 	done chan struct{}
 	once sync.Once
-	in   atomic.Int64 // bytes, both ways, for the close log line
-	outN atomic.Int64
+	// hostGone is closed when the host's link ends: the writer writes the
+	// frames queued before it, then drops the device's connection.
+	hostGone chan struct{}
+	in       atomic.Int64 // bytes, both ways, for the close log line
+	outN     atomic.Int64
 }
 
 func (d *devLink) shut() {
@@ -758,6 +761,12 @@ func (d *devLink) closeAfterQueued() {
 	}
 }
 
+// endAfterQueued drops the device's connection once the frames the host
+// sent before its link ended are written (its last answer, a session's
+// close). No close frame: as when the host's link drops, the device sees
+// the connection end (1006) and redials.
+func (d *devLink) endAfterQueued() { close(d.hostGone) }
+
 func (d *devLink) send(p []byte) {
 	b := append([]byte(nil), p...)
 	select {
@@ -775,25 +784,50 @@ func (d *devLink) writer() {
 		case <-d.done:
 			return
 		case b := <-d.out:
-			if b == nil {
-				d.wmu.Lock()
-				_ = d.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
-				d.wmu.Unlock()
-				d.shut()
+			if !d.write(b) {
 				return
 			}
-			d.wmu.Lock()
-			_ = d.ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
-			err := d.ws.WriteMessage(websocket.BinaryMessage, b)
-			d.wmu.Unlock()
-			if err != nil {
-				d.shut()
-				return
+		case <-d.hostGone:
+			// The host's reader queued every frame before it closed
+			// hostGone: write them, then drop the connection.
+			for {
+				select {
+				case b := <-d.out:
+					if !d.write(b) {
+						return
+					}
+					continue
+				default:
+				}
+				break
 			}
-			d.outN.Add(int64(len(b)))
-			d.h.s.m.bytesToDevice.Add(int64(len(b)))
+			d.shut()
+			return
 		}
 	}
+}
+
+// write writes one queued frame; nil is the host's close of the channel.
+// It reports whether the connection is still open.
+func (d *devLink) write(b []byte) bool {
+	if b == nil {
+		d.wmu.Lock()
+		_ = d.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+		d.wmu.Unlock()
+		d.shut()
+		return false
+	}
+	d.wmu.Lock()
+	_ = d.ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	err := d.ws.WriteMessage(websocket.BinaryMessage, b)
+	d.wmu.Unlock()
+	if err != nil {
+		d.shut()
+		return false
+	}
+	d.outN.Add(int64(len(b)))
+	d.h.s.m.bytesToDevice.Add(int64(len(b)))
+	return true
 }
 
 // ErrNoHost: the mailbox's host is not connected.
@@ -836,7 +870,7 @@ func (s *Server) serveDevice(w http.ResponseWriter, r *http.Request, mb string) 
 		_ = ws.Close()
 		return
 	}
-	d := &devLink{h: h, ws: ws, out: make(chan []byte, deviceQueue), done: make(chan struct{})}
+	d := &devLink{h: h, ws: ws, out: make(chan []byte, deviceQueue), done: make(chan struct{}), hostGone: make(chan struct{})}
 	h.mu.Lock()
 	if len(h.chans) >= maxChannels {
 		h.mu.Unlock()

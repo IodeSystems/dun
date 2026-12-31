@@ -168,3 +168,49 @@ func TestAWaitingNameplateIsPinged(t *testing.T) {
 	testwait.Recv(t, "a ping on the waiting nameplate", 0, pings)
 	testwait.Recv(t, "a second ping", 0, pings)
 }
+
+// A host's link that ends right after its last frames (a removed host:
+// the answer, then the session's close) still gets them to the device:
+// the relay writes what was queued, then drops the device's connection
+// without a close frame, as for any host gone.
+func TestHostGoneDeliversItsLastFrames(t *testing.T) {
+	s := httptest.NewServer(New(nil))
+	defer s.Close()
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	h, err := DialHost(context.Background(), s.URL, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, _, err := websocket.DefaultDialer.Dial(wsURL(s, "/relay/dev/"+h.Mailbox), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Close()
+	ch, err := h.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 32
+	frame := make([]byte, 16<<10)
+	for i := range n {
+		frame[0] = byte(i)
+		if err := ch.WriteMessage(frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = h.Close()
+	_ = dev.SetReadDeadline(testwait.Deadline(t))
+	for i := range n {
+		_, b, err := dev.ReadMessage()
+		if err != nil {
+			t.Fatalf("frame %d of %d: %v", i, n, err)
+		}
+		if b[0] != byte(i) {
+			t.Fatalf("frame %d came as %d", i, b[0])
+		}
+	}
+	_, _, err = dev.ReadMessage()
+	if !websocket.IsCloseError(err, websocket.CloseAbnormalClosure) {
+		t.Fatalf("after the frames: %v, want the connection dropped (1006)", err)
+	}
+}

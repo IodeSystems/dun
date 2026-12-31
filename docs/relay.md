@@ -2601,7 +2601,9 @@ are on (`/_sys/sync`); each closes the removed member's sessions
   4410), so it stops dialing, logs why once, and asks again hourly, not
   every 30 s. `dun-acp system` shows the removal (by whom, when) and the
   line to pair again. A host that removes itself answers first, then
-  closes its sessions and link.
+  closes its sessions and link. When a host's link ends, the relay first
+  writes each device the frames the host sent before it (the answer, the
+  session's close), then drops the device's connection.
 - **Leave this system** (this device removes itself): the hosts refuse
   it from then on and the app forgets the system. A system keeps at
   least one device.
