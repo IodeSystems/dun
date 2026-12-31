@@ -567,9 +567,9 @@ func gitBranch(dir string) string {
 }
 
 // sendLoaded writes a command to the engine that runs now; it never starts
-// one.
+// one. An engine spawning now is waited for (lockSettled) and is sent it.
 func (s *session) sendLoaded(c proto.Command) error {
-	s.mu.Lock()
+	s.lockSettled()
 	defer s.mu.Unlock()
 	if s.eng == nil || !s.running {
 		return errors.New("engine not running")

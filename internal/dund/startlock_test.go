@@ -3,8 +3,10 @@ package dund
 import (
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/dun/internal/plansvc"
+	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
 
@@ -145,5 +147,54 @@ func TestStart_StopAllDuringTheSpawnStopsItsEngine(t *testing.T) {
 	ses.actMu.Unlock()
 	if run || paused != plansvc.PausedStopped {
 		t.Fatalf("running %v, paused %q; want stopped and paused", run, paused)
+	}
+}
+
+// A budget trip while the owner's engine spawns: its "until off" waits
+// for the spawn and reaches the new engine, so the until run stops.
+// Before, sendIfRunning failed during the spawn and the trip only ended
+// the run on disk; the new engine went on with it.
+func TestStart_ABudgetTripDuringTheSpawnReachesTheEngine(t *testing.T) {
+	svc, h, ses, done := newHeldStart(t)
+	tripped := make(chan struct{}, 1)
+	go func() {
+		svc.budgetTrip(ses)
+		tripped <- struct{}{}
+	}()
+	// The spawn is held: the trip waits for it, not past it.
+	testwait.Never(t, "the trip done during the spawn", 100*time.Millisecond, func() bool { return len(tripped) > 0 })
+	close(h.release)
+	if err := testwait.Recv(t, "the start", 0, done); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Recv(t, "the trip", 0, tripped)
+	waitRecord(t, h.fakeSpawner, "control "+ses.id+": until off")
+}
+
+// The person's message sent during the spawn goes once, to the engine
+// the start makes.
+func TestStart_APersonsSendDuringTheSpawnGoesOnce(t *testing.T) {
+	svc, h, ses, done := newHeldStart(t)
+	sent := make(chan error, 1)
+	go func() { sent <- svc.Send(alice, ses.id, proto.NewCommand("", &proto.User{Content: "during"})) }()
+	close(h.release)
+	if err := testwait.Recv(t, "the start", 0, done); err != nil {
+		t.Fatal(err)
+	}
+	if err := testwait.Recv(t, "the send", 0, sent); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, h.fakeSpawner, "user "+ses.id+": during")
+	n := 0
+	for _, r := range h.fakeSpawner.received() {
+		if r == "user "+ses.id+": during" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("delivered %d times, want 1: %q", n, h.fakeSpawner.received())
+	}
+	if s := spawnsOf(h.fakeSpawner, ses.id); s != 1 {
+		t.Fatalf("%d resumed spawns, want 1 (the held start's)", s)
 	}
 }

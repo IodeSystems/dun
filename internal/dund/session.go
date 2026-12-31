@@ -1496,11 +1496,13 @@ func mustDeliver(c proto.Command) bool {
 var errDeleted = errors.New("the session was deleted: not sent")
 
 // sendIfRunning writes a command to a running engine and starts none.
+// An engine spawning now is waited for (lockSettled) and is sent it: a
+// budget's "until off" must reach the engine its start makes.
 func (s *session) sendIfRunning(c proto.Command) error {
 	if s.host != nil {
 		return errLegacyChild(s)
 	}
-	s.mu.Lock()
+	s.lockSettled()
 	defer s.mu.Unlock()
 	if s.eng == nil || !s.running {
 		return errors.New("engine not running")

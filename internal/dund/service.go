@@ -725,7 +725,7 @@ func (s *Service) Poll(principal, id string, after uint64, epoch string, wait ti
 	}
 	defer sub.Close()
 	// A viewer starts no session mayStart refuses: it reads its log.
-	if err := ses.startForViewer(); err != nil {
+	if err := ses.startIfMay(); err != nil {
 		return nil, nil, err
 	}
 	if len(replay) == 0 && snap == nil && wait > 0 {
@@ -772,7 +772,7 @@ func (s *Service) Stream(ctx context.Context, principal, id string, after uint64
 	if err != nil {
 		return nil, err
 	}
-	if err := ses.startForViewer(); err != nil {
+	if err := ses.startIfMay(); err != nil {
 		sub.Close()
 		return nil, err
 	}

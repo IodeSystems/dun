@@ -220,12 +220,10 @@ func (s *Service) planGate(ses *session, c proto.Command) (queued bool, err erro
 			if gone {
 				return true, s.refuseGone(ses, c)
 			}
-			if ses.mayStart() {
-				if err := ses.ensureRunning(); errors.Is(err, errDeleted) {
-					return true, s.refuseGone(ses, c)
-				} else if err != nil {
-					return true, err
-				}
+			if err := ses.startIfMay(); errors.Is(err, errDeleted) {
+				return true, s.refuseGone(ses, c)
+			} else if err != nil {
+				return true, err
 			}
 		}
 		return true, s.enqueue(ses, c, false) // handed at a Next (answerNext)
@@ -447,10 +445,11 @@ func (s *session) startFailedNow(err error) {
 	s.log.Append(proto.NewEvent(&proto.EngineState{State: "start_failed", Reason: err.Error(), Person: person}))
 }
 
-// startForViewer starts s's engine for a client that views it (Poll,
-// Stream, a socket's subscribe), unless mayStart refuses: a viewer starts
-// no paused, forgotten or given-up session, and one whose start failed.
-func (s *session) startForViewer() error {
+// startIfMay starts s's engine unless mayStart refuses, for a client that
+// views it (Poll, Stream, a socket's subscribe) and planGate's control: it
+// starts no paused, forgotten or given-up session, and none whose start
+// failed.
+func (s *session) startIfMay() error {
 	if s.host != nil {
 		return errLegacyChild(s)
 	}

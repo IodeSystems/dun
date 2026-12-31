@@ -669,8 +669,11 @@ closed", and nothing in the log said why. What now holds:
   handshake), and attaches under mu. A list, the plans loop's look at
   every session, a send's check and a viewer answer during a slow spawn.
   A second start waits for the first. A stop, the person's Stop, Stop
-  all's mark and an upgrade's detach wait for the start under way
-  (`lockSettled`) and act on the engine it made.
+  all's mark, an upgrade's detach and the sends to a running engine
+  only (sendIfRunning, sendLoaded: a budget's "until off", a gateway
+  notice, a model ask's answer) wait for the start under way
+  (`lockSettled`) and act on the engine it made. A viewer's start and
+  planGate's start for a control read mayStart under mu (`startIfMay`).
 - **The pidfile is locked** (flock) by its dund for its life
   (`internal/dundcli/pidlock.go`). A zombie or a process that reused the
   pid no longer counts as running; an unlocked pidfile counts only when it
