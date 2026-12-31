@@ -13,9 +13,11 @@ import { Approve } from "./Approve";
 import { passkeysHere, passkeyWords } from "./passkey";
 import { SysError } from "./syscalls";
 import { systemColour } from "../shell/origin";
-import { joinLink, systemAt } from "../shell/systems";
+import { joinLink, relayHost, systemAt } from "../shell/systems";
 import { fromB64, fromB64url } from "./bytes";
-import { claim, issue, WrongCodeError, type Issued } from "./pair";
+import { claim, issue, sendSlot, WrongCodeError, type Issued } from "./pair";
+import { parseSlotLink } from "../shell/slot";
+import { cameraWords, startScan } from "./scan";
 import { checkInvite, redeem, type Admission as AdmissionInfo, type RelayUser } from "./admit";
 import { base32, checkTOTP, fromBase32, keyPrint, otpauthURI, parseCode, relaySystemID } from "./system";
 import { unstableOf, releaseLabel } from "../version";
@@ -250,6 +252,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
   const [sent] = useState(() => app.get().join);
   const [code, setCode] = useState(joinOnly ? (sent?.code ?? "") : "");
   const [myKey, setMyKey] = useState("");
+  const [myNumber, setMyNumber] = useState(""); // the join number (a reverse join: Show a code), once the other device sent its key
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const extractable = app.useHostless((s) => s.extractable);
@@ -309,6 +312,8 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
     app.setJoin(null);
     const run = { js: new JoinState() };
     run.js.changed = (s) => pairing.current === run && setApproving(s === "approving");
+    run.js.numbered = (n) => pairing.current === run && setMyNumber(n);
+    const number = !!sent?.number && joinOnly;
     pairing.current = run;
     try {
       setBusy("Connecting…");
@@ -318,7 +323,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
       const keys = await app.deviceKeys();
       setMyKey(await keyPrint(keys.sign.pub));
       setBusy("Waiting for the other device to approve.");
-      const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined, run.js);
+      const sys = await joinAsDevice(ch, keys, devName.trim(), label || undefined, run.js, number);
       await app.adopt(sys, true, "fresh");
       await store.afterSystem();
     } catch (e) {
@@ -328,6 +333,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
         pairing.current = null;
         setBusy("");
         setMyKey("");
+        setMyNumber("");
         setApproving(false);
       }
     }
@@ -340,6 +346,7 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
     pairing.current = null;
     setBusy("");
     setMyKey("");
+    setMyNumber("");
     setApproving(false);
   };
   // Scanned (the QR's link): the join starts at once, no Join press (docs/relay.md "Joining a device: who sends what").
@@ -449,7 +456,12 @@ function MakeSystem({ joinOnly = false }: { joinOnly?: boolean }) {
         {step === "join" && busy && (
           <div className="sysJoinWait">
             <p role="status">{approving ? "The other device is approving." : busy}</p>
-            {myKey && (
+            {myNumber && (
+              <p className="sysNumberShown" aria-label="The number to type on the other device">
+                <span className="small">Type this number on the other device:</span> <span className="mono">{myNumber}</span>
+              </p>
+            )}
+            {myKey && !(sent?.number && joinOnly) && (
               <p className="small">
                 It shows this device's key: <span className="mono">{myKey}</span>. If it doesn't, don't approve.
               </p>
@@ -548,6 +560,37 @@ export function DeviceLink({ code }: { code: string }) {
       <p className="sysPlain mono" aria-label="The code">
         {code}
       </p>
+    </>
+  );
+}
+
+/**
+ * Scan its code (docs/relay.md "Either side shows the code", reverse step
+ * 3): the camera, until a new device's code is in view. onLink gets each
+ * code read; it says whether to stop.
+ */
+function ScanCode({ onLink }: { onLink: (text: string) => boolean }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const take = useRef(onLink);
+  take.current = onLink;
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let live = true;
+    void startScan(video.current!, (t) => take.current(t)).then(
+      (f) => (live ? (stop = f) : f()),
+      (e) => live && setErr(cameraWords(e)),
+    );
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
+  return (
+    <>
+      <p className="small">Point this device's camera at the code the new device shows.</p>
+      <video ref={video} className="sysScan" aria-label="The camera" playsInline muted />
+      {err && <p className="err">{err}</p>}
     </>
   );
 }
@@ -902,6 +945,11 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
   const hosts = app.useHostless((s) => s.hosts);
   const [gone, setGone] = useState(""); // why the newcomer left before the approval
   const [arrival, setArrival] = useState(""); // the arrival's key (keyPrint), to match on the new device
+  // The reverse join (Scan its code): scanning, sending the join link, sent; the new device then claims iss's code.
+  const [reverse, setReverse] = useState<null | "scan" | "sending" | "sent">(null);
+  const [scanErr, setScanErr] = useState<string | null>(null);
+  const [number, setNumber] = useState("");
+  const [numberOK, setNumberOK] = useState(false);
   useEffect(() => {
     setArrival("");
     if (pending?.hello.sign) void keyPrint(fromB64(pending.hello.sign)).then((k) => live.current && setArrival(k));
@@ -915,6 +963,10 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
     setPending(null);
     setPhase("code");
     setTotp("");
+    setReverse(null);
+    setScanErr(null);
+    setNumber("");
+    setNumberOK(false);
     void (async () => {
       try {
         const sys = app.get().sys!;
@@ -962,6 +1014,48 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
     }
   };
 
+  // A code read by the camera: a new device's (Show a code) on this system's relay, else why not, in its words.
+  const scanned = (text: string): boolean => {
+    const sys = app.get().sys;
+    const p = parseSlotLink(text);
+    if (!p || !sys || !iss) {
+      setScanErr("That is not a code a new device shows. On the new device, choose Join one I have, Show a code to scan.");
+      return false;
+    }
+    const mine = relayHost(sys.relay);
+    if (relayHost(p.relay) !== mine) {
+      setScanErr(`This code is for the relay at ${relayHost(p.relay)}. This system is on ${mine}, so it can't add that device.`);
+      return false;
+    }
+    const sysOrigin = systemAt(app.get().relaySys, sys.relay);
+    if (!sysOrigin) {
+      setScanErr(`This system's relay is at an IP address (${sys.relay}), so the new device has no address to join at. Show this device's code instead.`);
+      return true;
+    }
+    setScanErr(null);
+    setReverse("sending");
+    void (async () => {
+      try {
+        await sendSlot(relayURL(), p.secret, { name: sys.name, origin: sysOrigin, link: `#join=${iss.code}` }, await app.memberKey());
+        if (live.current) setReverse("sent");
+      } catch (e) {
+        if (!live.current) return;
+        const why = e instanceof Error ? e.message : String(e);
+        setScanErr(why.charAt(0).toUpperCase() + why.slice(1) + ".");
+        setReverse("scan");
+      } finally {
+        p.secret.fill(0);
+      }
+    })();
+    return true;
+  };
+  const typedNumber = async () => {
+    if (!pending) return;
+    if (await pending.checkNumber(number)) return setNumberOK(true);
+    setErr("The number did not match. Start again on the other device.");
+    setPhase("failed");
+  };
+
   const origin = relayURL();
   const line = iss ? `curl -fsSL ${origin}/install.sh | sh -s -- --pair ${iss.code} --relay ${origin}` : "";
   const left = iss ? Math.max(0, Math.round((iss.expires - now) / 1000)) : 0;
@@ -985,9 +1079,16 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
                 <pre className="sysLine mono" aria-label="The install line">
                   {line}
                 </pre>
+              ) : reverse === "scan" ? (
+                <ScanCode onLink={scanned} />
+              ) : reverse ? (
+                <p className="small" role="status">
+                  {reverse === "sending" ? "Sending this system's address to the new device…" : "Sent. On the new device, choose Join."}
+                </p>
               ) : (
                 <DeviceLink code={iss.code} />
               )}
+              {scanErr && <p className="err">{scanErr}</p>}
               {kind === "host" && (
                 <details className="small">
                   <summary>Download and check it first</summary>
@@ -997,17 +1098,48 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
                   </p>
                 </details>
               )}
-              <p className="muted small" role="status">
-                Waiting for the {kind}… The code works once and expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}.
-              </p>
+              {reverse !== "scan" && (
+                <p className="muted small" role="status">
+                  Waiting for the {kind}… The code works once and expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}.
+                </p>
+              )}
             </>
           )}
           <Buttons>
             <button onClick={close}>Cancel</button>
+            {kind === "device" && !replaces && iss && !reverse && <button onClick={() => (setScanErr(null), setReverse("scan"))}>Scan its code</button>}
+            {reverse === "scan" && <button onClick={() => (setScanErr(null), setReverse(null))}>Show this device's code</button>}
           </Buttons>
         </>
       )}
-      {(phase === "confirm" || phase === "working") && pending && !pending.first && (
+      {phase === "confirm" && pending && !pending.first && pending.needsNumber && !numberOK && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void typedNumber();
+          }}
+        >
+          <p>
+            {reverse ? "This device showed you its code. " : ""}Type the number shown on <strong>{pending.hello.name}</strong>.
+          </p>
+          <label className="sr" htmlFor="joinNumber">
+            The number shown on {pending.hello.name}
+          </label>
+          <input id="joinNumber" className="mono sysNumber" inputMode="numeric" autoComplete="off" maxLength={2} value={number} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ""))} autoFocus />
+          <Buttons>
+            <button
+              type="button"
+              onClick={() => void pending.refuse().finally(close)} // told before the dialog closes the pairing
+            >
+              Refuse
+            </button>
+            <button className="primary" type="submit" disabled={number.length !== 2}>
+              Next
+            </button>
+          </Buttons>
+        </form>
+      )}
+      {(phase === "confirm" || phase === "working") && pending && !pending.first && (!pending.needsNumber || numberOK) && (
         <Approve
           ask={pending.ask()}
           action={pending.hello.kind === "host" ? "Add the host" : "Add the device"}
@@ -1030,10 +1162,16 @@ function AddByCode({ kind, close, replaces }: { kind: "host" | "device"; close: 
             }
           }}
         >
-          <p>
-            {pending.hello.kind === "host" ? "Host" : "Device"} <strong>{pending.hello.name}</strong> wants to join <strong>{app.get().sys?.name}</strong>.
-          </p>
-          {pending.hello.kind === "device" && arrival && (
+          {reverse ? (
+            <p>
+              Add <strong>{pending.hello.name}</strong> to <strong>{app.get().sys?.name}</strong>? This device showed you its code.
+            </p>
+          ) : (
+            <p>
+              {pending.hello.kind === "host" ? "Host" : "Device"} <strong>{pending.hello.name}</strong> wants to join <strong>{app.get().sys?.name}</strong>.
+            </p>
+          )}
+          {pending.hello.kind === "device" && arrival && !pending.needsNumber && (
             <p className="small">
               Its key: <span className="mono">{arrival}</span>. The new device shows the same; if not, refuse it.
             </p>

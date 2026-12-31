@@ -36,7 +36,10 @@ nodes:
     status: added
     group: "D1: the device already in"
     title: "Scan its code (reverse, increment b)"
-    summary: "An in-page camera scan in Add a device, at the system's own origin. Refuses a link for another relay in words that say so. Then opens N, joins the slot, sends the sealed frame."
+    summary: "An in-page camera scan in Add a device, at the system's own origin (BarcodeDetector, else jsQR). Refuses a link for another relay in words that say so. Then joins the slot with Add a device's own N, sends the sealed frame. Built 2026-12-31."
+    source:
+      - {file: desk/src/relay/ui.tsx, symbol: ScanCode}
+      - {file: desk/src/relay/scan.ts, symbol: startScan}
     artifacts:
       - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "Reverse steps 3, 4; O7",
          relevance: "the scan is inside the desk", implies: "no system to pick: the scan is at the system's origin; a phone camera is the fallback only"}
@@ -57,6 +60,9 @@ nodes:
     group: "D1: the device already in"
     title: "The sealed frame over the slot's pump"
     summary: "AES-GCM under HKDF(S, dun-pair-slot-key-v1): the system's name, origin, #join=N-w-w-w. At most 1 KiB; one frame, then both ends close. R stores nothing."
+    source:
+      - {file: desk/src/shell/slot.ts, symbol: sealSlot}
+      - {file: desk/src/relay/pair.ts, symbol: sendSlot}
     artifacts:
       - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "The slot",
          relevance: "what crosses the first leg", implies: "the relay sees a hash of S only (O1)"}
@@ -101,9 +107,10 @@ nodes:
     status: changed
     group: "The apex"
     title: "takeJoin: the fragment, out before anything runs"
-    summary: "Takes #join= with replaceState. Change: takes #pair= the same way, so S is out of the address at once."
+    summary: "Takes #join= with replaceState. Change: takes #pair= the same way (takePair), so S is out of the address at once."
     source:
       - {file: desk/src/shell/systems.ts, symbol: takeJoin}
+      - {file: desk/src/shell/slot.ts, symbol: takePair}
     artifacts:
       - {type: doc, target: "docs/relay.md#the-desk-as-built-2026-12-15", title: "A code is only in the fragment",
          relevance: "P1", implies: "S follows the code's rules: never a query, a log line, a request, or another origin's storage"}
@@ -113,7 +120,10 @@ nodes:
     status: added
     group: "D2: the new device or host"
     title: "Show a code (reverse, increment b)"
-    summary: "Checks /relay/info for pair_for; makes S; waits on the slot, then shows https://<relay>/#pair=<S>; on the frame shows Join <system>? (Cancel left, Join right); a lost waiter shows a new code."
+    summary: "Checks /relay/info for pair_for; makes S; waits on the slot, then shows https://<relay>/#pair=<S>; on the frame shows Join <system>? (Cancel left, Join right); a lost waiter shows a new code while the page is visible. Built 2026-12-31."
+    source:
+      - {file: desk/src/shell/ShowCode.tsx, symbol: ShowCode}
+      - {file: desk/src/shell/slot.ts, symbol: waitSlot}
     artifacts:
       - {type: doc, target: "docs/relay.md#either-side-shows-the-code-carl-2026-12-31", title: "Reverse steps 1, 2, 5; O2",
          relevance: "what D2 shows", implies: "it waits before it shows the QR, so it is the slot's one waiter"}
@@ -164,7 +174,7 @@ edges:
     kind: calls
     status: current
     wire:
-      - {file: desk/src/relay/pair.ts, text: 'new URL("/relay/pair", relay)'}
+      - {file: desk/src/relay/pair.ts, text: 'new PairSocket(pairURL(relay), WS)'}
       - {file: internal/relay/relay.go, text: 'case r.URL.Path == "/relay/pair":'}
   - {from: deviceLink, to: joinAsDevice, kind: uses, status: current}
   - from: joinAsDevice
@@ -172,7 +182,7 @@ edges:
     kind: calls
     status: current
     wire:
-      - {file: desk/src/relay/pair.ts, text: 'new URL("/relay/pair", relay)'}
+      - {file: desk/src/relay/pair.ts, text: 'new PairSocket(pairURL(relay), WS)'}
       - {file: internal/relay/relay.go, text: 'case r.URL.Path == "/relay/pair":'}
   - {from: pairCmd, to: servePair, kind: calls, status: current}
   - {from: deviceLink, to: issuerPending, kind: uses, status: current}

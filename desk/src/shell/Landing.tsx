@@ -6,17 +6,28 @@
 
 import { useState } from "react";
 import { systemColour } from "./origin";
+import { ShowCode } from "./ShowCode";
 import { forgetKnown, joinAt, labelOf, newSystem, parseJoin, remember, switchTo, useKnown } from "./systems";
 import "./shell.css";
 
-export function Landing({ apex }: { apex: string }) {
+/**
+ * pair: the page was opened with a #pair= link (shell/slot.ts takePair): a
+ * phone camera opened a code another device shows. It hands nothing on
+ * (docs/relay.md O6) and says where to scan it.
+ */
+export function Landing({ apex, pair = false }: { apex: string; pair?: boolean }) {
   const list = useKnown();
-  const [adding, setAdding] = useState<null | "new" | "join">(null);
+  const [adding, setAdding] = useState<null | "new" | "join" | "show">(null);
   return (
     <div className="center shell">
       <main className="shellCard" aria-label="Your systems">
         <h1>dun</h1>
         <p className="muted">Each system is its own address: what one holds is never kept, shown or sent at another, or here.</p>
+        {pair && (
+          <p className="shellNote" role="note">
+            Open your system on this phone, then Add a device, Scan its code.
+          </p>
+        )}
         {list.length > 0 && (
           <ul className="shellList" aria-label="Systems kept on this page">
             {list.map((k) => (
@@ -32,7 +43,7 @@ export function Landing({ apex }: { apex: string }) {
             ))}
           </ul>
         )}
-        {adding === "new" ? <NewSystem apex={apex} close={() => setAdding(null)} /> : adding === "join" ? <JoinOne close={() => setAdding(null)} /> : <AddChoice join={() => setAdding("join")} make={() => setAdding("new")} />}
+        {adding === "new" ? <NewSystem apex={apex} close={() => setAdding(null)} /> : adding === "join" ? <JoinOne close={() => setAdding(null)} show={() => setAdding("show")} /> : adding === "show" ? <ShowCode relay={location.origin} close={() => setAdding("join")} /> : <AddChoice join={() => setAdding("join")} make={() => setAdding("new")} />}
       </main>
     </div>
   );
@@ -95,7 +106,7 @@ export function AddChoice({ join, make }: { join: () => void; make: (() => void)
  * from this page: it keeps the name and address (keepLabel's list) and goes
  * to the system's own address, where the code is used.
  */
-export function JoinOne({ close, keepLabel = "this page" }: { close: () => void; keepLabel?: string }) {
+export function JoinOne({ close, keepLabel = "this page", show }: { close: () => void; keepLabel?: string; show?: () => void }) {
   const [link, setLink] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -116,6 +127,14 @@ export function JoinOne({ close, keepLabel = "this page" }: { close: () => void;
       }}
     >
       <p className="muted small">On a device already in it, choose Add a device: it gives a link, or an address and a code.</p>
+      {show && (
+        <p className="small">
+          <button type="button" className="linkish" onClick={show}>
+            Show a code to scan
+          </button>{" "}
+          <span className="muted">when the device already in has a camera</span>
+        </p>
+      )}
       <label htmlFor="joinLink">The link, or the system's address</label>
       <input id="joinLink" className="mono" value={link} onChange={(e) => (setLink(e.target.value), setErr(null))} placeholder="https://<id>.app.example/#join=…" autoCapitalize="none" autoComplete="off" spellCheck={false} autoFocus />
       <label htmlFor="joinCodeHere">The code, if the link has none</label>

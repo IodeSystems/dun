@@ -105,6 +105,17 @@ export function systemAt(label: string, relay: string): string {
   }
 }
 
+/**
+ * The relay's own host, from an address it serves: the apex of a system's
+ * origin (<label>.<apex>), else the address's host. A system that kept its
+ * own origin as its relay names the same relay as one that kept the apex.
+ */
+export function relayHost(relay: string): string {
+  const u = new URL(relay);
+  const p = placeOf({ hostname: u.hostname, host: u.host });
+  return p.kind === "plain" ? u.host : p.apex;
+}
+
 /** Keeps another system here by name (an address already kept is renamed). Not this page's own. */
 export function remember(name: string, url: string) {
   const label = labelOf(url);
@@ -187,18 +198,21 @@ export function joinCode(s: string): string | null {
  * origin takes it from the address at once (takeJoin). scan: the QR's
  * link, with &scan=1, which joins without the Join press; the link shown
  * and copied has none, since a mail or chat scanner may open it
- * (docs/relay.md "Joining a device: who sends what").
+ * (docs/relay.md "Joining a device: who sends what"). number: the reverse
+ * join's (Show a code: the person pressed Join on this device already),
+ * with &scan=1&number=1: it joins at once and shows the join number.
  */
-export function joinLink(origin: string, code: string, scan = false): string {
+export function joinLink(origin: string, code: string, scan = false, number = false): string {
   const c = joinCode(code);
   if (!c || !labelOf(origin)) throw new Error("not a system's address and code");
-  return `${new URL(origin).origin}/#join=${c}${scan ? "&scan=1" : ""}`;
+  return `${new URL(origin).origin}/#join=${c}${scan || number ? "&scan=1" : ""}${number ? "&number=1" : ""}`;
 }
 
-/** A join code this page was sent, and whether it came by the QR (joins at once). */
+/** A join code this page was sent, whether it came by the QR (joins at once), and whether it shows the join number (the reverse join). */
 export interface SentJoin {
   code: string;
   scan: boolean;
+  number?: boolean;
 }
 
 /**
@@ -212,7 +226,7 @@ export function takeJoin(hash = location.hash): SentJoin | null {
   if (c === null) return null;
   if (typeof history !== "undefined") history.replaceState(null, "", location.pathname + location.search);
   const code = joinCode(c);
-  return code ? { code, scan: p.get("scan") === "1" } : null;
+  return code ? { code, scan: p.get("scan") === "1", ...(p.get("number") === "1" ? { number: true } : {}) } : null;
 }
 
 /**

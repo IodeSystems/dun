@@ -69,3 +69,6 @@
 .sysMemberKind { color: var(--muted); font-size: var(--fs-xs); min-width: 4em; }
 .locked h2 { display: flex; align-items: center; gap: 10px; } .locked .sysDot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
 .sysPlain { margin: 0; font-size: var(--fs-lg); text-align: center; user-select: all; overflow-wrap: anywhere; }
+.sysScan { align-self: center; width: 260px; max-width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--sunken); border-radius: 8px; }
+.sysNumber { width: 4ch; font-size: var(--fs-2xl); text-align: center; align-self: center; }
+.sysNumberShown .mono { font-size: var(--fs-2xl); letter-spacing: .1em; }

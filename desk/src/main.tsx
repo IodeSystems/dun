@@ -22,6 +22,7 @@ import { rtcWords } from "./relay/pathplan";
 import { b64url } from "./relay/bytes";
 import { ownOrigins, placeOf } from "./shell/origin";
 import { takeCreate, takeJoin } from "./shell/systems";
+import { takePair } from "./shell/slot";
 import { Landing } from "./shell/Landing";
 
 // Where this page is (shell/origin.ts): an apex with no system of its own
@@ -32,11 +33,12 @@ import { Landing } from "./shell/Landing";
 const place = placeOf();
 const sentHash = location.hash;
 const sentJoin = takeJoin(sentHash);
+const sentPair = takePair(sentHash); // a code another device shows, opened by a phone camera: out of the address, handed nothing
 void (async () => {
   if (place.kind === "apex" && !store.popoutId && (await hostless.detect()) && !(await hostless.holdsSystem()) && (await ownOrigins(place.apex))) {
     createRoot(document.getElementById("root")!).render(
       <StrictMode>
-        <Landing apex={place.apex} />
+        <Landing apex={place.apex} pair={sentPair} />
       </StrictMode>,
     );
     return;

@@ -73,6 +73,13 @@ up) installs a published release by itself within the hour, so publishing a
 dun release deploys it (docs/relay.md "Updating"). Its desk's npm packages
 are in the release's notices and license check (`make notices`).
 
+The desk's npm packages are pinned in `desk/package.json` and
+`desk/pnpm-lock.yaml`. One chosen for a single job:
+
+| package | version | licence | why |
+|---|---|---|---|
+| jsqr | 1.4.0, exact | Apache-2.0 | Add a device, Scan its code: the QR decoder where the browser has no `BarcodeDetector` (`desk/src/relay/scan.ts`, loaded only for a scan). The smallest maintained pure-JS decoder, no dependencies; uqr encodes and does not decode |
+
 Nothing in the cascade pushes or tags without Carl saying so for that repo.
 
 ## Session offline readiness
