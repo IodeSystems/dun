@@ -384,10 +384,13 @@ type PeerMsg struct {
 // StepReport is a step's child's turn end, as dund sends it to the
 // spawner: Step is the spawner's step id, Reply the child's last reply
 // (its report), Run what its engine counted (nil: an engine before 6d).
+// Ended is how a turn that brought no report ended ("its turn failed:
+// <error>", Reply ""); "" for a turn that ended on its own.
 type StepReport struct {
 	Step  string   `json:"step"`
 	Reply string   `json:"reply"`
 	Run   *StepRun `json:"run,omitempty"`
+	Ended string   `json:"ended,omitempty"`
 }
 
 // ServersChanged tells an engine that another session of its owner wrote the

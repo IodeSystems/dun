@@ -514,6 +514,12 @@ func (e *fakeEngine) run(id string) {
 				e.emit(enc, &proto.Done{Step: &proto.StepRun{Rounds: 7, TokensIn: 900, Written: []string{"a.txt"}}})
 				goto handled
 			}
+			if p.Content == "turnfail" { // a turn that ends on an error (max rounds): no message, no done
+				e.emit(enc, &proto.UserEcho{Content: p.Content})
+				e.emit(enc, &proto.Turn{Kind: "user"})
+				e.emit(enc, &proto.Error{Error: "max rounds (40) reached\nmore", End: proto.EndFailed})
+				goto handled
+			}
 			if js, ok := strings.CutPrefix(p.Content, "peer-request "); ok { // ask dund, as dun_list/dun_msg do
 				var req proto.PeerRequest
 				_ = json.Unmarshal([]byte(js), &req)

@@ -77,7 +77,7 @@ func TestQuery_ChainAndDescendants(t *testing.T) {
 	oses.child = &childRec{Step: c.id + "#1"}
 	oses.spend.Spent = &spent
 	oses.actMu.Unlock()
-	svc.settleReport(oses, c.id, "the parser is in\nmore", nil)
+	svc.settleReport(oses, c.id, "the parser is in\nmore", nil, "")
 	ask := svc.asks.Put(alice, proto.StepAsk{Session: o, Question: "which port?"})
 	// g is a brief's child, ended.
 	gs, _ := svc.Get(alice, g)

@@ -198,7 +198,7 @@ edges:
     kind: calls
     status: added
     wire:
-      - {file: internal/dund/briefchild.go, text: "text: settleText(name, reply)"}
+      - {file: internal/dund/briefchild.go, text: "text := settleText(name, reply)"}
   - {from: criticVerdict, to: stepDone, kind: calls, status: added}
   - {from: criticVerdict, to: criticField, kind: uses, status: added}
   - {from: deskRow, to: criticField, kind: reads, status: added}

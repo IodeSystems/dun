@@ -656,6 +656,32 @@ adds the files the sub-agent wrote with `write` to `files_changed`, and
 each file in a step's `files` that a bash call changed (stamped before and
 after the call); another bash edit it knows only from the block.
 
+### A turn that ends without a report
+
+A turn ends without a report when it failed (an error: max rounds, the
+endpoint's retries spent, the run's time limit), its reply is empty, or
+its reply has no closing block. A turn that asked its parent
+(`dunctl ask`) or was interrupted is not one.
+
+- **First time, per child:** dun sends the child back, before its
+  parent sees anything: `[dun] Your turn ended without a report (<how>).`
+  and to end its turn with its report on step N, or say in it what blocks
+  it. Once per child: a new child (a reopen) gets its own once.
+- **Again:** the parent gets a notice that wakes it: `step N: child <name>
+  (<id>) ended its turn without a report (<how>)`, with done when and how
+  to close it, send it back (`[ ]` with `reason:`) or ask the child
+  (`dunctl msg <id>`). The step stays `[>]`, its child's; its outcome's
+  `summary` is `<name> ended its turn without a report: <how>`, so the desk
+  leads with "Not done: …". Under conduct the join runs as for a report.
+- **A parent restarted** since it started the child reads the child's
+  report as its step's while the step's owner line names that child.
+
+dund sends a failed turn's end to the spawner as it sends a report
+(`proto.StepReport` with `ended: "its turn failed: <error>"`, no reply);
+a brief's child's failed turn reaches its spawner as `<child> ended its
+turn without a report: its turn failed: <error>`. A dund before this
+sends nothing on a failed turn.
+
 In the plan's folder, beside the reports, `<step>.outcome.json` keeps a
 step's outcome (`proto.StepOutcome`): `summary`, the report's first line,
 written with the report; `check` (`command`, `exit`, `ok`), done when's

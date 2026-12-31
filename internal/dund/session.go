@@ -422,6 +422,8 @@ func (s *session) track(ev proto.Event) {
 	case *proto.Done, *proto.Error:
 		if d, ok := p.(*proto.Done); ok {
 			s.noteSettle(d) // a brief's child's turn end: its report to its spawner
+		} else if e := p.(*proto.Error); !e.Fatal {
+			s.noteFailed(e) // a brief's child's failed turn: no report, its spawner told
 		}
 		s.work(false)
 		// A question the turn asked ends with it, however it ended (an

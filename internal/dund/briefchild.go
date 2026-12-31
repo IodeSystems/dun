@@ -168,7 +168,7 @@ func (ses *session) noteSettle(d *proto.Done) {
 		ses.child.Ending, ses.child.Ended = false, true
 		ses.reporting++
 		if !ses.svc.bg.Go(func() {
-			ses.svc.settleReport(ses, to, reply, nil)
+			ses.svc.settleReport(ses, to, reply, nil, "")
 			ses.svc.subjectEnded(ses, "its discussion ended")
 		}) {
 			ses.reporting--
@@ -182,23 +182,55 @@ func (ses *session) noteSettle(d *proto.Done) {
 	// On its way from here until written to its spawner: a tree with a
 	// report in flight is not settled (clientrun.go).
 	ses.reporting++
-	if !ses.svc.bg.Go(func() { ses.svc.settleReport(ses, to, reply, rep) }) {
+	if !ses.svc.bg.Go(func() { ses.svc.settleReport(ses, to, reply, rep, "") }) {
+		ses.reporting--
+	}
+}
+
+// noteFailed is a brief's child's turn that ended on an error (max
+// rounds, the endpoint's retries spent, the run's time limit): no report.
+// Its spawner is told, as of a report, so nothing waits on a parent that
+// was never told (Carl's beta 2026-12-30; docs/plan-format.md "A turn
+// that ends without a report"). A step's child's goes as its report with
+// Ended set: its spawner re-asks it once, then tells its model. A
+// discussion's turns are the person's: nothing. actMu held.
+func (ses *session) noteFailed(e *proto.Error) {
+	if ses.child == nil || ses.child.Ended || ses.child.discussion() || ses.spawnedBy == "" || ses.spawnedBy == plansvc.Person {
+		return
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(e.Error), "\n")
+	how := "its turn failed: " + clipLine(first, 200)
+	to := ses.spawnedBy
+	ses.lastReply = "" // a reply from before this turn is not its report
+	var rep *proto.StepReport
+	if a, err := proto.ParseAddress(ses.child.Step); err == nil && a.Step != "" {
+		rep = &proto.StepReport{Step: a.Step, Ended: how}
+	}
+	ses.reporting++
+	if !ses.svc.bg.Go(func() { ses.svc.settleReport(ses, to, "", rep, how) }) {
 		ses.reporting--
 	}
 }
 
 // settleReport sends a brief's child's last reply to its spawner by the
 // one message verb, waking it; a step's child's carries its run (rep).
-func (s *Service) settleReport(ses *session, to, reply string, rep *proto.StepReport) {
+// ended is how a turn with no report ended ("" a turn that ended on its
+// own): the spawner reads that instead of a reply.
+func (s *Service) settleReport(ses *session, to, reply string, rep *proto.StepReport, ended string) {
 	name := nameOr(s.sessionNames(ses.owner)[ses.id], ses.id)
 	if strings.TrimSpace(reply) == "" {
 		reply = "(no reply)"
+	}
+	text := settleText(name, reply)
+	if ended != "" {
+		reply = "(no report: " + ended + ")"
+		text = name + " ended its turn without a report: " + ended
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(reply), "\n")
 	ses.actMu.Lock()
 	ses.lastReport = clipLine(first, 200) // dunctl q's report line (sessionFacts)
 	ses.actMu.Unlock()
-	m := message{from: ses.id, fromName: name, src: ses, to: to, text: settleText(name, reply), wake: true, step: rep}
+	m := message{from: ses.id, fromName: name, src: ses, to: to, text: text, wake: true, step: rep}
 	if _, err := s.deliver(ses.owner, m); err != nil {
 		log.Printf("dund: %s's report to %s: %v", ses.id, to, err)
 	} else {

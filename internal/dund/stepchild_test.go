@@ -77,6 +77,37 @@ func TestStepChild_ReportCarriesTheRun(t *testing.T) {
 	}
 }
 
+// A child's turn that ends on an error brings no report: its spawner is
+// told so anyway (Carl's beta 2026-12-30: children waiting on a parent
+// never told). A step's child's goes as its step report with ended and no
+// reply (its last turn's reply is not this one's); a brief's child's as
+// the words.
+func TestStepChild_AFailedTurnTellsTheSpawner(t *testing.T) {
+	briefCaps(t, 16, 4)
+	svc, sp, root := planSvc(t)
+	rep := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "work step 1", Step: root.id + "#1"})
+	testwait.Until(t, "its brief", 0, func() bool { return briefStarted(sp, rep.ID, "work step 1") })
+	if err := svc.Send(alice, rep.ID, proto.NewCommand("", &proto.User{Content: "steprun"})); err != nil {
+		t.Fatal(err)
+	}
+	recordWith(t, sp, "stepreport "+root.id+": ", `"reply":"re: steprun"`)
+	if err := svc.Send(alice, rep.ID, proto.NewCommand("", &proto.User{Content: "turnfail"})); err != nil {
+		t.Fatal(err)
+	}
+	got := recordWith(t, sp, "stepreport "+root.id+": ", `"ended":"its turn failed: max rounds (40) reached"`)
+	if !strings.Contains(got, `"reply":""`) || !strings.Contains(got, `"step":"1"`) {
+		t.Errorf("the failed turn's report: %s", got)
+	}
+	recordWith(t, sp, "peer "+root.id+": ", "ended its turn without a report: its turn failed: max rounds (40) reached")
+
+	brief := spawnBrief(t, svc, root, proto.PlanSpawnReq{Brief: "look into it"})
+	testwait.Until(t, "the brief", 0, func() bool { return briefStarted(sp, brief.ID, "look into it") })
+	if err := svc.Send(alice, brief.ID, proto.NewCommand("", &proto.User{Content: "turnfail"})); err != nil {
+		t.Fatal(err)
+	}
+	recordWith(t, sp, "peer "+root.id+": ", "("+brief.ID+")", "ended its turn without a report: its turn failed")
+}
+
 // 6d test 4: dund stops a step's child when its step leaves it, read from
 // the spawner's plan event: closed ([x]), dropped, or its owner line no
 // longer naming it (agent stop, a reopen). A child its owner line never

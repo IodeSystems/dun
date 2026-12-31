@@ -1361,7 +1361,10 @@ together, or neither, is refused; with no dund, `--brief` is refused in
 words. Its report: when its turn ends, dund sends its spawner its last
 reply as a message, by the one message verb (PeerSend): `<child> finished:
 <its last reply>`, which wakes the spawner. An interrupted turn sends
-none. It is reached by `dunctl msg <id>`, listed by `dunctl q <session>?depth=1`,
+none. A failed turn (an error ends it) sends `<child> ended its turn
+without a report: its turn failed: <error>`; a step's child's goes as its
+report with no reply (docs/plan-format.md "A turn that ends without a
+report"). It is reached by `dunctl msg <id>`, listed by `dunctl q <session>?depth=1`,
 `dunctl agent ls` and the session rows; `agent stop --child` is refused
 (no child runs in the engine). No child runs in its parent's engine since
 6e: an artifact chat and a discussion are spawned sessions too

@@ -315,6 +315,15 @@ person is, at any moment, of what is moving and what needs them.
   session: they stay on the low-priority list under their project (not
   the worktree, which goes), their links to the archived session open it
   read-only, and their file references are to the branch and commit.
+- **A child's turn ends with a report** (Carl's beta 2026-12-30: 28
+  children left waiting on their parent). A step's child whose turn ends
+  with no report (it failed, its reply was empty, or its reply has no
+  closing block) is asked once to report or say what blocks it. A second
+  such turn goes to the parent as a notice that wakes it: "<child> ended
+  its turn without a report", the step's outcome line too; the parent
+  checks the step and closes it, sends it back, or asks the child again.
+  A brief's child whose turn fails tells its spawner the same. Nothing
+  waits on a parent that was never told.
 - **Folder**: where an agent runs, its cwd; that folder's rules files
   apply to it. Not a plan's key ("I start EVERY session in ~/work").
 - **Ask**: what the person wants: something to happen, or an asset. Asks
