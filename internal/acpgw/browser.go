@@ -276,7 +276,7 @@ func (h *browserHub) retire(p *browserProc) {
 	}
 	h.mu.Unlock()
 	p.stopCapture()
-	p.shutdown()
+	p.shutdown(h.logf)
 }
 
 // retireNow closes key's browser whatever it shows.
@@ -287,7 +287,7 @@ func (h *browserHub) retireNow(key string) {
 	h.mu.Unlock()
 	if p != nil {
 		p.stopCapture()
-		p.shutdown()
+		p.shutdown(h.logf)
 	}
 }
 
@@ -536,7 +536,7 @@ func (h *browserHub) closeAll() {
 			defer wg.Done()
 			p.stopCapture()
 			if p.named != "" {
-				p.shutdown()
+				p.shutdown(h.logf)
 			} else {
 				p.kill()
 			}

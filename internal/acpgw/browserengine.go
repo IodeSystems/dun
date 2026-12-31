@@ -438,18 +438,20 @@ func (p *browserProc) kill() {
 
 // shutdown closes the browser the way a person quitting it would
 // (Browser.close), so a named browser's cookies and storage are written out,
-// then kills what is left after a few seconds.
-func (p *browserProc) shutdown() {
+// then kills what is left after a few seconds. A browser killed before it
+// exited may not have written them: logf says so.
+func (p *browserProc) shutdown(logf func(string, ...any)) {
 	if p.cmd == nil {
 		p.conn.close()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	_ = p.conn.call(ctx, "", "Browser.close", nil, nil)
+	err := p.conn.call(ctx, "", "Browser.close", nil, nil)
 	cancel()
 	select {
 	case <-p.exited:
 	case <-time.After(8 * time.Second):
+		logf("dun-acp: browser pid %d did not exit within 8s of Browser.close (%v): killed; its profile may not be written", p.cmd.Process.Pid, err)
 	}
 	p.kill() // its process group: helpers that outlived it
 }
