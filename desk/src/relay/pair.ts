@@ -6,7 +6,8 @@
 // message does not decrypt, and the code is spent.
 
 import { pairAuth } from "./admit";
-import { aesKey, dec, fromB64, hkdfExpand32, nonce, open, own, seal, utf8, type Bytes } from "./bytes";
+import { aesKey, concat, dec, enc, fromB64, hkdf, hkdfExpand32, nonce, open, own, readU32, seal, utf8, type Bytes } from "./bytes";
+import { PairSocket, pairURL, sealSlot, slotID, type SlotDrop } from "../shell/slot";
 import type { SignKey } from "./devkey";
 import { contextInfo, exchange, start } from "./cpace";
 import { formatCode, newWords } from "./system";
@@ -25,92 +26,6 @@ export class WrongCodeError extends Error {
   }
 }
 
-/** The relay's /relay/pair WebSocket: control messages (text) and the peer's (binary). */
-class PairSocket {
-  private ws: WebSocket;
-  private bin: Bytes[] = [];
-  private ctl: any[] = [];
-  private waiters: (() => void)[] = [];
-  closed: string | null = null;
-
-  constructor(url: string, WS: typeof WebSocket = WebSocket) {
-    this.ws = new WS(url);
-    this.ws.binaryType = "arraybuffer";
-    this.ws.onmessage = (ev) => {
-      if (typeof ev.data === "string") {
-        try {
-          this.ctl.push(JSON.parse(ev.data));
-        } catch {
-          /* not ours */
-        }
-      } else this.bin.push(new Uint8Array(ev.data as ArrayBuffer) as Bytes);
-      this.wake();
-    };
-    this.ws.onclose = () => {
-      this.closed ??= "the relay closed the pairing";
-      this.wake();
-    };
-  }
-
-  private wake() {
-    const w = this.waiters;
-    this.waiters = [];
-    for (const f of w) f();
-  }
-
-  private wait(): Promise<void> {
-    return new Promise((r) => this.waiters.push(r));
-  }
-
-  opened(): Promise<void> {
-    if (this.ws.readyState === 1) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      this.ws.addEventListener("open", () => resolve(), { once: true });
-      this.ws.addEventListener("close", () => reject(new Error("could not reach the relay")), { once: true });
-    });
-  }
-
-  sendJSON(v: unknown) {
-    this.ws.send(JSON.stringify(v));
-  }
-
-  sendBinary(b: Uint8Array) {
-    this.ws.send(own(b));
-  }
-
-  /** The next control message. */
-  async control(): Promise<any> {
-    for (;;) {
-      const m = this.ctl.shift();
-      if (m) {
-        if (m.t === "error") throw new Error(m.error || "the relay refused");
-        if (m.t === "expired") throw new Error("the code expired before anyone used it");
-        return m;
-      }
-      if (this.closed) throw new Error(this.closed);
-      await this.wait();
-    }
-  }
-
-  /** The peer's next message. */
-  async binary(): Promise<Bytes> {
-    for (;;) {
-      const m = this.bin.shift();
-      if (m) return m;
-      const c = this.ctl.find((x) => x.t === "error" || x.t === "expired");
-      if (c) throw new Error(c.error || "the code expired");
-      if (this.closed) throw new Error("the other side left");
-      await this.wait();
-    }
-  }
-
-  close() {
-    this.closed ??= "closed";
-    this.ws.close();
-    this.wake();
-  }
-}
-
 /** The pairing's encrypted channel. */
 export class PairChannel {
   private sn = 0;
@@ -119,13 +34,22 @@ export class PairChannel {
     private sock: PairSocket,
     private sendKey: CryptoKey,
     private recvKey: CryptoKey,
+    private numberKey: Bytes,
+    /** The nameplate N this pairing claimed. */
+    readonly nameplate: number,
   ) {}
 
-  static async of(sock: PairSocket, key: Bytes, issuer: boolean): Promise<PairChannel> {
+  static async of(sock: PairSocket, key: Bytes, issuer: boolean, nameplate: number): Promise<PairChannel> {
     const toC = await aesKey(await hkdfExpand32(key, `${LABEL} issuer to claimer`));
     const toI = await aesKey(await hkdfExpand32(key, `${LABEL} claimer to issuer`));
+    const nk = own(key); // for the join number only (joinNumber)
     key.fill(0);
-    return issuer ? new PairChannel(sock, toC, toI) : new PairChannel(sock, toI, toC);
+    return issuer ? new PairChannel(sock, toC, toI, nk, nameplate) : new PairChannel(sock, toI, toC, nk, nameplate);
+  }
+
+  /** The 2-digit join number of this pairing (joinNumber): d1 the issuer's Ed25519 key, d2 the claimer's. */
+  number(d1: Uint8Array, d2: Uint8Array): Promise<string> {
+    return joinNumber(this.numberKey, d1, d2, this.nameplate);
   }
 
   async send(v: unknown) {
@@ -146,14 +70,20 @@ export class PairChannel {
   }
 
   close() {
+    this.numberKey.fill(0);
     this.sock.close();
   }
 }
 
-function pairURL(relay: string): string {
-  const u = new URL("/relay/pair", relay);
-  u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-  return u.toString();
+/**
+ * The join number (docs/relay.md "Either side shows the code", the forward
+ * diff): HKDF-SHA256(the CPace key, no salt, info "dun-join-number-v1\n" ‖
+ * D1's Ed25519 key ‖ D2's ‖ N in decimal), its first 4 bytes big-endian,
+ * mod 100, two digits.
+ */
+export async function joinNumber(key: Uint8Array, d1: Uint8Array, d2: Uint8Array, nameplate: number): Promise<string> {
+  const out = await hkdf(key, new Uint8Array(0), concat(utf8("dun-join-number-v1\n"), d1, d2, utf8(String(nameplate))), 4);
+  return String(readU32(out, 0) % 100).padStart(2, "0");
 }
 
 export interface Issued {
@@ -187,7 +117,7 @@ export async function issue(relay: string, WS?: typeof WebSocket, member?: SignK
       const st = await start(code, pairContext(m.n));
       sock.sendBinary(st.msgA);
       const key = await st.finish(await sock.binary());
-      return PairChannel.of(sock, key, true);
+      return PairChannel.of(sock, key, true, m.n);
     },
     cancel: () => sock.close(),
   };
@@ -202,5 +132,30 @@ export async function claim(relay: string, code: { nameplate: number; code: stri
   const msgA = await sock.binary();
   const { msgB, key } = await exchange(code.code, pairContext(code.nameplate), msgA);
   sock.sendBinary(msgB);
-  return PairChannel.of(sock, key, false);
+  return PairChannel.of(sock, key, false, code.nameplate);
+}
+
+// The reverse join's first leg (docs/relay.md "Either side shows the
+// code"): the slot, S and the waiter are the shell's (shell/slot.ts: the
+// landing page waits before any system runs); D1's side is here.
+
+/** D1: opens the slot of S at relay with its member key (none: an open relay) and sends drop sealed with S. */
+export async function sendSlot(relay: string, s: Uint8Array, drop: SlotDrop, member?: SignKey, WS?: typeof WebSocket): Promise<void> {
+  const frame = await sealSlot(s, enc.encode(JSON.stringify(drop)));
+  const sock = new PairSocket(pairURL(relay), WS);
+  try {
+    await sock.opened();
+    const req: Record<string, unknown> = { t: "allocate", for: await slotID(s) };
+    if (member) {
+      sock.sendJSON({ t: "challenge" });
+      const c = await sock.control();
+      if (c.t !== "challenge" || typeof c.nonce !== "string") throw new Error("the relay sent no challenge");
+      req.auth = await pairAuth(member, fromB64(c.nonce));
+    }
+    sock.sendJSON(req);
+    for (;;) if ((await sock.control()).t === "peer") break;
+    sock.sendBinary(frame);
+  } finally {
+    sock.close();
+  }
 }

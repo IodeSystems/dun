@@ -122,7 +122,17 @@ export interface Hello {
   label?: string;
   /** A device's: it answers `approving` with `ready` while it has not cancelled (JoinState). An older desk's has none. */
   commit?: boolean;
+  /**
+   * A device's: it shows the join number (docs/relay.md "Either side shows
+   * the code"), so the issuer answers `number` with its key and asks the
+   * person to type it before the approval. Set on the reverse join only
+   * (increment b); a hello without it joins as before.
+   */
+  number?: boolean;
 }
+
+/** What the issuer says when the typed number is not the new device's; the new device shows it. */
+export const NUMBER_MISMATCH = "The number did not match.";
 
 /**
  * Just before an approval leaves for the host: resolves to let it go,
@@ -164,6 +174,14 @@ export interface Pending {
    */
   commit: ApprovalGate;
   refuse(why?: string): Promise<void>;
+  /** The hello asked for the number: the approval waits for checkNumber. */
+  needsNumber: boolean;
+  /**
+   * The number the person typed against this pairing's (one try): true lets
+   * the approval go; false refuses the newcomer (NUMBER_MISMATCH) and closes
+   * the pairing.
+   */
+  checkNumber(typed: string): Promise<boolean>;
   /**
    * Resolves with the newcomer's reason when it leaves before it is told it
    * joined: it gave up (GAVE_UP), or its pairing closed. Never once it
@@ -196,6 +214,12 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     ch.close();
     throw new Error(`${m.name} is a member of the system already`);
   }
+  // The join number: the newcomer needs this device's key to show it.
+  const needsNumber = hello.kind === "device" && hello.number === true;
+  const expected = needsNumber ? await ch.number(keys.sign.pub, m.key) : "";
+  if (needsNumber) await ch.send({ t: "number", sign: b64(keys.sign.pub) });
+  let numberOK = !needsNumber;
+  let numberTried = false;
   let closedHere = false;
   const close = () => {
     closedHere = true;
@@ -240,6 +264,15 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
     first,
     ask,
     gone,
+    needsNumber,
+    async checkNumber(typed: string) {
+      if (!needsNumber) return true;
+      if (numberTried) return numberOK;
+      numberTried = true;
+      numberOK = typed.replace(/\s/g, "") === expected;
+      if (!numberOK) await p.refuse(NUMBER_MISMATCH).catch(() => {});
+      return numberOK;
+    },
     async refuse(why = "the person refused it in the app") {
       closedHere = true;
       await ch.send({ t: "refuse", error: why });
@@ -288,12 +321,14 @@ export async function issuerPending(ch: PairChannel, sys: LocalSystem, keys: Dev
       }
     },
     async admit() {
+      if (!numberOK) throw new Error("Type the number the new device shows first.");
       if (vouch) await vouch([m.key]);
     },
     async commit() {
       const why = (w: string) => new Error(w === GAVE_UP ? `${m.name} gave up the join: nothing was added.` : `${m.name} left before it was approved: ${w}. Nothing was added.`);
       if (closedHere) throw new Error("This pairing is closed: start again with a new code."); // after an unknown outcome the host may have added it
       if (left) throw why(left);
+      if (!numberOK) throw new Error("Type the number the new device shows first.");
       if (hello.kind !== "device" || !hello.commit) return async () => {};
       await ch.send({ t: "approving" });
       const r = await next();
@@ -339,6 +374,8 @@ export class JoinState {
   state: "waiting" | "approving" | "cancelled" = "waiting";
   /** Told each change to waiting or approving (the waiting view's words). */
   changed: (s: "waiting" | "approving") => void = () => {};
+  /** Told the join number once the other device sent its key (a hello with number: true). */
+  numbered: (n: string) => void = () => {};
   ch: PairChannel | null = null;
   /** Cancel: true when it took; false when the other device is approving it already. Tells the other device and closes the pairing. */
   cancel(): boolean {
@@ -355,12 +392,17 @@ export class JoinState {
   }
 }
 
-/** The side that typed the code: a new device joining. label: this origin's system label, when it has one (the system must be that one). js: its Cancel (JoinState). */
-export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName: string, label?: string, js: JoinState = new JoinState()): Promise<LocalSystem> {
+/**
+ * The side that typed the code: a new device joining. label: this origin's
+ * system label, when it has one (the system must be that one). js: its
+ * Cancel (JoinState). number: the reverse join's hello, which shows the
+ * join number (js.numbered) once the other device sends its key.
+ */
+export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName: string, label?: string, js: JoinState = new JoinState(), number = false): Promise<LocalSystem> {
   js.ch = ch;
   try {
-    await ch.send({ t: "hello", kind: "device", name: deviceName, sign: b64(keys.sign.pub), dh: b64(keys.dh.pub), label: label ?? "", commit: true });
-    type Said = { t: string; entries?: Entry[]; log?: LogCopy; system?: { id: string; name: string; members: MemberRec[] }; relay?: string; error?: string };
+    await ch.send({ t: "hello", kind: "device", name: deviceName, sign: b64(keys.sign.pub), dh: b64(keys.dh.pub), label: label ?? "", commit: true, ...(number ? { number: true } : {}) });
+    type Said = { t: string; entries?: Entry[]; log?: LogCopy; system?: { id: string; name: string; members: MemberRec[] }; relay?: string; error?: string; sign?: string };
     let j: Said;
     for (;;) {
       j = await ch.recv<Said>();
@@ -369,6 +411,8 @@ export async function joinAsDevice(ch: PairChannel, keys: DeviceKeys, deviceName
         js.state = "approving"; // before anything is awaited: a Cancel from now is refused
         js.changed("approving");
         await ch.send({ t: "ready" });
+      } else if (j.t === "number") {
+        if (number && typeof j.sign === "string") js.numbered(await ch.number(fromB64(j.sign), keys.sign.pub));
       } else if (j.t === "waiting") {
         js.state = "waiting";
         js.changed("waiting");

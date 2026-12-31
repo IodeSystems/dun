@@ -1034,7 +1034,7 @@ desk's system flows change.
 
 ### Either side shows the code (Carl 2026-12-31)
 
-Proposed; increment a (the relay) built 2026-12-31. Flow F18; tenet 2 (the typed number and the
+Proposed; increments a (the relay) and b (the desk) built 2026-12-31. Flow F18; tenet 2 (the typed number and the
 approval are the only steps that need the person). The graph:
 `docs/graphs/join-either-side.yaml`. Revised the same day after the
 architecture review: one pairing mechanism (`/relay/pair`), the scanner
@@ -1072,17 +1072,25 @@ carries a sealed join link from D1 to D2; the second is today's join.
    device. Type the code from the device already in." Else it makes S (16
    random bytes) and shows a QR of `https://<relay's host>/#pair=<S>`
    (base64url, no padding). The link names its relay; the fragment never reaches a
-   server. A browser: Show a code, on the landing page's Join one I have
-   and on a system origin's Welcome. A host: `dun-acp pair --relay URL
+   server. A browser: Show a code to scan, on the landing page's Join one
+   I have (built, `shell/ShowCode.tsx`), and on a system origin's Welcome
+   (not yet). A host: `dun-acp pair --relay URL
    [--name NAME]` with no code prints the QR in the terminal and the link
    under it.
 2. D2 opens `/relay/pair` and sends `{"t":"wait","slot":<hex(SHA-256(
    "dun-pair-slot-v1\n" ‖ S)[:16])>}`. It must wait before it shows the
-   QR. R answers `waiting` with the expiry.
+   QR. R answers `waiting` with the expiry. The slot dies or expires
+   unopened: while the page is visible D2 waits on a new slot and draws
+   its QR at once; on a hidden page it shows "This code expired." with New
+   code, so an unattended screen gets no fresh code.
 3. D1, at its system's origin: Add a device, **Scan its code**: an
-   in-page camera scan (`BarcodeDetector`, else a JS decoder). It refuses
+   in-page camera scan (`BarcodeDetector`, else jsQR, loaded only for a
+   scan: `relay/scan.ts`). It refuses
    a link for another relay: "This code is for the relay at <host>. This
-   system is on <its relay's host>, so it can't add that device." A phone
+   system is on <its relay's host>, so it can't add that device." A link
+   that is no `#pair=` code: "That is not a code a new device shows."; the
+   camera keeps reading. Add a device's own code stays live beside it: N
+   is the code Add a device already shows. A phone
    camera opening the link is the fallback only: it lands in the default
    browser at the apex, not in the installed app, and the apex lists only
    the systems kept in that browser. There the landing page says "Open
@@ -1096,19 +1104,29 @@ carries a sealed join link from D1 to D2; the second is today's join.
    today's keepAlive. D1 sends one sealed frame (AES-256-GCM, key
    HKDF-SHA256(S, no salt, info `dun-pair-slot-key-v1\n`), the frame a
    random 12-byte nonce then the ciphertext, the additional data
-   `dun-slot-v1\n` ‖ the slot id's 32 hex digits, at most 1 KiB): the
-   system's name, its origin and the join link `#join=N-w-w-w`. Both ends
-   close after it.
+   `dun-slot-v1\n` ‖ the slot id's 32 hex digits, at most 1 KiB): JSON
+   `{"name":<the system's name>,"origin":<its origin>,"link":"#join=N-w-w-w"}`.
+   Both ends close after it. On an open relay D1 sends `allocate for`
+   unsigned, as it opens a code there (`memberKey`). A relay error (the slot
+   used or expired) shows in R's words, and the camera scans again.
 5. D2 opens the frame. It shows "Join <system>?", Cancel left, Join
-   right; a host's terminal asks `Join <system> at <origin>? [y/N]`. On
-   Join a browser navigates to `<origin>/#join=N-w-w-w`; a host claims N
-   as `dun-acp pair CODE` does.
+   right; a host's terminal asks `Join <system> at <origin>? [y/N]`. D2
+   first checks the origin is `<label>.<its relay's host>` (`systemAt`) and
+   the link a code; else "The other device sent a link that is not its
+   system's address on this relay. Nothing was joined." On Join a browser
+   keeps the name and origin in the landing page's list and navigates to
+   `<origin>/#join=N-w-w-w&scan=1&number=1`: it joins at once (the person
+   pressed Join already), and `number=1` sets the hello's `number`. Cancel
+   keeps nothing; D1's code expires unused. A host claims N as
+   `dun-acp pair CODE` does.
 6. Today's join from its step 3: CPace keyed by the code, the hello. The
    hello is today's, with `number: true`.
-7. The number, as in the forward flow below: D2 shows it, D1 asks "Type
-   the number shown on <name>." One try: a wrong number closes the
-   pairing; D1 says "The number did not match. Start again on the other
-   device."; D2 says "The number did not match."
+7. The number, as in the forward flow below: D2 shows "Type this number
+   on the other device: 42" in place of its key, D1 asks "This device
+   showed you its code. Type the number shown on <name>.", Refuse left,
+   Next right. One try: a wrong number sends `refuse` with "The number did
+   not match." and closes the pairing; D1 says "The number did not match.
+   Start again on the other device."; D2 says "The number did not match."
 8. The grantor's approval, today's steps 5 to 7, its words naming the
    leg: "Add <name> to <system>? This device showed you its code." The
    passkey, else the authenticator's code. Nothing is added before it.
@@ -1145,9 +1163,15 @@ join from step 6 on):
 **Forward: D1 shows the code (the diff).** Carl may veto: adds a typed
 step to the forward flow.
 
-- The number, one in both directions: HKDF-SHA256(the CPace key, info
-  `dun-join-number-v1\n` ‖ D1's Ed25519 key ‖ D2's Ed25519 key ‖ N) mod
-  100, two digits, `07`. S never reaches the system's origin.
+- The number, one in both directions: HKDF-SHA256(the CPace key, no
+  salt, info `dun-join-number-v1\n` ‖ D1's Ed25519 key ‖ D2's Ed25519 key
+  ‖ N in decimal digits), its first 4 bytes big-endian, mod 100, two
+  digits, `07` (`relay/pair.ts joinNumber`; the vector: key 00..1f, D1
+  32×01, D2 32×02, N 7 gives `77`). D2 does not have D1's key from
+  today's join, so D1 answers a hello with `number: true` by
+  `{"t":"number","sign":<D1's Ed25519 key, base64>}` under CPace, before
+  anything else; D2 shows the number from then. S never reaches the
+  system's origin.
 - 3: D2's waiting screen shows the number in place of the key
   (`keyPrint`). `dun-acp pair CODE` prints it.
 - 4: D1's arrival dialog asks "Type the number shown on <name>." before
@@ -1178,11 +1202,10 @@ step to the forward flow.
   no network nothing happens. Recommendation: D1 says "Can't reach the
   relay" and scans again when R answers, within the 5 minutes; no local
   path for now.
-- A stale QR. At the expiry, or once D2's waiter is lost, D2's QR turns to
-  "This code expired." with New code (no fresh code on an unattended
-  screen); D1 scanning it is refused and says "This code expired. Show a
-  new one on the other device." Open: whether D2 makes a new code by
-  itself while its window has focus.
+- A stale QR. Decided (increment b): a new code at once while the page is
+  visible; "This code expired." with New code on a hidden page (reverse
+  step 2). D1 scanning a dead one is refused in R's words ("this code
+  expired: show a new one on the other device").
 
 ## Many users on one relay
 

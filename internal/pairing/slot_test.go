@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"testing"
 
@@ -100,5 +101,28 @@ func TestSlotWaitAndSend(t *testing.T) {
 	// Used once: a second send is refused.
 	if err := SendSlot(ctx, rs.URL, nil, w.Secret, []byte("x")); err == nil {
 		t.Fatal("a second send went through")
+	}
+}
+
+// The desk's sealed frame (desk/src/relay/slot.test.ts pins the same bytes):
+// S = 00..0f, the nonce a0..ab.
+func TestSlotDeskVector(t *testing.T) {
+	s := make([]byte, 16)
+	for i := range s {
+		s[i] = byte(i)
+	}
+	if got := SlotID(s); got != "a87353c5e0130b2ba8679c2fc4031ee2" {
+		t.Fatalf("slot id %s", got)
+	}
+	frame, err := hex.DecodeString("a0a1a2a3a4a5a6a7a8a9aaab1e0d173876f65a040204fcfd75a8bebf39ad04fb080a04a32ec5716acdef0269733bdbaef36a32ea5f0acedcacef4bab7f6b58f1a147533af9189640f90ea6c65187cb89bcde72f1aa0fe21b83df97d492894ce8b44f510a5fb124f09cdb37b9d1bafbd049a555b90573e31ed55973b728cfa5c02820858ca1eaaba344e7bf805681979f6634f38a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := OpenSlot(s, frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"name":"Personal","origin":"https://8d69f274fbd881fa6e81809919718729.dun.example","link":"#join=7-guitar-orbit-velvet"}`; string(msg) != want {
+		t.Fatalf("opened %q", msg)
 	}
 }
