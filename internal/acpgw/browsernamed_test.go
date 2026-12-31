@@ -710,6 +710,18 @@ func TestBrowserVideo(t *testing.T) {
 	if err := bw.navigate(context.Background(), page.URL); err != nil {
 		t.Fatal(err)
 	}
+	// A capture that fails puts the desk on the screencast for good
+	// (videoFailed): fail then, with its reason, not at the deadline
+	// (i_1mb5kqr8w7v3h78gapfkgv: a tab capture failure waited 1054 s).
+	videoOn := func() {
+		t.Helper()
+		bw.mu.Lock()
+		failed := bw.vid.failed
+		bw.mu.Unlock()
+		if failed != "" {
+			t.Fatalf("no video: the capture failed (%s); the window fell back to the screencast", failed)
+		}
+	}
 	v := dialRaw(t, hs.URL, info.ID, "avc1", "vp8")
 	v.send(map[string]any{"t": "resize", "w": 640, "h": 400, "dpr": 1})
 	var cfg struct {
@@ -717,6 +729,7 @@ func TestBrowserVideo(t *testing.T) {
 		Width, Height int
 	}
 	v.until("the video's configuration", func(m rawMsg) bool {
+		videoOn()
 		if m.text && json.Unmarshal(m.b, &cfg) == nil && cfg.T == "video" && cfg.Width == 640 {
 			return true
 		}
@@ -725,24 +738,25 @@ func TestBrowserVideo(t *testing.T) {
 	if !strings.HasPrefix(cfg.Codec, "avc1") && cfg.Codec != "vp8" {
 		t.Errorf("codec %q", cfg.Codec)
 	}
-	first := v.until("a chunk", func(m rawMsg) bool { return m.kind() == 2 })
+	first := v.until("a chunk", func(m rawMsg) bool { videoOn(); return m.kind() == 2 })
 	if first.b[1]&1 != 1 {
 		t.Error("the first chunk is not a keyframe")
 	}
 	deltas := 0
 	v.until("delta chunks", func(m rawMsg) bool {
+		videoOn()
 		if m.kind() == 2 && m.b[1]&1 == 0 {
 			deltas++
 		}
 		return deltas >= 5
 	})
 	v.send(map[string]any{"t": "keyframe"})
-	v.until("a keyframe asked for", func(m rawMsg) bool { return m.kind() == 2 && m.b[1]&1 == 1 })
+	v.until("a keyframe asked for", func(m rawMsg) bool { videoOn(); return m.kind() == 2 && m.b[1]&1 == 1 })
 
 	// Another desk, without a decoder: the screencast, beside the video.
 	v2 := dialRaw(t, hs.URL, info.ID)
 	v2.until("a screencast frame", func(m rawMsg) bool { return m.kind() == 1 })
-	v.until("video still", func(m rawMsg) bool { return m.kind() == 2 })
+	v.until("video still", func(m rawMsg) bool { videoOn(); return m.kind() == 2 })
 	// A frame is counted sent after its write returns, so the desk can
 	// hold it before the count moves: wait for the count, not a moment
 	// (CastSent read 0 under load, 2026-12-11).
