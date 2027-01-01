@@ -331,6 +331,12 @@ func (h *Harness) stepRelease(id string) string {
 	_ = h.planEdit(func(p *taskgraph.Graph) error {
 		if n := p.Get(id); n != nil {
 			planfile.SetMeta(n, planfile.MetaWorkedBy, workedBy)
+			// stepEnded clears the owner only for a stepKid; an
+			// in-process child ("child N", no stepKid) leaves it.
+			// The step is closed or dropped, so release it here.
+			if n.Owner == workedBy {
+				n.Owner = ""
+			}
 		}
 		return nil
 	})

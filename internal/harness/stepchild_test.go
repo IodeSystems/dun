@@ -498,12 +498,14 @@ func TestStepWatch_Stamp(t *testing.T) {
 }
 
 // A closed step keeps its closing worker: stepRelease records worked by
-// beside the cleared owner, stepStop records nothing, and a redispatch
-// clears a stale worked by. A step with no child records none.
+// beside the cleared owner, on a close and on a drop, from a spawned
+// child and from an in-process child's owner line alone. stepStop
+// records nothing, and a redispatch clears a stale worked by. A step
+// with no child records none.
 func TestStepReleaseRecordsWorker(t *testing.T) {
 	parallel(t)
 	h, _, _ := stepHarness(t, func(c *Config) { c.NoPlanAdvance = true })
-	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `true`\n\n## 2 [ ] b\ndone when: `true`\n", "", false); err != nil {
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `true`\n\n## 2 [ ] b\ndone when: `true`\n\n## 3 [ ] c\nagent: sub\ndone when: `true`\n\n## 4 [ ] d\ndone when: `true`\n", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
@@ -544,5 +546,32 @@ func TestStepReleaseRecordsWorker(t *testing.T) {
 	}
 	if n := h.currentPlan().Get("2"); planfile.WorkedBy(n) != "" {
 		t.Fatalf("a step with no child recorded %q", planfile.WorkedBy(n))
+	}
+	// A drop records the closing worker too: dispatch, then drop.
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "3"}); msg != "" {
+		t.Fatal(msg)
+	}
+	k3 := kidAt(t, h, "3")
+	if _, msg := planDo(t, h, "plan.drop", map[string]any{"id": "3", "reason": "not needed"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if n := h.currentPlan().Get("3"); n.Status != taskgraph.Dropped || n.Owner != "" || planfile.WorkedBy(n) != "child "+k3.id {
+		t.Fatalf("dropped step: status %v owner %q worked by %q", n.Status, n.Owner, planfile.WorkedBy(n))
+	}
+	if b, err := os.ReadFile(h.planPath()); err != nil || !strings.Contains(string(b), "worked by: child "+k3.id) {
+		t.Fatalf("plan file: %v\n%s", err, b)
+	}
+	// An in-process child has no stepKid: its owner line alone names
+	// the closing worker, and the owner is released on close.
+	_ = h.planEdit(func(p *taskgraph.Graph) error {
+		n := p.Get("4")
+		n.Status, n.Owner = taskgraph.Doing, "child 7"
+		return nil
+	})
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "4", "account": "done"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if n := h.currentPlan().Get("4"); n.Status != taskgraph.Done || n.Owner != "" || planfile.WorkedBy(n) != "child 7" {
+		t.Fatalf("in-process close: status %v owner %q worked by %q", n.Status, n.Owner, planfile.WorkedBy(n))
 	}
 }
