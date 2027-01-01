@@ -427,8 +427,12 @@ func (s *Service) budgetCheckUp(ses *session) {
 			p.tripping = true
 		}
 		next := p.spawnedBy
+		paused, once := p.spend.Paused, p.spend.Once
 		p.actMu.Unlock()
 		if trip {
+			if budgetTrace != nil {
+				budgetTrace("checkUp-trip", p.id, paused, once, sum)
+			}
 			s.budgetTrip(p)
 		}
 		up = next

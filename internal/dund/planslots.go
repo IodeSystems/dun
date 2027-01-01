@@ -47,6 +47,20 @@ import (
 // waits (plansvc.DefaultYieldIdle). Tests set it to 0: at once.
 var planYieldIdle = plansvc.DefaultYieldIdle
 
+// budgetTrace records budget trip/ask and slot give-back events for a
+// test's timestamped trace (planslots_budgetonce_diag_test.go). Nil in
+// production, and it changes no behaviour. Some sites call it with the
+// session's actMu held, so it must only append to its own synchronised
+// store: never take actMu, never block. spent is -1 when none is reported.
+var budgetTrace func(site, id string, paused string, once bool, spent float64)
+
+func budgetSpent(b plansvc.Budget) float64 {
+	if b.Spent == nil {
+		return -1
+	}
+	return *b.Spent
+}
+
 // planKnobs is plans.running and plans.budget (USD) in force: the config
 // file's nudges and the env (harness.PlanKnobs), read at each use. Tests
 // swap it.
@@ -158,6 +172,9 @@ func (s *Service) planHeld(ses *session, on bool) {
 		// at its budget is the pause's, though it may run after the answer.
 		// A "this once" said since either is the next slot's
 		// (i_1mb462a2592tt56c6bsaa7).
+		if ses.spend.Once && budgetTrace != nil {
+			budgetTrace("planHeld-released", ses.id, ses.spend.Paused, true, budgetSpent(ses.spend))
+		}
 		ses.spend.Released()
 	}
 	// The yield's mark is its engine's: cleared at each start too, as an
@@ -595,11 +612,17 @@ func (ses *session) noteSpend(p *proto.Spend) {
 		ses.rootBudget(p)
 	}
 	if ses.spend.Note(p) {
+		if budgetTrace != nil {
+			budgetTrace("noteSpend-trip", ses.id, ses.spend.Paused, ses.spend.Once, budgetSpent(ses.spend))
+		}
 		ses.tripping = true
 		if !ses.svc.bg.Go(func() { ses.svc.budgetTrip(ses) }) {
 			ses.tripping = false // dund is closing: the trip is the next start's
 		}
 		return
+	}
+	if budgetTrace != nil {
+		budgetTrace("noteSpend-checkUp", ses.id, ses.spend.Paused, ses.spend.Once, budgetSpent(ses.spend))
 	}
 	ses.svc.bg.Go(func() { ses.svc.budgetCheckUp(ses) })
 }
@@ -666,6 +689,9 @@ func (s *Service) budgetTrip(ses *session) {
 	if g, ok := harness.PlanOf(harness.SessionFile(ses.workspace, ses.id)); ok {
 		goal = g.Goal
 	}
+	if budgetTrace != nil {
+		budgetTrace("ask", ses.id, b.Paused, b.Once, budgetSpent(b))
+	}
 	s.asks.AskPerson(ses.owner, b.Ask(ses.id, goal, time.Now()))
 	s.passOver(ses.id, s.parentOf(ses.id), "paused at its budget") // the asks that waited on it go up the chain
 	if err := s.saveRegistry(); err != nil {
@@ -694,6 +720,9 @@ func (s *Service) budgetAnswer(principal string, r plansvc.Rec, p proto.PlanAnsw
 	ses.actMu.Lock()
 	out, _ := ses.spend.Answer(p.Choice)
 	until := ses.planUntil
+	if budgetTrace != nil {
+		budgetTrace("answer", ses.id, ses.spend.Paused, ses.spend.Once, budgetSpent(ses.spend))
+	}
 	ses.actMu.Unlock()
 	if out.Stop {
 		if err := harness.UntilEnd(harness.SessionFile(ses.workspace, ses.id)); err != nil {

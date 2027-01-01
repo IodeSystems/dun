@@ -388,6 +388,9 @@ func (s *Service) answerNext(ses *session) {
 		// under the same actMu as the pause it read, so a "this once" the
 		// person says after this is the next slot's
 		// (i_1mb462a2592tt56c6bsaa7).
+		if ses.spend.Once && budgetTrace != nil {
+			budgetTrace("answerNext-released", ses.id, ses.spend.Paused, true, budgetSpent(ses.spend))
+		}
 		ses.spend.Released()
 	}
 	ses.actMu.Unlock()
