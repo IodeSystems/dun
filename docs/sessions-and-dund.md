@@ -429,6 +429,14 @@ config.json edits").
   compare: the engine reads them in place (`dunconfig.Live`;
   docs/nudges.md "Config"), so an edit to them alone restarts nothing. An empty file
   (an editor's truncate before its write) is taken as none.
+- **No file-watch slots left:** a box out of inotify instances
+  (`fs.inotify.max_user_instances`, 128 by default) gives no fsnotify
+  watch. dund then reads the watched files every 5 s
+  (`internal/fswatch`, the plan watcher's way too): a file whose bytes
+  changed is the event, debounced as above. It tries for the watch again
+  each time. dund's log says so at start and when the watch is made;
+  `dun dund status` prints "config edits: read every 5s, not watched:
+  this box has no file-watch slots left (...)" until it is.
 - **What restarts when:** each running engine that read a changed file is
   marked. An idle one restarts at once, through restart_engine's path
   (`moveEngine`: its own stop, then `--resume` on the same flags and

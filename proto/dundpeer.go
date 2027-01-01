@@ -25,7 +25,8 @@ type DundPeer struct {
 }
 
 // DundPeers is this dund and its peers after a DundPeer. Said is a line
-// about what the op did.
+// about what the op did. ConfigWatch, in status's answer only, says why
+// dund reads config edits on a timer, not by a file watch ("": watched).
 type DundPeers struct {
 	Name        string `json:"name"`
 	Fingerprint string `json:"fingerprint"`
@@ -38,6 +39,8 @@ type DundPeers struct {
 	Waiting   []DundPeerWaiting `json:"waiting,omitempty"`
 	Connect   *DundPeerConnect  `json:"connect,omitempty"`
 	Said      string            `json:"said,omitempty"`
+
+	ConfigWatch string `json:"config_watch,omitempty"`
 }
 
 // DundPeerInfo is one paired dund. State: connected, "linked, needs

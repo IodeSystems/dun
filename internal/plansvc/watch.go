@@ -15,6 +15,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/iodesystems/agentkit/taskgraph"
 	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/fswatch"
 	"github.com/iodesystems/dun/internal/planfile"
 )
 
@@ -30,11 +31,11 @@ import (
 // rewrites only the sections of the steps it changed, and the block. The
 // store stays the record; the file is its view and its edit surface.
 //
-// fsnotify watches each file's directory (a save is often a rename over
+// fswatch watches each file's directory (a save is often a rename over
 // the file); a burst of events is looked at once. A box out of inotify
-// instances (max_user_instances) has no watch: each file is looked at
-// every noWatchLook instead, and the watch is made again then, until it
-// is (WatchErr says why there is none).
+// instances (max_user_instances) has no watch: fswatch reads each file
+// every fswatch.NoWatchLook instead, a change its event, and tries for the
+// watch again each time (WatchErr says why there is none).
 
 // Watcher applies edits of plan files to a Service's plans.
 type Watcher struct {
@@ -47,19 +48,14 @@ type Watcher struct {
 	// Debounce coalesces a burst of writes (0: 50ms).
 	Debounce time.Duration
 
+	fsw *fswatch.Watch
+
 	mu     sync.Mutex
 	files  map[string]*wfile // by plan
 	byPath map[string]string // a file's path: its plan
-	dirs   map[string]bool
-	fw     *fsnotify.Watcher // nil while fsnotify cannot (fwErr why)
-	fwErr  error
-	newFW  func() (*fsnotify.Watcher, error)
-	look   time.Duration // how often each file is looked at with no watch
 	timers map[string]*time.Timer
 	hooked map[*Service]bool
 	closed bool
-	stop   chan struct{} // closed by Close
-	done   chan struct{}
 	looks  sync.WaitGroup // a look or a write under way (enter; Close waits)
 }
 
@@ -98,60 +94,25 @@ type wfile struct {
 // NewWatcher is a Watcher on svc's plans (nil: each plan's is given to
 // WatchService): svc's changes made elsewhere go into the files
 // (svc.Changed). With no fsnotify watch to be had, it looks at the files
-// on a timer (noWatchLook) until it has one: WatchErr says so.
-func NewWatcher(svc *Service) *Watcher { return newWatcher(svc, fsnotify.NewWatcher, noWatchLook) }
+// read on a timer (fswatch.NoWatchLook) until it has one: WatchErr says so.
+func NewWatcher(svc *Service) *Watcher { return newWatcher(svc, fswatch.Options{}) }
 
-// noWatchLook is how often each file is looked at while fsnotify cannot
-// watch; the watch is tried again each time.
-const noWatchLook = 5 * time.Second
-
-// newWatcher is NewWatcher with newFW making its fsnotify watch (a test's
-// fails, as a box out of inotify instances does), looking every look
-// while there is none.
-func newWatcher(svc *Service, newFW func() (*fsnotify.Watcher, error), look time.Duration) *Watcher {
-	w := &Watcher{Svc: svc, files: map[string]*wfile{}, byPath: map[string]string{}, dirs: map[string]bool{},
-		newFW: newFW, look: look, timers: map[string]*time.Timer{}, hooked: map[*Service]bool{}, stop: make(chan struct{}), done: make(chan struct{})}
-	w.fw, w.fwErr = newFW()
+// newWatcher is NewWatcher with o's fsnotify maker and read interval (a
+// test's fails, as a box out of inotify instances does).
+func newWatcher(svc *Service, o fswatch.Options) *Watcher {
+	w := &Watcher{Svc: svc, files: map[string]*wfile{}, byPath: map[string]string{},
+		timers: map[string]*time.Timer{}, hooked: map[*Service]bool{}}
 	if svc != nil {
 		w.hook(svc)
 	}
-	go w.loop()
+	o.Event = w.event
+	w.fsw = fswatch.New(o)
 	return w
 }
 
-// WatchErr is why the files are looked at on a timer, not watched (nil:
+// WatchErr is why the files are read on a timer, not watched (nil:
 // they are watched).
-func (w *Watcher) WatchErr() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.fwErr
-}
-
-// arm makes the fsnotify watch, and watches each file's directory in it:
-// whether there is one now. w.mu is not held.
-func (w *Watcher) arm() bool {
-	fw, err := w.newFW()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if err == nil && w.closed {
-		fw.Close()
-		return false
-	}
-	if err == nil {
-		for dir := range w.dirs {
-			if err = fw.Add(dir); err != nil {
-				fw.Close()
-				break
-			}
-		}
-	}
-	if err != nil {
-		w.fwErr = err
-		return false
-	}
-	w.fw, w.fwErr = fw, nil
-	return true
-}
+func (w *Watcher) WatchErr() error { return w.fsw.Err() }
 
 // hook tells w of svc's kept changes. w.mu is held, or w is new.
 func (w *Watcher) hook(svc *Service) {
@@ -179,13 +140,8 @@ func (w *Watcher) Close() {
 	for _, t := range w.timers {
 		t.Stop()
 	}
-	fw := w.fw
 	w.mu.Unlock()
-	close(w.stop)
-	if fw != nil {
-		_ = fw.Close()
-	}
-	<-w.done
+	w.fsw.Close()
 	w.looks.Wait() // the looks and writes under way (a timer past its Stop, a host's change): theirs land first
 }
 
@@ -200,8 +156,7 @@ func (w *Watcher) WatchService(svc *Service, plan, path, by string) error {
 		return errors.New("plan watcher: no service")
 	}
 	path = filepath.Clean(path)
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	w.mu.Lock()
@@ -221,16 +176,10 @@ func (w *Watcher) WatchService(svc *Service, plan, path, by string) error {
 	f = &wfile{id: plan, path: path, by: by, svc: svc}
 	w.files[plan] = f
 	w.byPath[path] = plan
-	if !w.dirs[dir] {
-		if w.fw != nil { // none: arm adds it with the rest
-			if err := w.fw.Add(dir); err != nil {
-				w.mu.Unlock()
-				return err
-			}
-		}
-		w.dirs[dir] = true
-	}
 	w.mu.Unlock()
+	if err := w.fsw.Add(path); err != nil {
+		return err
+	}
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return w.Render(plan)
 	}
@@ -245,6 +194,7 @@ func (w *Watcher) Unwatch(plan string) {
 	if f := w.files[plan]; f != nil {
 		delete(w.byPath, f.path)
 		delete(w.files, plan)
+		w.fsw.Remove(f.path)
 	}
 }
 
@@ -273,72 +223,31 @@ func (w *Watcher) file(plan string) *wfile {
 	return w.files[plan]
 }
 
-func (w *Watcher) loop() {
-	defer close(w.done)
-	for {
-		w.mu.Lock()
-		fw := w.fw
-		w.mu.Unlock()
-		if fw != nil {
-			w.events(fw)
-			return
-		}
-		// No watch: look at each file, and try again for one, every
-		// w.look. A save made while it is armed is in the looks after.
-		select {
-		case <-w.stop:
-			return
-		case <-time.After(w.look):
-		}
-		w.arm()
-		w.mu.Lock()
-		plans := make([]string, 0, len(w.files))
-		for plan := range w.files {
-			plans = append(plans, plan)
-		}
-		w.mu.Unlock()
-		for _, plan := range plans {
-			w.Look(plan)
-		}
+// event looks at the file ev names once its burst of events is done.
+func (w *Watcher) event(ev fsnotify.Event) {
+	if ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) == 0 {
+		return
 	}
-}
-
-// events looks at the files fw says were written, until it is closed.
-func (w *Watcher) events(fw *fsnotify.Watcher) {
-	for {
-		select {
-		case ev, ok := <-fw.Events:
-			if !ok {
-				return
-			}
-			if ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) == 0 {
-				continue
-			}
-			w.mu.Lock()
-			plan, ok := w.byPath[filepath.Clean(ev.Name)]
-			if ok && !w.closed {
-				d := w.Debounce
-				if d <= 0 {
-					d = 50 * time.Millisecond
-				}
-				if t := w.timers[plan]; t != nil {
-					t.Reset(d)
-				} else {
-					w.timers[plan] = time.AfterFunc(d, func() {
-						w.mu.Lock()
-						delete(w.timers, plan)
-						w.mu.Unlock()
-						w.Look(plan)
-					})
-				}
-			}
-			w.mu.Unlock()
-		case _, ok := <-fw.Errors:
-			if !ok {
-				return
-			}
-		}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	plan, ok := w.byPath[filepath.Clean(ev.Name)]
+	if !ok || w.closed {
+		return
 	}
+	d := w.Debounce
+	if d <= 0 {
+		d = 50 * time.Millisecond
+	}
+	if t := w.timers[plan]; t != nil {
+		t.Reset(d)
+		return
+	}
+	w.timers[plan] = time.AfterFunc(d, func() {
+		w.mu.Lock()
+		delete(w.timers, plan)
+		w.mu.Unlock()
+		w.Look(plan)
+	})
 }
 
 // Look applies plan's file as it is now, if it changed since it was last

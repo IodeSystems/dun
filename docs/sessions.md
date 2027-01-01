@@ -335,8 +335,9 @@ refuses its own write tool's edit at once, with the lines, and puts back a
 bad bash edit with the problems in the call's result).
 
 The gateway's watcher sees a save by its fsnotify event. On a box out of
-inotify instances (`max_user_instances`, 128 by default) it looks at each
-plan file every 5 s instead, and tries for the watch again each time.
+inotify instances (`max_user_instances`, 128 by default) it reads each
+plan file every 5 s instead, and tries for the watch again each time
+(`internal/fswatch`, dund's config watch's way too).
 
 Editing the file is the one way to change a plan's content (Carl,
 2026-12-17, docs/decisions.md "One way to change a plan"): the model adds,

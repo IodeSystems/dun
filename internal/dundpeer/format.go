@@ -36,8 +36,8 @@ func ParseSlash(args []string) (proto.DundPeer, bool) {
 // ConnectDone: a connect's reply that ends it.
 func ConnectDone(st proto.DundPeers) bool { return st.Connect == nil || st.Connect.State != "waiting" }
 
-// FormatPeers is DundPeers for a person: this dund, its peers, and the
-// pairings that wait here.
+// FormatPeers is DundPeers for a person: this dund, its peers, the
+// pairings that wait here, and why config edits are read on a timer.
 func FormatPeers(st proto.DundPeers) string {
 	var b strings.Builder
 	key := st.Fingerprint
@@ -101,6 +101,9 @@ func FormatPeers(st proto.DundPeers) string {
 	for _, p := range st.Waiting {
 		fmt.Fprintf(&b, "waiting here: %s (key %s) from %s asks to pair until %s: dun dund pair <the code its connect shows>\n",
 			p.Name, p.Fingerprint, p.Addr, p.Expires.Local().Format("15:04:05"))
+	}
+	if st.ConfigWatch != "" {
+		b.WriteString("config edits: " + st.ConfigWatch + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

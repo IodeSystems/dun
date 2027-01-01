@@ -1,16 +1,21 @@
 package dund
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/fsutil"
+	"github.com/iodesystems/dun/internal/fswatch"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
 )
@@ -66,28 +71,57 @@ type cfgFixture struct {
 	home string
 	w    *configWatch
 	clk  *fakeAfter
+	// read: no inotify instance, the files read on a timer (noInotify).
+	read bool
 }
 
+// noInotify is a box out of inotify instances: no watch can be made
+// until can is set; the files are read every 5 ms meanwhile.
+func noInotify(can *atomic.Bool) fswatch.Options {
+	return fswatch.Options{New: func() (*fsnotify.Watcher, error) {
+		if can == nil || !can.Load() {
+			return nil, errors.New("couldn't initialize inotify: too many open files")
+		}
+		return fsnotify.NewWatcher()
+	}, Look: 5 * time.Millisecond} // the read stands in for the watch's events: these tests are of it
+}
+
+// newCfg is the config watch on home's config.json, on fsnotify. A box
+// the parallel tests ran out of inotify instances reads the files every
+// 5 ms, not 5 s, until a watch can be made.
 func newCfg(t *testing.T) *cfgFixture {
+	return newCfgWith(t, fswatch.Options{Look: 5 * time.Millisecond}) // the read, only while there is no watch: not a pause
+}
+
+func newCfgWith(t *testing.T, o fswatch.Options) *cfgFixture {
 	t.Helper()
 	svc, sp, _ := newSvc(t)
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, "config.json"), `{"model": "a"}`)
 	clk := &fakeAfter{}
-	w, err := svc.watchConfig(home, clk.after)
+	w, err := svc.watchConfig(home, clk.after, o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(w.close)
-	return &cfgFixture{svc: svc, sp: sp, home: home, w: w, clk: clk}
+	return &cfgFixture{svc: svc, sp: sp, home: home, w: w, clk: clk, read: w.fsw.Err() != nil}
 }
 
+// cfgWays runs test on the config watch both ways: on fsnotify, and with
+// no inotify instance, the files read on a timer.
+func cfgWays(t *testing.T, test func(t *testing.T, newCfg func(*testing.T) *cfgFixture)) {
+	t.Run("watched", func(t *testing.T) { test(t, newCfg) })
+	t.Run("read", func(t *testing.T) {
+		test(t, func(t *testing.T) *cfgFixture { return newCfgWith(t, noInotify(nil)) })
+	})
+}
+
+// writeFile writes path whole, by a rename: a read of it on a timer never
+// sees it half written (an editor's truncate, then its write, is two
+// changes a read can fall between, each a look with the fake debounce).
 func writeFile(t *testing.T, path, text string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+	if err := fsutil.WriteAtomic(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -149,7 +183,9 @@ func reloadEv(t *testing.T, sub *proto.Subscription) *proto.ConfigReload {
 
 // A burst of events is one look, debounce after the last: each poke
 // stops the timer before it.
-func TestConfigWatchDebounces(t *testing.T) {
+func TestConfigWatchDebounces(t *testing.T) { cfgWays(t, testConfigWatchDebounces) }
+
+func testConfigWatchDebounces(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	cfg := filepath.Join(f.home, "config.json")
 	for range 3 {
@@ -164,11 +200,53 @@ func TestConfigWatchDebounces(t *testing.T) {
 	}
 }
 
+// With no inotify instance (nightly 2027-01-01, i_1mb8jqjd3f8h365x88t05r:
+// "config watch: couldn't initialize inotify: too many open files", and
+// dund never reloaded config.json), the watch is made all the same: each
+// edit read on the timer pokes the debounce, a burst of them is one look,
+// and the note says why. Once a watch can be made, it is, the note is
+// gone, and an edit comes by its event.
+func TestConfigReadWithNoInotify(t *testing.T) {
+	var can atomic.Bool
+	f := newCfgWith(t, noInotify(&can))
+	if n := f.w.note(); !strings.Contains(n, "read every 5ms, not watched: this box has no file-watch slots left") || f.svc.ConfigWatchNote() != n {
+		t.Fatalf("note %q", n)
+	}
+	cfg := filepath.Join(f.home, "config.json")
+	for i := range 3 {
+		f.clk.mu.Lock()
+		armed := f.clk.armed
+		f.clk.mu.Unlock()
+		writeFile(t, cfg, fmt.Sprintf(`{"model": "b%d"}`, i))
+		testwait.Until(t, "the edit read", 0, func() bool { f.clk.mu.Lock(); defer f.clk.mu.Unlock(); return f.clk.armed > armed })
+	}
+	if !f.clk.fire() || f.clk.fire() {
+		t.Fatal("the burst is not one timer")
+	}
+	if n := f.w.lookCount(); n != 1 {
+		t.Fatalf("looks %d, want 1", n)
+	}
+	if !strings.Contains(f.w.global, `"b2"`) {
+		t.Fatalf("the look did not read the last edit: %q", f.w.global)
+	}
+
+	can.Store(true)
+	testwait.Until(t, "the watch made", 0, func() bool { return f.w.note() == "" })
+	f.edit(t, cfg, `{"model": "c"}`)
+	if !strings.Contains(f.w.global, `"c"`) {
+		t.Fatalf("the edit after the watch: %q", f.w.global)
+	}
+}
+
 // An edit of config.json restarts each idle engine once, on its
 // conversation: one a client follows is restarted and says so; one that
 // nothing needs is stopped instead (its next start reads the new file).
 // The next look, with the same parse, restarts nothing again.
 func TestConfigEditRestartsIdleEnginesOnce(t *testing.T) {
+	cfgWays(t, testConfigEditRestartsIdleEnginesOnce)
+}
+
+func testConfigEditRestartsIdleEnginesOnce(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	id, ses, sub := f.session(t, t.TempDir())
 	lone, _ := f.svc.Create(alice, t.TempDir(), nil, "")
@@ -201,6 +279,10 @@ func TestConfigEditRestartsIdleEnginesOnce(t *testing.T) {
 // command (a /lsp in a real-dund tmux test, lost).
 // One started before the edit still restarts.
 func TestConfigEditSkipsAnEngineStartedOnIt(t *testing.T) {
+	cfgWays(t, testConfigEditSkipsAnEngineStartedOnIt)
+}
+
+func testConfigEditSkipsAnEngineStartedOnIt(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	old, _, oldSub := f.session(t, t.TempDir())
 	moved, movedSes, _ := f.session(t, t.TempDir())
@@ -234,6 +316,10 @@ func TestConfigEditSkipsAnEngineStartedOnIt(t *testing.T) {
 
 // A touch, or a rewrite with other spacing and key order, restarts nothing.
 func TestConfigUnchangedParseRestartsNone(t *testing.T) {
+	cfgWays(t, testConfigUnchangedParseRestartsNone)
+}
+
+func testConfigUnchangedParseRestartsNone(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	f.edit(t, filepath.Join(f.home, "config.json"), `{"model": "a", "tiers": {"low": {"model": "x"}}}`) // before any engine
 	id, ses, _ := f.session(t, t.TempDir())
@@ -249,7 +335,9 @@ func TestConfigUnchangedParseRestartsNone(t *testing.T) {
 
 // A busy engine is marked, said to wait, and restarted when its turn ends:
 // the turn is not cut.
-func TestConfigEditWaitsForABusyEngine(t *testing.T) {
+func TestConfigEditWaitsForABusyEngine(t *testing.T) { cfgWays(t, testConfigEditWaitsForABusyEngine) }
+
+func testConfigEditWaitsForABusyEngine(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	id, ses, sub := f.session(t, t.TempDir())
 	_ = f.svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "slow"}))
@@ -277,7 +365,9 @@ func TestConfigEditWaitsForABusyEngine(t *testing.T) {
 
 // A file that does not parse restarts nothing, drops a mark waiting, and
 // is said; fixed, the error is cleared and the change applies.
-func TestConfigBadParseRestartsNone(t *testing.T) {
+func TestConfigBadParseRestartsNone(t *testing.T) { cfgWays(t, testConfigBadParseRestartsNone) }
+
+func testConfigBadParseRestartsNone(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	idle, idleSes, idleSub := f.session(t, t.TempDir())
 	busy, busySes, busySub := f.session(t, t.TempDir())
@@ -328,7 +418,9 @@ func TestConfigBadParseRestartsNone(t *testing.T) {
 // answer reaches it. One it does not keep (an older engine's) cannot be
 // carried: the engine waits for its answer, said to (asking), then
 // restarts.
-func TestConfigEditCarriesTheQuestion(t *testing.T) {
+func TestConfigEditCarriesTheQuestion(t *testing.T) { cfgWays(t, testConfigEditCarriesTheQuestion) }
+
+func testConfigEditCarriesTheQuestion(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	old := questionPending
 	pending := map[string]bool{}
 	var mu sync.Mutex
@@ -413,6 +505,10 @@ func TestAnswerInTheStopIsSavedForTheNextEngine(t *testing.T) {
 // dund's record and the gateway's request, which the engine's restart
 // leaves as they are.
 func TestConfigEditDoesNotWaitForAProposal(t *testing.T) {
+	cfgWays(t, testConfigEditDoesNotWaitForAProposal)
+}
+
+func testConfigEditDoesNotWaitForAProposal(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	id, _, sub := f.session(t, t.TempDir())
 	f.svc.asks.Put(alice, proto.StepAsk{Session: id, Step: "1", Kind: proto.AskApprove, Question: "Send it?",
@@ -428,7 +524,9 @@ func TestConfigEditDoesNotWaitForAProposal(t *testing.T) {
 
 // A wait that began on a turn is said again when the turn asks a question
 // the restart cannot carry: the line names what it waits on.
-func TestConfigWaitSaysTheQuestion(t *testing.T) {
+func TestConfigWaitSaysTheQuestion(t *testing.T) { cfgWays(t, testConfigWaitSaysTheQuestion) }
+
+func testConfigWaitSaysTheQuestion(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	id, ses, sub := f.session(t, t.TempDir())
 	_ = f.svc.Send(alice, id, proto.NewCommand("", &proto.User{Content: "slow"}))
@@ -471,6 +569,10 @@ func TestConfigIdle(t *testing.T) {
 
 // A workspace's dun.json restarts that workspace's engines only.
 func TestConfigWorkspaceEditRestartsItsEngines(t *testing.T) {
+	cfgWays(t, testConfigWorkspaceEditRestartsItsEngines)
+}
+
+func testConfigWorkspaceEditRestartsItsEngines(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	wsA, wsB := t.TempDir(), t.TempDir()
 	a, _, subA := f.session(t, wsA)
@@ -490,17 +592,22 @@ func TestConfigWorkspaceEditRestartsItsEngines(t *testing.T) {
 	// look is armed), then the file: written with the directory, the look
 	// the directory's event armed could run before the file was there,
 	// and the file's own look was never fired (a hang at the wait below).
+	// Read on a timer, only the files count: the directory is no change.
 	before := f.w.lookCount()
 	if err := os.Mkdir(filepath.Join(wsA, ".dun"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	f.look(t, before)
+	if !f.read {
+		f.look(t, before)
+	}
 	f.edit(t, filepath.Join(wsA, ".dun", "dun.json"), `{"tiers": {"low": {"use": "lookups"}}}`)
 	waitFor(t, func() bool { return spawnsOf(f.sp, a) == 2 })
 }
 
 // no_config_reload in config.json: the edit restarts nothing.
-func TestConfigReloadOff(t *testing.T) {
+func TestConfigReloadOff(t *testing.T) { cfgWays(t, testConfigReloadOff) }
+
+func testConfigReloadOff(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	id, ses, _ := f.session(t, t.TempDir())
 	f.edit(t, filepath.Join(f.home, "config.json"), `{"model": "b", "no_config_reload": true}`)
@@ -513,7 +620,9 @@ func TestConfigReloadOff(t *testing.T) {
 // dun's state key moved out of it on load (a rewrite of config.json)
 // restarts nothing; a setting saved through dun's own UI, the same
 // SaveConfig a desk form or /upgrade uses, still restarts the engines.
-func TestConfigStateMoveRestartsNone(t *testing.T) {
+func TestConfigStateMoveRestartsNone(t *testing.T) { cfgWays(t, testConfigStateMoveRestartsNone) }
+
+func testConfigStateMoveRestartsNone(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	t.Setenv("DUN_HOME", f.home)
 	cfg := filepath.Join(f.home, "config.json")
@@ -555,7 +664,9 @@ func TestConfigStateMoveRestartsNone(t *testing.T) {
 // An edit to a live key (dunconfig.LiveKeys: nudges) restarts no engine:
 // the engine reads it in place (dunconfig.Live, harness nudgeAt). An edit
 // to model still restarts.
-func TestConfigLiveKeyEditRestartsNone(t *testing.T) {
+func TestConfigLiveKeyEditRestartsNone(t *testing.T) { cfgWays(t, testConfigLiveKeyEditRestartsNone) }
+
+func testConfigLiveKeyEditRestartsNone(t *testing.T, newCfg func(*testing.T) *cfgFixture) {
 	f := newCfg(t)
 	cfg := filepath.Join(f.home, "config.json")
 	live := dunconfig.NewLiveEvery(cfg, dunconfig.LoadConfigFile(cfg), 0)

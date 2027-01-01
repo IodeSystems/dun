@@ -748,7 +748,12 @@ func (c *conn) handle(cmd proto.Command) {
 			return
 		}
 		go func() { // connect waits for its code to be typed
-			if err := c.srv.peers(*p, func(r proto.DundPeers) { c.reply(cmd, "", &r) }); err != nil {
+			if err := c.srv.peers(*p, func(r proto.DundPeers) {
+				if p.Op == "status" {
+					r.ConfigWatch = svc.ConfigWatchNote()
+				}
+				c.reply(cmd, "", &r)
+			}); err != nil {
 				c.ack(cmd, "", err)
 			}
 		}()

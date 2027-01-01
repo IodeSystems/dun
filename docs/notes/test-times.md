@@ -827,6 +827,11 @@ What changed:
   (TestNotices_CloseReachesDependents waited 1,150 s,
   i_1mb6anan95am0gw41ydswz). It looks on a timer now until a watch can
   be made, as the logs' and the socket's watches do.
+- The same, nightly 2027-01-01 (i_1mb8jqjd3f8h365x88t05r): dund's config
+  watch failed at start ("couldn't initialize inotify: too many open
+  files"), 9 TestConfig* in 0 s. It reads the files on a timer now, the
+  plan watcher's way (`internal/fswatch`); each TestConfig* runs both
+  ways, the read one at a 5 ms interval.
 
 Slowest after (run 1): TestNamedBrowsers 10.5, TestReleaseInstallOverAnOldDun
 10.5, TestNamedBrowserAsk 8.9, TestBrowserVideo 6.7, TestBrowserEngines

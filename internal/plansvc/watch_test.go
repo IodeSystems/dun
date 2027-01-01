@@ -15,6 +15,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/fswatch"
 	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/proto"
 	"github.com/iodesystems/std/testwait"
@@ -125,12 +126,12 @@ func TestWatcher_NoInotifyStillApplies(t *testing.T) {
 	var can atomic.Bool
 	s := &Service{Store: &MapStore{}, Runner: shRunner}
 	path := filepath.Join(SessionDir(t.TempDir(), "claude", "s1"), PlanName)
-	w := newWatcher(s, func() (*fsnotify.Watcher, error) {
+	w := newWatcher(s, fswatch.Options{New: func() (*fsnotify.Watcher, error) {
 		if !can.Load() {
 			return nil, errors.New("too many open files")
 		}
 		return fsnotify.NewWatcher()
-	}, 20*time.Millisecond) // the stand-in for the watch's events: this test is of it
+	}, Look: 20 * time.Millisecond}) // the stand-in for the watch's events: this test is of it
 	t.Cleanup(w.Close)
 	if w.WatchErr() == nil {
 		t.Fatal("watched with no inotify")

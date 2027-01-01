@@ -15,6 +15,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/iodesystems/dun/internal/dunconfig"
+	"github.com/iodesystems/dun/internal/fswatch"
 	"github.com/iodesystems/dun/proto"
 )
 
@@ -42,6 +43,12 @@ import (
 // and the marks waiting are dropped: the sessions keep their config, and
 // are told so (proto.ConfigReload's Error), as dund's log is.
 //
+// fswatch watches the files' directories. A box out of inotify instances
+// (max_user_instances, 128 by default) gives no watch: fswatch reads the
+// files every fswatch.NoWatchLook (5 s) instead, a change its event, and
+// tries for the watch again each time. dund's log says so, and so does
+// `dun dund status` (Service.ConfigWatchNote).
+//
 // Off: DUN_NO_CONFIG_RELOAD=1 in dund's environment (no watch at all), or
 // "no_config_reload": true in config.json (looked at on each change).
 
@@ -64,8 +71,9 @@ type configWatch struct {
 	afterFunc func(d time.Duration, f func()) (stop func() bool)
 	debounce  time.Duration
 
+	fsw *fswatch.Watch
+
 	mu     sync.Mutex
-	fw     *fsnotify.Watcher
 	stopT  func() bool // the debounce timer armed, or nil
 	closed bool
 	// global is the last parse of the global files; ws each watched
@@ -74,10 +82,8 @@ type configWatch struct {
 	badGlobal string
 	ws        map[string]string
 	badWS     map[string]string
-	dirs      map[string]bool
 	looks     int // looks done, for tests
 	lookMu    sync.Mutex
-	done      chan struct{}
 }
 
 // WatchConfig starts dund's watch of the config files in home and the
@@ -88,25 +94,35 @@ func (s *Service) WatchConfig(home string) (stop func(), err error) {
 		log.Printf("dund: config edits: not watched (DUN_NO_CONFIG_RELOAD=%s); an engine takes an edit when it next starts", v)
 		return func() {}, nil
 	}
-	w, err := s.watchConfig(home, func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop })
+	w, err := s.watchConfig(home, func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }, fswatch.Options{})
 	if err != nil {
 		return nil, err
 	}
 	return w.close, nil
 }
 
-func (s *Service) watchConfig(home string, afterFunc func(time.Duration, func()) func() bool) (*configWatch, error) {
-	fw, err := fsnotify.NewWatcher()
-	if err != nil {
-		return nil, fmt.Errorf("dund: config watch: %w", err)
+// watchConfig is WatchConfig with the debounce's clock (afterFunc) and
+// o's fsnotify maker and read interval (a test's).
+func (s *Service) watchConfig(home string, afterFunc func(time.Duration, func()) func() bool, o fswatch.Options) (*configWatch, error) {
+	w := &configWatch{svc: s, home: home, afterFunc: afterFunc, debounce: cfgDebounce,
+		ws: map[string]string{}, badWS: map[string]string{}}
+	o.Event = w.event
+	o.Error = func(err error) { log.Printf("dund: config watch: %v", err) }
+	o.Watched = func() { log.Printf("dund: config edits: watched again (a file-watch slot is free)") }
+	w.fsw = fswatch.New(o)
+	for _, n := range globalConfigFiles {
+		if err := w.fsw.Add(filepath.Join(home, n)); err != nil {
+			w.fsw.Close()
+			return nil, fmt.Errorf("dund: config watch %s: %w", home, err)
+		}
 	}
-	w := &configWatch{svc: s, home: home, afterFunc: afterFunc, debounce: cfgDebounce, fw: fw,
-		ws: map[string]string{}, badWS: map[string]string{}, dirs: map[string]bool{}, done: make(chan struct{})}
-	if err := w.addDir(home); err != nil {
-		fw.Close()
-		return nil, fmt.Errorf("dund: config watch %s: %w", home, err)
+	if err := w.fsw.Err(); err != nil {
+		log.Printf("dund: config edits: %s", w.note())
 	}
-	w.global, _ = parseFiles(home, globalConfigFiles) // after the watch: an edit before it is in this parse, one after it an event
+	g, _ := parseFiles(home, globalConfigFiles) // after the watch: an edit before it is in this parse, one after it an event
+	w.mu.Lock()
+	w.global = g
+	w.mu.Unlock()
 	s.mu.Lock()
 	s.cfgw = w
 	s.mu.Unlock()
@@ -115,20 +131,27 @@ func (s *Service) watchConfig(home string, afterFunc func(time.Duration, func())
 			w.noteWorkspace(ses.workspace)
 		}
 	}
-	go w.run()
 	return w, nil
 }
 
-// addDir watches dir once. Called with mu held, or before run.
-func (w *configWatch) addDir(dir string) error {
-	if w.dirs[dir] {
-		return nil
+// note says, in plain words, why the config files are read on a timer ("":
+// they are watched).
+func (w *configWatch) note() string {
+	err := w.fsw.Err()
+	if err == nil {
+		return ""
 	}
-	if err := w.fw.Add(dir); err != nil {
-		return err
+	return fmt.Sprintf("read every %s, not watched: this box has no file-watch slots left (%v); dund tries again each time",
+		w.fsw.Look(), err)
+}
+
+// ConfigWatchNote says why config edits are read on a timer, not watched
+// ("": watched, or no watch at all).
+func (s *Service) ConfigWatchNote() string {
+	if w := s.cfgWatch(); w != nil {
+		return w.note()
 	}
-	w.dirs[dir] = true
-	return nil
+	return ""
 }
 
 // noteWorkspace watches a workspace an engine starts in, its parse taken
@@ -146,10 +169,10 @@ func (w *configWatch) noteWorkspace(ws string) {
 	if _, ok := w.ws[ws]; ok {
 		return
 	}
-	if err := w.addDir(ws); err != nil {
+	if err := w.fsw.Add(filepath.Join(ws, workspaceConfigFiles[0])); err != nil {
 		return // a workspace gone, or out of watches: its edits wait for a start
 	}
-	_ = w.addDir(filepath.Join(ws, ".dun")) // there only when the repo has one
+	_ = w.fsw.Add(filepath.Join(ws, workspaceConfigFiles[1])) // its directory is there only when the repo has one
 	w.ws[ws], _ = parseFiles(ws, workspaceConfigFiles)
 }
 
@@ -172,28 +195,9 @@ func (w *configWatch) close() {
 		w.stopT()
 	}
 	w.mu.Unlock()
-	w.fw.Close()
-	<-w.done
+	w.fsw.Close()
 	w.lookMu.Lock() // a look under way ends first
 	w.lookMu.Unlock()
-}
-
-func (w *configWatch) run() {
-	defer close(w.done)
-	for {
-		select {
-		case ev, ok := <-w.fw.Events:
-			if !ok {
-				return
-			}
-			w.event(ev)
-		case err, ok := <-w.fw.Errors:
-			if !ok {
-				return
-			}
-			log.Printf("dund: config watch: %v", err)
-		}
-	}
 }
 
 // event pokes the debounce when ev is about a watched file.
@@ -210,7 +214,7 @@ func (w *configWatch) event(ev fsnotify.Event) {
 		watched = slices.Contains(globalConfigFiles, base)
 	case base == ".dun" && w.isWS(dir):
 		if ev.Has(fsnotify.Create) {
-			_ = w.addDir(ev.Name) // made since: watched from now
+			_ = w.fsw.Add(filepath.Join(ev.Name, "dun.json")) // made since: its directory watched from now
 		}
 		watched = true
 	case base == "dun.json":
