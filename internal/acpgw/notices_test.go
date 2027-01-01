@@ -136,7 +136,7 @@ func TestNotices_DelegatedContract(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	testwait.Until(t, "the owner's session", 0, func() bool { o := s.tasks.owner(tid); return o != nil && o.SID != "" })
+	testwait.Until(t, "the owner's session", noticeBound, func() bool { o := s.tasks.owner(tid); return o != nil && o.SID != "" })
 	if err := s.tasks.service(caller).Plan(caller, plansvc.Person).Edit(ctx, func(g *taskgraph.Graph) error {
 		g.Get("1").DoneWhen = "`test -s hero.png`"
 		return nil
@@ -144,7 +144,7 @@ func TestNotices_DelegatedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	osid := s.tasks.owner(tid).SID
-	testwait.Until(t, "the task's owner told", 0, func() bool {
+	testwait.Until(t, "the task's owner told", noticeBound, func() bool {
 		return logHas(s, osid, `step 1: contract changed by you`) && logHas(s, osid, "test -s hero.png")
 	})
 	// A host's note on the step is not its contract.
