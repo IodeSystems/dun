@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -195,5 +196,130 @@ snapshots:
 	}
 	if want := []string{"vue", "reactive", "lit"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("listed %v, want %v", got, want)
+	}
+}
+
+// setExceptions swaps the global exceptions map for one test and restores
+// the saved map when the test ends, so a test's waiver never leaks into
+// another test's gate.
+func setExceptions(t *testing.T, m map[string]string) {
+	t.Helper()
+	saved := exceptions
+	exceptions = m
+	t.Cleanup(func() { exceptions = saved })
+}
+
+// loadTestExceptions loads the shipped exceptions.txt into a fresh global
+// map, restoring the saved map when the test ends.
+func loadTestExceptions(t *testing.T) {
+	t.Helper()
+	setExceptions(t, map[string]string{})
+	if err := loadExceptions("exceptions.txt"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The elkjs exception is the gate's only waiver for a copyleft package, so
+// its entry must say what approved it and where the shipped files' source
+// is: the decision (RFX x_1m9k2yezyb86vpjvsrcy86) and the npm package,
+// not a person and a repository page.
+func TestExceptionsFile_EntryCitesDecisionAndSource(t *testing.T) {
+	loadTestExceptions(t)
+	reason, ok := exceptions["elkjs"]
+	if !ok {
+		t.Fatalf("exceptions.txt has no elkjs entry; exceptions: %v", exceptions)
+	}
+	for _, want := range []string{
+		"x_1m9k2yezyb86vpjvsrcy86", // the RFX decision that approved it
+		"npm",                      // where the unmodified source is
+		"elkjs@0.12.2",             // the npm package, at the shipped version
+		"unmodified",               // the shipped files are the npm files
+	} {
+		if !strings.Contains(reason, want) {
+			t.Errorf("elkjs exception %q does not name %q", reason, want)
+		}
+	}
+	for _, stale := range []string{"Carl", "github.com/kieler/elkjs"} {
+		if strings.Contains(reason, stale) {
+			t.Errorf("elkjs exception %q still cites %q, not the RFX decision and npm source", reason, stale)
+		}
+	}
+}
+
+// elkjsDesk builds a minimal desk tree shipping one copyleft package:
+// elkjs@0.12.2, licensed EPL-2.0 OR GPL-3.0-or-later, as mermaid's ELK
+// layout pulls it in.
+func elkjsDesk(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	lock := `lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      elkjs:
+        specifier: ^0.12.2
+        version: 0.12.2
+
+packages:
+
+  elkjs@0.12.2:
+    resolution: {integrity: x}
+
+snapshots:
+
+  elkjs@0.12.2: {}
+`
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pnpm-lock.yaml", lock)
+	write(filepath.Join("node_modules", "elkjs", "package.json"),
+		`{"name":"elkjs","version":"0.12.2","license":"EPL-2.0 OR GPL-3.0-or-later"}`)
+	return dir
+}
+
+// With no exception naming it, the copyleft license fails the gate: the
+// package is still walked, and npmPackages reports it.
+func TestNpmPackages_UnwaivedCopyleftFails(t *testing.T) {
+	setExceptions(t, map[string]string{})
+	pkgs, problems, err := npmPackages(elkjsDesk(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 1 || pkgs[0].Name != "elkjs" || pkgs[0].License != "EPL-2.0 OR GPL-3.0-or-later" {
+		t.Fatalf("pkgs = %+v, want the elkjs package walked", pkgs)
+	}
+	if len(problems) != 1 || !strings.Contains(problems[0], "npm elkjs@0.12.2") ||
+		!strings.Contains(problems[0], "not on the allow-list") {
+		t.Fatalf("problems = %v, want one allow-list problem naming npm elkjs@0.12.2", problems)
+	}
+}
+
+// The shipped exceptions.txt waives the same package: loading it and
+// walking the same desk tree reports no problem, so the release check
+// passes over a dependency kept only by its recorded decision.
+func TestNpmPackages_ExceptionWaivesCopyleft(t *testing.T) {
+	loadTestExceptions(t)
+	if _, ok := exceptions["elkjs"]; !ok {
+		t.Fatalf("exceptions.txt has no elkjs entry; exceptions: %v", exceptions)
+	}
+	pkgs, problems, err := npmPackages(elkjsDesk(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 0 {
+		t.Fatalf("problems = %v, want none with the elkjs exception loaded", problems)
+	}
+	if len(pkgs) != 1 || pkgs[0].Name != "elkjs" || pkgs[0].Version != "0.12.2" {
+		t.Fatalf("pkgs = %+v, want elkjs@0.12.2 listed", pkgs)
 	}
 }
