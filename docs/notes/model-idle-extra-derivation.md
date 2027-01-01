@@ -31,7 +31,14 @@ nothing in the window dirties a row (the 50 `Token` events are type
 `token`, not in `modelEvents`; the hook runs synchronously on
 `Log.Append`).
 
-## The source: a duplicate WRITE event for the plan file
+## The hypothesis: a duplicate WRITE event for the plan file
+
+Unproven as the cause of the CI failure. The synthetic test below
+proves only the guard: a duplicate event for unchanged content
+derives nothing. It does not show that a duplicate fsnotify WRITE
+reached the run, and no instrumentation of the run path recorded
+one. The probe and the guard are consistent with the CI failure;
+they do not attribute it.
 
 Measured with a raw fsnotify probe on this machine: one
 `os.WriteFile` of an existing `.plan.json` produced two WRITE events
@@ -55,10 +62,12 @@ both fire before `st.until("the first change")` returns and before
 the baseline. The busy transcript's WRITE is early-returned (a
 Write-only event for a session `byID` finds), and the in-window
 appends, `notes.txt` and `ids[1]+".timings.jsonl"` (its stem
-contains a dot) set no timer. The extra derivation is a duplicate
-WRITE for a plan file — the first change's, landing after the
-baseline, or the second change's, landing after its first look —
-not a late single settle of the busy transcript.
+contains a dot) set no timer. If the extra derivation was a file
+event, it was a duplicate WRITE for a plan file — the first
+change's, landing after the baseline, or the second change's,
+landing after its first look — not a late single settle of the
+busy transcript. Other paths were ruled out above; a duplicate
+WRITE was not observed in the failing run.
 
 ## What the earlier diagnostic did and did not show
 
@@ -69,34 +78,48 @@ the watcher channel but not yet processed by `f.run` leaves no timer
 and no stale mark. The 30% of runs with 3 derivations at the
 baseline showed the busy and first-plan timers splitting into
 separate derivations before the baseline, not a settle after it.
-The mechanism above is shown by the fsnotify probe (two WRITE
-events for one WriteFile) and by
+The mechanism above is shown, as a possibility, by the fsnotify
+probe (two WRITE events for one WriteFile) and, as a guard, by
 `TestModelFilesDuplicateEventForUnchangedPlanDerivesNothing`, not
-by that diagnostic.
+by that diagnostic. Neither shows it happened on CI.
 
 ## Fix
 
 Production, in `modelFiles.event`'s timer callback: record the
-file's size and modification time at the last look that dirtied it,
-and skip the dirty and poke when a later look finds the same mark.
+file's content hash (SHA-256) at the last look that dirtied it, and
+skip the dirty and poke when a later look hashes the same bytes.
 This covers a duplicate event for the first change and for the
 second change alike, which a pre-baseline drain in the test would
 not: a duplicate for the second change landing after its first
 derivation would still count as a second derivation in the window.
-A real change has a different size or modification time and still
-dirties. No timer, `summaries()`, or test change was needed.
+Size and modification time do not discriminate: a rewrite can keep
+both and change the bytes, and a size+mtime mark suppressed such a
+rewrite forever. The hash dirties any byte change, same size and
+same mtime included. A file that cannot be read (removed, renamed)
+has no hash and looks as before. No timer, `summaries()`, or test
+change was needed.
 
 `TestModelFilesDuplicateEventForUnchangedPlanDerivesNothing` feeds
 the same WRITE event twice, with the first timer fired between
 them, and asserts one derivation; it fails with the mark check
 removed (2 derivations) and passes with it, and asserts a later
-changed plan still derives. `TestModelIdleDoesNoWork` and
+changed plan still derives. Its negative wait uses `testwait`
+until the duplicate's timer has fired and the hub has had past
+its settle: a negative assertion has no event to wait on, so it
+must outwait both settles, and a fixed sleep would not scale
+with them. `TestModelFilesSameSizeSameMtimeRewriteDerives`
+rewrites a plan changing one byte, restoring size and
+modification time exactly, and asserts a derivation: it fails
+against a size+mtime mark and passes against the hash.
+`TestModelIdleDoesNoWork` and
 `TestModelPokeAfterItsMarkWasReadDerivesNothing` pass with it.
 
-Proof still owed on the repetition run the plan names
-(`-race`, `GOMAXPROCS=2`, `-count=N`) and, per RFX
-x_1mb7xc1jk2twxqqz5a9e0g (decided: option 1), an idle-no-work spec
-row under HM1 or the model feature before a dev subtask is created
-against it. This research node ships the guard and its test, which
-are the fix the research named; the spec row and repetition run are
-the remaining steps, not re-assertions of what was just measured.
+Proof: `testplans/st_1mb7qxkg79td57em11dbn5.md` runs the four
+tests `-race -count=20` with `GOMAXPROCS=2` (87 s, pass). That
+proves the guard under the load conditions named in the plan; it
+does not prove the CI failure's cause, which remains unproven
+above. The idle-no-work spec row under HM1 (RFX
+x_1mb7xc1jk2twxqqz5a9e0g and x_1mb7qy7wg8442tf75ns6zk, both
+decided option 1) is not added by this change: no feature-tree
+write is held in this session, and the row is recorded as a
+next step for the planner, not claimed as done here.

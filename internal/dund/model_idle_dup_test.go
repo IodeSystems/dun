@@ -1,6 +1,7 @@
 package dund
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -24,11 +25,7 @@ func TestModelFilesDuplicateEventForUnchangedPlanDerivesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	writePlan(t, ws, id, "doing")
-	st := watchModel(t, svc)
-	_ = st
-	oldSettle := modelFileSettle
-	modelFileSettle = 20 * time.Millisecond
-	defer func() { modelFileSettle = oldSettle }()
+	_ = watchModel(t, svc)
 	f := svc.models.files
 	if f == nil {
 		t.Fatal("no file watch")
@@ -40,9 +37,21 @@ func TestModelFilesDuplicateEventForUnchangedPlanDerivesNothing(t *testing.T) {
 	f.event(ev)
 	testwait.Until(t, "the first look derives", 0, func() bool { return svc.models.derives.Load() > base })
 	// The duplicate event for the same write, processed after the first
-	// timer fired: wait well past a fresh timer plus the hub's settle.
+	// timer fired. A negative assertion has no event to wait on: the
+	// absence of a derivation. Wait via testwait until the duplicate's
+	// timer has fired (no pending timer for the file) and the hub has
+	// had well past its settle to derive from it, then count.
 	f.event(ev)
-	<-time.NewTimer(300 * time.Millisecond).C
+	testwait.Until(t, "the duplicate look settles", 0, func() bool {
+		f.mu.Lock()
+		pending := len(f.timers) > 0
+		f.mu.Unlock()
+		return !pending
+	})
+	start := time.Now()
+	testwait.Until(t, "past the hub settle for the duplicate", 0, func() bool {
+		return time.Since(start) >= 10*modelSettle && !svc.models.reads.stale()
+	})
 	if got := svc.models.derives.Load(); got != base+1 {
 		t.Fatalf("%d derivations for one write, want 1", got-base)
 	}
@@ -53,4 +62,69 @@ func TestModelFilesDuplicateEventForUnchangedPlanDerivesNothing(t *testing.T) {
 	writePlan(t, ws, id, "blocked")
 	f.event(ev)
 	testwait.Until(t, "the changed plan derives", 0, func() bool { return svc.models.derives.Load() > base+1 })
+}
+
+// A rewrite that keeps the file's size and modification time but
+// changes its bytes still derives. Size and mtime do not discriminate
+// a change: this test fails against a size+mtime seen-mark, which
+// suppresses the rewrite forever, and passes against a content hash.
+func TestModelFilesSameSizeSameMtimeRewriteDerives(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	ws := t.TempDir()
+	id, err := svc.Create(alice, ws, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePlan(t, ws, id, "doing")
+	_ = watchModel(t, svc)
+	f := svc.models.files
+	if f == nil {
+		t.Fatal("no file watch")
+	}
+	plan := harness.PlanFile(harness.SessionFile(ws, id))
+	testwait.Until(t, "the model settled", 0, func() bool { svc.models.deriveAll(); return !svc.models.reads.stale() })
+	base := svc.models.derives.Load()
+	ev := fsnotify.Event{Name: plan, Op: fsnotify.Write}
+	f.event(ev)
+	testwait.Until(t, "the first look derives", 0, func() bool { return svc.models.derives.Load() > base })
+
+	b, err := os.ReadFile(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Change one byte, keeping length: a title word, not JSON syntax.
+	changed := make([]byte, len(b))
+	copy(changed, b)
+	idx := -1
+	for i := 0; i+4 <= len(changed); i++ {
+		if string(changed[i:i+4]) == "Hero" {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		t.Fatal("no Hero in plan to change")
+	}
+	changed[idx] = 'X'
+	if err := os.WriteFile(plan, changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(plan, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	st2, err := os.Stat(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st2.Size() != st.Size() || !st2.ModTime().Equal(st.ModTime()) {
+		t.Fatalf("precondition: size/mtime moved: %v -> %v", st, st2)
+	}
+	f.event(ev)
+	testwait.Until(t, "the same-size/same-mtime rewrite derives", 0, func() bool {
+		return svc.models.derives.Load() > base+1
+	})
 }
