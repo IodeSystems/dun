@@ -37,9 +37,10 @@ export function trim(t: string): string {
 }
 
 /**
- * One token as a candidate, or null. strict (prose): a path must have a
- * slash (absolute, ~/, ./, or dir/file.ext); loose (inline code, a link's
- * target): a file name with an extension is one too.
+ * One token as a candidate, or null. A bare name with an extension is a
+ * candidate in prose and in code alike; the host decides whether it is a
+ * file. strict (prose) also rejects a web host name (example.com), which
+ * loose (inline code, a link's target) takes as a name.
  */
 export function parseCand(token: string, loose = false): Cand | null {
   const raw = token;
@@ -79,12 +80,12 @@ export function parseCand(token: string, loose = false): Cand | null {
     if (t === "./" || t === "../") return null;
   } else if (slash) {
     if (!ext || /^\d/.test(t)) return null; // "and/or", "1/2", "w/o": no
-  } else if (!(ext && (loose || line !== undefined))) { // a bare name: in code, or with a line (notes.txt:3)
+  } else if (!ext || !/[A-Za-z]/.test(t.slice(t.lastIndexOf(".") + 1))) { // a bare name needs a lettered extension (u.1, a.600 are numbered entries, not files); the host decides whether it is a file
     return null;
   } else if (!loose && WEB_TLD.test(t)) {
     return null; // example.com:80 is a host and port, not a file and line
   }
-  if (/^\d+(\.\d+)+$/.test(t)) return null; // a version
+  if (/^v?\d+(\.\d+)+$/.test(t)) return null; // a version, with or without the v
   return { kind: "path", path: t, line, raw };
 }
 

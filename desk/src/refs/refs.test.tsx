@@ -44,6 +44,51 @@ describe("detection in prose", () => {
   it("a bare name with a line is a file, but not a web host and port", () => {
     expect(paths(scanProse("see notes.txt:3 and example.com:80 or api.dev:443"))).toEqual(["notes.txt:3"]);
   });
+  it("TestScanBareNameInProse", () => {
+    // The perf fixture's sentence: a bare name in prose is a candidate;
+    // whether it is a file is the host's answer, not the scan's.
+    const t = "I wrote friday-summary.md from what the sub-agent found";
+    expect(paths(scanProse(t))).toEqual(["friday-summary.md"]);
+    expect(paths(scanProse(t + "."))).toEqual(["friday-summary.md"]);
+    expect(parseCand("friday-summary.md")).toMatchObject({ kind: "path", path: "friday-summary.md" });
+    expect(parseCand("shot.png")).toMatchObject({ kind: "path", path: "shot.png" });
+    expect(parseCand("notes.txt:3")).toMatchObject({ kind: "path", path: "notes.txt", line: 3 });
+    const parts = splitText("I wrote friday-summary.md from what the sub-agent found");
+    expect(parts.map((p) => (typeof p === "string" ? p : "<" + p.raw + ">"))).toEqual([
+      "I wrote ",
+      "<friday-summary.md>",
+      " from what the sub-agent found",
+    ]);
+  });
+  it("TestScanBareNameGuards", () => {
+    // Web host names stay out of prose, with or without a port.
+    expect(parseCand("example.com")).toBeNull();
+    expect(parseCand("api.dev")).toBeNull();
+    expect(parseCand("example.com:80")).toBeNull();
+    expect(parseCand("api.dev:443")).toBeNull();
+    expect(parseCand("example.com", true)).toMatchObject({ kind: "path", path: "example.com" });
+    // Versions are not file names.
+    expect(parseCand("1.2.3")).toBeNull();
+    expect(parseCand("3.14")).toBeNull();
+    expect(parseCand("v1.2.3")).toBeNull();
+    expect(paths(scanProse("pinned 1.2.3 and 3.14 and v1.2.3"))).toEqual([]);
+    // Dotted words are not file names.
+    expect(parseCand("Node.js")).toBeNull();
+    expect(parseCand("e.g")).toBeNull();
+    expect(paths(scanProse("Use Node.js, e.g. and i.e. only"))).toEqual([]);
+    // Characters outside a path keep a token out.
+    expect(parseCand("shot$.png")).toBeNull();
+    expect(parseCand("a;b.png")).toBeNull();
+    expect(parseCand("bad name.png")).toBeNull();
+    // A bare name with a number for an extension is a numbered entry, not a file.
+    expect(parseCand("u.1")).toBeNull();
+    expect(parseCand("a.600")).toBeNull();
+    expect(paths(scanProse("u.1. a.600."))).toEqual([]);
+    // A bare name without an extension is still not a candidate.
+    expect(parseCand("README")).toBeNull();
+    expect(parseCand("README", true)).toBeNull();
+    expect(paths(scanProse("the file README and Makefile"))).toEqual([]);
+  });
   it("is capped and each candidate once", () => {
     const many = Array.from({ length: 40 }, (_, i) => `/tmp/f${i}.png`).join(" ");
     expect(scanProse(many + " /tmp/f0.png")).toHaveLength(24);
@@ -54,7 +99,7 @@ describe("detection in prose", () => {
     expect(parts.map((p) => (typeof p === "string" ? p : "<" + p.raw + ">"))).toEqual(["see ", "</tmp/a.png>", ", ok"]);
   });
   it("parses one token strictly or loosely", () => {
-    expect(parseCand("shot.png")).toBeNull();
+    expect(parseCand("shot.png")).toMatchObject({ kind: "path", path: "shot.png" });
     expect(parseCand("shot.png", true)).toMatchObject({ kind: "path", path: "shot.png" });
     expect(parseCand("file:///tmp/a.html")).toMatchObject({ kind: "path", path: "/tmp/a.html" });
     expect(parseCand("https://example.com/")).toBeNull();
