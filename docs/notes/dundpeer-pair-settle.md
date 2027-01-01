@@ -14,7 +14,7 @@ different link and b's handler never runs all 64.
 ## Measured
 
 Diagnostic TestDiagInflightSettle (internal/dundpeer/diag_settle_test.go,
-kept for evidence, not a fix) snapshots, on both sides, the *Link
+removed after the runs below, not a fix) snapshots, on both sides, the *Link
 pointer, sid, peerSID, curPath id and pathCount at capture and at the
 moment all 64 handlers run, and polls m.Link on both sides during
 firing. 30 runs under four busy loops, plus a second 30 after fixing
