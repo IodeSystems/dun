@@ -331,4 +331,45 @@ func TestSessionPanel_ShowsForkMarker(t *testing.T) {
 	if n := strings.Count(panel, "fork of"); n != 1 {
 		t.Errorf("only the fork row should be marked, got %d markers:\n%s", n, panel)
 	}
+	// The marker must not crowd out the ask, nor push the row past 120.
+	for _, want := range []string{"fork ask", "plain ask"} {
+		if !strings.Contains(panel, want) {
+			t.Errorf("ask %q should still show beside the marker:\n%s", want, panel)
+		}
+	}
+	for _, line := range strings.Split(panel, "\n") {
+		if n := len([]rune(line)); n > 120 {
+			t.Errorf("row is %d wide at 120 columns: %q", n, line)
+		}
+	}
+}
+
+// At narrow widths the fork marker gives way: the row still fits and the
+// ask still shows, instead of the marker pushing the row past m.w.
+func TestSessionPanel_ForkMarkerFitsNarrowWidth(t *testing.T) {
+	for _, w := range []int{80, 60} {
+		t.Run("width", func(t *testing.T) {
+			m := resized(pickerModel(t,
+				sesslist.Row{ID: "20261229-100001", Local: true, Status: "saved", LastActive: time.Now().Add(-time.Hour), Last: "fork ask", ForkOf: "20261229-100000", ForkAt: time.Now().Add(-2 * time.Hour)},
+				sesslist.Row{ID: "20261229-100002", Local: true, Status: "saved", LastActive: time.Now().Add(-3 * time.Hour), Last: "plain ask"},
+			), w, 40)
+			if m.w != w {
+				t.Fatalf("resized model is %d wide, want %d", m.w, w)
+			}
+			panel := stripANSI(m.sessionPanel())
+			if strings.Contains(panel, "fork of") {
+				t.Errorf("fork marker should give way at %d columns:\n%s", w, panel)
+			}
+			for _, want := range []string{"20261229-100001", "fork ask", "plain ask"} {
+				if !strings.Contains(panel, want) {
+					t.Errorf("panel at %d columns is missing %q:\n%s", w, want, panel)
+				}
+			}
+			for _, line := range strings.Split(panel, "\n") {
+				if n := len([]rune(line)); n > w {
+					t.Errorf("row is %d wide at %d columns: %q", n, w, line)
+				}
+			}
+		})
+	}
 }
