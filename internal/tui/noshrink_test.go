@@ -100,8 +100,10 @@ func TestNoShrink_RandomEventStreams(t *testing.T) {
 	for _, seed := range []int64{1, 2, 3, 4} {
 		for _, size := range [][2]int{{80, 24}, {44, 18}} {
 			t.Run(fmt.Sprintf("seed%d_%dx%d", seed, size[0], size[1]), func(t *testing.T) {
-				// Events only, no keys: nothing here touches the package's
-				// one editState (edits), so the streams run side by side.
+				// Events only, no keys. Events do touch edits: Reset
+				// calls forget through edits.do, which takes edits'
+				// mutex, so the streams run side by side without
+				// racing on the shared state.
 				t.Parallel()
 				r := rand.New(rand.NewSource(seed))
 				c := newShrinkCheck(t, size[0], size[1])
