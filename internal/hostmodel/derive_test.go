@@ -364,6 +364,26 @@ func TestNoAskBeforeItsFirstMessageAndWorkingAfterItsPlan(t *testing.T) {
 	}
 }
 
+// Two-source empty ask: dund's idle Runs row and the gateway's held
+// (Live) row for a session/new never written. The gateway row carries
+// only what modelSource builds for an empty log (model.go: Title, Prompt
+// and Last empty; Attached with livePatch's idle activity). The merged
+// row must still be no ask. Control for the reload leak: if this fails,
+// the merge, not a producer, defeats notAsked.
+func TestNoAskForEmptySessionTwoSources(t *testing.T) {
+	as := asks(t, Derive(map[string]proto.ModelInput{
+		"dund": {Sessions: []proto.ModelSession{
+			row("n1", greet, func(r *proto.ModelSession) { r.State, r.Runs = proto.SessionIdle, true }),
+		}},
+		"gateway": {Sessions: []proto.ModelSession{
+			row("n1", greet, func(r *proto.ModelSession) { r.Attached, r.Activity = true, "your-turn" }),
+		}},
+	}, Options{}))
+	if len(as) != 0 {
+		t.Fatalf("empty session from two sources drew an ask: %+v", as)
+	}
+}
+
 // A chat is loading while its content is not in (docs/model.md "Pending
 // and loading"): its engine starting, or an ask's chat that has worked
 // (a plan) while no source has its words yet and the source that reads
