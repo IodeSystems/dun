@@ -115,15 +115,23 @@ nodes:
       ws) on a HostTunnel: securelink's Noise_IK session, resumed across a
       path change; paths relay, direct (loopback) and webrtc (rtc.ts, the
       offer sent as POST /_sys/rtc inside the tunnel). Auth: the device's
-      static key, on the system's signed list.
+      static key, on the system's signed list. Streams carry per-stream
+      flow control (docs/relay.md "Per-stream flow control in the mux"):
+      OpCredit 6, 256 KiB per stream per direction, receiver grants on
+      acceptance, sender waits per stream only; prologue stays
+      dun-tunnel-v1, capability advertised as mux: 2 in OpenMsg/HeadMsg
+      JSON, old peers run the unthrottled v1 behaviour.
     source:
       - {file: desk/src/relay/app.ts, symbol: hfetch}
       - {file: desk/src/relay/app.ts, symbol: hsocket}
       - {file: desk/src/relay/tunnel.ts, symbol: HostTunnel}
       - {file: desk/src/relay/pair.ts, symbol: pairContext}
+      - {file: desk/src/relay/session.ts, symbol: Mux}
     artifacts:
       - {type: doc, target: "docs/relay.md#where-the-desks-code-comes-from", title: "Where the desk's code comes from",
          relevance: "the hostless desk is a static, versioned bundle that talks to gateways of any version", implies: "an old desk meets a new gateway and a new desk an old one: every phase works both ways"}
+      - {type: doc, target: "docs/relay.md#per-stream-flow-control-in-the-mux-design-not-built", title: "Per-stream flow control in the mux (design)",
+         relevance: "the mux window is the only per-stream signal above securelink.Session, which has no ack callback", implies: "one stalled stream holds at most 256 KiB of the session's 16 MiB unacked queue; other streams and Head/End/Close never wait on it"}
   # ---- trust link (host side)
   - id: relay
     kind: service
@@ -152,12 +160,17 @@ nodes:
       to the local gateway with the gateway's token (proxyHTTP); kind ws to
       proxyWS (the token subprotocol becomes a Bearer header). Another host
       may only POST /_sys/gossip. The WebRTC answerer (rtcpath) and the
-      loopback listener feed the same tunnel.Server.
+      loopback listener feed the same tunnel.Server. Its streams use the
+      mux's per-stream credit window (docs/relay.md "Per-stream flow
+      control in the mux"): Data waits per stream only, Head/End/Close
+      never; credit state survives a transport move and resets with the
+      session.
     source:
       - {file: internal/hostlink/hostlink.go, text: "func (l *Link) handle(st *tunnel.Stream, peer []byte)"}
       - {file: internal/hostlink/hostlink.go, text: "\"Authorization\": {\"Bearer \" + l.Token}"}
       - {file: internal/hostlink/rtc.go, text: "func (l *Link) newAnswerer() *rtcpath.Answerer"}
       - {file: internal/tunnel/mux.go, symbol: OpenMsg}
+      - {file: internal/tunnel/mux.go, symbol: Mux}
     artifacts:
       - {type: code, target: "internal/tunnel/mux.go#OpenMsg", title: "OpenMsg: kind http or ws, method, path, headers",
          relevance: "the tunnel carries HTTP requests and WebSockets, not an API", implies: "it is the trust link's transport as Carl means it: gat's POST and socket pass through it unchanged"}

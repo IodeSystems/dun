@@ -3322,6 +3322,98 @@ stream, only on its end, never on a late reply to one call.
   included. Per-stream flow control in the mux is the fix: a change of
   the tunnel's wire, proposed, not built.
 
+### Per-stream flow control in the mux (design, not built)
+
+Decided in the spike for p_1mb95hrtx19v1sfye6s4dk, before any dev
+subtask. The build follows in order: Go mux, desk mux, version/compat
+tests, then this section becomes as-built.
+
+**The mechanism: receiver-driven credit, one op.** The mux gains
+`OpCredit = 6`: op(1) + id(4) + flags(1) + body(8, big-endian
+cumulative credit granted for that stream and direction). The receiver
+grants credit as it accepts `OpData` into the stream's bounded queue;
+the sender deducts each fragment's body bytes and waits, per stream,
+when credit runs out. Window: 256 KiB (262144) body bytes per stream,
+per direction, initial grant included.
+
+What counts against the window: `OpData` body bytes accepted by the
+receiver's mux and not yet credited. Not session-unacked bytes (see
+below) and not bytes the handler has drained from the stream's queue:
+draining stays bounded by the existing `streamQueue` (1024 frames)
+reset, a backstop credit normally keeps unreachable. `Open`, `Head`,
+`End`, `Close` and `Credit` never count and never wait.
+
+**Why not a sender-side cap on unacked bytes.** A cap above
+`Session.Send` counting unacked bytes needs to know when the peer
+acknowledged each frame. securelink's `Session` (agentkit v0.55.1,
+external, unchanged) exposes only `OnData`, `OnDetach` and `OnClose`:
+no ack callback, and the mux sees payloads, not session headers.
+Credit is the only per-stream signal visible above `Send`. Piggybacking
+a grant on the peer's next `OpData`/`Head` is rejected too: the peer
+may send nothing while it waits for credit (a host replaying a session
+to a desk that has sent no data), which deadlocks after one window.
+
+**Exhaustion blocks one sender, nothing else.** Go: `Stream.Data`
+blocks only that stream's sender goroutine on a per-stream condition;
+a fragment is cut to the credit left, so a non-multiple credit still
+moves. Desk: `Mux.data` keeps its synchronous API by queueing chunks
+and pumping on credit; the caller never blocks. `Head`, `End`,
+`Close`, `Open` and other streams' sends never wait on a stream's
+credit. `onData` never waits on `Send`: credit frames go from a new
+goroutine (Go), as sends from `onData` do today. Reset, close and
+session close wake every waiter with an error. A stream holds at most
+window + one frame of the session's 16 MiB queue, so one stalled
+replay leaves at least 15.75 MiB for other streams. Residual: many
+stalled streams together can still fill the session queue; no global
+mux cap is added, since a global gate would reintroduce the
+head-of-line blocking this removes.
+
+**No prologue bump.** The prologue stays `dun-tunnel-v1` and
+`TUNNEL_VERSION` stays 1. securelink takes one prologue per handshake
+and the handshake gives no version signal to fall back on: a
+v2-then-v1 retry cannot tell a version refusal from a lost transport,
+and a dual-prologue server is not in dun's control. Capability rides
+in JSON old peers ignore: `OpenMsg.mux` (2 = credit) from the opener,
+`HeadMsg.mux` from the responder. A side sends `OpCredit` only after
+the peer advertised `mux: 2` in the direction it is crediting, and
+throttles a stream only after it receives its first `OpCredit`; up to
+one window may go before that. An old peer therefore sees no new op
+and no new field it acts on: new desk to old gateway and old desk to
+new gateway both run the v1 behaviour. The unknown-op close in both
+muxes stays, and still ends the session for any other op.
+
+**Resume.** Credit state (`granted`, `sent`, per stream, per
+direction) lives on the session-scoped `Mux`, which survives a
+transport move: a resume resets nothing. Unacked `OpData` resent by
+the session is acknowledged, not re-delivered, so it earns no second
+credit; resent `OpCredit` frames carry cumulative values, so a
+duplicate is a no-op (take the maximum). A new session (host restart,
+linger expiry) discards the mux and its streams with the session, and
+the peer re-opens: credit resets with it.
+
+**Call sites and wire pins.** Go: `internal/tunnel/mux.go`
+(`send`, `OpenStream`, `Head`, `Data`, `End`, `Reset`), `server.go`
+and `client.go` (`NewMux`), `internal/hostlink/hostlink.go`
+(`proxyHTTP`, `proxyWS`, `answer`), `gossip.go` (`call`), `sys.go`.
+Desk: `desk/src/relay/session.ts` (`Mux`), `tunnel.ts` (`HostTunnel`,
+`TunnelSocket`, `tunnelFetch`). Wire tests: `internal/tunnel/
+vectors_test.go`, `internal/pairing/vectors_test.go`,
+`internal/tunnel/flynn_test.go` and `tunnel_test.go` (including
+`TestUnackedBound` and the unknown-op test), `internal/hostlink/*_test`,
+`desk/src/relay/session.test.ts` and `interop.test.ts`. Ops 1-5 and
+the prologue do not change; vectors gain one `OpCredit` frame.
+
+**Architecture review (2026, spike).** Alternatives rejected: sender
+unacked cap (no ack signal above `Send`, needs an agentkit change);
+piggybacked grant (deadlock when the peer is silent); prologue
+`dun-tunnel-v2` with fallback (single-prologue handshake, ambiguous
+failure); a global mux cap (reintroduces head-of-line blocking). The
+design adds one op and per-stream state to the two muxes only: no
+change to securelink, agentkit, the relay, or a live machine's
+definition. RL specs for isolation, per-stream-only blocking, old/new
+compat and resume (RFX x_1mb95jz5q4f2r02kz4pa0x, decided: add them)
+are the acceptance criteria for the dev subtasks.
+
 ### What the relay sees
 
 - The tunnel's frames for the offer and answer: a few KB of ciphertext,
