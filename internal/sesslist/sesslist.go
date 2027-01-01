@@ -58,6 +58,11 @@ type Row struct {
 	SpawnedBy string `json:"spawned_by,omitempty"`
 	Agent     int    `json:"agent,omitempty"`
 	Title     string `json:"title,omitempty"`
+	// ForkOf is the parent session a fork started from, ForkAt when it
+	// was made, read from the <id>.fork.json sidecar; both zero when
+	// the session is not a fork.
+	ForkOf string    `json:"fork_of,omitempty"`
+	ForkAt time.Time `json:"fork_at,omitzero"`
 	// OldParent is "parent". Rollback (6g): written only on a row with
 	// Agent set (an older engine's in-process child, S.n: LoadChildRow
 	// fills it from the id, or a v0.26.x dund's row), for dun-acp v0.26.x, which
@@ -344,6 +349,9 @@ func Collect(o Opts) (rows []Row, total int, dundUp bool) {
 		r.Last, r.LastLLM, r.LastEdit = tail.Ask, tail.LLMAt, tail.Edited
 		if r.Last == "" && !asked[k] && !harness.SessionAskedIn(k.dir, k.id) {
 			continue // never asked in: not worth listing
+		}
+		if link := harness.LoadForkLink(r.Workspace, k.id); link.ForkOf != "" {
+			r.ForkOf, r.ForkAt = link.ForkOf, link.At
 		}
 		rows = append(rows, *r)
 	}
