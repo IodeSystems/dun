@@ -101,21 +101,55 @@ a title other than the folder, a `Prompt`, a `Last`, or a finished
 plan each draws `done` from the same idle row. The clean capture is
 therefore a real negative, not a gate that never fires.
 
-## Not settled
+## Settled: session/new writes no KindUser entry
 
-One producer was not observed at runtime: dun's own transcript for
-a `session/new`-created session, as `dun sessions --json` reads it
-through `sesslist` (`internal/sesslist/sesslist.go:343-345`:
-`ReadSessionTail`'s `Ask` from the last `KindUser` entry, kept unless
-`SessionAskedIn` (internal/harness/session.go:212) finds no user
-entry). `session/new` waits for the engine to hold the session's
-instructions (internal/acp/systemprompt_test.go:137); whether that
-hold writes a `KindUser` transcript entry is the one question left.
-If it does, `dundRows` (internal/acpgw/dundsessions.go:397-402)
-gives the gateway row a `Prompt`/`Last` and defeats `notAsked` in
-the two-source derivation once the gateway drops the held session
-and the reload reads `dundRows` instead of the log row. That is the
-named suspect; it needs a real dun engine, not the fake agent.
+The last open question is closed by the static chain, with a
+discriminating test:
+
+- `session/new` calls `holdRules` only when a systemPrompt is
+  present (internal/acp/server.go:505, guarded by `sysText != ""`).
+  `holdRules` (server.go:286-290) sends one thing: a
+  `proto.ControlCmd{ID: "rules-text", Action: text}`. It writes no
+  transcript.
+- The engine handles `rules-text` at cmd/dun/engine.go:869-880 by
+  calling only `h.SetRuleText(action)`.
+- `SetRuleText` (internal/harness/contextfiles.go:239-250) calls
+  `editSwitchFile` (internal/harness/switches.go:326-343), which
+  marshals one `SwitchFile` and writes it atomically to the
+  session-scope path `switchFile` derives (switches.go:118-120):
+  `<session file, .jsonl stripped>.context-files.json`. No store
+  Append, no transcript write anywhere in the chain.
+
+`TestSetRuleTextWritesNoTranscriptEntry`
+(internal/harness/rules_text_test.go) pins it: after `SetRuleText`,
+the sidecar holds the text and the session file does not exist at
+all, so `SessionAskedIn` is false and `ReadSessionTail(...).Ask`
+is empty; writing a real `KindUser` entry then flips both readers,
+so the negative is not a reader that never fires.
+
+The downstream feeds stay clean after a reload, on both branches:
+
+- dund's own row: `modelInput` (internal/dund/model.go:264) sets
+  `Prompt` only from `reads.words` (`model.go:727-730`), which is
+  written only by `modelReads.asked` (`model.go:652-668`) when a
+  person message is passed on. No message, no words, no `Title` or
+  `Last` for a root session.
+- `sesslist`: `Last` comes only from `ReadSessionTail`'s `Ask`
+  (internal/sesslist/sesslist.go:343), which is empty without a
+  `KindUser` entry. A row with `Last == ""` and `asked` false is
+  dropped by the `SessionAskedIn` check at sesslist.go:345, so it
+  never reaches `dundRows`. The `asked=true` branch (a dund-listed
+  session, sesslist.go:305) only skips that drop; `Last` is still
+  the tail's empty `Ask`, so `dundRows` (internal/acpgw/dundsessions.go:397-402)
+  builds `Prompt = oneLine(r.Last, 200)` as `""` and never sets
+  `row.Last` (guarded by `row.Prompt != ""`). The merged row is
+  still empty.
+
+So the KindUser-at-session/new hypothesis is dead, and with it
+the only two-source leak the traced producers could supply. No
+producer traced so far defeats `notAsked` for a never-written
+session; the leak that draws `done` after a reload is still
+unnamed, and no dev fix can be named from this research.
 
 ## Spec coverage
 
@@ -131,18 +165,18 @@ your-turn or stopped"): the symptom is a side bar row reading `done`.
 F1 First run's `sp_1majctne1176j165fzpdd6` covers making an ask in a
 context, not row state, and is not the owner on that one spec. The
 amendment should state the empty-session case explicitly, and that it
-holds for the two-source (dund + gateway) derivation. No RFX filed
-from this research subtask.
+holds for the two-source (dund + gateway) derivation. RFX filed
+from this research subtask (see hand-off).
 
 ## Next dev subtask
 
-Reproduce with a real dun engine: `session/new` under a device-made
-id, write nothing, then read the session's transcript file for a
-`KindUser` entry, `dun sessions --json` for its `Last`, and the
-derived asks after the gateway drops the session. If a `KindUser`
-entry is written at `session/new`, fix at that producer (do not
-write one until the first person message), or make `sesslist`'s
-`SessionAskedIn` / `ReadSessionTail` ignore it, and add the
-reproduction as a test beside `TestEmptySessionNewReloadSurfaces`.
-Do not change a live machine definition or timer settings: drive
-the behaviour from existing derivation/command inputs.
+The KindUser producer is disproved above, so the dev subtask is not
+a fix at that producer. It must capture the real leak: a live dun
+engine, `session/new` under a device-made id, write nothing, drop
+the gateway session, reload, and record every `Derive` input
+(dund `modelInput`, gateway `modelSource`/`dundRows`, desk
+`Logged.activity`) that defeats `notAsked` or draws `done` from a
+non-ask surface. Fix the named input only, with the reproduction as
+its test. Do not change a live machine definition or timer
+settings: drive the behaviour from existing derivation/command
+inputs.
