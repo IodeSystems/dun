@@ -10,6 +10,32 @@ import (
 	"github.com/iodesystems/std/testwait"
 )
 
+// settleModel derives until no file timer is pending and nothing is
+// stale, outwaiting several file settles first. A pending timer is
+// not stale yet, so !stale alone can settle before its look marks
+// anything, and that look can then derive inside a window counted
+// after the baseline. An event delivered to the watcher channel but
+// not yet processed by f.run leaves no timer and no stale mark
+// either, so the outwait is what drains it: the session's start
+// events are all already made when this is called. A timer stays
+// listed while its look hashes the file, so an empty map means no
+// look is in flight either.
+func settleModel(t *testing.T, svc *Service) {
+	t.Helper()
+	f := svc.models.files
+	if f == nil {
+		t.Fatal("no file watch")
+	}
+	start := time.Now()
+	testwait.Until(t, "the model settled", 0, func() bool {
+		svc.models.deriveAll()
+		f.mu.Lock()
+		pending := len(f.timers) > 0
+		f.mu.Unlock()
+		return time.Since(start) >= 10*modelFileSettle && !pending && !svc.models.reads.stale()
+	})
+}
+
 // A single write of a plan file can reach fsnotify as two WRITE events
 // (measured: one WriteFile gave two, the next gave one). The file watch
 // coalesces events processed before its timer fires, but a second event
@@ -31,7 +57,7 @@ func TestModelFilesDuplicateEventForUnchangedPlanDerivesNothing(t *testing.T) {
 		t.Fatal("no file watch")
 	}
 	plan := harness.PlanFile(harness.SessionFile(ws, id))
-	testwait.Until(t, "the model settled", 0, func() bool { svc.models.deriveAll(); return !svc.models.reads.stale() })
+	settleModel(t, svc)
 	base := svc.models.derives.Load()
 	ev := fsnotify.Event{Name: plan, Op: fsnotify.Write}
 	f.event(ev)
@@ -82,7 +108,7 @@ func TestModelFilesSameSizeSameMtimeRewriteDerives(t *testing.T) {
 		t.Fatal("no file watch")
 	}
 	plan := harness.PlanFile(harness.SessionFile(ws, id))
-	testwait.Until(t, "the model settled", 0, func() bool { svc.models.deriveAll(); return !svc.models.reads.stale() })
+	settleModel(t, svc)
 	base := svc.models.derives.Load()
 	ev := fsnotify.Event{Name: plan, Op: fsnotify.Write}
 	f.event(ev)

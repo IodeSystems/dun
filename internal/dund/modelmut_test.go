@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/hostmodel"
@@ -456,11 +457,21 @@ func TestModelPokeAfterItsMarkWasReadDerivesNothing(t *testing.T) {
 	watchModel(t, svc)
 	r := &svc.models.reads
 	// The session's start is in: its events marked what they change.
-	testwait.Until(t, "the model settled", 0, func() bool { svc.models.deriveAll(); return !r.stale() })
+	settleModel(t, svc)
 	r.dirtyPlan(id) // the watch's mark, before the derivation reads the plan
 	svc.models.deriveAll()
-	if r.stale() {
-		t.Fatal("stale after a derivation read the marked plan: its poke would derive again")
+	// The hub may still be deriving from an earlier poke, so
+	// quiesce again before baselining: a mark a derivation read
+	// must leave nothing for the watch's own poke to derive.
+	settleModel(t, svc)
+	base := svc.models.derives.Load()
+	svc.modelPoke()
+	pokeStart := time.Now()
+	testwait.Until(t, "past the hub settle for the poke", 0, func() bool {
+		return time.Since(pokeStart) >= 10*modelSettle && !r.stale()
+	})
+	if got := svc.models.derives.Load(); got != base {
+		t.Fatalf("%d derivations for a poke whose mark was read, want 0", got-base)
 	}
 	r.dirtyPlan(id)
 	if !r.stale() {

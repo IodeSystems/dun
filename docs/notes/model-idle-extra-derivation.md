@@ -114,12 +114,22 @@ against a size+mtime mark and passes against the hash.
 `TestModelIdleDoesNoWork` and
 `TestModelPokeAfterItsMarkWasReadDerivesNothing` pass with it.
 
-Proof: `testplans/st_1mb7qxkg79td57em11dbn5.md` runs the four
-tests `-race -count=20` with `GOMAXPROCS=2` (87 s, pass). That
-proves the guard under the load conditions named in the plan; it
-does not prove the CI failure's cause, which remains unproven
-above. The idle-no-work spec row under HM1 (RFX
+On the replayed tip (main b1932467b) the same four tests passed
+`-race -count=20` with `GOMAXPROCS=2` (1m38s, after the final
+settle drain). The repetition first exposed the tests' own
+quiescence flaw, not the guard: `!stale` alone settles before a
+pending file timer (or an unprocessed watcher event) marks
+anything, and that look then derived inside the counted window.
+`settleModel` now outwaits 10x `modelFileSettle` with no pending
+timer and no stale mark, and the timer callback hashes the file
+before dropping its timer entry, so an in-flight look still
+lists as pending.
+
+That proves the guard under the load conditions named in the
+plan; it does not prove the CI failure's cause, which remains
+unproven above. The idle-no-work spec row under HM1 (RFX
 x_1mb7xc1jk2twxqqz5a9e0g and x_1mb7qy7wg8442tf75ns6zk, both
-decided option 1) is not added by this change: no feature-tree
-write is held in this session, and the row is recorded as a
-next step for the planner, not claimed as done here.
+decided option 1) is filed as issue i_1mb82pb7v4a4mjz67z6c0m
+with the proposed wording; it is not in the feature tree yet,
+because no feature-tree write is held in this session. The
+row is owned by that issue, not claimed as done here.

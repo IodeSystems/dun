@@ -870,31 +870,38 @@ func (f *modelFiles) event(ev fsnotify.Event) {
 		t.Stop()
 	}
 	name := ev.Name
-	f.timers[name] = time.AfterFunc(modelFileSettle, func() {
-		f.mu.Lock()
-		delete(f.timers, name)
-		f.mu.Unlock()
+	// Hash before dropping the timer entry: while the look is in
+	// flight the timer still lists the file, so a caller waiting
+	// for no pending timers also waits for this look's mark.
+	var tm *time.Timer
+	tm = time.AfterFunc(modelFileSettle, func() {
 		b, err := os.ReadFile(name)
+		same := false
+		f.mu.Lock()
 		if err == nil {
 			sum := sha256.Sum256(b)
-			f.mu.Lock()
 			if f.seen == nil {
 				f.seen = map[string][32]byte{}
 			}
-			same := f.seen[name] == sum
-			if !same {
+			if f.seen[name] == sum {
+				same = true
+			} else {
 				f.seen[name] = sum
 			}
-			f.mu.Unlock()
-			if same {
-				return // the same write, seen again: nothing new to read
-			}
+		}
+		if f.timers[name] == tm {
+			delete(f.timers, name)
+		}
+		f.mu.Unlock()
+		if same {
+			return // the same write, seen again: nothing new to read
 		}
 		// A file that cannot be read (removed, renamed) has no hash to
 		// compare: look anyway, as before, so its removal is drawn.
 		look()
 		f.h.svc.modelPoke()
 	})
+	f.timers[name] = tm
 }
 
 func (f *modelFiles) close() {
