@@ -4314,8 +4314,8 @@ decision it builds toward: decisions.md, "dun-acp: moving a session".
   - **The desk is told** with `_dunacp/session_restored` (`how`: `rebuilt`
     or `reloaded`, and a `message`), which it shows as a note in the
     conversation: "Rebuilt from the gateway's log: the agent was restarted
-    and given the earlier conversation." or "Reloaded by the agent: it
-    replayed the conversation from its own store." The note is logged, so
+    and given the earlier conversation." or "The agent replayed the
+    earlier conversation from its own record." The note is logged, so
     a later replay shows it where it happened.
   - Another desk's `session/load` while one is under way waits for it and
     is then answered as a reattach.

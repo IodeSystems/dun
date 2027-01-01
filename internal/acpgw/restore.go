@@ -13,7 +13,7 @@ import (
 // What a desk is told when a session comes back from its log.
 const (
 	msgRebuilt  = "Rebuilt from the gateway's log: the agent was restarted and given the earlier conversation."
-	msgReloaded = "Reloaded by the agent: it replayed the conversation from its own store."
+	msgReloaded = "The agent replayed the earlier conversation from its own record."
 )
 
 // restore answers session/load for a session the gateway does not hold

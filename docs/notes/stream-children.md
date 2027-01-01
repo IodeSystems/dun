@@ -430,10 +430,11 @@ docs/product.md "Done is an act"). The done review and the starter told
   (active, open, blocked, done) from its projects.json entry, read at
   every put; a change to projects.json puts the model again
   (`projectHub.changed`).
-- The desk (asks/AskPane.tsx `waitOf`): the panel leads with one line,
-  "Waiting on fix-signup › add-tests", Open on the right going to the
-  deepest node's chat (a Started here chat or a step's owner; a tab
-  beside the ask's). The row's signal is the host's.
+- The desk (ChatAsks.tsx `AskWaitLine`): the title bar leads with one
+  line, "Waiting on fix-signup › add-tests · working", with its state
+  word, Open on the right going to the deepest node's chat (a Started
+  here chat or a step's owner; a tab beside the ask's). The row's
+  signal is the host's.
 - *Upgrade and stages*: each is new beside old. The proto fields are
   lenient (an old reader ignores them). A gateway from before sends no
   Outcome, so a child with no plan is not counted, only the plans; an

@@ -335,6 +335,17 @@ nodes:
     artifacts:
       - {type: code, target: "internal/hostmodel/rollup_test.go", title: "internal/hostmodel/rollup_test.go", relevance: "Only the grandchild open, the deepest named, a low-priority grandchild, a loop, a child with no plan, a hosted sub-agent, a closed ask.", implies: "The roll-up is the tree's, at any depth, and costs the tree's size."}
       - {type: doc, target: "docs/product.md#model", title: "docs/product.md: Done is an act", relevance: "A parent is done when its children's normal work is; marking an ask done resolves each open normal-priority step.", implies: "The ask's state must count its children's open normal work, and the done act must list them."}
+  - id: waitLine
+    kind: component
+    status: current
+    group: Desk
+    title: "The waiting line: one Open, with its state word"
+    summary: "The title bar's AskWaitLine draws the deepest waited-on node once, with its state word and one Open going to that node's chat: \"Waiting on fix-signup › add-tests · working\"."
+    source:
+      - {file: desk/src/plans/ChatAsks.tsx, symbol: AskWaitLine}
+      - {file: desk/src/plans/askwait.ts, symbol: askWait}
+    artifacts:
+      - {type: code, target: "desk/src/plans/askwait.test.tsx", title: "desk/src/plans/askwait.test.tsx", relevance: "The deepest waited-on node's line and its state word.", implies: "The waiting line is the one Open; the state's word travels with the path."}
   - id: spendLedger
     kind: store
     status: current

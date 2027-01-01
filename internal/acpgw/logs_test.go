@@ -213,6 +213,15 @@ func TestRebuildAfterRestart(t *testing.T) {
 	}
 }
 
+// The restored-session note for an agent's own replay uses plain
+// wording, not jargon. TestReloadAfterRestart asserts the same
+// wording on the wire.
+func TestRestoredSessionWordingPlain(t *testing.T) {
+	if msgReloaded != "The agent replayed the earlier conversation from its own record." {
+		t.Fatalf("msgReloaded = %q", msgReloaded)
+	}
+}
+
 // An agent that loads sessions is asked to; its replay starts the log over.
 func TestReloadAfterRestart(t *testing.T) {
 	t.Parallel()
@@ -230,7 +239,8 @@ func TestReloadAfterRestart(t *testing.T) {
 	d2.init()
 	g, seen := d2.load(sid, cwd)
 	if g.Error != nil || len(seen) != 2 || chunkText(seen[0]) != "agent_message_chunk:replayed" ||
-		seen[1].Method != noteSessionRestored || !strings.Contains(string(seen[1].Params), `"how":"reloaded"`) {
+		seen[1].Method != noteSessionRestored || !strings.Contains(string(seen[1].Params), `"how":"reloaded"`) ||
+		!strings.Contains(string(seen[1].Params), `"message":"The agent replayed the earlier conversation from its own record."`) {
 		t.Fatalf("session/load after the restart: %s %+v", g.Error, seen)
 	}
 	lines := logLines(t, home, sid)
