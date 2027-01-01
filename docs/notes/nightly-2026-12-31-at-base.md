@@ -24,7 +24,7 @@ Measured under the nightly condition
 (`testplans/st_1mb8qgjvh5gzakwqqc2fkk.md`, blocks 1-3):
 
 - `TMPDIR=/tmp/` + 55 chars, `GOTMPDIR` unset: PASS. Home is 68 chars,
-  `ctl.sock` is 98 bytes.
+  `ctl.sock` is 97 bytes.
 - `TMPDIR=/tmp/` + 67 chars, `GOTMPDIR` unset: FAIL,
   `sessionlock_test.go:86: the engine ended before the turn's end;
   stderr: dun: control socket:
@@ -35,12 +35,14 @@ Measured under the nightly condition
 Two corrections to the test's comment ("t.TempDir under a long
 GOTMPDIR passes MaxSockPath"): `t.TempDir` and `shortDir` read
 `$TMPDIR`, not `$GOTMPDIR`; and the socket path is not
-`<home>/<pid>.sock` but `<home>/dun/<15-char id>/ctl.sock` (30 chars
+`<home>/<pid>.sock` but `<home>/dun/<15-char id>/ctl.sock` (29 chars
 past home) and `<home>/run/<15-char id>.sock`. So `shortDir` only
-moves the threshold: home must stay <= 75 chars (104 - 29 for the
-`/dun/<id>/ctl.sock` suffix), i.e. a `TMPDIR` base of <= 62 chars. The nightly report truncates the TMPDIR as
+moves the threshold: home must stay <= 74 chars (103 - 29 for the
+`/dun/<id>/ctl.sock` suffix; 103 is `maxLinkSock` in
+`cmd/dun/enginelink.go`, one byte under `ctl.MaxSockPath`), i.e. a
+`TMPDIR` base of <= 61 chars. The nightly report truncates the TMPDIR as
 `/mnt/ssd/…/go-tmp`, so its length, and whether the nightly base was
-past 62, is not in evidence. What is proved: the fix is not robust to
+past 61, is not in evidence. What is proved: the fix is not robust to
 an arbitrarily long `TMPDIR`, because `shortDir` still honours it.
 
 Next: a dev subtask that makes the engine home independent of
