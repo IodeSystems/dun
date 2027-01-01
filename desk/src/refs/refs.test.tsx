@@ -46,7 +46,8 @@ describe("detection in prose", () => {
   });
   it("TestScanBareNameInProse", () => {
     // The perf fixture's sentence: a bare name in prose is a candidate;
-    // whether it is a file is the host's answer, not the scan's.
+    // whether it is a file is the host's answer, not the scan's. The
+    // guards that keep host names and versions out are TestScanBareNameGuards.
     const t = "I wrote friday-summary.md from what the sub-agent found";
     expect(paths(scanProse(t))).toEqual(["friday-summary.md"]);
     expect(paths(scanProse(t + "."))).toEqual(["friday-summary.md"]);
