@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/iodesystems/dun/internal/harness"
 	"github.com/iodesystems/dun/internal/sesslist"
 	"github.com/iodesystems/dun/internal/textfmt"
 )
@@ -171,6 +172,31 @@ func newSlash(m *tuiModel, _ []string) tea.Cmd {
 	return restartEngine(m.opts, "", false, resumeAt{})
 }
 
+// forkSlash is /fork: copy the current session's transcript into a fresh
+// session and switch to it. The parent keeps running and stays resumable;
+// the fork starts from the parent's history as it stands now. Nothing else
+// goes with the fork — no worktree, asks, ledger or file grants.
+func forkSlash(m *tuiModel, _ []string) tea.Cmd {
+	if m.replaying {
+		m.append(StDim.Render("this is a replay — there is no engine to fork with"))
+		return nil
+	}
+	// ForkSession refuses a session with no transcript before claiming
+	// anything, so a refused fork leaves no empty session behind.
+	_, id, err := harness.ForkSession(m.workspace, m.sessionID)
+	if err != nil {
+		m.append(StErr.Render("fork: " + err.Error()))
+		return nil
+	}
+	m.leaveSession()
+	m.sessionID = id
+	m.skipHistory = false // the fork's history is a new transcript: replay it from its start
+	m.opts.Resume, m.opts.Cont, m.opts.Fresh = id, false, false
+	m.append(StDim.Render("forked into session " + id + "…"))
+	m.refresh()
+	return restartEngine(m.opts, id, true, resumeAt{})
+}
+
 // pickerListN bounds the rows /resume lists: the files behind the rest are
 // never opened, which is what keeps the picker quick.
 const pickerListN = 60
@@ -228,6 +254,11 @@ func (m tuiModel) sessionPanel() string {
 			const dirW = 24
 			line += StDim.Render(textfmt.Pad(sesslist.ClipLeft(sesslist.TildeDir(s.Workspace), dirW), dirW)) + "  "
 			used += dirW + 2
+		}
+		if s.ForkOf != "" {
+			marker := "fork of " + s.ForkOf + " " + sesslist.Age(s.ForkAt, now)
+			line += StDim.Render(marker) + "  "
+			used += len(marker) + 2
 		}
 		ask := textfmt.OneLine(s.Last)
 		if ask == "" {

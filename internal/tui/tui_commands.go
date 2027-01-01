@@ -206,6 +206,7 @@ func init() {
 		{"mouse", "[all|cell|off]", "mouse reporting mode (bare shows it) — `cell` if the wheel should scroll the log; click selects, drag copies, shift+drag (iTerm2: option+drag) is the terminal's own selection", mouseSlash},
 		{"resume", "[id]", "switch to another saved session (bare opens the picker)", resumeSlash},
 		{"new", "", "start a fresh session in this workspace", newSlash},
+		{"fork", "", "fork the current session into a new one, from its transcript so far", forkSlash},
 		{"trace", "[on|off|file]", "record events+scroll to a file for debugging (default: trace.jsonl in <temp>/dun-<uid>)", func(m *tuiModel, args []string) tea.Cmd {
 			if len(args) == 0 || args[0] == "on" {
 				// Not the workspace by default: dun writes nothing into a repo
