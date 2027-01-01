@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/iodesystems/dun/internal/buildinfo"
@@ -48,6 +49,10 @@ var (
 	// once rather than run beside it (docs/engine-adoption.md).
 	linkForeignWait = 15 * time.Second
 )
+
+// linkFailWriteLiveOnce: the next writeLive write reports an error
+// without writing (test seam for TestLinkCloseRetriesWriteLiveAfterWriteError).
+var linkFailWriteLiveOnce atomic.Bool
 
 // maxLinkSock is the longest socket path the link listens on: under both
 // Linux's 108-byte and macOS's 104-byte sun_path.
@@ -456,9 +461,32 @@ func (l *engineLink) writeLive(c net.Conn) {
 		}
 		upto := l.seq
 		l.mu.Unlock()
-		if err := writeLines(c, out); err != nil {
-			c.Close() // the reader sees it and releases
-			return
+		var err error
+		if linkFailWriteLiveOnce.CompareAndSwap(true, false) {
+			err = errWriteLiveInjected
+		} else {
+			err = writeLines(c, out)
+		}
+		if err != nil {
+			// Do not close c. Closing it ends serve's Scan, release
+			// then clears conn, and Close's flush wait exits with
+			// the frames still unsent — whether or not Close has
+			// set closing yet. Wait for state to change (a new
+			// event, Close setting closing, or release) and retry
+			// the same batch while c is still attached. The state
+			// is checked under mu, so a broadcast landing before
+			// the wait is seen, not missed.
+			l.mu.Lock()
+			seqAtError := l.seq
+			for l.conn == c && l.sent < l.seq && !l.closing && l.seq == seqAtError {
+				l.cond.Wait()
+			}
+			if l.conn != c {
+				l.mu.Unlock()
+				return
+			}
+			l.mu.Unlock()
+			continue
 		}
 		// Sent once written: Close waits for it.
 		l.mu.Lock()
@@ -554,6 +582,10 @@ func (l *engineLink) watchOrphan() {
 // errLinkClosed: the engine is exiting.
 var errLinkClosed = errors.New("engine link closed")
 
+// errWriteLiveInjected: a test seam makes one writeLive write fail
+// without writing (linkFailWriteLiveOnce).
+var errWriteLiveInjected = errors.New("injected writeLive write error")
+
 // Close is the engine exiting: the last events go to the attached dund
 // (within linkFlush), then the socket and <pid>.json are removed.
 func (l *engineLink) Close() {
@@ -569,11 +601,20 @@ func (l *engineLink) Close() {
 	l.closing = true
 	l.cond.Broadcast()
 	deadline := time.Now().Add(linkFlush)
-	for l.conn != nil && l.sent < l.seq && time.Now().Before(deadline) {
-		l.mu.Unlock()
-		time.Sleep(10 * time.Millisecond)
+	// Wait on sent, not on conn: a conn cleared by release does not
+	// mean the frames were written, and writeLive may not have run
+	// yet. Broadcasts on a sent change wake the wait; the timer
+	// broadcasts at the deadline so it ends there even if sent
+	// never advances.
+	timer := time.AfterFunc(time.Until(deadline), func() {
 		l.mu.Lock()
+		l.cond.Broadcast()
+		l.mu.Unlock()
+	})
+	for l.sent < l.seq && time.Now().Before(deadline) {
+		l.cond.Wait()
 	}
+	timer.Stop()
 	c := l.conn
 	l.mu.Unlock()
 	// The feed stops after the flush, not before: a stopped feed ends the

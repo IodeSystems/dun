@@ -364,6 +364,32 @@ func TestLinkCloseFlushesAndCleansUp(t *testing.T) {
 	}
 }
 
+// A writeLive write error with frames still unsent must not kill the
+// connection: closing c ends serve's Scan, release clears conn, and
+// Close exits with the frames unsent. writeLive waits on cond and
+// retries, so Close still gets the lines. Fails if writeLive closes
+// c on the injected error.
+func TestLinkCloseRetriesWriteLiveAfterWriteError(t *testing.T) {
+	l := testLink(t)
+	d, _ := dialLink(t, l)
+	d.send(proto.LinkResume{Token: l.token, Type: proto.LinkResumeType})
+	d.replay()
+	linkFailWriteLiveOnce.Store(true)
+	t.Cleanup(func() { linkFailWriteLiveOnce.Store(false) })
+	emitN(l, 1, 3)
+	// A partial line at exit is written too.
+	_, _ = l.Write([]byte(`{"v":1,"type":"done"}`))
+	l.Close()
+	var lines []string
+	_ = d.c.SetReadDeadline(testwait.Deadline(t))
+	for d.sc.Scan() {
+		lines = append(lines, d.sc.Text())
+	}
+	if len(lines) != 4 || !strings.HasPrefix(lines[3], "4 ") {
+		t.Fatalf("lines = %q", lines)
+	}
+}
+
 // A dialer attached and slow: the writer waits instead of dropping.
 func TestLinkBackpressureWhileAttached(t *testing.T) {
 	old := linkRingCap
