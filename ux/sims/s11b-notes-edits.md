@@ -18,14 +18,18 @@ Install: copy greet.js anywhere and run it with node.
 
 ## Setup
 The draft is seeded (Files), and the ask's plan gets one step with the file
-on it, so the desk lists RELEASE-NOTES.md in the ask's Artifacts: its Discuss
-opens the artifact's own chat. The edits are the test, not the setup.
+on it. The first message names `RELEASE-NOTES.md` in code for the agent's
+reply to do the same: a file name in code in a reply is a link, and it opens
+the file as a tab with its own chat ("Ask about RELEASE-NOTES.md";
+docs/product.md "Every resource is a node with its own chat"). The setup
+waits for that composer. The edits are the test, not the setup.
 
 - open greeter
-- say "RELEASE-NOTES.md is my draft for 1.0. plan one step for it: review the release notes, files: RELEASE-NOTES.md, waiting on me. leave the file as it is for now"
+- say "`RELEASE-NOTES.md` is my draft for 1.0. plan one step for it: review the release notes, files: RELEASE-NOTES.md, waiting on me. leave the file as it is for now"
 - until quiet 8m
-- click "Discuss RELEASE-NOTES.md"
-- composer "Ask about this item"
+- click "RELEASE-NOTES.md"
+- wait "Ask about RELEASE-NOTES.md"
+- composer "Ask about RELEASE-NOTES.md"
 
 ## Owner
 - 5s: cut ": the release notes" from the title

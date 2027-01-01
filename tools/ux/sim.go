@@ -18,7 +18,8 @@ package main
 //	```
 //
 //	## Setup            the harness's steps, not the owner's: one a line
-//	- open site         a new ask in that context (click it, then New ask)
+//	- open site         a new session in ~/site (New session, site, Start
+//	                    session here)
 //	- say "<text>"      typed into the composer and sent
 //	- until quiet [D]   the agent is done (no session busy, transcripts
 //	                    still), D at most (default 10m)

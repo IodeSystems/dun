@@ -27,14 +27,18 @@ tunes: the artifact chat's prompt ("resolve the person's concerns about this art
 
 ## Setup
 The draft is seeded (Files), and the ask's plan gets one step with the file
-on it, so the desk lists announce.html in the ask's Artifacts: its Discuss
-opens the artifact's own chat. The edits are the test, not the setup.
+on it. The first message names `announce.html` in code for the agent's reply
+to do the same: a file name in code in a reply is a link, and it opens the
+file as a tab with its own chat ("Ask about announce.html"; docs/product.md
+"Every resource is a node with its own chat"). The setup waits for that
+composer. The edits are the test, not the setup.
 
 - open site
-- say "announce.html is the launch post draft. plan one step for it: review the launch post, files: announce.html, waiting on me. dont change the file yet"
+- say "`announce.html` is the launch post draft. plan one step for it: review the launch post, files: announce.html, waiting on me. dont change the file yet"
 - until quiet 8m
-- click "Discuss announce.html"
-- composer "Ask about this item"
+- click "announce.html"
+- wait "Ask about announce.html"
+- composer "Ask about announce.html"
 
 ## Owner
 - 5s: less padding under the heading

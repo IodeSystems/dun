@@ -20,8 +20,9 @@ holds:
   `greet`, the project every machine has);
 - `## Files`: files written into the fixture's repositories and committed
   before anything else (a check script, a draft to edit);
-- `## Setup`: the harness's own steps, not the owner's: a new ask in a
-  context, a first message, waits on the machine (`until quiet`, `until
+- `## Setup`: the harness's own steps, not the owner's: a new session in
+  a folder (`open site`: New session, the folder `site`, Start session here), a
+  first message, waits on the machine (`until quiet`, `until
   doing`, `until file`), clicks, which text box the owner types into;
 - `## Owner`: the owner's turns in order, each with its timing: `20s:` after
   the owner's previous line, sent on time whatever the agent is doing (a

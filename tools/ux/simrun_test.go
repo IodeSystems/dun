@@ -115,8 +115,8 @@ func TestSimRun_ScriptedTiming(t *testing.T) {
 	if g := w.sent[3].Sub(w.sent[2]); g < 38*time.Second || g > 45*time.Second {
 		t.Errorf("the reply turn came %v after the last burst line", g)
 	}
-	if w.cmds[0] != "click site" || w.cmds[1] != "click New ask" || w.cmds[2] != "click Message" || w.cmds[3] != "type plan it" {
-		t.Errorf("setup: %v", w.cmds[:4])
+	if strings.Join(w.cmds[:5], "|") != "click New session|click site|click Start session here|click Message|type plan it" {
+		t.Errorf("setup: %v", w.cmds[:5])
 	}
 	if r.stopped != "the script is over" {
 		t.Errorf("stopped: %q", r.stopped)
@@ -138,7 +138,7 @@ func TestSimRun_ScriptedTiming(t *testing.T) {
 
 func TestSimRun_SetupFailsOnAMissingControl(t *testing.T) {
 	w := newFakeWorld()
-	w.noClick["New ask"] = true
+	w.noClick["Start session here"] = true
 	r := fakeRunner(t, w, burstSim, nil)
 	if err := r.setup(); err == nil || !strings.Contains(err.Error(), "open site") {
 		t.Fatalf("%v", err)
@@ -259,7 +259,7 @@ func TestSimReport_Verdicts(t *testing.T) {
 		"pass":        {ok, judged("PASS", "PASS"), "PASS"},
 		"fail":        {ok, judged("PASS", "FAIL"), "FAIL"},
 		"not reached": {ok, judged("FAIL", "PASS"), "NOT-REACHED"},
-		"setup":       {simRunMeta{SetupWhy: "no New ask"}, simJudgement{}, "NOT-REACHED"},
+		"setup":       {simRunMeta{SetupWhy: "no Start session here"}, simJudgement{}, "NOT-REACHED"},
 		"unjudged":    {ok, judged("PASS", "UNJUDGED"), "UNJUDGED"},
 	} {
 		dir := writeRun(t, c.meta, simSpend{}, c.j)

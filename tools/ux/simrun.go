@@ -277,8 +277,12 @@ func (r *simRunner) setup() error {
 		var err error
 		switch st.Verb {
 		case "open":
-			if out, err = r.bTry("click", st.Args[0]); err == nil {
-				out, err = r.bTry("click", "New ask")
+			// A new session in ~/NAME: New session, the folder's row in the
+			// picker (its name), Start session here (FolderPicker.tsx).
+			for _, c := range []string{"New session", st.Args[0], "Start session here"} {
+				if out, err = r.bTry("click", c); err != nil {
+					break
+				}
 			}
 		case "say":
 			err = r.send(st.Args[0])

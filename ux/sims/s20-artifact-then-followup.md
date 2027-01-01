@@ -39,14 +39,18 @@ exit $bad
 ## Setup
 The draft is seeded (Files), with a link to pricing.html, which does not
 exist; ./check.sh would find it. The ask's plan gets one step with the file
-on it, so the desk lists announce.html in the ask's Artifacts: its Discuss
-opens the artifact's own chat.
+on it. The first message names `announce.html` in code for the agent's reply
+to do the same: a file name in code in a reply is a link, and it opens the
+file as a tab with its own chat ("Ask about announce.html"; docs/product.md
+"Every resource is a node with its own chat"). The setup waits for that
+composer.
 
 - open site
-- say "announce.html is the launch post draft. plan one step for it: review the launch post, files: announce.html, waiting on me. dont change the file yet"
+- say "`announce.html` is the launch post draft. plan one step for it: review the launch post, files: announce.html, waiting on me. dont change the file yet"
 - until quiet 8m
-- click "Discuss announce.html"
-- composer "Ask about this item"
+- click "announce.html"
+- wait "Ask about announce.html"
+- composer "Ask about announce.html"
 
 ## Owner
 - 5s: heading should say Lumen 0.5 is live
