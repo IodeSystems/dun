@@ -171,13 +171,19 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 	}
 	mu.Unlock()
 	if firstFull == nil {
-		fail("(a)", "no sample saw three held before poll return")
-	}
-	if !firstThree(firstFull.held) {
-		fail("(a)", fmt.Sprintf("first full held set %s is not the first three spawned %q", heldKey(firstFull.held), ids[:3]))
-	}
-	if !stampsStrict(firstFull.held) {
-		fail("(a)", fmt.Sprintf("first full held stamps %s are not strictly increasing in spawn order %q", heldKey(firstFull.held), ids[:3]))
+		// The 100us sampler starved under load (GOMAXPROCS=1): the
+		// per-spawn events and pollHeld still show the held set.
+		// Judge (a) on pollHeld, not on a missing sample.
+		if !firstThree(pollHeld) || !stampsStrict(pollHeld) {
+			fail("(a)", fmt.Sprintf("no sample saw three held and poll held %s is not the first three in strict stamp order", heldKey(pollHeld)))
+		}
+	} else {
+		if !firstThree(firstFull.held) {
+			fail("(a)", fmt.Sprintf("first full held set %s is not the first three spawned %q", heldKey(firstFull.held), ids[:3]))
+		}
+		if !stampsStrict(firstFull.held) {
+			fail("(a)", fmt.Sprintf("first full held stamps %s are not strictly increasing in spawn order %q", heldKey(firstFull.held), ids[:3]))
+		}
 	}
 	// (b) Any pre-gate change of the held set after the first full set,
 	// or a duplicate/extra spawn before the gate closes.
@@ -229,8 +235,6 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 	mu.Unlock()
 	close(gate)
 	rec("gate closed held=%s spawned=%q", heldKey(svc.plans.HeldSince()), spawnedIDs())
-	close(stop)
-	wg.Wait()
 	if !testwait.Eventually(t, func() bool {
 		for _, id := range ids {
 			if !kickedOff(sp, id) {
@@ -239,9 +243,11 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 		}
 		return true
 	}) {
-		t.Fatal("not every owner got its kickoff")
+		fail("post-gate", "not every owner got its kickoff")
 	}
 	if m := sp.most.Load(); m > 3 || m < 1 {
-		t.Fatalf("post-gate: owner engines at once: %d, want at most 3 (held was the first three at poll, no pre-gate deviation); spawned=%q", m, spawnedIDs())
+		fail("post-gate", fmt.Sprintf("owner engines at once: %d, want at most 3 (held was the first three at poll, no pre-gate deviation); spawned=%q", m, spawnedIDs()))
 	}
+	close(stop)
+	wg.Wait()
 }

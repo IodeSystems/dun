@@ -21,22 +21,65 @@ by elimination.
 
 ## Result (this capture)
 
-Under 8 hogs the diag test failed in batch 17 (iterations 161-170).
-Every pre-gate check passed in that iteration: first full held set
-was the first three spawned, stamps strictly increasing in spawn
-rank, no held-set change or duplicate spawn before the gate closed,
-and the poll's held set and start list were the first three. The
-failure was post-gate only:
+Under 8 hogs the diag test failed in batch 14 (iterations
+131-140). The post-gate failure now goes through fail(), so the
+declared diag-fail.txt carries the full timestamped trace. The
+GOMAXPROCS=1 run passed 200 iterations in the same testplan run.
 
-    planslots_diag_test.go:245: post-gate: owner engines at once: 4, want at most 3 (held was the first three at poll, no pre-gate deviation); spawned=["20270101-061128-13" "20270101-061128-14" "20270101-061128-15" "20270101-061128-17" "20270101-061128-16" "20270101-061128-18" "20270101-061128-16" "20270101-061128-19" "20270101-061128-20" "20270101-061128-21" "20270101-061128-22" "20270101-061128-23" "20270101-061128-25" "20270101-061128-24" "20270101-061128-26" "20270101-061128-28" "20270101-061128-27"]
+Pre-gate: first full held sample at t=+11.918ms is the first
+three spawned (-33, -34, -35) with strictly increasing stamps
+1798814695874313909 < 1798814695877886309 <
+1798814695879534915; poll at t=+74.1ms returned the same three;
+gate closed at t=+74.114ms. Post-gate: at t=+118.675ms held
+held four ids (-39, -40, -41, -42) and -39 was spawned twice
+(its stamp restamped to 1798814695990508933), with most=4.
 
 Verdict: not (a) decide order, not (b) pre-gate held drop/yield,
 not (c) poll observation. The captured defect is a post-gate
-duplicate start: "-16" appears twice in spawned, so four engines
-were live at once although admission held exactly three. The
-GOMAXPROCS=1 loaded run did not capture in 200 iterations. Step 2
-must isolate the post-gate double-start path, not the pre-gate
-order.
+duplicate start: -39 started twice, so four owners held a slot
+and four engines were live at once. Step 2 must isolate the
+post-gate double-start path, not the pre-gate order.
+
+Timestamped trace (diag-fail.txt, verbatim):
+
+    class=post-gate owner engines at once: 4, want at most 3 (held was the first three at poll, no pre-gate deviation); spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41" "20270101-064455-39" "20270101-064455-42" "20270101-064455-43" "20270101-064455-44" "20270101-064455-46" "20270101-064455-45" "20270101-064455-48" "20270101-064455-47"]
+    pollHeld=20270101-064455-47@1798814695941712932;20270101-064455-48@1798814695946683648; firstThree=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    trace:
+    t=+3.599ms spawn returned id=20270101-064455-33 held=20270101-064455-33@1798814695874313909; spawned=["20270101-064455-33"]
+    t=+4.675ms spawn returned id=20270101-064455-34 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309; spawned=["20270101-064455-33"]
+    t=+10.238ms spawn returned id=20270101-064455-35 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34"]
+    t=+14.59ms spawn returned id=20270101-064455-36 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+15.868ms spawn returned id=20270101-064455-37 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+25.078ms spawn returned id=20270101-064455-38 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+26.329ms spawn returned id=20270101-064455-39 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+32.236ms spawn returned id=20270101-064455-40 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+42.104ms spawn returned id=20270101-064455-41 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+45.169ms spawn returned id=20270101-064455-42 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+53.044ms spawn returned id=20270101-064455-43 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+55.982ms spawn returned id=20270101-064455-44 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+58.968ms spawn returned id=20270101-064455-45 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+67.095ms spawn returned id=20270101-064455-46 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+70.059ms spawn returned id=20270101-064455-47 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+74.074ms spawn returned id=20270101-064455-48 held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    t=+74.1ms poll returned started=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"] held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915;
+    t=+74.114ms gate closed held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    sample t=+904µs gateClosed=false held= spawned=[]
+    sample t=+1.561ms gateClosed=false held=20270101-064455-33@1798814695874313909; spawned=[]
+    sample t=+2.093ms gateClosed=false held=20270101-064455-33@1798814695874313909; spawned=["20270101-064455-33"]
+    sample t=+5.688ms gateClosed=false held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309; spawned=["20270101-064455-33"]
+    sample t=+11.918ms gateClosed=false held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34"]
+    sample t=+12.672ms gateClosed=false held=20270101-064455-33@1798814695874313909;20270101-064455-34@1798814695877886309;20270101-064455-35@1798814695879534915; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35"]
+    sample t=+83.716ms gateClosed=true held=20270101-064455-36@1798814695885527411;20270101-064455-37@1798814695889023487;20270101-064455-38@1798814695897784513; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38"]
+    sample t=+98.234ms gateClosed=true held=20270101-064455-39@1798814695899390169;20270101-064455-40@1798814695903600276; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39"]
+    sample t=+103.232ms gateClosed=true held=20270101-064455-39@1798814695899390169;20270101-064455-40@1798814695903600276; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40"]
+    sample t=+104.13ms gateClosed=true held=20270101-064455-40@1798814695903600276;20270101-064455-41@1798814695914811484; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41"]
+    sample t=+118.675ms gateClosed=true held=20270101-064455-39@1798814695990508933;20270101-064455-40@1798814695903600276;20270101-064455-41@1798814695914811484;20270101-064455-42@1798814695918007778; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41" "20270101-064455-39" "20270101-064455-42"]
+    sample t=+122.241ms gateClosed=true held=20270101-064455-39@1798814695990508933;20270101-064455-41@1798814695914811484;20270101-064455-42@1798814695918007778; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41" "20270101-064455-39" "20270101-064455-42"]
+    sample t=+126.947ms gateClosed=true held=20270101-064455-43@1798814695921281657;20270101-064455-45@1798814695930444998;20270101-064455-46@1798814695938689463; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41" "20270101-064455-39" "20270101-064455-42" "20270101-064455-43" "20270101-064455-44" "20270101-064455-46"]
+    sample t=+128.26ms gateClosed=true held=20270101-064455-43@1798814695921281657;20270101-064455-45@1798814695930444998;20270101-064455-46@1798814695938689463; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41" "20270101-064455-39" "20270101-064455-42" "20270101-064455-43" "20270101-064455-44" "20270101-064455-46" "20270101-064455-45"]
+    sample t=+129.487ms gateClosed=true held=20270101-064455-43@1798814695921281657;20270101-064455-45@1798814695930444998; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41" "20270101-064455-39" "20270101-064455-42" "20270101-064455-43" "20270101-064455-44" "20270101-064455-46" "20270101-064455-45"]
+    sample t=+131.785ms gateClosed=true held=20270101-064455-45@1798814695930444998; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41" "20270101-064455-39" "20270101-064455-42" "20270101-064455-43" "20270101-064455-44" "20270101-064455-46" "20270101-064455-45"]
+    sample t=+134.836ms gateClosed=true held=20270101-064455-47@1798814695941712932;20270101-064455-48@1798814695946683648; spawned=["20270101-064455-33" "20270101-064455-34" "20270101-064455-35" "20270101-064455-36" "20270101-064455-37" "20270101-064455-38" "20270101-064455-39" "20270101-064455-40" "20270101-064455-41" "20270101-064455-39" "20270101-064455-42" "20270101-064455-43" "20270101-064455-44" "20270101-064455-46" "20270101-064455-45" "20270101-064455-48" "20270101-064455-47"]
 
 ```sh inputs=internal/dund/planslots_diag_test.go,internal/dund/planslots_test.go,internal/dund/fake_test.go,internal/plansvc/queue.go,internal/dund/planslots.go
 GOWORK=off go test ./internal/dund/ -run '^TestPlanSlots_SixteenOwnersTimestampedDiag$' -count=20 -v > /tmp/diag-baseline.log 2>&1; rc=$?; grep -c '^--- PASS' /tmp/diag-baseline.log || true; exit $rc
@@ -46,13 +89,14 @@ Eight busy-loop hogs, batches of 10, stop at the first failing
 batch and keep its timestamped trace (diag-fail.txt) and log
 (diag-capture.log). At most 200 iterations.
 
-```sh produces=diag-capture.log inputs=internal/dund/planslots_diag_test.go,internal/dund/planslots_test.go,internal/dund/fake_test.go,internal/plansvc/queue.go,internal/dund/planslots.go
+```sh produces=diag-capture.log,diag-fail.txt inputs=internal/dund/planslots_diag_test.go,internal/dund/planslots_test.go,internal/dund/fake_test.go,internal/plansvc/queue.go,internal/dund/planslots.go
 for i in 1 2 3 4 5 6 7 8; do (while true; do :; done) & echo $! >> /tmp/diag-hogs.pid; done
+rm -f internal/dund/diag-trace.log
 rc=0; failed=""
 for b in $(seq 1 20); do
-  GOWORK=off go test ./internal/dund/ -run '^TestPlanSlots_SixteenOwnersTimestampedDiag$' -count=10 > /tmp/diag-load-$b.log 2>&1 || { rc=1; failed=$b; cp /tmp/diag-load-$b.log "$OUT/diag-capture.log"; if [ -f internal/dund/diag-trace.log ]; then cp internal/dund/diag-trace.log "$OUT/diag-fail.txt"; fi; break; }
+  GOWORK=off go test ./internal/dund/ -run '^TestPlanSlots_SixteenOwnersTimestampedDiag$' -count=10 > /tmp/diag-load-$b.log 2>&1 || { rc=1; failed=$b; cp /tmp/diag-load-$b.log "$OUT/diag-capture.log"; if [ -f internal/dund/diag-trace.log ]; then cp internal/dund/diag-trace.log "$OUT/diag-fail.txt"; else printf 'no diag-trace.log; see diag-capture.log\n' > "$OUT/diag-fail.txt"; fi; break; }
 done
-if [ -z "$failed" ]; then cp /tmp/diag-load-20.log "$OUT/diag-capture.log"; echo "not captured in 200 loaded iterations"; fi
+if [ -z "$failed" ]; then cp /tmp/diag-load-20.log "$OUT/diag-capture.log"; printf 'not captured in 200 loaded iterations\n' > "$OUT/diag-fail.txt"; echo "not captured in 200 loaded iterations"; fi
 kill $(cat /tmp/diag-hogs.pid) 2>/dev/null || true
 echo "rc=$rc failed_batch=$failed"; exit $rc
 ```
@@ -61,13 +105,14 @@ With GOMAXPROCS=1 under the same hogs: goroutine scheduling is
 serialized, so a start goroutine can lag its decide while the spawn
 loop and the poll run. At most 200 iterations.
 
-```sh produces=diag-capture-g1.log inputs=internal/dund/planslots_diag_test.go,internal/dund/planslots_test.go,internal/dund/fake_test.go,internal/plansvc/queue.go,internal/dund/planslots.go
+```sh produces=diag-capture-g1.log,diag-fail-g1.txt inputs=internal/dund/planslots_diag_test.go,internal/dund/planslots_test.go,internal/dund/fake_test.go,internal/plansvc/queue.go,internal/dund/planslots.go
 for i in 1 2 3 4 5 6 7 8; do (while true; do :; done) & echo $! >> /tmp/diag-hogs-g1.pid; done
+rm -f internal/dund/diag-trace.log
 rc=0; failed=""
 for b in $(seq 1 20); do
-  GOMAXPROCS=1 GOWORK=off go test ./internal/dund/ -run '^TestPlanSlots_SixteenOwnersTimestampedDiag$' -count=10 > /tmp/diag-g1-$b.log 2>&1 || { rc=1; failed=$b; cp /tmp/diag-g1-$b.log "$OUT/diag-capture-g1.log"; if [ -f internal/dund/diag-trace.log ]; then cp internal/dund/diag-trace.log "$OUT/diag-fail-g1.txt"; fi; break; }
+  GOMAXPROCS=1 GOWORK=off go test ./internal/dund/ -run '^TestPlanSlots_SixteenOwnersTimestampedDiag$' -count=10 > /tmp/diag-g1-$b.log 2>&1 || { rc=1; failed=$b; cp /tmp/diag-g1-$b.log "$OUT/diag-capture-g1.log"; if [ -f internal/dund/diag-trace.log ]; then cp internal/dund/diag-trace.log "$OUT/diag-fail-g1.txt"; else printf 'no diag-trace.log; see diag-capture-g1.log\n' > "$OUT/diag-fail-g1.txt"; fi; break; }
 done
-if [ -z "$failed" ]; then cp /tmp/diag-g1-20.log "$OUT/diag-capture-g1.log"; echo "not captured in 200 GOMAXPROCS=1 loaded iterations"; fi
+if [ -z "$failed" ]; then cp /tmp/diag-g1-20.log "$OUT/diag-capture-g1.log"; printf 'not captured in 200 GOMAXPROCS=1 loaded iterations\n' > "$OUT/diag-fail-g1.txt"; echo "not captured in 200 GOMAXPROCS=1 loaded iterations"; fi
 kill $(cat /tmp/diag-hogs-g1.pid) 2>/dev/null || true
 echo "rc=$rc failed_batch=$failed"; exit $rc
 ```

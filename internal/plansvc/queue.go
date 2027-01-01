@@ -444,10 +444,9 @@ func (q *Queue) decide(owners map[string]*OwnerNow, hold bool) Decision {
 		since time.Time
 	}
 	// Who waits is derived: each Owed owner with no slot, at its stamped
-	// time (or now). One not Owed
-	// waits no more. An id not among the owners is left as it is: a
-	// spawn registered it since the feed was read (a session forgotten
-	// gives its slot back as its agent exits).
+	// time (or now). One not Owed waits no more. An id not among the
+	// owners is left as it is: a spawn registered it since the feed was
+	// read (a session forgotten gives its slot back as its agent exits).
 	now := time.Now()
 	for id, o := range owners {
 		if o.Root {
