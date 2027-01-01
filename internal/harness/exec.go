@@ -675,11 +675,17 @@ func (p *shellProc) exited() bool {
 // kill takes down the shell and everything it spawned. Setsid (detach) makes
 // the shell its own group leader, so -pid reaches the command it was running —
 // killing only the `sh` would orphan that.
+//
+// Once the waiter has reaped the shell (dead closed), the pgid is free and a
+// stranger's group may lead with it; signalling -pid then would SIGKILL the
+// stranger. Skip the group kill when exited: callers reaching kill after the
+// reap (teardown after `exit`, a donated shell after its command) need only
+// the stdin close and the already-closed dead wait below.
 func (p *shellProc) kill() {
 	if p.stdin != nil {
 		_ = p.stdin.Close()
 	}
-	if p.cmd != nil && p.cmd.Process != nil {
+	if !p.exited() && p.cmd != nil && p.cmd.Process != nil {
 		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 	}
 	// The waiter goroutine owns Wait. Wait for IT, bounded, rather than calling
