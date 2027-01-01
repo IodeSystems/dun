@@ -3,7 +3,9 @@ package proc
 import (
 	"context"
 	"os/exec"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // The guarantee, stated as a test because the failure it prevents is invisible:
@@ -43,6 +45,65 @@ func TestKillGroup_CancelsTheTree(t *testing.T) {
 	// Cancel before Start must not panic on a nil Process.
 	if err := cmd.Cancel(); err != nil {
 		t.Errorf("Cancel before Start: %v", err)
+	}
+}
+
+// The poll can succeed, then the group can empty and its id be reused
+// before the SIGKILL lands. The final probe must stop that SIGKILL.
+// A grace below one 25ms poll interval gives exactly one poll probe,
+// so the second probe is the final one: alive then, empty at the final
+// probe, and no SIGKILL may be sent.
+func TestEscalateGroup_FinalProbeSkipsSIGKILLWhenGroupEmpty(t *testing.T) {
+	probes := 0
+	probe := func(pgid int) bool {
+		probes++
+		return probes == 1
+	}
+	type killCall struct {
+		pgid int
+		sig  syscall.Signal
+	}
+	var kills []killCall
+	kill := func(pgid int, sig syscall.Signal) error {
+		kills = append(kills, killCall{pgid, sig})
+		return nil
+	}
+
+	escalateGroupWith(4242, time.Millisecond, probe, kill)
+
+	if probes < 2 {
+		t.Fatalf("want a poll probe and a final probe, got %d probes", probes)
+	}
+	if len(kills) != 0 {
+		t.Errorf("SIGKILL sent after the final probe reported the group empty: %v", kills)
+	}
+}
+
+// The final probe must not swallow a live group: when it still reports
+// the group, escalateGroup sends SIGKILL to it exactly once.
+func TestEscalateGroup_FinalProbeSendsSIGKILLWhenGroupAlive(t *testing.T) {
+	probes := 0
+	probe := func(pgid int) bool {
+		probes++
+		return true
+	}
+	type killCall struct {
+		pgid int
+		sig  syscall.Signal
+	}
+	var kills []killCall
+	kill := func(pgid int, sig syscall.Signal) error {
+		kills = append(kills, killCall{pgid, sig})
+		return nil
+	}
+
+	escalateGroupWith(4242, time.Millisecond, probe, kill)
+
+	if probes < 2 {
+		t.Fatalf("want a poll probe and a final probe, got %d probes", probes)
+	}
+	if len(kills) != 1 || kills[0] != (killCall{4242, syscall.SIGKILL}) {
+		t.Errorf("want one SIGKILL to group 4242, got %v", kills)
 	}
 }
 

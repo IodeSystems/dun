@@ -116,12 +116,31 @@ func TermGroup(pgid int, grace time.Duration) {
 // escalateGroup waits up to grace for group pgid to empty, then sends SIGKILL
 // to any member left. Signal 0 tests for the group without touching it.
 func escalateGroup(pgid int, grace time.Duration) {
+	escalateGroupWith(pgid, grace,
+		func(pgid int) bool { return syscall.Kill(-pgid, 0) == nil },
+		func(pgid int, sig syscall.Signal) error { return syscall.Kill(-pgid, sig) })
+}
+
+// escalateGroupWith is escalateGroup with the group probe and the kill
+// injected, so a test can report the group empty at the final probe
+// without racing a real pgid reuse.
+//
+// The final probe re-checks the group immediately before SIGKILL: the
+// poll above can succeed, then the group can empty and its id be reused
+// by a stranger's group before the SIGKILL lands. A group signalled
+// after it emptied can hit that stranger. The re-probe narrows the
+// window to the interval between this probe and the SIGKILL; it does
+// not close it, since no signal-0 check can prove the id is still ours.
+func escalateGroupWith(pgid int, grace time.Duration, probe func(int) bool, kill func(int, syscall.Signal) error) {
 	deadline := time.Now().Add(grace)
 	for time.Now().Before(deadline) {
 		time.Sleep(25 * time.Millisecond)
-		if syscall.Kill(-pgid, 0) != nil {
+		if !probe(pgid) {
 			return
 		}
 	}
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+	if !probe(pgid) {
+		return
+	}
+	_ = kill(pgid, syscall.SIGKILL)
 }
