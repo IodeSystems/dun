@@ -18,3 +18,9 @@ bash -n examples/harbor/run.sh
 bash examples/harbor/test_task_path.sh
 bash examples/harbor/test_preflight.sh
 ```
+
+Go hand-off wrapper: TestTaskPathCache runs bash -n run.sh, bash test_task_path.sh and bash test_preflight.sh, so the go test hand-off executes the shell proofs.
+
+```sh inputs=examples/harbor/harbor_test.go,examples/harbor/run.sh,examples/harbor/test_task_path.sh,examples/harbor/test_preflight.sh,examples/harbor/convert_task_yaml.py
+go test ./examples/harbor/ -run '^TestTaskPathCache$' -count=1 -v
+```
