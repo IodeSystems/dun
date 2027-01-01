@@ -1031,6 +1031,55 @@ func TestQueue_PerSpawnerCap(t *testing.T) {
 	}
 }
 
+// blockingStartHost holds each StartOwner until released, so a test can
+// read the queue while a start is under way.
+type blockingStartHost struct {
+	*fakeHost
+	entered chan string
+	release chan struct{}
+}
+
+func (b *blockingStartHost) StartOwner(id string) error {
+	b.entered <- id
+	<-b.release
+	return b.fakeHost.StartOwner(id)
+}
+
+// An admitted owner is held and starting until StartOwner returns: it is
+// out of the wait set, so Queued is false, but Starting is true (and a
+// root starting, holding no slot, is not). Once the start returns,
+// Starting clears.
+func TestQueue_StartingHeldUntilStartReturns(t *testing.T) {
+	f := newFakeHost()
+	bh := &blockingStartHost{fakeHost: f, entered: make(chan string, 2), release: make(chan struct{})}
+	q := &Queue{Feed: bh, Engines: bh, Running: func() int { return 2 }, NoYieldWait: true}
+	f.add("a", "/a", false)
+	f.add("r", "/r", false)
+	f.set("r", func(o *OwnerNow) { o.Root = true })
+	q.Load([]string{"a", "r"})
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return q.Starting("a") }) {
+		t.Fatalf("admitted a is not starting: %s", q)
+	}
+	if q.Starting("r") || q.Queued("a") || q.Queued("r") || !q.Holds("a") || q.Holds("r") {
+		t.Fatalf("a held+starting, r starting without a slot: starting a=%v r=%v queued a=%v r=%v holds a=%v r=%v; %s",
+			q.Starting("a"), q.Starting("r"), q.Queued("a"), q.Queued("r"), q.Holds("a"), q.Holds("r"), q)
+	}
+	if !testwait.Eventually(t, func() bool { return len(bh.entered) == 2 }) {
+		t.Fatalf("both starts under way: entered %d", len(bh.entered))
+	}
+	if !q.Starting("a") {
+		t.Fatalf("a stopped reading as starting while its start was under way: %s", q)
+	}
+	close(bh.release)
+	if !testwait.Eventually(t, func() bool { return !q.Starting("a") && len(f.startedNow()) == 2 }) {
+		t.Fatalf("starting did not clear when the starts returned: %s; started %v", q, f.startedNow())
+	}
+	if q.Starting("r") {
+		t.Fatalf("root reads as starting after its start returned: %s", q)
+	}
+}
+
 // The cap answers count in the right number: one child, one session.
 func TestQueue_CapWordsCount(t *testing.T) {
 	for _, c := range []struct{ got, want string }{

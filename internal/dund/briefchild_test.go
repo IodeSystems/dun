@@ -151,6 +151,55 @@ func TestBriefChild_FiveAtAgentsMaxFour(t *testing.T) {
 	})
 }
 
+// startingStub holds StartOwner until released, so a row can be read
+// while a start is under way.
+type startingStub struct {
+	id      string
+	release chan struct{}
+	entered chan string
+}
+
+func (s *startingStub) OwnersNow() []plansvc.OwnerNow {
+	return []plansvc.OwnerNow{{ID: s.id, Folder: "/w", Owed: true}}
+}
+
+func (s *startingStub) StartOwner(id string) error {
+	s.entered <- id
+	<-s.release
+	return nil
+}
+
+func (s *startingStub) StopOwner(string, string) {}
+
+// A session whose start is under way reads queued in its row: the queue
+// has admitted it (held, out of the wait set) but its engine has not
+// started. Once the start returns it no longer reads queued.
+func TestBriefChild_StartingReadsQueued(t *testing.T) {
+	stub := &startingStub{release: make(chan struct{}), entered: make(chan string, 1)}
+	q := &plansvc.Queue{Feed: stub, Engines: stub, Running: func() int { return 1 }}
+	svc := &Service{plans: q}
+	id := "starting-child"
+	stub.id = id
+	ses := &session{svc: svc, id: id, workspace: t.TempDir(), log: proto.NewLog(id, 16)}
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return svc.planStarting(id) }) {
+		t.Fatalf("admitted %s is not starting: %s", id, q)
+	}
+	if q.Queued(id) {
+		t.Fatalf("%s is held, not waiting: %s", id, q)
+	}
+	if sum := ses.summary(); sum.State != proto.StateQueued {
+		t.Fatalf("a start under way: state %q, want %q", sum.State, proto.StateQueued)
+	}
+	close(stub.release)
+	if !testwait.Eventually(t, func() bool { return !svc.planStarting(id) }) {
+		t.Fatalf("starting did not clear when the start returned: %s", q)
+	}
+	if sum := ses.summary(); sum.State == proto.StateQueued {
+		t.Fatalf("after the start returned: state %q", sum.State)
+	}
+}
+
 // The budget is its tree's: dund sums the spend of a session and every
 // session under it by SpawnedBy, from its sessions now. A child at a $1
 // budget that spent $0.50 trips when its own child spends $0.60; then a
