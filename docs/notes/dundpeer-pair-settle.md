@@ -60,16 +60,33 @@ is that the test's capture is one-sided.
 
 Name one condition, checked on both sides, before firing:
 
-    readyLink(a) and readyLink(b) both return, and then, on a
-    single re-check of the captured pointers:
-      a.m.Link(peer) == la, b.m.Link(peer) == lb,
-      la.sid == lb.peerSID and la.peerSID == lb.sid,
-      pathCount(la) == pathCount(lb) == 1,
-      curPath(la).id == curPath(lb).id,
-    followed by a ReqPing on la. If the re-check fails, wait
-    again (bounded by testwait.Deadline); a Ping error is fatal.
+    readyLink(a) and readyLink(b) both return, then one bounded
+    loop (deadline := testwait.Deadline(t), bounding the whole
+    loop) of the TestBothDialOneLinkRemains shape:
+
+      1. Poll linkOf on both sides (testwait.Eventually) until
+         la and lb are non-nil, pathCount(la) == pathCount(lb)
+         == 1, curPath(la) and curPath(lb) are non-nil, their
+         ids are equal, and the sid/peerSID pairs are mirror
+         images: la.sid == lb.peerSID and la.peerSID == lb.sid.
+         Capture la, lb and the two curPath pointers (pa, pb)
+         in that poll.
+      2. ReqPing on la. A Ping error is fatal, not retried.
+      3. Re-check after the Ping, against the captured objects:
+         linkOf(a) == la and linkOf(b) == lb,
+         pathCount(la) == pathCount(lb) == 1,
+         curPath(la) == pa and curPath(lb) == pb (the same
+         *path objects, not just the same ids),
+         pa.id == pb.id, and the sid/peerSID mirror still
+         holds. All hold: settled, stop. Any change: a path
+         dropped or a second dial landed during the Ping, so
+         the capture is stale; go back to 1 and recapture.
+
     This is the TestBothDialOneLinkRemains loop shape, with the
-    sid/peerSID mirror in place of its kind check.
+    sid/peerSID mirror in place of its kind check. The re-check
+    after the Ping is load-bearing: a pre-Ping re-check alone
+    cannot see a change that lands while the Ping is in flight,
+    which is exactly the race the precedent comments on.
 
 TestInflightCap uses it before firing; the cap proof (64 run, one
 past refused with "running here", hello and ping still run) is
@@ -78,6 +95,7 @@ hole drops, so the `l2 == l` assertion after the network change
 compares against a link both sides already agreed on.
 
 A settle that only waits for Ready on one side, or for Ready on
-both sides separately without the re-check, is not enough: the
-first run above returned a Ready a while b was not yet Up, and
-Ready says nothing about a path that dropped after capture.
+both sides separately without the post-Ping re-check, is not
+enough: the first run above returned a Ready a while b was not
+yet Up, and Ready says nothing about a path that dropped after
+capture or during the Ping.
