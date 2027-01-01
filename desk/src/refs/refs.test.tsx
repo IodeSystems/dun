@@ -51,6 +51,8 @@ describe("detection in prose", () => {
     expect(paths(scanProse(t))).toEqual(["friday-summary.md"]);
     expect(paths(scanProse(t + "."))).toEqual(["friday-summary.md"]);
     expect(parseCand("friday-summary.md")).toMatchObject({ kind: "path", path: "friday-summary.md" });
+    expect(parseCand("friday-summary.md", true)).toMatchObject({ kind: "path", path: "friday-summary.md" });
+    expect(paths(scanProse("see friday-summary.md, please"))).toEqual(["friday-summary.md"]);
     expect(parseCand("shot.png")).toMatchObject({ kind: "path", path: "shot.png" });
     expect(parseCand("notes.txt:3")).toMatchObject({ kind: "path", path: "notes.txt", line: 3 });
     const parts = splitText("I wrote friday-summary.md from what the sub-agent found");

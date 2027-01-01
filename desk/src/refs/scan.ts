@@ -80,7 +80,7 @@ export function parseCand(token: string, loose = false): Cand | null {
     if (t === "./" || t === "../") return null;
   } else if (slash) {
     if (!ext || /^\d/.test(t)) return null; // "and/or", "1/2", "w/o": no
-  } else if (!ext || !/[A-Za-z]/.test(t.slice(t.lastIndexOf(".") + 1))) { // a bare name needs a lettered extension (u.1, a.600 are numbered entries, not files); the host decides whether it is a file
+  } else if (!ext || !/[A-Za-z]/.test(t.slice(t.lastIndexOf(".") + 1))) { // a bare name needs a lettered extension: u.1 and a.600 are numbered entries, not files. The host decides whether it is a file.
     return null;
   } else if (!loose && WEB_TLD.test(t)) {
     return null; // example.com:80 is a host and port, not a file and line
