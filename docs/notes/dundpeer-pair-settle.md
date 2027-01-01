@@ -17,9 +17,9 @@ Diagnostic TestDiagInflightSettle (internal/dundpeer/diag_settle_test.go,
 removed after the runs below, not a fix) snapshots, on both sides, the *Link
 pointer, sid, peerSID, curPath id and pathCount at capture and at the
 moment all 64 handlers run, and polls m.Link on both sides during
-firing. 30 runs under four busy loops, plus a second 30 after fixing
-the poller to use m.Link directly: 60 runs, 0 timeouts, 0 early call
-errors, 0 runs in which either side's *Link pointer or its
+firing. 30 runs under four busy loops (the run recorded in
+testplans/st_1mb7s9bzh97zvq1a4yffy9.md): 30 runs, 0 timeouts, 0 early
+call errors, 0 runs in which either side's *Link pointer or its
 sid/peerSID pair changed between capture and all-ran. Every capture
 after readyLink on BOTH sides showed the two links as mirror images:
 a.sid == b.peerSID, a.peerSID == b.sid, identical curPath id,
