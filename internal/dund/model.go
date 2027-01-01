@@ -719,6 +719,15 @@ func (r *modelReads) words(id string) string {
 // written by a session dund does not run, marks the workspace's listing.
 // A burst of events on one file is one look, modelFileSettle after the
 // last.
+// fileMark is a watched file's size and modification time at the last
+// look that dirtied it. A second event for the same write, processed
+// after that look's timer fired, carries the same mark and is no new
+// change; without it, it dirties and derives again for nothing read.
+type fileMark struct {
+	mtime time.Time
+	size  int64
+}
+
 type modelFiles struct {
 	h  *modelHub
 	fw *fsnotify.Watcher
@@ -727,11 +736,12 @@ type modelFiles struct {
 	dirs   map[string][]string // a watched directory: its workspaces
 	roots  map[string]string   // a workspace: its directory
 	timers map[string]*time.Timer
+	seen   map[string]fileMark // a file: its mark at the last look
 	closed bool
 }
 
 func newModelFiles(h *modelHub) *modelFiles {
-	f := &modelFiles{h: h, dirs: map[string][]string{}, roots: map[string]string{}, timers: map[string]*time.Timer{}}
+	f := &modelFiles{h: h, dirs: map[string][]string{}, roots: map[string]string{}, timers: map[string]*time.Timer{}, seen: map[string]fileMark{}}
 	fw, err := fsnotify.NewWatcher()
 	if err != nil {
 		log.Printf("dund: the model: no file watch (%v): a session file edited on disk shows at its session's next event", err)
@@ -864,6 +874,17 @@ func (f *modelFiles) event(ev fsnotify.Event) {
 	f.timers[name] = time.AfterFunc(modelFileSettle, func() {
 		f.mu.Lock()
 		delete(f.timers, name)
+		if st, err := os.Stat(name); err == nil {
+			mark := fileMark{mtime: st.ModTime(), size: st.Size()}
+			if f.seen == nil {
+				f.seen = map[string]fileMark{}
+			}
+			if f.seen[name] == mark {
+				f.mu.Unlock()
+				return // the same write, seen again: nothing new to read
+			}
+			f.seen[name] = mark
+		}
 		f.mu.Unlock()
 		look()
 		f.h.svc.modelPoke()
