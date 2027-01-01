@@ -431,7 +431,8 @@ config.json edits").
   (an editor's truncate before its write) is taken as none.
 - **No file-watch slots left:** a box out of inotify instances
   (`fs.inotify.max_user_instances`, 128 by default) gives no fsnotify
-  watch. dund then reads the watched files every 5 s
+  watch; one out of inotify watches (`max_user_watches`: ENOSPC) gives
+  no watch of a directory. dund then reads those files every 5 s
   (`internal/fswatch`, the plan watcher's way too): a file whose bytes
   changed is the event, debounced as above. It tries for the watch again
   each time. dund's log says so at start and when the watch is made;

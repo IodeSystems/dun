@@ -44,7 +44,8 @@ import (
 // are told so (proto.ConfigReload's Error), as dund's log is.
 //
 // fswatch watches the files' directories. A box out of inotify instances
-// (max_user_instances, 128 by default) gives no watch: fswatch reads the
+// (max_user_instances, 128 by default) gives no watch, one out of inotify
+// watches (max_user_watches) no watch of a directory: fswatch reads those
 // files every fswatch.NoWatchLook (5 s) instead, a change its event, and
 // tries for the watch again each time. dund's log says so, and so does
 // `dun dund status` (Service.ConfigWatchNote).

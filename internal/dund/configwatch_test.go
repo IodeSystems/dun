@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -235,6 +236,23 @@ func TestConfigReadWithNoInotify(t *testing.T) {
 	f.edit(t, cfg, `{"model": "c"}`)
 	if !strings.Contains(f.w.global, `"c"`) {
 		t.Fatalf("the edit after the watch: %q", f.w.global)
+	}
+}
+
+// A box out of inotify watches (max_user_watches): the instance is made
+// but no directory can be added (ENOSPC). Before, watchConfig failed
+// and dund ran with no config watch; now home's files are read on the
+// timer, the note says why, and an edit is looked at.
+func TestConfigReadWithNoWatchOfHome(t *testing.T) {
+	f := newCfgWith(t, fswatch.Options{AddDir: func(_ *fsnotify.Watcher, dir string) error {
+		return fmt.Errorf("%q: %w", dir, syscall.ENOSPC)
+	}, Look: 5 * time.Millisecond}) // the read stands in for the watch's events: this test is of it
+	if n := f.w.note(); !strings.Contains(n, "this box has no file-watch slots left") || !strings.Contains(n, f.home) {
+		t.Fatalf("note %q", n)
+	}
+	f.edit(t, filepath.Join(f.home, "config.json"), `{"model": "b"}`)
+	if !strings.Contains(f.w.global, `"b"`) {
+		t.Fatalf("the edit not read: %q", f.w.global)
 	}
 }
 

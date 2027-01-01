@@ -2,10 +2,13 @@ package fswatch
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -133,4 +136,50 @@ func TestWatchedAddsDirectories(t *testing.T) {
 	}
 	write(t, p, "1")
 	testwait.Until(t, "the file's event", 0, func() bool { return e.count(p) > 0 })
+}
+
+// A box out of inotify watches (max_user_watches: Add fails ENOSPC): the
+// watch is made, but a directory it cannot add is read on the timer, said
+// by Err; a directory it can add sends fsnotify's events meanwhile. Once
+// the add can be done it is: Err nil, Watched told, and the next edit
+// comes by its event.
+func TestNoWatchOfADirectoryReadsIt(t *testing.T) {
+	t.Parallel()
+	full, ok := t.TempDir(), t.TempDir()
+	var can, watched atomic.Bool
+	var e events
+	w := New(Options{
+		AddDir: func(fw *fsnotify.Watcher, dir string) error {
+			if dir == full && !can.Load() {
+				return fmt.Errorf("%q: %w", dir, syscall.ENOSPC)
+			}
+			return fw.Add(dir)
+		},
+		Look:    5 * time.Millisecond, // the read stands in for the watch's events: this test is of it
+		Event:   e.add,
+		Watched: func() { watched.Store(true) },
+	})
+	t.Cleanup(w.Close)
+	if err := w.Err(); err != nil {
+		t.Fatalf("no inotify instance: %v", err)
+	}
+	a, b := filepath.Join(full, "a.json"), filepath.Join(ok, "b.json")
+	for _, p := range []string{a, b} {
+		if err := w.Add(p); err != nil {
+			t.Fatalf("add %s: %v", p, err)
+		}
+	}
+	if err := w.Err(); !errors.Is(err, syscall.ENOSPC) || !strings.Contains(err.Error(), full) {
+		t.Fatalf("Err %v, want the full directory's ENOSPC", err)
+	}
+	write(t, a, "1")
+	testwait.Until(t, "a read on the timer", 0, func() bool { return e.has(a, fsnotify.Create) })
+	write(t, b, "1")
+	testwait.Until(t, "b by its event", 0, func() bool { return e.count(b) > 0 })
+
+	can.Store(true)
+	testwait.Until(t, "the directory watched", 0, func() bool { return w.Err() == nil && watched.Load() })
+	n := e.count(a)
+	write(t, a, "2")
+	testwait.Until(t, "a by its event", 0, func() bool { return e.count(a) > n })
 }

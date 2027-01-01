@@ -33,7 +33,8 @@ import (
 //
 // fswatch watches each file's directory (a save is often a rename over
 // the file); a burst of events is looked at once. A box out of inotify
-// instances (max_user_instances) has no watch: fswatch reads each file
+// instances (max_user_instances) or watches (max_user_watches) has no
+// watch of a file's directory: fswatch reads the file
 // every fswatch.NoWatchLook instead, a change its event, and tries for the
 // watch again each time (WatchErr says why there is none).
 
