@@ -120,6 +120,11 @@ func TestBriefChild_RunWords(t *testing.T) {
 // engine stopped). No timer.
 func TestBriefChild_FiveAtAgentsMaxFour(t *testing.T) {
 	briefCaps(t, 16, 4)
+	// The cap, not the yield: keep an idle first four from handing a slot
+	// back before the fifth's row is read (the yield has its own tests).
+	// planCaps set the yield to at once; planSvc reads it at construction,
+	// and planCaps' cleanup restores the original.
+	planYieldIdle = plansvc.DefaultYieldIdle
 	svc, sp, root := planSvc(t)
 	var ids []string
 	var last proto.PeerReply

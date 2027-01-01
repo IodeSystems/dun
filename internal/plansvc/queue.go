@@ -301,6 +301,17 @@ func (q *Queue) Queued(id string) bool {
 	return ok
 }
 
+// Starting reports whether owner id holds a slot whose start is under
+// way: decide marked it held before StartOwner ran, so it is out of the
+// wait set but its engine has not started yet. It reads as queued until
+// the start returns, not as no state. A root starting holds no slot.
+func (q *Queue) Starting(id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	_, held := q.held[id]
+	return q.starting[id] && held
+}
+
 // String is the slots, for a test's log.
 func (q *Queue) String() string {
 	q.mu.Lock()

@@ -767,6 +767,11 @@ func (s *session) lastSummary() proto.SessionSummary {
 	return proto.SessionSummary{ID: s.id, Workspace: s.workspace, Owner: s.owner}
 }
 
+// planStarting reports whether id holds a slot whose start is under way
+// (plansvc.Queue.Starting): not running yet, but admitted. Its row reads
+// queued until the engine starts.
+func (s *Service) planStarting(id string) bool { return s.plans.Starting(id) }
+
 func (s *session) summary() proto.SessionSummary {
 	s.actMu.Lock()
 	last := s.lastActive
@@ -813,8 +818,8 @@ func (s *session) summary() proto.SessionSummary {
 		Done: ended || (reported && !s.running)} // sessionFacts' run "done"
 	if s.running {
 		sum.State, sum.Engine = state, engBuild
-	} else if s.svc != nil && s.svc.planQueued(s.id) {
-		sum.State = proto.StateQueued // a spawned session waiting for a slot (planslots.go)
+	} else if s.svc != nil && (s.svc.planQueued(s.id) || s.svc.planStarting(s.id)) {
+		sum.State = proto.StateQueued // waiting for a slot, or admitted with its start under way (planslots.go)
 	}
 	if len(clients) > 0 {
 		sum.Clients = clients
