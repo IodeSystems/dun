@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,15 +15,28 @@ import (
 )
 
 // TestPlanSlots_SixteenOwnersTimestampedDiag mirrors
-// TestPlanSlots_SixteenOwnersRunThreeAtOnce, with one clock over every
-// fact the flake turns on: when each spawn returns, when the queue's
-// held set changes (decide marks held before it launches a start, so a
-// first HeldSince appearance is admission order), when spawnArgs gains
-// an id (start-goroutine order), when the poll returns, and when the
-// gate closes. A held loss of a first-three id strictly before the poll
-// return (gate still closed) is a yield or a start-failure drop before
-// observation; a first held appearance out of spawn order is decide
-// order. On mismatch the whole timestamped trace is the failure.
+// TestPlanSlots_SixteenOwnersRunThreeAtOnce and discriminates the three
+// layers a first-three failure can come from, on one monotonic clock:
+//
+//   - (a) decide order: the first sample at which three owners hold is
+//     not the first three spawned (by spawn rank, never by string sort:
+//     "-10" sorts before "-2"), or their held stamps are not strictly
+//     increasing in spawn rank (equal stamps fall back to the id in
+//     decide).
+//   - (b) pre-gate held loss: after that first full held set, any
+//     pre-gate sample whose held set differs (a first-three id lost, a
+//     fourth admitted, or a duplicate spawn) while the gate is closed.
+//     Held grows only in decide, cap-checked, so a fourth admission
+//     needs a held loss first; the held-set change is the signature,
+//     even before a replacement spawn is recorded.
+//   - (c) poll observation: held set and stamps are right at poll
+//     return, yet the poll's spawnArgs list is not exactly the first
+//     three (extra or duplicate): admission was right, the observed
+//     start list was not.
+//
+// A fourth engine first seen after the gate closes is post-gate, not
+// (a), (b) or (c): it is reported as such. On any failure the whole
+// timestamped trace is written to diag-trace.log and failed with.
 func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 	planCaps(t, 3, 0)
 	svc, sp, from := planSvc(t)
@@ -31,12 +45,7 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 	sp.gate = gate
 	sp.mu.Unlock()
 	t0 := time.Now()
-	type sample struct {
-		held, spawned []string
-		gateClosed    bool
-	}
-	var samples []sample
-	gateClosed := false
+
 	var mu sync.Mutex
 	var events []string
 	rec := func(format string, args ...any) {
@@ -44,22 +53,34 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 		defer mu.Unlock()
 		events = append(events, fmt.Sprintf("t=+%s "+format, append([]any{time.Since(t0).Round(time.Microsecond)}, args...)...))
 	}
+	type sample struct {
+		at         time.Duration
+		held       map[string]time.Time
+		spawned    []string
+		gateClosed bool
+	}
+	var samples []sample
+	gateClosed := false
 	heldKey := func(m map[string]time.Time) string {
 		ids := make([]string, 0, len(m))
 		for id := range m {
 			ids = append(ids, id)
 		}
 		sort.Strings(ids)
-		return fmt.Sprintf("%v", ids)
+		var b strings.Builder
+		for _, id := range ids {
+			fmt.Fprintf(&b, "%s@%d;", id, m[id].UnixNano())
+		}
+		return b.String()
 	}
-	spawnedKey := func() string {
+	spawnedIDs := func() []string {
 		var ids []string
 		for _, a := range sp.spawnArgs() {
 			if i := slices.Index(a, "--resume"); i >= 0 {
 				ids = append(ids, a[i+1])
 			}
 		}
-		return fmt.Sprintf("%v", ids)
+		return ids
 	}
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -67,7 +88,7 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		lastHeld, lastSpawn := "\x00", "\x00"
-		tick := time.NewTicker(200 * time.Microsecond)
+		tick := time.NewTicker(100 * time.Microsecond)
 		defer tick.Stop()
 		for {
 			select {
@@ -75,98 +96,141 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 				return
 			case <-tick.C:
 			}
-			h, s := heldKey(svc.plans.HeldSince()), spawnedKey()
-			if h != lastHeld || s != lastSpawn {
-				rec("sample held=%s spawned=%s", h, s)
-				lastHeld, lastSpawn = h, s
-				mu.Lock()
-				var heldIDs, spawnedIDs []string
-				for id := range svc.plans.HeldSince() {
-					heldIDs = append(heldIDs, id)
-				}
-				for _, a := range sp.spawnArgs() {
-					if i := slices.Index(a, "--resume"); i >= 0 {
-						spawnedIDs = append(spawnedIDs, a[i+1])
-					}
-				}
-				samples = append(samples, sample{held: heldIDs, spawned: spawnedIDs, gateClosed: gateClosed})
-				mu.Unlock()
+			h, s := heldKey(svc.plans.HeldSince()), strings.Join(spawnedIDs(), ",")
+			if h == lastHeld && s == lastSpawn {
+				continue
 			}
+			lastHeld, lastSpawn = h, s
+			mu.Lock()
+			samples = append(samples, sample{at: time.Since(t0).Round(time.Microsecond), held: svc.plans.HeldSince(), spawned: spawnedIDs(), gateClosed: gateClosed})
+			mu.Unlock()
 		}
 	}()
+
 	var ids []string
 	for range 16 {
 		ids = append(ids, spawnOwner(t, svc, from, proto.PlanSpawnReq{Folder: t.TempDir()}).ID)
-		rec("spawn returned id=%s held=%s spawned=%s", ids[len(ids)-1], heldKey(svc.plans.HeldSince()), spawnedKey())
+		rec("spawn returned id=%s held=%s spawned=%q", ids[len(ids)-1], heldKey(svc.plans.HeldSince()), spawnedIDs())
 	}
+	rank := map[string]int{}
+	for i, id := range ids {
+		rank[id] = i
+	}
+	firstThree := func(m map[string]time.Time) bool {
+		if len(m) != 3 {
+			return false
+		}
+		for _, id := range ids[:3] {
+			if _, ok := m[id]; !ok {
+				return false
+			}
+		}
+		return true
+	}
+	stampsStrict := func(m map[string]time.Time) bool {
+		return m[ids[1]].After(m[ids[0]]) && m[ids[2]].After(m[ids[1]])
+	}
+	fail := func(class, why string) {
+		close(stop)
+		wg.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		var b strings.Builder
+		fmt.Fprintf(&b, "class=%s %s\npollHeld=%v firstThree=%q\ntrace:\n", class, why, heldKey(svc.plans.HeldSince()), ids[:3])
+		for _, e := range events {
+			b.WriteString(e + "\n")
+		}
+		for _, s := range samples {
+			fmt.Fprintf(&b, "sample t=+%s gateClosed=%v held=%s spawned=%q\n", s.at, s.gateClosed, heldKey(s.held), s.spawned)
+		}
+		_ = os.WriteFile("diag-trace.log", []byte(b.String()), 0o600)
+		t.Fatalf("%s", b.String())
+	}
+
 	var started []string
 	testwait.Until(t, "three owners started", 0, func() bool {
 		started = nil
-		for _, a := range sp.spawnArgs() {
-			if i := slices.Index(a, "--resume"); i >= 0 && slices.Contains(ids, a[i+1]) {
-				started = append(started, a[i+1])
+		for _, id := range spawnedIDs() {
+			if slices.Contains(ids, id) {
+				started = append(started, id)
 			}
 		}
 		return len(started) >= 3
 	})
-	pollReturn := time.Since(t0).Round(time.Microsecond)
-	heldAtPoll := svc.plans.HeldSince()
-	rec("poll returned started=%q held=%s", started, heldKey(heldAtPoll))
-	var heldIDs []string
-	for id := range heldAtPoll {
-		heldIDs = append(heldIDs, id)
-	}
-	sort.Strings(heldIDs)
-	// Strictly increasing in spawn order: equal stamps fall back to the
-	// id in decide, and ids sort out of spawn order past "-9".
-	stampsOrdered := heldAtPoll[ids[1]].After(heldAtPoll[ids[0]]) && heldAtPoll[ids[2]].After(heldAtPoll[ids[1]])
-	if !slices.Equal(heldIDs, slices.Sorted(slices.Values(ids[:3]))) ||
-		!stampsOrdered ||
-		!slices.Equal(slices.Sorted(slices.Values(started)), slices.Sorted(slices.Values(ids[:3]))) {
-		mu.Lock()
-		trace := fmt.Sprintf("pollReturn=+%s gate=closed heldAtPoll=%v firstThree=%q started=%q\ntrace:\n", pollReturn, heldIDs, ids[:3], started)
-		for _, e := range events {
-			trace += e + "\n"
+	pollHeld := svc.plans.HeldSince()
+	rec("poll returned started=%q held=%s", started, heldKey(pollHeld))
+
+	// (a) The first full held set, in spawn rank and strict stamp order.
+	mu.Lock()
+	var firstFull *sample
+	for i := range samples {
+		if len(samples[i].held) == 3 {
+			firstFull = &samples[i]
+			break
 		}
-		mu.Unlock()
-		_ = os.WriteFile("diag-trace.log", []byte(trace), 0o600)
-		close(stop)
-		wg.Wait()
-		t.Fatalf("%s", trace)
 	}
-	mu.Lock()
-	gateClosed = true
 	mu.Unlock()
-	close(gate)
-	rec("gate closed held=%s spawned=%s", heldKey(svc.plans.HeldSince()), spawnedKey())
-	// Any fourth held or spawned id before the gate closed is a turnover
-	// while the first three engines were still gated, even if the poll
-	// returned before that spawn was recorded.
+	if firstFull == nil {
+		fail("(a)", "no sample saw three held before poll return")
+	}
+	if !firstThree(firstFull.held) {
+		fail("(a)", fmt.Sprintf("first full held set %s is not the first three spawned %q", heldKey(firstFull.held), ids[:3]))
+	}
+	if !stampsStrict(firstFull.held) {
+		fail("(a)", fmt.Sprintf("first full held stamps %s are not strictly increasing in spawn order %q", heldKey(firstFull.held), ids[:3]))
+	}
+	// (b) Any pre-gate change of the held set after the first full set,
+	// or a duplicate/extra spawn before the gate closes.
 	mu.Lock()
-	preGate := []sample{}
+	preGateBad := ""
+	seenFirst := false
 	for _, s := range samples {
 		if s.gateClosed {
 			break
 		}
-		for _, id := range append(append([]string{}, s.held...), s.spawned...) {
-			if !slices.Contains(ids[:3], id) && len(s.spawned) >= 3 {
-				preGate = append(preGate, s)
-				break
+		if !seenFirst {
+			if len(s.held) == 3 {
+				seenFirst = true
 			}
+			continue
 		}
-	}
-	if len(preGate) > 0 {
-		trace := fmt.Sprintf("pre-gate turnover: first sample held=%v spawned=%v firstThree=%q\n", preGate[0].held, preGate[0].spawned, ids[:3])
-		for _, e := range events {
-			trace += e + "\n"
+		if !firstThree(s.held) {
+			preGateBad = fmt.Sprintf("held set changed pre-gate to %s at t=+%s", heldKey(s.held), s.at)
+			break
 		}
-		mu.Unlock()
-		_ = os.WriteFile("diag-trace.log", []byte(trace), 0o600)
-		close(stop)
-		wg.Wait()
-		t.Fatalf("%s", trace)
+		if dup := func() string {
+			seen := map[string]int{}
+			for _, id := range s.spawned {
+				seen[id]++
+				if seen[id] > 1 {
+					return id
+				}
+			}
+			return ""
+		}(); dup != "" {
+			preGateBad = fmt.Sprintf("id %s spawned twice pre-gate at t=+%s spawned=%q", dup, s.at, s.spawned)
+			break
+		}
 	}
 	mu.Unlock()
+	if preGateBad != "" {
+		fail("(b)", preGateBad)
+	}
+	// (c) Held admission right at poll, observed start list wrong.
+	if !firstThree(pollHeld) || !stampsStrict(pollHeld) {
+		fail("(c)", fmt.Sprintf("held at poll %s is not first three in strict stamp order, but first full set was", heldKey(pollHeld)))
+	}
+	if len(started) != 3 || !slices.Equal(slices.Sorted(slices.Values(started)), slices.Sorted(slices.Values(ids[:3]))) {
+		fail("(c)", fmt.Sprintf("held at poll is the first three, but poll saw started=%q", started))
+	}
+
+	mu.Lock()
+	gateClosed = true
+	mu.Unlock()
+	close(gate)
+	rec("gate closed held=%s spawned=%q", heldKey(svc.plans.HeldSince()), spawnedIDs())
+	close(stop)
+	wg.Wait()
 	if !testwait.Eventually(t, func() bool {
 		for _, id := range ids {
 			if !kickedOff(sp, id) {
@@ -177,9 +241,7 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 	}) {
 		t.Fatal("not every owner got its kickoff")
 	}
-	close(stop)
-	wg.Wait()
 	if m := sp.most.Load(); m > 3 || m < 1 {
-		t.Fatalf("owner engines at once: %d, want at most 3", m)
+		t.Fatalf("post-gate: owner engines at once: %d, want at most 3 (held was the first three at poll, no pre-gate deviation); spawned=%q", m, spawnedIDs())
 	}
 }

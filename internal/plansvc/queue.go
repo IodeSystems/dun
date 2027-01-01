@@ -106,7 +106,6 @@ type Queue struct {
 	Log func(line string)
 
 	mu       sync.Mutex
-	seq      int64                // wait stamps, one per stamp: distinct, in stamp order (q.mu held)
 	starting map[string]bool      // ids whose start (StartOwner) is under way: never two at once
 	held     map[string]time.Time // owner ids whose agent runs or starts: since they waited
 	wait     map[string]time.Time // owner ids waiting for a slot, since: the last kick's Owed ones (and stamps since), for the order
@@ -223,21 +222,14 @@ func (q *Queue) Stop() { q.starts.Close() }
 // Load stamps the wait order of the owners a restart found owed, oldest
 // first; not one that holds a slot (an engine adopted mid-turn). Who
 // waits is OwnerNow.Owed.
-// stampLocked is a wait stamp after every earlier one (q.mu held): the
-// order is the stamp order, never the id's. Equal stamps fell back to
-// the id, and ids sort out of spawn order past "-9" ("-10" < "-2").
-func (q *Queue) stampLocked() time.Time {
-	q.seq++
-	return time.Now().Add(time.Duration(q.seq) * time.Nanosecond)
-}
-
 func (q *Queue) Load(ids []string) {
+	now := time.Now()
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.init()
-	for _, id := range ids {
+	for i, id := range ids {
 		if _, held := q.held[id]; !held {
-			q.wait[id] = q.stampLocked()
+			q.wait[id] = now.Add(time.Duration(i))
 		}
 	}
 }
@@ -250,7 +242,7 @@ func (q *Queue) Wait(id string) {
 	q.init()
 	_, held := q.held[id]
 	if _, ok := q.wait[id]; !ok && !held {
-		q.wait[id] = q.stampLocked()
+		q.wait[id] = time.Now()
 	}
 }
 
@@ -266,16 +258,7 @@ func (q *Queue) Held(id string, on bool) {
 		delete(q.wait, id)
 		delete(q.why, id)
 	} else {
-		if at, ok := q.held[id]; ok {
-			// The slot goes back, but the owner's place does not: it
-			// waits again at its held stamp, as GiveBack keeps it.
-			// Dropping the stamp re-stamped it behind every waiter
-			// stamped since, so a yielded owner fell to the back.
-			delete(q.held, id)
-			q.wait[id] = at
-		} else {
-			delete(q.held, id)
-		}
+		delete(q.held, id)
 		delete(q.yielding, id)
 	}
 	q.mu.Unlock()
@@ -461,10 +444,11 @@ func (q *Queue) decide(owners map[string]*OwnerNow, hold bool) Decision {
 		since time.Time
 	}
 	// Who waits is derived: each Owed owner with no slot, at its stamped
-	// time (or a fresh one, distinct from every other). One not Owed
+	// time (or now). One not Owed
 	// waits no more. An id not among the owners is left as it is: a
 	// spawn registered it since the feed was read (a session forgotten
 	// gives its slot back as its agent exits).
+	now := time.Now()
 	for id, o := range owners {
 		if o.Root {
 			continue
@@ -473,7 +457,7 @@ func (q *Queue) decide(owners map[string]*OwnerNow, hold bool) Decision {
 		_, waits := q.wait[id]
 		switch {
 		case o.Owed && !held && !waits:
-			q.wait[id] = q.stampLocked()
+			q.wait[id] = now
 		case (!o.Owed || held) && waits:
 			delete(q.wait, id)
 			delete(q.why, id)
@@ -608,14 +592,7 @@ func (q *Queue) start(id string) {
 	delete(q.starting, id)
 	_, held := q.held[id]
 	if err != nil {
-		if at, ok := q.held[id]; ok {
-			// The slot goes back, but the owner's place in the order
-			// does not: it waits again at its held stamp, as GiveBack
-			// keeps it. Dropping the stamp sent it to the back, behind
-			// every waiter stamped since, on its next kick.
-			delete(q.held, id)
-			q.wait[id] = at
-		}
+		delete(q.held, id)
 	}
 	q.mu.Unlock()
 	// A kick while it started passed it over (decide skips one starting):
