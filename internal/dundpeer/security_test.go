@@ -486,7 +486,7 @@ func TestInflightCap(t *testing.T) {
 		}
 		return struct{}{}, nil
 	}))
-	pair(t, a, b)
+	pairLinked(t, a, b)
 	l := readyLink(t, a.m, "basalt")
 	if !l.Serves(testBlock) {
 		t.Fatal("ready, and b does not serve test.block")
