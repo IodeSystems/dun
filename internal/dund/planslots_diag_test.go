@@ -2,6 +2,7 @@ package dund
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"sort"
 	"sync"
@@ -116,7 +117,9 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 		heldIDs = append(heldIDs, id)
 	}
 	sort.Strings(heldIDs)
-	stampsOrdered := slices.IsSortedFunc(ids[:3], func(a, b string) int { return heldAtPoll[a].Compare(heldAtPoll[b]) })
+	// Strictly increasing in spawn order: equal stamps fall back to the
+	// id in decide, and ids sort out of spawn order past "-9".
+	stampsOrdered := heldAtPoll[ids[1]].After(heldAtPoll[ids[0]]) && heldAtPoll[ids[2]].After(heldAtPoll[ids[1]])
 	if !slices.Equal(heldIDs, slices.Sorted(slices.Values(ids[:3]))) ||
 		!stampsOrdered ||
 		!slices.Equal(slices.Sorted(slices.Values(started)), slices.Sorted(slices.Values(ids[:3]))) {
@@ -126,6 +129,7 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 			trace += e + "\n"
 		}
 		mu.Unlock()
+		_ = os.WriteFile("diag-trace.log", []byte(trace), 0o600)
 		close(stop)
 		wg.Wait()
 		t.Fatalf("%s", trace)
@@ -157,6 +161,7 @@ func TestPlanSlots_SixteenOwnersTimestampedDiag(t *testing.T) {
 			trace += e + "\n"
 		}
 		mu.Unlock()
+		_ = os.WriteFile("diag-trace.log", []byte(trace), 0o600)
 		close(stop)
 		wg.Wait()
 		t.Fatalf("%s", trace)

@@ -148,6 +148,93 @@ func TestQueue_AdmitsOldestFirstUnderTheCapAndTheFolderLock(t *testing.T) {
 	}
 }
 
+// A start that fails gives the slot back, not the owner's place: the
+// next kick retries it before a waiter stamped after it. Dropping its
+// stamp re-stamped it behind every later waiter, so the oldest owner
+// starved behind the whole queue (the SixteenOwners flake's cascade).
+func TestQueue_FailedStartKeepsItsPlace(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 1)
+	f.add("a", "/a", false)
+	f.add("b", "/b", false)
+	f.add("c", "/c", false)
+	q.Load([]string{"a", "b", "c"})
+	f.mu.Lock()
+	f.fail["a"] = true
+	f.mu.Unlock()
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return !q.Holds("a") }) {
+		t.Fatalf("a's failed start kept its slot: %s", q)
+	}
+	// a's start is fixed; the next kick must retry a, not start b.
+	f.mu.Lock()
+	f.fail["a"] = false
+	f.failed["a"] = false
+	f.mu.Unlock()
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 1 }) {
+		t.Fatalf("nobody retried: %s", q)
+	}
+	if got := f.startedNow(); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("started %v, want [a]: the failed start lost its place", got)
+	}
+}
+
+// A held owner that gives its slot back (Held false: its engine went,
+// a yield) keeps its place: the next kick retries it before a waiter
+// stamped after it, not behind it. Dropping its stamp re-stamped it
+// at the back of the queue.
+func TestQueue_HeldFalseKeepsItsPlace(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 1)
+	f.add("a", "/a", false)
+	f.add("b", "/b", false)
+	f.add("c", "/c", false)
+	q.Load([]string{"a", "b", "c"})
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 1 }) {
+		t.Fatalf("a did not start: %s", q)
+	}
+	// a's engine goes with work still owed; b and c wait, stamped later.
+	f.set("a", func(o *OwnerNow) { o.Loaded = false })
+	f.give("a")
+	q.Held("a", false)
+	q.Kick()
+	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 2 }) {
+		t.Fatalf("nobody retried: %s; started %v", q, f.startedNow())
+	}
+	if got := f.startedNow(); !slices.Equal(got, []string{"a", "a"}) {
+		t.Fatalf("started %v, want [a a]: the slot's loss lost a's place", got)
+	}
+}
+
+// Waiters first stamped by decide (no Wait, no Load) get distinct
+// stamps, so the order survives the next kick: one shared `now` fell
+// back to the id, and ids sort out of spawn order ("-10" < "-2").
+func TestQueue_DecideStampsUnstampedWaitersDistinctly(t *testing.T) {
+	f := newFakeHost()
+	q := newQueue(f, 1)
+	for _, id := range []string{"s-2", "s-3", "s-10"} {
+		f.add(id, "/"+id, false)
+	}
+	q.Kick() // stamps all three, admits one
+	if !testwait.Eventually(t, func() bool { return len(f.startedNow()) == 1 }) {
+		t.Fatalf("nothing started: %s", q)
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	seen := map[time.Time]string{}
+	for id, at := range q.wait {
+		if prev, dup := seen[at]; dup {
+			t.Fatalf("waiters %s and %s share stamp %v", prev, id, at)
+		}
+		seen[at] = id
+	}
+	if len(q.wait) != 2 {
+		t.Fatalf("waiters %v, want the two unadmitted ones: %s", q.wait, q)
+	}
+}
+
 // The yield rule: an idle owner gives its slot back at once when another
 // waits; with nobody waiting it keeps it, unless it is paused.
 func TestQueue_YieldRule(t *testing.T) {
@@ -233,13 +320,23 @@ func TestQueue_PausedWaitsAndAFailedStartFrees(t *testing.T) {
 	}) {
 		t.Fatalf("%s", q)
 	}
-	if q.Queued("a") || q.Queued("b") || len(f.startedNow()) != 0 {
+	if q.Queued("a") || !q.Queued("b") || len(f.startedNow()) != 0 {
 		t.Fatalf("%s; started %v", q, f.startedNow())
 	}
+	// a's wait begins at the unpause, b's at Load. Oldest waiting
+	// first: b is retried before a (its failed start kept its stamp),
+	// so a still does not start while b holds the one slot.
 	f.set("a", func(o *OwnerNow) { o.Paused = false })
+	delete(f.fail, "b")
+	f.mu.Lock()
+	f.failed["b"] = false
+	f.mu.Unlock()
 	q.Kick()
-	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "a") }) {
-		t.Fatalf("a did not start once its pause lifted: %s", q)
+	if !testwait.Eventually(t, func() bool { return slices.Contains(f.startedNow(), "b") }) {
+		t.Fatalf("b did not start first once its failure lifted: %s", q)
+	}
+	if slices.Contains(f.startedNow(), "a") {
+		t.Fatalf("a started ahead of the older waiter b: %s; started %v", q, f.startedNow())
 	}
 }
 
