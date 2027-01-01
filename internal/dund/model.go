@@ -357,28 +357,29 @@ func (s *Service) modelSettled(principal, id string, err error) {
 
 // personSaid is what the model takes of c, a command of the person's to
 // session ses, before it is sent: whether it is a message (a turn starts
-// on it), and its words when they are the first said in the session
-// (nothing asked in it before, in this dund's life or its transcript):
-// its ask's words.
+// on it), and whether its words were kept as the first said in the
+// session (nothing asked in it before, in this dund's life or its
+// transcript): its ask's words.
 type personSaid struct {
 	message bool
-	first   string
+	first   bool
 }
 
-// personSaidOf marks the session awaiting its turn before c goes (its
-// engine may answer before the send returns); modelSaid takes the rest
-// once it went.
+// personSaidOf marks the session awaiting its turn, and keeps its first
+// words, before c goes, in one change: its engine may answer before the
+// send returns, and any derivation meanwhile draws the ask with both, never
+// busy and titled by its folder. modelSaid derives once it went, or takes
+// both back when it did not.
 func (s *Service) personSaidOf(ses *session, c proto.Command) personSaid {
 	u, ok := c.Payload.(*proto.User)
 	if !ok || u.Auto || ses.host != nil {
 		return personSaid{}
 	}
-	p := personSaid{message: true}
+	first := ""
 	if !s.models.reads.hasWords(ses.id) && !harness.SessionAsked(ses.workspace, ses.id) {
-		p.first = u.Content
+		first = u.Content
 	}
-	s.models.reads.await(ses.id, true)
-	return p
+	return personSaid{message: true, first: s.models.reads.asked(ses.id, first)}
 }
 
 // modelSaid is the person's message sent to session id, in the model now
@@ -390,12 +391,9 @@ func (s *Service) modelSaid(principal, id string, p personSaid, err error) {
 	if !p.message {
 		return
 	}
-	if err != nil { // not sent: no turn starts
-		s.models.reads.await(id, false)
+	if err != nil { // not sent: no turn starts, and its words are not the first said
+		s.models.reads.unasked(id, p.first)
 		return
-	}
-	if strings.TrimSpace(p.first) != "" {
-		s.models.reads.said(id, p.first) // kept whether or not a model is followed yet
 	}
 	if s.modelOn() {
 		s.deriveModel(principal, s.model(principal))
@@ -644,18 +642,38 @@ func (r *modelReads) summaries(sess []*session) []proto.SessionSummary {
 	return out[:len(out):len(out)]
 }
 
-// said keeps id's first words; true when they are new.
-func (r *modelReads) said(id, words string) bool {
+// asked marks session id awaiting its turn and keeps words as its first
+// words, under one lock: a derivation reads both or neither. words "" or
+// id's first words already kept: only the await. True when words are kept.
+func (r *modelReads) asked(id, words string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.awaiting == nil {
+		r.awaiting = map[string]bool{}
+	}
+	r.unseen = true
+	r.awaiting[id] = true
+	w := strings.TrimSpace(words)
+	if w == "" || r.first[id] != "" {
+		return false
+	}
 	if r.first == nil {
 		r.first = map[string]string{}
 	}
-	if r.first[id] != "" {
-		return false
-	}
-	r.first[id] = strings.TrimSpace(words)
+	r.first[id] = w
 	return true
+}
+
+// unasked takes back asked for a message not sent: the await, and the
+// first words when asked kept them (words).
+func (r *modelReads) unasked(id string, words bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.unseen = true
+	delete(r.awaiting, id)
+	if words {
+		delete(r.first, id)
+	}
 }
 
 func (r *modelReads) hasWords(id string) bool { return r.words(id) != "" }

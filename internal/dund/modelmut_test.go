@@ -488,3 +488,28 @@ func TestModelPokeAfterItsMarkWasReadDerivesNothing(t *testing.T) {
 		t.Fatal("an await is not stale")
 	}
 }
+
+// The person's first words and their turn's start are in the model as
+// one change: a derivation between personSaidOf and the send (the
+// engine's answer, a file's watch, the hub) draws the ask titled by the
+// words, never by its folder. A send that fails takes both back.
+func TestModelFirstWordsWithTheirAwait(t *testing.T) {
+	svc, _, _ := newSvc(t)
+	id, err := svc.Create(alice, t.TempDir(), nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := watchModel(t, svc)
+	settleModel(t, svc)
+	ses := svc.byID(id)
+	said := svc.personSaidOf(ses, proto.Command{Session: id, Payload: &proto.User{Content: "slow"}})
+	svc.modelNow(alice) // a derivation before the send returns
+	st.until("the ask", func(r map[string]proto.Record) bool { c := chatOf(t, r, id); return c != nil && c.Ask != nil })
+	if c := chatOf(t, st.recs, id); c.Title != "slow" {
+		t.Fatalf("an ask titled %q before its words", c.Title)
+	}
+	svc.modelSaid(alice, id, said, errors.New("not sent"))
+	if w := svc.models.reads.words(id); w != "" {
+		t.Fatalf("a failed send kept its words %q", w)
+	}
+}
