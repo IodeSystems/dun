@@ -4,6 +4,8 @@
 #
 #   HARBOR=<venv>/bin/harbor TASKS=<terminal-bench-2-1>/tasks ./run.sh task1 task2 ...
 #
+#   TASKS=<tasks> ./run.sh task-path <task>
+#
 #   HARBOR=<venv>/bin/harbor TASKS=<tasks> ./run.sh preflight
 #
 # preflight checks the env in one command — the harbor binary and its version,
@@ -12,6 +14,9 @@
 # is the sweep-dispatch gate's proof (docs/decisions.md "The harbor sweep is
 # gated on a proven env"), run before a sweep subtask is dispatched.
 #
+# HARBOR_TASK_CACHE (converted task.yaml trees; default
+# $HOME/.cache/dun/harbor-tasks, keyed on source path, content, converter
+# and TB_BUILD, never shared /tmp),
 # DUN_URL / DUN_LLM_KEY / DUN_MODEL (default: ~/.dun/config.json's url and key),
 # DUN_EFFORT (low), DUN_PRICE_IN/CACHED/OUT (USD per 1M tokens), BUDGET (0.80),
 # ATTEMPTS (1, harbor -k), CONCURRENCY (unset: one task per harbor job, one at a
@@ -118,6 +123,122 @@ preflight() {
 	echo "preflight: all checks passed"
 }
 
+# task_cache_key prints the sha256 cache key for source dir $1, converter
+# $2 and TB_BUILD flag $3: the canonicalised absolute source path, every
+# entry under $1 in sorted relative-path order (path, type, executable
+# bit, and file bytes or symlink target, symlinks not followed), the
+# converter bytes, and the flag. Python 3 stdlib only.
+task_cache_key() {
+	python3 - "$1" "$2" "$3" <<'PY'
+import hashlib
+import os
+import stat
+import sys
+
+src, converter, build = sys.argv[1], sys.argv[2], sys.argv[3]
+h = hashlib.sha256()
+
+def upd(data):
+    h.update(len(data).to_bytes(8, "big"))
+    h.update(data)
+
+def upds(text):
+    upd(text.encode())
+
+upds(os.path.realpath(src))
+
+entries = []
+for root, dirs, files in os.walk(src, topdown=True, followlinks=False):
+    for name in dirs + files:
+        entries.append(os.path.relpath(os.path.join(root, name), src))
+for rel in sorted(entries):
+    full = os.path.join(src, rel)
+    upds(rel)
+    st = os.lstat(full)
+    if stat.S_ISLNK(st.st_mode):
+        upds("symlink")
+        upd(os.fsencode(os.readlink(full)))
+    elif stat.S_ISDIR(st.st_mode):
+        upds("dir")
+    elif stat.S_ISREG(st.st_mode):
+        upds("file")
+        upds("1" if st.st_mode & 0o111 else "0")
+        with open(full, "rb") as f:
+            while chunk := f.read(65536):
+                upd(chunk)
+    else:
+        upds("other")
+
+with open(converter, "rb") as f:
+    while chunk := f.read(65536):
+        upd(chunk)
+upds(build)
+print(h.hexdigest())
+PY
+}
+
+# task_path resolves task $1 to a dir that has a task.toml. Harbor 0.26.0
+# requires task.toml; TB2.1's original-tasks use task.yaml. If the task dir
+# has no task.toml but has a task.yaml, convert it into a per-user cache
+# dir under ${HARBOR_TASK_CACHE:-$HOME/.cache/dun/harbor-tasks} keyed on
+# the source (path, content, converter, TB_BUILD), leaf named
+# harbor-tasks-$task (compare.py strips that prefix from trial dir names),
+# and return that path. Same source gives the same path, so a job resume
+# finds its converted tree; any edit to the source gives a new key. The
+# copy is built in a sibling temp dir and moved into place, so a partial
+# tree is never handed to harbor. task.toml is regenerated on every call.
+# Prints the path to stdout.
+task_path() {
+	local task="$1" src="$TASKS/$1"
+	if [ -f "$src/task.toml" ]; then
+		echo "$src"
+		return
+	fi
+	if [ -f "$src/task.yaml" ]; then
+		# Build the task's own Dockerfile when its TB2.0 image is not published.
+		local build=0
+		docker manifest inspect "alexgshaw/$task:20251031" >/dev/null 2>&1 || build=1
+		local converter="$(dirname "$0")/convert_task_yaml.py"
+		local key dest
+		key=$(task_cache_key "$src" "$converter" "$build") || return 1
+		local root="${HARBOR_TASK_CACHE:-$HOME/.cache/dun/harbor-tasks}"
+		dest="$root/$key/harbor-tasks-$task"
+		if [ -d "$dest" ]; then
+			TB_BUILD=$build python3 "$converter" "$src" "$dest/task.toml" || return 1
+			echo "$dest"
+			return
+		fi
+		mkdir -p "$root/$key" || return 1
+		local staging="$root/$key/.harbor-tasks-$task.tmp.$$"
+		rm -rf "$staging"
+		if ! cp -a "$src" "$staging" || ! TB_BUILD=$build python3 "$converter" "$src" "$staging/task.toml"; then
+			rm -rf "$staging"
+			return 1
+		fi
+		if [ -e "$dest" ] || ! mv "$staging" "$dest"; then
+			rm -rf "$staging"
+			return 1
+		fi
+		echo "$dest"
+		return
+	fi
+	echo "no task.toml or task.yaml in $src" >&2
+	return 1
+}
+
+if [ "${1:-}" = "task-path" ]; then
+	: "${TASKS:?path to the tasks directory}"
+	if [ -z "${2:-}" ]; then
+		echo "usage: task-path <task>" >&2
+		exit 1
+	fi
+	if task_path "$2"; then
+		exit 0
+	else
+		exit 1
+	fi
+fi
+
 if [ "${1:-}" = "preflight" ]; then
 	preflight
 	exit $?
@@ -193,32 +314,6 @@ dun_errors() {
 	[ -n "$rows" ] || return 0
 	echo "dun errors ($(grep -c . <<<"$rows") trials, failed, not scored as the model's):"
 	sed 's/^/  /' <<<"$rows"
-}
-
-# task_path resolves task $1 to a dir that has a task.toml. Harbor 0.26.0
-# requires task.toml; TB2.1's original-tasks use task.yaml. If the task dir
-# has no task.toml but has a task.yaml, convert it into a STABLE temp dir
-# (named after the task, so the jobconfig path and the trial's path agree
-# across runs and a resume of the same job works) with the task.toml added,
-# and return that path. Prints the path to stdout.
-task_path() {
-	local task="$1" src="$TASKS/$1"
-	if [ -f "$src/task.toml" ]; then
-		echo "$src"
-		return
-	fi
-	if [ -f "$src/task.yaml" ]; then
-		local tmp="/tmp/harbor-tasks-$task"
-		[ -d "$tmp" ] || { rm -rf "$tmp"; cp -r "$src" "$tmp"; }
-		# Build the task's own Dockerfile when its TB2.0 image is not published.
-		local build=0
-		docker manifest inspect "alexgshaw/$task:20251031" >/dev/null 2>&1 || build=1
-		TB_BUILD=$build python3 "$(dirname "$0")/convert_task_yaml.py" "$src" "$tmp/task.toml" || return 1
-		echo "$tmp"
-		return
-	fi
-	echo "no task.toml or task.yaml in $src" >&2
-	return 1
 }
 
 # jobconfig writes a JobConfig YAML for task $1 to $2.
