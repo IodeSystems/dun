@@ -190,6 +190,7 @@ func (h *Harness) stepStart(id string, d stepDispatch) (string, error) {
 	_ = h.planEdit(func(p *taskgraph.Graph) error {
 		if n := p.Get(id); n != nil {
 			n.Owner = childOwner(got.ID)
+			planfile.SetMeta(n, planfile.MetaWorkedBy, "") // a new dispatch: no stale closer
 		}
 		return nil
 	})
@@ -312,10 +313,27 @@ func (h *Harness) stepEnded(id string) *stepKid {
 }
 
 // stepRelease is a step closed or dropped: its child is forgotten, and
-// dund stops it (its step left it). The answer's tail says so; "" when
-// the step had no child.
+// dund stops it (its step left it). The closing worker stays on the step
+// as worked by (in the form its owner line had it), so the step says who
+// worked it after the owner is cleared. The answer's tail says so; ""
+// when the step had no child.
 func (h *Harness) stepRelease(id string) string {
+	workedBy := ""
+	if n := h.currentPlan().Get(id); n != nil && strings.HasPrefix(n.Owner, "child ") {
+		workedBy = n.Owner // an in-process child: no stepKid names it
+	}
 	k := h.stepEnded(id)
+	if k != nil {
+		workedBy = childOwner(k.id)
+	} else if workedBy == "" {
+		return ""
+	}
+	_ = h.planEdit(func(p *taskgraph.Graph) error {
+		if n := p.Get(id); n != nil {
+			planfile.SetMeta(n, planfile.MetaWorkedBy, workedBy)
+		}
+		return nil
+	})
 	if k == nil {
 		return ""
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/iodesystems/agentkit/taskgraph"
+	"github.com/iodesystems/dun/internal/planfile"
 	"github.com/iodesystems/dun/internal/plansvc"
 	"github.com/iodesystems/dun/proto"
 )
@@ -493,5 +494,55 @@ func TestStepWatch_Stamp(t *testing.T) {
 	}
 	if newStepWatch(ws, nil) != nil {
 		t.Error("no entries: a watch")
+	}
+}
+
+// A closed step keeps its closing worker: stepRelease records worked by
+// beside the cleared owner, stepStop records nothing, and a redispatch
+// clears a stale worked by. A step with no child records none.
+func TestStepReleaseRecordsWorker(t *testing.T) {
+	parallel(t)
+	h, _, _ := stepHarness(t, func(c *Config) { c.NoPlanAdvance = true })
+	if _, err := h.PlanImport("# Plan: x\n\n## 1 [ ] a\nagent: sub\ndone when: `true`\n\n## 2 [ ] b\ndone when: `true`\n", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	kidAt(t, h, "1")
+	if _, msg := ctlCall(t, h, h.control.token, "agent.stop", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if n := h.currentPlan().Get("1"); n.Owner != "" || planfile.WorkedBy(n) != "" {
+		t.Fatalf("stop recorded a worker: owner %q worked by %q", n.Owner, planfile.WorkedBy(n))
+	}
+	// A stale worked by from an earlier close does not survive a redispatch.
+	_ = h.planEdit(func(p *taskgraph.Graph) error {
+		planfile.SetMeta(p.Get("1"), planfile.MetaWorkedBy, "child kid1")
+		return nil
+	})
+	if _, msg := ctlCall(t, h, h.control.token, "agent.run", map[string]any{"step": "1"}); msg != "" {
+		t.Fatal(msg)
+	}
+	k2 := kidAt(t, h, "1")
+	if n := h.currentPlan().Get("1"); n.Owner != "child "+k2.id || planfile.WorkedBy(n) != "" {
+		t.Fatalf("redispatch: owner %q worked by %q", n.Owner, planfile.WorkedBy(n))
+	}
+	reportStep(t, h, "1", "did a", &proto.StepRun{Rounds: 1})
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "1", "account": "checked"}); msg != "" {
+		t.Fatal(msg)
+	}
+	n := h.currentPlan().Get("1")
+	if n.Status != taskgraph.Done || n.Owner != "" || planfile.WorkedBy(n) != "child "+k2.id {
+		t.Fatalf("closed step: status %v owner %q worked by %q", n.Status, n.Owner, planfile.WorkedBy(n))
+	}
+	if b, err := os.ReadFile(h.planPath()); err != nil || !strings.Contains(string(b), "worked by: child "+k2.id) {
+		t.Fatalf("plan file: %v\n%s", err, b)
+	}
+	if _, msg := planDo(t, h, "plan.close", map[string]any{"id": "2", "account": "done"}); msg != "" {
+		t.Fatal(msg)
+	}
+	if n := h.currentPlan().Get("2"); planfile.WorkedBy(n) != "" {
+		t.Fatalf("a step with no child recorded %q", planfile.WorkedBy(n))
 	}
 }

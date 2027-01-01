@@ -110,6 +110,12 @@ const (
 	MetaReadyWhen = "ready when"
 )
 
+// The worker that closed the step ("worked by: child <id>", in the form
+// its owner line had it). Dun records it when a step closes or drops and
+// clears it on a new dispatch; a text edit that drops the line keeps it
+// (Keep). Written worked_by too, as blocked_by is.
+const MetaWorkedBy = "worked by"
+
 // AskNodeWhy is a main agent's ask node's reason (plansvc AskNodeStep):
 // its entry in an editor's plan reads as its question alone, not the
 // reason too (acp/convert.go blockedText).
@@ -196,7 +202,7 @@ var AskFields = []string{MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks
 // dunFields are the fields this layer reads and writes beside taskgraph's.
 // MetaXNeeds is among them: the text holds it, on the needs line
 // (xneeds.go).
-var dunFields = append([]string{MetaBlockedBy, MetaReadyWhen, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides,
+var dunFields = append([]string{MetaBlockedBy, MetaReadyWhen, MetaWorkedBy, MetaRules, MetaAgent, MetaIsolation, MetaSkills, MetaRisks, MetaFiles, MetaProvides,
 	MetaAsk, MetaOptions, MetaRecommend, MetaDoc, MetaPicks, MetaWhy, MetaTrack, MetaDelegate, MetaBudget, MetaFolder, MetaXNeeds, MetaPriority, MetaFrom}, MoreAskFields...)
 
 // Ask is the step's ask: its question ("" none).
@@ -214,6 +220,9 @@ func BlockedBy(n *taskgraph.Node) string { return meta(n, MetaBlockedBy) }
 
 // ReadyWhen is what unblocks the node ("" none given).
 func ReadyWhen(n *taskgraph.Node) string { return meta(n, MetaReadyWhen) }
+
+// WorkedBy is the worker that closed the node ("child <id>"), or "".
+func WorkedBy(n *taskgraph.Node) string { return meta(n, MetaWorkedBy) }
 
 // OnPerson: a blocker that names the person ("you"; "person", "user" and
 // "me" as a model may write it).
@@ -601,7 +610,7 @@ func dunNote(p string) bool {
 // Keep puts back into next, by id, the dun-owned values a text left out
 // (docs/sessions.md "Dun's fields"): the result (the report's path), the
 // account of a step done in both, the owner line of a step a child owns
-// ("child N"), and each dun note in the body (a paragraph starting
+// ("child N"), the closing worker (worked by) of a closed step, and each dun note in the body (a paragraph starting
 // NotePrefix) that the body no longer holds word for word, appended. A
 // value the text changes is left as written: the file guard refuses it (a
 // note is never refused: the text may add to the body, and a note it
@@ -624,6 +633,10 @@ func Keep(stored, next *taskgraph.Graph) bool {
 		}
 		if n.Owner == "" && strings.HasPrefix(s.Owner, "child ") {
 			n.Owner, kept = s.Owner, true
+		}
+		if meta(n, MetaWorkedBy) == "" && meta(s, MetaWorkedBy) != "" {
+			SetMeta(n, MetaWorkedBy, meta(s, MetaWorkedBy))
+			kept = true
 		}
 		for _, p := range strings.Split(s.Details, "\n\n") {
 			if p = strings.TrimSpace(p); dunNote(p) && !strings.Contains(n.Details, p) {

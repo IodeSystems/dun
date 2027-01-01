@@ -364,3 +364,28 @@ func TestBlockerFields(t *testing.T) {
 		t.Fatal("OnPerson")
 	}
 }
+
+// worked by is dun's closing-worker field: read as worked_by or worked
+// by, written back, and kept when a text edit drops the line.
+func TestWorkedByField(t *testing.T) {
+	text := "# Plan: ship\n\n## 1 [x] a\ndone when: `true`\naccount: done\nworked_by: child 3\n\n## 2 [x] b\ndone when: `true`\naccount: done\nworked by: child kid1\n"
+	g, probs := Parse(text)
+	if len(probs) > 0 {
+		t.Fatalf("problems: %v", probs)
+	}
+	if WorkedBy(g.Get("1")) != "child 3" || WorkedBy(g.Get("2")) != "child kid1" {
+		t.Fatalf("parsed: %q %q", WorkedBy(g.Get("1")), WorkedBy(g.Get("2")))
+	}
+	md := Markdown(g)
+	if !strings.Contains(md, "worked by: child 3") || !strings.Contains(md, "worked by: child kid1") {
+		t.Fatalf("written back:\n%s", md)
+	}
+	dropped := strings.ReplaceAll(md, "worked by: child 3\n", "")
+	kept, err := Check(g, dropped)
+	if err != nil {
+		t.Fatalf("check without the line: %v", err)
+	}
+	if WorkedBy(kept.Get("1")) != "child 3" {
+		t.Fatalf("dropped line not kept: %q", WorkedBy(kept.Get("1")))
+	}
+}
