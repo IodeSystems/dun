@@ -840,7 +840,10 @@ func TestNetworkChangeLosesNoRequest(t *testing.T) {
 	WriteName(a.dir, "anvil")
 	a.open()
 	a.listen("127.0.0.1:0")
-	b := newDund(t, "basalt")
+	b := &testDund{t: t, dir: t.TempDir(), trs: map[string]Transport{KindTunnel: hole}}
+	WriteName(b.dir, "basalt")
+	b.open()
+	b.listen("127.0.0.1:0")
 	var runs atomic.Int32
 	release := make(chan struct{})
 	b.m.Handle(testSlow.Handler(func(context.Context, *Link, string) (string, error) {
