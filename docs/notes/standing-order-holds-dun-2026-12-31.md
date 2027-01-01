@@ -21,13 +21,22 @@ texts below are quoted only where the investigation quoted them;
 other rows give the quoted detail head. Where a detail was not
 extracted, the table says so instead of filling it in.
 
-Verified as still standing, only as quoted inside the six
-automation-off `dispatch.held` details: "dun: automation dispatch is
-off (by <you> via dun-session: dun product redesign in docs/product.md
-(Carl 2026-12-23); work moves to its phases) — `aw4 automation on --project dun --kind dispatch` resumes it".
-No separate original issuing event was isolated. Do not treat that
-quote as proof of a later reversal either way: no later
-`dispatch.held` supersedes any of the six.
+Automation-off order: issued, then turned on. The issuing event
+is `automation.off`, aggregate `automation`, aggregate_id `dun`,
+seq 7136865, at 2026-12-23 08:10:39.482583 -0800 PST, payload
+`kinds=[sprint lane rfx dispatch]`, `why='dun product redesign in
+docs/product.md (Carl 2026-12-23); work moves to its phases'`.
+The reversal is `automation.on`, aggregate `automation`,
+aggregate_id `dun`, seq 9057764, at
+2026-12-30 23:24:45.693945 -0800 PST, payload
+`kinds=[sprint lane rfx dispatch]`. The six rows' latest
+`dispatch.held` records, seq 9037550-9037588 at
+2026-12-30 21:43:46 PST, predate the `automation.on`, and no
+`dispatch.held` for any of the six follows seq 9057764. The order
+therefore ended as on for dispatch: it was issued, then
+turned on. The quote inside the six pre-turn-on
+`dispatch.held` details records what those details said at the
+time, not the current order.
 
 Three claims from the brief are confirmed by events:
 
@@ -54,9 +63,12 @@ escalated record quoted, at that record's time, not recomputed.
 
 ### Automation-off (6)
 
-Disposition for all: leave open rows held; closed rows are stale
-hold records only. Do not run `aw4 automation on`, retire, or
-dispatch on hold age alone.
+Disposition for all: the automation-off order was issued at
+seq 7136865 and turned on at seq 9057764, so do not leave open
+rows held on that order and do not run `aw4 automation on` for
+dispatch again. The six latest `dispatch.held` records predate
+the turn-on and none follows it; closed rows are stale hold
+records only. Do not retire or dispatch on hold age alone.
 
 | Row | Latest dispatch.held | Last plan.transitioned | Serving issue |
 |---|---|---|---|
@@ -109,9 +121,15 @@ own park class. None is agent-runnable.
 | st_1ma9ws8dr27d990c3ky301 | seq 9214065, 2026-12-31 12:45:27 PST, held 268h42m0s, parked 2026-12-31T19:38:44Z (capability): "Deliverable is running testplan blocks 17-19 on a landing host that can see /opt…" | seq 6967363, 2026-12-22, feasible -> active | i_1ma7pasxt86ej5mx9fsb6g, `issue.triaged` seq 6327503, outcome ops |
 | st_1ma108jrs3ws90svk53rf7 | seq 9202997, 2026-12-31 12:06:16.636078 PST, cause standing_order, detail: "session s_1mb6v5bq722vjb34pt1m1n ended at this subject after this pass began: the row is stale" | seq 9202575, 12:03:40, in_review -> active, `back_to_active`, reviewer; note: "Surfaces row not applied: project_properties dun/test_suite still has no surfaces key…" | i_1m9zrhsda7gvfg2qq6x4zd, `issue.triaged` seq 5648528, 2026-12-16, outcome declined |
 
-Gap: the pre-stale escalated/park record giving
-st_1ma108jrs3ws90svk53rf7's hold age was not separately extracted.
-Do not state an age for this row from the latest stale record.
+Hold-age record for st_1ma108jrs3ws90svk53rf7: `dispatch.held`,
+aggregate `dispatch_hold`, aggregate_id
+`st_1ma108jrs3ws90svk53rf7`, seq 9074750, at
+2026-12-31 00:27:34.761074 -0800 PST, cause `standing_order`,
+detail begins: "escalated: standing_order held 339h31m0s past
+the 24h0m0s bound (standing_order_age); parked by
+s_1mb5ft3ae8htgzdn7va7vw at 2026-12-31T07:29:48Z (capability)…".
+The 339h31m0s figure is the value in that quoted record, not a
+recomputation from the latest stale record.
 
 ### Declined-issue production row (1)
 
@@ -125,7 +143,8 @@ reversal by agent action.
 ## Acceptance check
 
 Every row in the re-enumeration is accounted for above: 6 + 1 + 3 +
-3 + 1 = 14. Each group records a verified standing order, a
-decision gate with class, options and evidence, or a person action
-already evidenced. No row drains by being re-dispatched, and no
-state was changed in this research.
+3 + 1 = 14. Each group records the automation order history
+(issued, then turned on) or a decision gate with class, options
+and evidence, or a person action already evidenced. No row
+drains by being re-dispatched, and no state was changed in this
+research.

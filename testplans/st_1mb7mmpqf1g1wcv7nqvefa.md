@@ -23,3 +23,33 @@ grep -q "No state changed" "$f"
 grep -q "951h15m0s" "$f"
 echo "all 14 rows present"
 ```
+
+Corrections from review: the automation-off order is quoted with its issuing `automation.off` event (seq 7136865) and its superseding `automation.on` event (seq 9057764), the six latest `dispatch.held` records are stated to predate the turn-on with none following it, and the surfaces row carries its `dispatch.held` hold-age record (seq 9074750, 339h31m0s) instead of a gap note. The old "no issuing event isolated" / "still standing" / "not separately extracted" claims must be absent.
+
+```sh inputs=docs/notes/standing-order-holds-dun-2026-12-31.md
+set -e
+f=docs/notes/standing-order-holds-dun-2026-12-31.md
+grep -q "automation.off" "$f"
+grep -q "seq 7136865" "$f"
+grep -q "2026-12-23 08:10:39.482583 -0800 PST" "$f"
+grep -q "dun product redesign in" "$f"
+grep -q "docs/product.md (Carl 2026-12-23); work moves to its phases" "$f"
+grep -q "kinds=\[sprint lane rfx dispatch\]" "$f"
+grep -q "automation.on" "$f"
+grep -q "seq 9057764" "$f"
+grep -q "2026-12-30 23:24:45.693945 -0800 PST" "$f"
+grep -q "9037550-9037588" "$f"
+grep -q "predate the .automation.on." "$f"
+grep -q "no" "$f"
+grep -q "dispatch.held. for any of the six follows seq 9057764" "$f"
+grep -q "seq 9074750" "$f"
+grep -q "2026-12-31 00:27:34.761074 -0800 PST" "$f"
+grep -q "339h31m0s" "$f"
+grep -q "parked by" "$f"
+grep -q "s_1mb5ft3ae8htgzdn7va7vw at 2026-12-31T07:29:48Z (capability)" "$f"
+! grep -q "No separate original issuing event was isolated" "$f"
+! grep -q "Verified as still standing" "$f"
+! grep -q "not separately extracted" "$f"
+! grep -q "leave open rows held" "$f"
+echo "automation-off history and surfaces hold age present, stale claims absent"
+```
