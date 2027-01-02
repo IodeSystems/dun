@@ -724,7 +724,15 @@ func TestParallelDialPicksBestWorking(t *testing.T) {
 		return l != nil && bl != nil && l.PathKind() == KindPublic && bl.PathKind() == KindPublic &&
 			pathCount(l) == 1 && pathCount(bl) == 1
 	})
-	ps, _ := LoadPeers(a.dir)
+	var ps []Peer
+	eventually(t, "a persisted b's candidates", func() bool {
+		var err error
+		ps, err = LoadPeers(a.dir)
+		if err != nil || len(ps) == 0 {
+			return false
+		}
+		return len(ps[0].Candidates) == 3 && ps[0].Candidates[0].Kind == KindLAN
+	})
 	if len(ps[0].Candidates) != 3 || ps[0].Candidates[0].Kind != KindLAN {
 		t.Fatalf("a keeps b's candidates: %+v", ps[0].Candidates)
 	}
