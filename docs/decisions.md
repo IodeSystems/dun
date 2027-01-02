@@ -15598,3 +15598,22 @@ dev day stacked 17-24 runs an hour on the one self-hosted runner. The
 cost: a commit between runs has no CI result of its own; `make tag`
 reads a full run on the tagged commit (a vN.x push), which this leaves
 as it was.
+
+## The unstable publish survives a failed upload (2027-01-01)
+
+On 2027-01-01 run 1006's publish-unstable.sh got a GitHub HTTP 500 during
+`gh release upload --clobber`. --clobber deletes the old asset before it
+uploads the new one, so the `unstable` release kept only build 1005's
+manifest, naming archives that were gone. tools/check-accepts.sh fetches
+the channel's current dun-acp before every publish; that fetch now 404ed,
+so each later push's unstable job failed (10 pushes, about 4 hours) and
+the channel could not publish again.
+
+- **check-accepts.sh:** an archive a channel's manifest names that is gone
+  (HTTP 404) is said ("archive is gone: not asked") and does not fail the
+  check. No client can install a gone build; one already on it runs the
+  updater the build before it was asked as. Any other fetch failure still
+  exits 2.
+- **publish-unstable.sh:** each upload is tried up to 3 times, 10 s then
+  20 s apart, so a 5xx after --clobber's delete uploads again. The manifest
+  still goes up only after every archive has.

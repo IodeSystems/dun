@@ -36,6 +36,13 @@ case "$1 ${2:-}" in
 	esac ;;
 "release upload")
 	tag=$3; shift 3
+	# GH_FAIL_ONCE: the first archive upload fails as GitHub's 500 did on
+	# 2027-01-01, after --clobber took the old asset away.
+	if [ -n "${GH_FAIL_ONCE:-}" ] && [ ! -e "$GH_FAIL_ONCE" ]; then
+		touch "$GH_FAIL_ONCE"
+		echo "HTTP 500 (https://api.github.com/repos/IodeSystems/dun/releases/assets/1)" >&2
+		exit 1
+	fi
 	for f in "$@"; do case "$f" in -*|IodeSystems/*) ;; *) cp "$f" "$GH_UP/$tag/" ;; esac; done ;;
 esac
 EOF
@@ -118,6 +125,10 @@ fi
 # what the old code's IsBeta takes.
 one v0.27.1-dev.512.g0123456 v0.27.1-beta.512.g0123456
 one v0.26.0-rc.2.dev.513.g0123456 v0.26.0-beta.513.g0123456
+
+# A failed upload is tried again, and every archive and the manifest land.
+GH_FAIL_ONCE=$t/failed-once PUBLISH_UNSTABLE_RETRY_WAIT=0 one v0.26.0-rc.2.dev.514.g0123456 v0.26.0-beta.514.g0123456
+[ -e "$t/failed-once" ] || no "the failing upload never ran"
 
 if [ "$fail" -ne 0 ]; then
 	sed 's/^/  /' "$t/gh.log" >&2

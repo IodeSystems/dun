@@ -39,6 +39,20 @@ gh() {
 # publish TAG TITLE NOTES MANIFEST: TAG moved to SHA (made the first time,
 # a prerelease, never latest), the archives up first, MANIFEST last, and
 # assets the run did not make deleted.
+# upload TAG FILE...: gh release upload --clobber, tried up to 3 times.
+# --clobber deletes the old asset before it uploads the new one, so a
+# failed try (on 2027-01-01 a GitHub 500) leaves the tag without it until
+# a later try lands; the manifest goes up only after every archive has.
+upload() {
+	local tag=$1 i
+	shift
+	for i in 1 2 3; do
+		gh release upload "$tag" -R "$repo" --clobber "$@" && return 0
+		echo "publish-unstable: upload to $tag failed (try $i of 3)" >&2
+		[ "$i" = 3 ] || sleep $((i * ${PUBLISH_UNSTABLE_RETRY_WAIT:-10})) # GitHub's 5xx: a short back-off (tests: 0), then again
+	done
+	return 1
+}
 publish() {
 	local tag=$1 title=$2 notes=$3 manifest=$4 files=() f a keep
 	if gh release view "$tag" -R "$repo" --json tagName >/dev/null 2>&1; then
@@ -50,8 +64,8 @@ publish() {
 	for f in "$dir"/*; do
 		[ "$f" = "$dir/dun-unstable-manifest.json" ] || files+=("$f")
 	done
-	gh release upload "$tag" -R "$repo" --clobber "${files[@]}"
-	gh release upload "$tag" -R "$repo" --clobber "$manifest"
+	upload "$tag" "${files[@]}"
+	upload "$tag" "$manifest"
 	keep=" $(for f in "${files[@]}" "$manifest"; do printf '%s ' "$(basename "$f")"; done)"
 	if [ -z "${DRY_RUN:-}" ]; then
 		for a in $(command gh release view "$tag" -R "$repo" --json assets --jq '.assets[].name'); do

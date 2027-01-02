@@ -4,7 +4,8 @@
 # fake dun-acp that takes, refuses, or predates --check-accepts. What it
 # checks: every channel's updater is asked, with the version, the
 # manifest and the channel; a refusal fails the check (exit 1); one that
-# predates the flag is said and not a refusal; a wrong sha256 is a failure
+# predates the flag is said and not a refusal; a gone archive is said and
+# not asked; a wrong sha256 is a failure
 # (exit 2); the updater runs with nothing of the caller's environment.
 # make test runs it.
 set -euo pipefail
@@ -77,6 +78,13 @@ run "$t/next.json"
 rc=$?
 set -e
 [ $rc = 2 ] || no "a wrong sha256: exit $rc: $(cat "$t/out")"
+
+# An archive the manifest names that is gone (2027-01-01: a failed
+# publish's --clobber deleted it) is said and not asked, not a failure.
+updater unstable v0.26.0-rc.2.dev.1005.g5e7b82b take
+rm "$gh/releases/download/unstable/dun-acp_$plat.tar.gz"
+run "$t/next.json" || no "a gone archive failed the check: $(cat "$t/out")"
+grep -q "unstable's v0.26.0-rc.2.dev.1005.g5e7b82b archive is gone" "$t/out" || no "the gone archive not said: $(cat "$t/out")"
 
 [ $fail = 0 ] && echo "check-accepts-test: ok"
 exit $fail

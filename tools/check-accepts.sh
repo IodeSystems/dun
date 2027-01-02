@@ -25,6 +25,13 @@
 # defined") cannot be asked: that is said, and is not a refusal, since
 # otherwise no updater with the check could ever be published.
 #
+# A channel whose manifest names an archive that is gone (a 404: on
+# 2027-01-01 a GitHub 500 during publish-unstable.sh's --clobber upload
+# left the unstable manifest naming deleted archives) cannot be asked:
+# that is said, and is not a failure. Else that channel could never be
+# published to again. No client can install the gone build; one already on
+# it runs the same updater the build before it was asked as.
+#
 # Exit: 0 every updater asked would take it; 1 one refuses; 2 usage or a
 # download failed. Local: make check-accepts CHECK=MANIFEST|VERSION.
 # CHECK_ACCEPTS_BASE (tests) replaces https://github.com/IodeSystems/dun.
@@ -45,6 +52,15 @@ else
 	version=$what
 	args=()
 fi
+
+# gone URL: whether the archive a manifest names is not there (HTTP 404; a
+# missing file for a file:// URL), as against a fetch that failed.
+gone() {
+	case $1 in
+	file://*) [ ! -e "${1#file://}" ] ;;
+	*) [ "$(curl -sL --retry 3 -o /dev/null -w '%{http_code}' "$1")" = 404 ] ;;
+	esac
+}
 
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
@@ -69,7 +85,14 @@ for pair in \
 		continue
 	fi
 	if [ -n "${CHECK_ACCEPTS_BASE:-}" ]; then url=$base/${url#https://github.com/IodeSystems/dun/}; fi
-	curl -fsSL --retry 3 -o "$d/a.tar.gz" "$url" || { echo "check-accepts: $url could not be fetched" >&2; exit 2; }
+	if ! curl -fsSL --retry 3 -o "$d/a.tar.gz" "$url"; then
+		if gone "$url"; then
+			echo "check-accepts: $ch's $from archive is gone ($url): not asked"
+			continue
+		fi
+		echo "check-accepts: $url could not be fetched" >&2
+		exit 2
+	fi
 	got=$(sha256sum "$d/a.tar.gz" | cut -d' ' -f1)
 	[ "$got" = "$sum" ] || { echo "check-accepts: $url is $got, not the manifest's $sum" >&2; exit 2; }
 	tar -xzf "$d/a.tar.gz" -C "$d/x"
