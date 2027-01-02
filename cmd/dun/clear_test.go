@@ -147,6 +147,23 @@ func isType(typ string) func(map[string]any) bool {
 	return func(ev map[string]any) bool { return ev["type"] == typ }
 }
 
+// waitFor's deadline is the test's deadline (testwait.After), not a fixed
+// 5s: an event arriving after 5s still returns. Reverting waitFor to
+// time.After(5 * time.Second) makes this fail at 5s.
+func TestEngineRigWaitForWaitsPastFiveSeconds(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits past the old fixed 5s deadline")
+	}
+	g := &engineRig{t: t, events: make(chan map[string]any, 1)}
+	go func() {
+		<-time.After(5500 * time.Millisecond) // testlint:timer the late event waitFor must still accept; waitFor's deadline is under test, not this timer
+		g.events <- map[string]any{"type": "done"}
+	}()
+	if ev := g.waitFor("a late done", isType("done")); ev["type"] != "done" {
+		t.Errorf("waitFor returned %v, want done", ev)
+	}
+}
+
 // /clear with a turn running: the turn is interrupted, the engine says what
 // the clear waits for (clearing), a message sent meanwhile is queued, the
 // reset comes when the turn is over and says how long it took, and the
