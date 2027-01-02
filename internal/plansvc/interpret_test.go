@@ -97,6 +97,58 @@ func TestHeard_WholeWordsOfThePersonsMessages(t *testing.T) {
 	}
 }
 
+// Heard written by Add is read back by OpenHeard over the same State,
+// per session and trimmed to HeardMax; a missing or corrupt stored
+// record, or no State, starts empty instead of failing.
+func TestHeard_PersistsAcrossOpenHeard(t *testing.T) {
+	st := DirState(t.TempDir())
+	// A missing file starts empty.
+	if h := OpenHeard(st); h.Said("s1", "go") {
+		t.Fatal("nothing stored yet, yet Said")
+	}
+	h := OpenHeard(st)
+	h.Add("s1", "Looks good -- GO, ship it!")
+	h.Add("s1", " ")
+	h.Add("s2", "meet at noon")
+	again := OpenHeard(st)
+	for words, want := range map[string]bool{"go": true, "go ship it": true, "looks good": true, "goo": false, "it go": false} {
+		if got := again.Said("s1", words); got != want {
+			t.Errorf("after reopen s1 %q: %v, want %v", words, got, want)
+		}
+	}
+	if !again.Said("s2", "noon") || again.Said("s2", "go") || again.Said("s1", "noon") {
+		t.Fatal("per-session answers changed across reopen")
+	}
+	// Only the last HeardMax per session survive a reopen.
+	for range HeardMax {
+		again.Add("s1", "something else")
+	}
+	if got := OpenHeard(st); got.Said("s1", "ship it") || !got.Said("s1", "something else") || !got.Said("s2", "noon") {
+		t.Fatal("trim or other session lost across reopen")
+	}
+	// A corrupt file starts empty, and the record is usable again.
+	if err := st.WriteState(HeardState, []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	h = OpenHeard(st)
+	if h.Said("s1", "something else") || h.Said("s2", "noon") {
+		t.Fatal("corrupt stored heard state did not start empty")
+	}
+	if bad, err := st.ReadState(HeardState + ".bad"); err != nil || string(bad) != "{not json" {
+		t.Fatalf("corrupt file not kept aside: %q %v", bad, err)
+	}
+	h.Add("s1", "ship it again")
+	if again := OpenHeard(st); !again.Said("s1", "ship it again") {
+		t.Fatal("Add after corrupt state did not persist")
+	}
+	// No State keeps the in-memory-only behaviour.
+	var mem Heard
+	mem.Add("s1", "go")
+	if none := OpenHeard(nil); !mem.Said("s1", "go") || none.Said("s1", "go") {
+		t.Fatal("nil State should be in-memory only")
+	}
+}
+
 // A question's chat records the person's answer in words (Carl
 // 2026-12-28): answered closes it through the one answer path, the line
 // citing their words and message; an option they name is their choice; a

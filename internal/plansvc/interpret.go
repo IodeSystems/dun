@@ -1,8 +1,10 @@
 package plansvc
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -158,17 +160,52 @@ func (a *Asks) interpretedDecision(id string, in proto.Interpretation) {
 
 // Heard is the person's words to sessions, as a host received them from
 // the person's own clients (never an agent's or a program's): what an
-// Interpret is checked against. Kept in memory, the last HeardMax of each
-// session; a restart forgets them, and a reading then asks again.
+// Interpret is checked against. The last HeardMax of each session, kept
+// in memory and, when it has a State, written whole to it on every Add,
+// so a restart reads the same words back (OpenHeard). A Heard with no
+// State keeps the in-memory-only behaviour.
 type Heard struct {
 	mu sync.Mutex
+	st State
 	by map[string][]string
 }
 
 // HeardMax is how many of a session's messages Heard keeps.
 const HeardMax = 50
 
-// Add keeps text, the person's message to session.
+// HeardState is the State name the heard record is kept under.
+const HeardState = "heard.json"
+
+// OpenHeard reads the heard record kept in st. A missing file starts
+// empty; a file that does not read is kept aside (.bad) and the record
+// starts empty: a reading is refused for words not on record, not the
+// host for stopping. A nil st gives an in-memory-only Heard.
+func OpenHeard(st State) Heard {
+	if st == nil {
+		return Heard{}
+	}
+	b, err := st.ReadState(HeardState)
+	if err != nil || len(b) == 0 {
+		return Heard{st: st}
+	}
+	var by map[string][]string
+	if err := json.Unmarshal(b, &by); err != nil {
+		log.Printf("tasks: heard: %s: %v (kept as %s.bad)", HeardState, err, HeardState)
+		_ = st.WriteState(HeardState+".bad", b)
+		_ = st.WriteState(HeardState, nil)
+		return Heard{st: st}
+	}
+	for s, l := range by {
+		if len(l) > HeardMax {
+			by[s] = l[len(l)-HeardMax:]
+		}
+	}
+	return Heard{st: st, by: by}
+}
+
+// Add keeps text, the person's message to session, and writes the whole
+// record to its State at once: a reading is valid only if the message
+// is on disk, so the write is not deferred.
 func (h *Heard) Add(session, text string) {
 	if strings.TrimSpace(text) == "" {
 		return
@@ -183,6 +220,13 @@ func (h *Heard) Add(session, text string) {
 		l = l[len(l)-HeardMax:]
 	}
 	h.by[session] = l
+	if h.st != nil {
+		if b, err := json.Marshal(h.by); err == nil {
+			if err := h.st.WriteState(HeardState, b); err != nil {
+				log.Printf("tasks: heard: %v", err)
+			}
+		}
+	}
 }
 
 // Said reports whether words, as quoted, are in a message the person

@@ -89,6 +89,7 @@ func (s *Service) initPlans() {
 		YieldIdle:  planYieldIdle, NoYieldWait: planYieldIdle == 0,
 		Log: func(line string) { log.Printf("dund: %s", line) }}
 	s.asks = plansvc.OpenAsks(dundState{s.dir}, s.dir)
+	s.heard = plansvc.OpenHeard(dundState{s.dir})
 	s.asks.Edited = s.proposalEdited
 	s.modelGrants = plansvc.OpenModelGrants(dundState{s.dir}, s.asks) // modelask.go
 	s.yours = yourasks.Open(dundState{s.dir})                         // yourasks.go

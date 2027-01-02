@@ -63,3 +63,30 @@ func TestProposalInterpret_OnlyThePersonsOwnWords(t *testing.T) {
 		t.Fatalf("status: %+v", st)
 	}
 }
+
+// The person's words survive a dund restart: initPlans loads Heard
+// from the same directory, so Said answers the same after New again.
+func TestHeard_SurvivesDundRestart(t *testing.T) {
+	sp := &fakeSpawner{}
+	dir := t.TempDir()
+	svc, err := New(dir, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1, _ := svc.Create(alice, t.TempDir(), nil, "")
+	if err := svc.Send(alice, a1, proto.NewCommand("", &proto.User{Content: "Looks right. Go, post it."})); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.heard.Said(a1, "go, post it") {
+		t.Fatal("the person's words not heard before restart")
+	}
+	svc.Close()
+	svc2, err := New(dir, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc2.Close()
+	if !svc2.heard.Said(a1, "go, post it") || svc2.heard.Said("another", "go, post it") {
+		t.Fatal("heard record did not survive restart")
+	}
+}
