@@ -851,6 +851,9 @@ func TestNetworkChangeLosesNoRequest(t *testing.T) {
 		<-release
 		return "done", nil
 	}))
+	// The current path may be the one b dialed in, not the one a dialed:
+	// wrap inbound conns too, so the hole sees a's writes either way.
+	a.m.wrapConn = func(c Conn) Conn { return &holeConn{Conn: c, h: hole} }
 	pair(t, a, b)
 	l := readyLink(t, a.m, "basalt")
 	if !l.Serves(testSlow) {

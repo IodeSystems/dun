@@ -166,6 +166,9 @@ type Manager struct {
 	tap         atomic.Pointer[func([]byte)]
 	gate        Gate
 	streamBytes func(from, to string, out bool, s uint64, n int) bool
+	// wrapConn, nil by default, wraps inbound conns at the top of serve
+	// before the handshake. In tests only: production leaves it nil.
+	wrapConn func(Conn) Conn
 }
 
 type pending struct {
@@ -911,6 +914,9 @@ func (m *Manager) hsRelease(host string) {
 // serve runs the dialled side's handshake on c; expect is the key the
 // dialler must have, when the transport knows it (a hub said).
 func (m *Manager) serve(c Conn, host string, expect ed25519.PublicKey) {
+	if m.wrapConn != nil {
+		c = m.wrapConn(c)
+	}
 	if !m.track(c) {
 		c.Close()
 		return
