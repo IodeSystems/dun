@@ -7,14 +7,15 @@
 
 import { useEffect, useState } from "react";
 
-/** A duration as the host says it: "1h05m", "12m", "40s". */
+/** A duration as the host says it: "1h05m", "1h", "12m", "40s". */
 export function shortDur(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
-  if (s >= 3600) {
-    const m = Math.round(s / 60);
-    return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`;
+  const m = Math.round(s / 60);
+  if (m >= 60) {
+    const mm = m % 60;
+    return mm ? `${Math.floor(m / 60)}h${String(mm).padStart(2, "0")}m` : `${Math.floor(m / 60)}h`;
   }
-  if (s >= 120) return `${Math.round(s / 60)}m`;
+  if (s >= 120) return `${m}m`;
   return `${s}s`;
 }
 
